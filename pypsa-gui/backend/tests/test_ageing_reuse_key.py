@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import pandas as pd
 import pypsa
 import pytest
 
@@ -101,3 +102,43 @@ def test_the_replacement_rule_that_prices_battery_wear_solves_again():
     cells, other = _cfg(50, False), _cfg(50, False)
     cells.finance["replacement_rule"] = "part_lifetimes"
     assert A._lp_config(cells) != A._lp_config(other)
+
+
+def test_a_limit_per_stage_builds_nothing_in_the_aged_solve(tmp_path):
+    """Every size is fixed there; a stage's limit opened a second build on top."""
+    from services.results.baseline import solve_isolated
+    from services.solver_service import SolverConfig
+    from services.vintage_service import get_all_bounds, set_bounds_for_asset
+
+    n = pypsa.Network()
+    n.set_snapshots(pd.MultiIndex.from_product([[2030, 2040], range(4)]))
+    n.investment_periods = [2030, 2040]
+    n.add("Carrier", "AC")
+    n.add("Bus", ["a", "b"], carrier="AC")
+    n.add("Load", "l", bus="b", p_set=[5.0] * 4 + [5.0] * 4)
+    held = dict(build_year=2030, lifetime=40.0, carrier="AC")
+    n.add("Generator", "sun", bus="a", p_nom=20.0, marginal_cost=1.0, **held)
+    n.add("Generator", "dear", bus="b", p_nom=20.0, marginal_cost=100.0, **held)
+    n.add(
+        "Link",
+        "k",
+        bus0="a",
+        bus1="b",
+        p_nom_extendable=True,
+        p_nom_max=30.0,
+        capital_cost=1.0,
+        **held,
+    )
+    limits = {"2030": {"p_nom_max": 5.0}, "2040": {"p_nom_max": 9.0}}
+    set_bounds_for_asset(n, "Link", "k", limits)
+    cfg = SolverConfig(multi_investment_periods=True)
+    assert solve_isolated(n, cfg, tmp_path)[1:] == ("ok", "optimal")
+    assert n.links.p_nom_opt["k"] == pytest.approx(5.0)
+    built = n.meta["vintage_results"]
+
+    # A larger load would now pay for the second build that the limit of 2040 allows.
+    n.loads_t.p_set["l"] = [5.0] * 4 + [9.0] * 4
+    got = A.solve_aged(n, cfg, [{"sun": 0.1}, {"sun": 0.1}], tmp_path).network
+    assert got.links_t.p0["k"].max() == pytest.approx(5.0)
+    assert got.meta["vintage_results"] == built
+    assert get_all_bounds(n)["Link"]["k"] == limits

@@ -156,6 +156,8 @@ def aged_network(n, points: list[dict[str, float]]):
     aged = baseline_network(
         n, BaselinePlan(removed=(), kept=(), flags=(), fixed=tuple(fixed))
     )
+    # A stage's build limit would open a second build on top of the fixed size.
+    aged.meta = {**aged.meta, "vintage_bounds": {}}
     units = sorted({u for point in points for u in point})
     for attr in ("p_max_pu", "p_min_pu", "p_set"):
         dense = aged.get_switchable_as_dense("Generator", attr)
@@ -170,8 +172,9 @@ def aged_network(n, points: list[dict[str, float]]):
 
 
 def _restore_flags(aged, original) -> None:
-    """The extendable flags and sizes of `original` back on the solved `aged`
-    (its `*_opt` kept): the case reads what was built from them."""
+    """The extendable flags and sizes of `original`, and what its stages built,
+    back on the solved `aged` (its `*_opt` kept): the case reads what was built
+    from them."""
     from services.results.baseline import _FRAMES
 
     for frame, col in _FRAMES.values():
@@ -179,6 +182,9 @@ def _restore_flags(aged, original) -> None:
         for c in (f"{col}_extendable", col, f"{col}_min", f"{col}_max"):
             if c in src.columns:
                 dst.loc[src.index, c] = src[c]
+    # What each stage built, which the solve on fixed sizes cleared.
+    if built := original.meta.get("vintage_results"):
+        aged.meta["vintage_results"] = copy.deepcopy(built)
 
 
 #: A limit of 0 is a limit; a share or a permyriad of 0 is off.
