@@ -771,6 +771,9 @@ def test_line_losses_the_solve_counts_are_named(reset_backend):
     assert "counterfactual_without_line_losses" not in _case(n, cfg, fin).flags
     counted = dataclasses.replace(cfg, transmission_losses=True)
     assert "counterfactual_without_line_losses" in _case(n, counted, fin).flags
+    # The security-constrained solve counts no line losses, whatever the setting says.
+    secured = dataclasses.replace(counted, sclopf=True)
+    assert "counterfactual_without_line_losses" not in _case(n, secured, fin).flags
 
 
 def test_a_stored_case_of_a_site_with_losses_reads_out_of_date():
@@ -877,6 +880,34 @@ def test_an_import_link_the_owner_builds_is_no_way_of_the_site_without_it():
         _arrives(n, ("Link", "import"))
     n.links.loc["import", "efficiency"] = 1.0
     assert _arrives(n, ("Link", "import")) == 1.0
+
+
+def test_an_import_link_that_delivers_nothing_is_refused():
+    from services.results.finance_case import FinanceRefused
+
+    with pytest.raises(FinanceRefused, match="import links lose different shares"):
+        _arrives(_lossy_f6(0.0))
+
+
+def test_a_link_that_runs_both_ways_is_a_way_only_without_losses():
+    from services.results.finance_case import FinanceRefused
+
+    n = _lossy_f6(0.98)
+    n.links.loc["poc_site", "p_min_pu"] = -1.0
+    assert _arrives(n) == pytest.approx(0.98)
+    n.links.loc["poc_site", "efficiency"] = 0.9
+    with pytest.raises(FinanceRefused, match="depends on the way the power takes"):
+        _arrives(n)
+    # Beside a way with a fixed loss, whichever the search finds first.
+    n.add("Link", "second", bus0="poc", bus1="site", p_nom=5.0, efficiency=0.9)
+    with pytest.raises(FinanceRefused, match="depends on the way the power takes"):
+        _arrives(n)
+
+
+def test_a_connection_without_size_brings_nothing_so_nothing_is_lost():
+    n = _lossy_f6(0.98, 0.9)
+    n.links.loc["import", "p_nom"] = 0.0
+    assert _arrives(n) == 1.0                           # the whole load is shed
 
 
 def test_a_way_counts_in_the_periods_it_is_in_service():

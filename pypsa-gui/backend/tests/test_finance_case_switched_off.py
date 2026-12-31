@@ -274,6 +274,7 @@ def test_a_case_with_a_switched_off_part_beside_the_plants_reads_out_of_date():
         "switched_off_beside": 0,
         "running_costs": 0,
         "demand_months": 0,
+        "losses_on_the_way": 0,
     }
 
 

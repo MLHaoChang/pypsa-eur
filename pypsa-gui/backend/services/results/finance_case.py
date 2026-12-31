@@ -1135,14 +1135,14 @@ def _efficiency_in_period(n, parsed, owned, load, period, at) -> dict[str, np.nd
         return _built_capacity(n, comp, name) or 0.0
 
     def same(a, b):
-        return a is not None and b is not None and bool(np.allclose(a, b, rtol=0.0, atol=1e-12))
+        return a is not None and bool(np.allclose(a, b, rtol=0.0, atol=1e-12))
 
     members = [m for m in _lp.import_links(parsed) if m in links.index and size("Link", m) > _EPS_MW]
     # An import Link the owner builds is not there without the investment; an uncosted one is the connection.
     built = {m for m in members if ("Link", m) in owned} - set(_uncosted_meter_links(n, parsed, owned))
     there = [m for m in members if m not in built] or members
     imports = [series("efficiency", m) for m in there] or [one]
-    if built and there == members and set(members) == built and not all(same(e, one) for e in imports):
+    if built == set(members) and not all(same(e, one) for e in imports):
         raise FinanceRefused(_LOSSY_POC, "only an import link the owner builds, one that loses energy, leads to the "
                              "site: without the owner's assets it has no supply" + _SITE_TODAY_WAY_OUT)
     if not all(same(e, imports[0]) for e in imports) or not np.all(imports[0] > 0.0):
