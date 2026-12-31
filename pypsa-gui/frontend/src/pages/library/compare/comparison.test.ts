@@ -13,20 +13,20 @@ const entry = (id: string, figures: readonly Figure[]): Entry => ({
 })
 
 describe('compareRows', () => {
-  it('requires the native label and, when present on both, the pack-key suffix', () => {
+  it('pairs equivalent pack-key suffixes and separates distinct figures', () => {
     const rows = compareRows([
-      entry('a', [fig('Overnight cost', 3, { pack_key: 'one.power.overnight' }),
+      entry('a', [fig('Overnight cost', 3, { pack_key: 'one.investment.overnight' }),
         fig('Fixed upkeep', 4, { pack_key: 'one.power.fom_share' })]),
       entry('b', [fig('overnight cost', 3, { pack_key: 'two.investment.overnight' }),
         fig('fixed upkeep', 4, { pack_key: 'two.investment.vom' }),
-        fig('Investment cost', 3, { pack_key: 'two.investment.overnight' })]),
+        fig('Investment cost', 3, { pack_key: 'two.stack.overnight' })]),
     ])
     expect(rows.map(({ label, state }) => [label, state])).toEqual([
       ['Overnight cost', 'same'], ['Fixed upkeep', 'incomplete'],
-      ['fixed upkeep', 'incomplete'], ['Investment cost', 'incomplete'],
+      ['Variable operation and maintenance', 'incomplete'], ['Stack overnight cost', 'incomplete'],
     ])
     expect(rows[0].figures.map(figure => figure?.pack_key)).toEqual([
-      'one.power.overnight', 'two.investment.overnight',
+      'one.investment.overnight', 'two.investment.overnight',
     ])
   })
 
@@ -118,4 +118,12 @@ describe('crossover', () => {
     expect(crossover(a, series('last tie', [[2030, 11], [2040, 8]]))).toBeNull()
     expect(crossover(a, series('too late', [[2030, 11], [2039, 8.11], [2040, 8.01], [2055, 2]]))).toBeNull()
   })
+})
+
+it('pairs known lifetime values for the European onshore wind and ground-mounted solar pack rows', () => {
+  const rows = compareRows([
+    entry('onwind', [fig('Onshore wind lifetime', 30, { pack_key: 'onwind.investment.lifetime', unit: 'years', money_year: null })]),
+    entry('solar-utility', [fig('Solar PV (ground-mounted) lifetime', 40, { pack_key: 'solar-utility.investment.lifetime', unit: 'years', money_year: null })]),
+  ])
+  expect(rows.map(row => [row.label, row.figures.map(figure => figure?.value)])).toEqual([['Lifetime', [30, 40]]])
 })

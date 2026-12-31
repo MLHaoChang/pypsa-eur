@@ -62,7 +62,7 @@ afterEach(() => {
 
 it('renders the chart, money years and keyboard-reachable figure source', async () => {
   const { onOpenEntry, readYears, user } = mount([a, b])
-  expect(await screen.findByText('From 2037 Example Two costs less per MWh.')).toBeTruthy()
+  expect(await screen.findByText('From 2037 the investment for “Example Two” is lower than for “Example One”, per MWh.')).toBeTruthy()
   expect(screen.getByText('2030: 0.21 EUR/MWh (Assumed)')).toBeTruthy()
   const table = screen.getByRole('table', { name: 'Compare figures' })
   const overnight = within(table).getByRole('row', { name: /Overnight cost/ })
@@ -112,6 +112,25 @@ it.each(['money year', 'capacity basis'] as const)(
     }))
     mount([a, b], { readYears })
     expect(await screen.findByText('There are no comparable price series.')).toBeTruthy()
-    expect(screen.queryByText(/costs less/)).toBeNull()
+    expect(screen.queryByText(/is lower than/)).toBeNull()
     expect(screen.getByRole('table', { name: 'Compare figures' })).toBeTruthy()
   })
+
+it('excludes a split SOFC investment beside a whole gas engine plant', async () => {
+  const sofc = 'pack:sofc'
+  const gas = 'pack:gas-genset'
+  vi.mocked(shelvesApi.read).mockResolvedValue({ ...shelves, entries: [
+    { ...example(sofc, 'Solid-oxide fuel cell', 2025), figures: [
+      { label: 'Solid-oxide fuel cell stack overnight cost', pack_key: 'sofc.stack.overnight', value: 801481.9, unit: 'EUR/MW' },
+      { label: 'Solid-oxide fuel cell balance of plant overnight cost', pack_key: 'sofc.bop.overnight', value: 1870124.3, unit: 'EUR/MW' },
+    ] },
+    { ...example(gas, 'Gas engine plant', 2025), figures: [
+      { label: 'Gas genset (gas engine plant) overnight cost', pack_key: 'gas-genset.investment.overnight', value: 633170.7, unit: 'EUR/MW' },
+    ] },
+  ] })
+  mount([sofc, gas], { readYears: async id => ({
+    entry_id: id, left_out: [], series: [{ ...cost(id, id === sofc ? [801481.9, 801481.9] : [633170.7, 633170.7]), unit: 'EUR/MW' }],
+  }) })
+  expect(await screen.findByText('Solid-oxide fuel cell: The price of this entry is split into parts, so it is not in the chart.')).toBeTruthy()
+  expect(screen.queryByText(/Central projection/)).toBeNull()
+})
