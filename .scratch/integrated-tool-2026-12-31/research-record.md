@@ -14,8 +14,9 @@ How it works:
 | R2 | IEA model documentation 2026 and three IEA data files, by library section | researcher src-iea | running | tasks 76 and 77; data files are check values only (non-commercial licence) |
 | R3 | TYNDP and other EU datasets: costs, demand, weather, plant failures | researcher src-tyndp | running | tasks 76 and 77 |
 | R4 | Cost and price outlooks of agencies, consultancies, papers | researcher src-outlooks | running | tasks 76 to 79 |
-| R5 | Load curves, split of a site's load, failures, what must stay on | researcher src-loads | running | example curves and load split (LOAD-CURVE-1, LOAD-SPLIT-1), failure values |
+| R5 | Load curves, split of a site's load, failures, what must stay on | researcher src-loads | done, 80 values, with the checker | example curves and load split (LOAD-CURVE-1, LOAD-SPLIT-1), failure values |
 | R6 | CO2 of grid power by country and year; the data centre template assumes 0.35 / 0.30 / 0.22 t/MWh without a source | in R2 | running | task 77, before and after table to the owner |
-| R7 | Independent check of R2 to R6 | library checker | waits for R2 to R5 | then one overview to the owner |
+| R7 | Independent check of R2 to R6 | library checker | R5 running; waits for R2 to R4 | then one overview to the owner |
 | R8 | New design against the owner's remarks and both personas | Guided reader, Expert reader | waits for the redraw | review-2026-12-31/checklist.md, then the design rules and the page orders |
 | R9 | Five open parts of the switch model | the builder who wrote it | asked | new tasks beside GUIDED-NETWORK-1 |
+| R10 | Load curves nobody publishes openly: port, European hospital, desalination, electrolyser, ammonia, concentrator | open | none found in R5 | these templates get a curve built from working hours, marked assumed; the user is asked to upload |
