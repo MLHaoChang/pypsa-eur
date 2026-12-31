@@ -69,3 +69,4 @@ Charger price holds a share of the grid connection: a template must not add that
 - The state cost factor applies to installation and civil work only.
 - No source found: UPS price, electric chiller, connection cost of a large load. In Europe also missing: station housing, neutral point equipment, land, connection fee.
 - Known limits: template values were compared by code difference, not template by template; the 100 converted rows start from today's library value, so convert again after the European value changes.
+- **LIBRARY-US-DUTY-1 (owner, 31 December 2026):** the solar duty (15 %, about 0.08 USD/W AC) is on by default, the battery duty (25 %, up to 40 USD/kWh) is off; each is its own line with a switch.
