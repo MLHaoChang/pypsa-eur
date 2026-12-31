@@ -18,7 +18,11 @@ from services.adequacy.occurrence import (
     resolve_outage_params,
 )
 from services.adequacy.unit_sizes import ONE_UNIT, ROUNDING, UnitSizeError, named_sizes
+from services.asset_schema import provenance
+from services.asset_schema.derive import has_parts
+from services.asset_schema.schema import composite_parts
 from services.network_geometry import _bus_coord
+from services.results.case_money import _stamp_money, _upkeep_money
 from services.shapes.common import (
     CANNOT_BE_READ,
     LIST_ITEMS,
@@ -27,8 +31,9 @@ from services.shapes.common import (
     number,
     positive,
     sourced,
+    text,
 )
-from services.solver.storage_inventory import SPLIT, list_storages
+from services.solver.storage_inventory import SPLIT, _max_hours, list_storages
 
 KIND = "unit"
 _FRAMES = {
@@ -169,7 +174,7 @@ def _unit(shared: _Shared, component: str, row_name: str, parts: dict | None) ->
         "years": _years(shared, component, row_name, row),
         "replaced_by": NOT_SET,
         "failures": _failures(shared.failures.get(component), row_name),
-        "cost": _cost(source, row),
+        "cost": _cost(source, component, row_name, row),
         "source": sourced("name, kind, buses and place", "imported", "the network")[
             "source"
         ],
@@ -195,7 +200,8 @@ def _unit(shared: _Shared, component: str, row_name: str, parts: dict | None) ->
             part: _unit_size(source, "Link", link) for part, link in parts.items()
         }
         out["parts_cost"] = {
-            part: _cost(source, n.links.loc[link]) for part, link in parts.items()
+            part: _cost(source, "Link", link, n.links.loc[link])
+            for part, link in parts.items()
         }
     elif component == "Link":
         out["size_measured"] = "at the input bus"
@@ -245,6 +251,13 @@ def _sizes(
             item["value"] = CANNOT_BE_READ
         if item["how"] == "calculated" and shared.source.out_of_date:
             item["how"] = "calculated; the solve is out of date"
+        if component == "StorageUnit":
+            hours = _max_hours(row)
+            item["energy_mwh"] = (
+                item["value"] * hours
+                if isinstance(item["value"], float)
+                else item["value"]
+            )
         out.append(item)
     return out
 
@@ -354,7 +367,11 @@ def _failures(params, row_name: str) -> dict | str:
     return out
 
 
-def _cost(source, row) -> dict:
+def _cost(source, component: str, row_name: str, row) -> dict:
+    """What a row costs, each figure with the source and money year recorded for it (the business case's reading,
+    ``case_money``). A figure with no recorded year is read by a case in its own money."""
+    n = source.network
+    record = provenance.get(n, component, row_name)
     finance = getattr(source.config, "finance", None)
     year = finance.get("currency_year") if isinstance(finance, dict) else None
     year = (
@@ -362,23 +379,118 @@ def _cost(source, row) -> dict:
         if isinstance(year, int) and not isinstance(year, bool) and 0 < year < 10000
         else None
     )
-    out = {
-        field: _amount(row, field)
-        for field in ("overnight_cost", "capital_cost", "marginal_cost")
-        if field in row.index
-    }
-    out["money_year"] = sourced(year, "user", "the currency year of the finance inputs")
+    out = {}
+    for field in ("overnight_cost", "capital_cost", "fom_cost", "marginal_cost"):
+        if field in row.index:
+            out[field] = _amount(row, field, record.get(field))
+            if field != "marginal_cost":
+                stamp = (
+                    _upkeep_money(record)
+                    if field == "fom_cost"
+                    else _stamp_money(record.get(field))
+                )
+                out[field]["money"] = _money(stamp)
+    if "marginal_cost" in out:
+        varying = _varying(n, component, row_name)
+        if varying is not None:
+            out["marginal_cost"] = {
+                **varying,
+                "source": out["marginal_cost"]["source"]
+                or {"kind": "imported", "text": "marginal_cost series in the network"},
+            }
+        out["marginal_cost"]["money"] = _money(
+            _stamp_money(record.get("marginal_cost"))
+        )
+    if has_parts(component, row):
+        parts = {}
+        for spec in composite_parts(component):
+            priced = {}
+            for part_field in spec.fields:
+                column = spec.column(part_field)
+                if column in row.index and number(row.get(column)) is not None:
+                    priced[part_field] = _amount(
+                        row, column, record.get(column), zero=False
+                    )
+                    if part_field == "overnight":
+                        priced[part_field]["unit"] = spec.stored_unit
+                        priced[part_field]["money"] = _money(
+                            _stamp_money(record.get(column))
+                        )
+            if priced:
+                parts[spec.name] = priced
+        out["priced_in_parts"] = parts
+        made = {"kind": "calculated", "text": "calculated from the priced parts"}
+        for field in ("capital_cost", "fom_cost"):
+            if field in out:
+                out[field]["source"] = made
+                out[field].pop("money", None)  # the parts carry it
+        if "overnight_cost" in out and number(row.get("overnight_cost")) is None:
+            out["overnight_cost"] = {"value": "priced in parts", "source": None}
     if "solver settings" in source.problems:
-        out["money_year"] = {"value": CANNOT_BE_READ, "source": None}
+        out["case_money_year"] = {"value": CANNOT_BE_READ, "source": None}
+    else:
+        out["case_money_year"] = sourced(
+            year, "user", "a case reads a cost with no recorded year in this money"
+        )
     out["purchase_year"] = sourced(
         positive(row.get("build_year")), "imported", "build_year in the network"
     )
     return out
 
 
-def _amount(row, column: str) -> dict:
-    """A cost column: PyPSA fills 0 where nothing was entered, so 0 does not say which."""
+def _money(stamp) -> dict:
+    """The money a recorded cost is in, as ``case_money`` reads the record."""
+    out = {"year": stamp.year if stamp.year is not None else "not recorded"}
+    if stamp.currency:
+        out["currency"] = name(stamp.currency)
+    return out
+
+
+def _origin(entry: dict | None, column: str) -> dict:
+    """Who a figure comes from: the record of it, else the network it was imported with."""
+    if not entry:
+        return {"kind": "imported", "text": f"{column} in the network"}
+    if entry.get("approved_by") or entry.get("approved_at"):
+        kind = "applied reference, approved"
+    else:
+        status = entry.get("status")
+        kind = {
+            "default": "pack default",
+            "customised": "typed by the user",
+            "measured": "measured",
+        }.get(status if isinstance(status, str) else "", "recorded")
+    out = {"kind": kind, "text": text(entry.get("source")) or "no source named"}
+    ends = entry.get("range")
+    if (
+        isinstance(ends, (list, tuple))
+        and len(ends) == 2
+        and all(number(e) is not None for e in ends)
+    ):
+        out["range"] = [number(e) for e in ends]
+    return out
+
+
+def _amount(row, column: str, entry: dict | None, zero: bool = True) -> dict:
+    """A cost column: PyPSA fills 0 where nothing was entered, so an unrecorded 0 does not say which."""
     value = number(row.get(column))
-    if value == 0:
+    if value == 0 and zero and not entry:
         return {"value": "0 or not set", "source": None}
-    return sourced(value, "imported", f"{column} in the network")
+    if value is None:
+        return {"value": NOT_SET, "source": None}
+    return {"value": value, "source": _origin(entry, column)}
+
+
+def _varying(n, component: str, row_name: str) -> dict | None:
+    """The hourly price of a row, which the engines use in place of its fixed one."""
+    frame = getattr(n, f"{_FRAMES[component]}_t", {}).get("marginal_cost")
+    if frame is None or row_name not in frame.columns:
+        return None
+    series = [number(v) for v in frame[row_name].tolist()]
+    if not series or any(v is None for v in series):
+        return {"value": CANNOT_BE_READ}
+    return {
+        "value": "changes by the hour",
+        "mean": number(sum(series) / len(series)),
+        "lowest": min(series),
+        "highest": max(series),
+    }

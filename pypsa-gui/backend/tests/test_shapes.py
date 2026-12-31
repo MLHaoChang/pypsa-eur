@@ -271,20 +271,21 @@ def test_costs_years_and_their_sources():
     assert got["cost"]["capital_cost"] == {
         "value": 3.0,
         "source": {"kind": "imported", "text": "capital_cost in the network"},
+        "money": {"year": "not recorded"},
     }
     assert (
         got["cost"]["overnight_cost"]["value"] == 4.0
         and got["cost"]["purchase_year"]["value"] == 2025
     )
     assert got["cost"]["marginal_cost"]["value"] == "0 or not set"
-    assert got["cost"]["money_year"]["value"] == 2024
+    assert got["cost"]["case_money_year"]["value"] == 2024
     for bad in (True, "2024", 10**30, None):
         other = _by_name(
             _hub(), config=SimpleNamespace(finance={"currency_year": bad})
         )["gas"]
-        assert other["cost"]["money_year"]["value"] == "not set"
+        assert other["cost"]["case_money_year"]["value"] == "not set"
     lost = _by_name(_hub(), problems={"solver settings": True})["gas"]
-    assert lost["cost"]["money_year"]["value"] == "cannot be read"
+    assert lost["cost"]["case_money_year"]["value"] == "cannot be read"
     assert lost["cost"]["marginal_cost"]["value"] == 9.0
 
 
@@ -448,3 +449,63 @@ def test_a_name_loses_its_control_characters_and_line_breaks():
 
     assert name("steam\x00\x1b[31m\nnow") == "steam[31m now"
     assert len(name("y" * 500)) == 100
+
+
+@pytest.mark.parametrize("template", sorted(NETWORKS))
+def test_every_recorded_cost_shows_its_record(template):
+    from services.asset_schema import provenance
+    from services.results.case_money import _stamp_money
+
+    n = NETWORKS[template]()
+    for u in _all_units(n):
+        record = provenance.get(n, u["component"], u["name"])
+        cost = u["cost"]
+        shown = {
+            f: cost[f]
+            for f in ("overnight_cost", "capital_cost", "fom_cost")
+            if f in cost
+        }
+        for part, fields in cost.get("priced_in_parts", {}).items():
+            prefix = f"inv_{part}"
+            shown.update({f"{prefix}_{f}": entry for f, entry in fields.items()})
+        for column, entry in shown.items():
+            if column not in record or not isinstance(entry["value"], float):
+                continue
+            assert entry["source"]["kind"] != "imported", (u["name"], column)
+            if entry["source"]["kind"] != "calculated":
+                assert entry["source"]["text"] == record[column]["source"]
+            if "money" in entry and column != "fom_cost":
+                assert entry["money"]["year"] == (
+                    _stamp_money(record[column]).year or "not recorded"
+                )
+
+
+def test_a_battery_priced_in_parts_shows_them_its_upkeep_and_its_energy():
+    n = NETWORKS["eh_microgrid"]()
+    got = _by_name(n)["bess_new"]
+    cost = got["cost"]
+    assert cost["priced_in_parts"]["power"]["overnight"]["value"] == 213927.9
+    assert cost["priced_in_parts"]["energy"]["overnight"]["money"]["year"] == 2025
+    assert (
+        cost["capital_cost"]["source"]["kind"] == "calculated"
+        and cost["fom_cost"]["value"] > 0
+    )
+    assert cost["overnight_cost"]["value"] == "priced in parts"
+    n.storage_units.loc["bess_new", "p_nom_extendable"] = False
+    n.storage_units.loc["bess_new", "p_nom"] = 3.0
+    assert _by_name(n)["bess_new"]["size"][0]["energy_mwh"] == 12.0
+
+
+def test_an_hourly_price_is_said_with_its_mean_and_ends():
+    n = _hub()
+    n.set_snapshots([0, 1])
+    n.generators_t.marginal_cost = n.generators_t.marginal_cost.reindex(
+        n.snapshots
+    ).assign(gas=[10.0, 30.0])
+    got = _by_name(n)["gas"]["cost"]["marginal_cost"]
+    assert (got["value"], got["mean"], got["lowest"], got["highest"]) == (
+        "changes by the hour",
+        20.0,
+        10.0,
+        30.0,
+    )
