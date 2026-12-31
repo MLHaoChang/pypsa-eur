@@ -142,27 +142,88 @@ def _shares(site, draws=15000, seed=7):
     """Per set the share of the time it is not to be had, and failed starts alone."""
     seen: dict = {}
     mc._simulate_blocks(starts.settled(site), draws=draws, seed=seed, starts_seen=seen)
-    return seen["down"] / seen["hours"], seen["blocked"] / seen["hours"]
+    return seen["down"] / seen["hours"], seen["kept"] / seen["hours"]
 
 
-@pytest.mark.parametrize("p", [0.0013, 0.01, 0.0188])
-def test_the_total_outage_rate_stays_the_stated_one(p):
+GROUPS = {
+    "mean": starts.Group((0, 1, 2, 3), ((2, 0.02), (4, 0.01)), ((2, 0.02), (4, 0.01))),
+    "high": starts.Group((0, 1, 2, 3), ((2, 0.1), (4, 0.1)), ((2, 0.1), (4, 0.1))),
+}
+
+
+def _four(p, *, shared=None, load=9.5):
     units = [_set(x, 3.0, 0.05, 50.0) for x in "abcd"]
-    load = np.tile(np.interp(DAY, [0, 6, 18, 23], [2, 4, 9.5, 2]), 7)
-    site = _site(units, load, p, weight=YEAR / 168)
-    down, blocked = _shares(site)
-    assert down == pytest.approx([0.05] * 4, rel=0.08)
+    week = np.tile(np.interp(DAY, [0, 6, 18, 23], [2, 4, load, 2]), 7)
+    groups = [GROUPS[shared]] if shared else []
+    return _site(units, week, p, weight=YEAR / 168, groups=groups)
+
+
+@pytest.mark.parametrize("shared", [None, "mean", "high"])
+@pytest.mark.parametrize("p", [0.0013, 0.0094, 0.0188])
+def test_failed_starts_come_on_top_of_the_stated_outage_rate(p, shared):
+    """GK A2, test 6: out of service = 1 - (1 - stated rate) x (1 - share a failed start keeps it away), the failed
+    starts that hit it together with others among them."""
+    down, blocked = _shares(_four(p, shared=shared))
+    away = blocked / 0.95
+    assert down == pytest.approx(1 - 0.95 * (1 - away), rel=0.05)
     # The first set runs through most of the week, the others stop every night.
     assert 0 < blocked[0] < blocked[1:].min()
 
 
-def test_failed_starts_alone_above_the_stated_rate_are_said():
+@pytest.mark.parametrize("shared", [None, "mean", "high"])
+def test_more_failed_starts_never_make_fewer_hours(shared):
+    """GK A2, tests 1, 4 and 7: on the same random numbers."""
+    chances = (0.0013, 0.0094, 0.0188, 0.05)
+    hours = [simulate(_four(p, shared=shared), draws=4000, seed=3)[0].mean() for p in chances]
+    assert hours == sorted(hours) and hours[-1] > 1.1 * hours[0]
+
+
+def test_failed_starts_can_take_a_set_out_for_longer_than_the_stated_rate():
     site = _site([_set("a", 10.0, 0.01, 60.0)], _evening(60), 0.2)
     settled = starts.settled(site)
-    assert settled.units[0].q == 0.0
+    assert settled.units[0].q == pytest.approx(0.01)
     down, blocked = _shares(site)
-    assert down[0] == blocked[0] > 0.01
-    assert "“a”" in starts.notes(site)[0]
+    assert down[0] > blocked[0] > 0.01
+
+
+def test_a_shared_failed_start_keeps_a_set_away_that_was_not_called():
+    """GK A2, test 6: one set carries the load, and every failed start takes both."""
+    both = starts.Group((0, 1), starts=((2, 1.0),))
+    units = [_set("a", mttr=5.0), _set("b", mttr=5.0)]
+    _down, blocked = _shares(_site(units, _evening(60), 0.1, groups=[both]))
+    assert blocked[1] == pytest.approx(blocked[0], rel=0.05) and blocked[1] > 0.0
+
+
+def test_a_failed_start_has_a_repair_time_of_its_own():
+    load = np.where(np.arange(4000) >= 5, 10.0, 0.0)
+    site = _site([_set("a", q=0.0, mttr=478.0)], load, 0.3)
+    own = replace(site, starts=replace(site.starts, repair=(20.0,)))
+    _near(simulate(own, draws=4000, seed=1)[0], 20 * 0.3 / 0.7)
+    assert starts.key(own) != starts.key(site)
+
+
+def test_the_run_says_how_often_each_set_starts():
+    """Called once a day, and tried again the next hour or day after a failure."""
+    site = _site([_set("a"), _set("b")], _evening(365), 0.1)
+    res = mc.mc_adequacy(site, draws=200, max_draws=200, seed=1)
+    a, b = (res["starts_made"]["per_year"][x] for x in "ab")
+    assert a == pytest.approx(365, rel=0.01) and b == pytest.approx(36.5, rel=0.1)
+    assert "“a” 365" in res["starts_made"]["text"]
+
+
+#: GK A2, test 5: the share of the energy lost in a grid outage of so many hours by sets that fail to start in 0.94 %
+#: of the calls and are out 37 h in 1,137 at any hour. Without the grid first, then all sets needed but the spare.
+@pytest.mark.parametrize(("sets", "hours", "lost"), [
+    (1, 24, 0.0402), (1, 72, 0.0371), (2, 24, 0.00156), (2, 72, 0.00142),
+])  # fmt: skip
+def test_the_energy_lost_in_a_grid_outage(sets, hours, lost):
+    units = [_set(x, 10.0, 37 / 1137, 37.0) for x in "ab"[:sets]]
+    load = np.r_[np.zeros(24), np.full(hours, 10.0)]
+    known = _site(units, load, 0.0094)
+    known = replace(known, starts=replace(known.starts, blocked=(1e-12,) * sets))
+    # Two sets out at once are rare: with fewer draws chance alone is more than 5 %.
+    runs = [simulate(known, draws=150_000, seed=x)[1].mean() for x in range(1 if sets == 1 else 20)]
+    assert np.mean(runs) / (10.0 * hours) == pytest.approx(lost, rel=0.05)
 
 
 def test_a_cut_off_bus_with_a_battery_can_be_measured():
@@ -174,12 +235,11 @@ def test_a_cut_off_bus_with_a_battery_can_be_measured():
     units = [_set("own", 1.0, 0.1, 4.0), _set("hub", 5.0)]
     site = _site(units, load, 0.1, storage=(battery,), pockets=(pocket,))
     down, blocked = _shares(site)
-    assert down[0] == pytest.approx(0.1, rel=0.1) and blocked[0] > 0
+    assert down[0] - blocked[0] * 0.9 == pytest.approx(0.1, rel=0.1) and blocked[0] > 0
     assert simulate(site, draws=50, seed=1)[0].size == 50
 
 
 def test_a_set_that_is_hardly_ever_called_keeps_its_rate_for_outages():
-    """Condition 4: its failed starts come practically on top."""
     load = np.zeros(YEAR)
     load[5000] = 10.0
     site = _site([_set("a", 10.0, 0.02, 50.0)], load, 0.1)
@@ -368,7 +428,7 @@ def test_the_events_hit_as_many_sets_as_the_sets_fail(m, high):
     assert sum(k * x for k, x in events.items()) == pytest.approx(m)
 
 
-def test_the_total_stays_with_every_kind_of_failure():
+def test_the_stated_rate_holds_every_kind_of_failure_but_failed_starts():
     units = [_set(x, 3.0, 0.05, 48.0) for x in "abcd"]
     load = np.tile(np.interp(DAY, [0, 6, 18, 23], [2, 4, 9.5, 2]), 7)
     many = starts.Group(
@@ -377,8 +437,8 @@ def test_the_total_stays_with_every_kind_of_failure():
         running=((2, 0.1), (3, 0.05), (4, 0.05)),
     )
     site = _site(units, load, 0.01, weight=YEAR / 168, groups=[many])
-    down, _held = _shares(site)
-    assert down == pytest.approx([0.05] * 4, rel=0.08)
+    down, blocked = _shares(site)
+    assert down == pytest.approx(0.05 + blocked, rel=0.08)
     # Where one set is enough, only a cause that takes several matters.
     light = replace(site, residual=load / 4)
     alone = replace(light, starts=starts.Starts(site.starts.sets))
