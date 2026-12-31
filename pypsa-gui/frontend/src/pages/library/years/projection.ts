@@ -4,7 +4,7 @@ import { parseEnteredNumber } from '../../../utils/parseEnteredNumber'
 import { libraryYearsText as w } from '../../../texts/pages/libraryYears'
 import type { YearSeries } from './api'
 
-export const ordered = (points: readonly YearPoint[]) => [...points].sort((a, b) => a.year - b.year)
+export const ordered = <Point extends YearPoint>(points: readonly Point[]) => [...points].sort((a, b) => a.year - b.year)
 export const distinctYears = (years: readonly number[]) => [...new Set(years)].sort((a, b) => a - b)
 export const usesMoney = (series: YearSeries) =>
   series.money_year != null || series.quantity === 'price' || series.quantity === 'investment' ||
@@ -13,6 +13,7 @@ export const usesMoney = (series: YearSeries) =>
 export function axisRefusal(main: YearSeries, other: YearSeries): string | undefined {
   if (main.unit !== other.unit) return w.wrongUnit
   if (main.money_year !== other.money_year) return w.wrongBasis
+  if ((main.capacity_basis ?? null) !== (other.capacity_basis ?? null)) return w.wrongCapacityBasis
   if (usesMoney(main) && main.money_year == null) return w.unknownBasis
 }
 

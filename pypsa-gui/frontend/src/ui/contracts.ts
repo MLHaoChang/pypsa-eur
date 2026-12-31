@@ -548,7 +548,7 @@ export interface ChartFrameProps {
   outOfDate?: string
 }
 
-export type YearPointKind = 'measured' | 'published' | 'between' | 'heldConstant' | 'yours'
+export type YearPointKind = 'measured' | 'published' | 'assumed' | 'between' | 'heldConstant' | 'yours'
 
 export interface YearPoint {
   year: number
