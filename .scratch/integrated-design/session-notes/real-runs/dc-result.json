@@ -1,0 +1,1062 @@
+{
+ "state": "current",
+ "text": "",
+ "stored_at": "2026-12-30T07:23:47+00:00",
+ "taken_at": null,
+ "because": [],
+ "changed": {
+  "rows": [],
+  "more": 0
+ },
+ "answer": {
+  "marks": [
+   {
+    "id": "not_decided",
+    "text": "Reliability goal not decided"
+   },
+   {
+    "id": "not_validated",
+    "text": "Not validated: no load flow of the outages"
+   }
+  ],
+  "goal": "Lowest investment with expected shortfall of at most 3 h a year.",
+  "headline": "The simulation cannot decide yet whether € 27 m of upgrades reach the goal",
+  "upgrades": "Upgrades: 4 × genset_new + Second transformer beside site_transformer.",
+  "text": "Expected shortfall falls from 36.1, as it is today, to < 0.1 h a year, range up to 6.0. The goal is at most 3.",
+  "why": {
+   "rows": [
+    {
+     "text": "“rooftop_pv” has no failure data. The goal counts as reached only when every unit has them.",
+     "places": [
+      {
+       "id": "assets",
+       "name": "Assets & sizing"
+      }
+     ]
+    },
+    {
+     "text": "Machines of one kind can fail together, which is not counted yet: “genset_1”, “genset_2”, “genset_3”, “genset_4”, “genset_new (unit 1)” and 3 more; “site_transformer” and “site_transformer (2)”. Mostly that adds hours; where all of them are needed it takes some away, and the good end of the range allows for it.",
+     "places": []
+    },
+    {
+     "text": "“genset_1”, “genset_2”, “genset_3”, “genset_4”, “genset_new (unit 1)” and 3 more: taken as starting whenever needed. A failure to start is not counted yet.",
+     "places": []
+    },
+    {
+     "text": "The goal counts as reached when the whole likely range is within it.",
+     "places": []
+    }
+   ],
+   "more": 0
+  },
+  "switchgear": {
+   "rows": [
+    {
+     "text": "Of the 6.0 h a year at the upper end of the range, 4.9 come from switchgear faults. Their failure rate is assumed, and so is repair around the clock. Without them the range would be within the goal. More units do not reduce them; a switchboard in two sections would.",
+     "places": [],
+     "decides": false
+    }
+   ],
+   "more": 0
+  },
+  "beside": {
+   "rows": [],
+   "more": 0
+  },
+  "goals": {
+   "rows": [
+    {
+     "name": "Expected shortfall",
+     "period": null,
+     "limit": "at most 3 h a year",
+     "before": "36.1",
+     "after": "< 0.1",
+     "range": "up to 6.0",
+     "state": "not_decided",
+     "word": "not decided",
+     "note": ""
+    }
+   ],
+   "more": 0
+  },
+  "validated": "",
+  "missing": {
+   "rows": [
+    {
+     "text": "No load flow was run for the outages. Overloads and voltage problems inside the site’s network are not counted, so the real shortfall can be higher.",
+     "places": []
+    },
+    {
+     "text": "It is not decided whether the goal is reached.",
+     "places": []
+    },
+    {
+     "text": "A grid check is not decided: short circuit at the switchgear. No rating is entered for the switchgear at “GRID”, “DC_MV” and “IT_BUS”.",
+     "places": []
+    },
+    {
+     "text": "The model covers one week and repeats it for the whole year. Other weeks can have more load or less wind and sun, so the real figures can be better or worse.",
+     "places": []
+    },
+    {
+     "text": "No failure data for “rooftop_pv”. The run takes it as never failing, so the real shortfall can be higher. Enter its failure rate and repair time.",
+     "places": [
+      {
+       "id": "assets",
+       "name": "Assets & sizing"
+      }
+     ]
+    },
+    {
+     "text": "The grid connection fails as one unit. What fails in the grid behind it is not simulated on its own.",
+     "places": []
+    },
+    {
+     "text": "bess_smoothing_new is not offered: it only smooths the load within the hour.",
+     "places": []
+    },
+    {
+     "text": "The second transformer is taken as equal to site_transformer, in size and in impedance. One that differs is not on offer: how two unequal ones share the power is not calculated yet.",
+     "places": []
+    },
+    {
+     "text": "Every modelled period starts with full batteries, so their help at its start is too good.",
+     "places": []
+    },
+    {
+     "text": "The result holds if the 10 MW of “genset_1”, the 10 MW of “genset_2” and 2 more are one unit each (assumed).",
+     "places": []
+    },
+    {
+     "text": "The site as it is today does not keep the project’s rule for running without the grid, so its running cost leaves that reserve out. What upgrades that keep it add a year includes the cost of keeping it.",
+     "places": []
+    },
+    {
+     "text": "Voltage stability is only screened and does not count here: the screen shows no problem. A dynamic study decides it.",
+     "places": []
+    },
+    {
+     "text": "Torsional interaction with converters is only screened and does not count here: the screen shows no problem in what it could judge, and could not judge all. A dynamic study decides it.",
+     "places": []
+    },
+    {
+     "text": "System strength is only screened and does not count here: the screen shows no problem. A dynamic study decides it.",
+     "places": []
+    },
+    {
+     "text": "Harmonics is only screened and does not count here: the screen gave no answer. A dynamic study decides it.",
+     "places": []
+    },
+    {
+     "text": "Voltage dips is only screened and does not count here: the screen gave no answer. A dynamic study decides it.",
+     "places": []
+    },
+    {
+     "text": "Restart is only screened and does not count here: the screen gave no answer. A dynamic study decides it.",
+     "places": []
+    },
+    {
+     "text": "The moment in which the grid is lost is judged by a frequency model of the whole site only, without voltages.",
+     "places": []
+    },
+    {
+     "text": "Machines of one kind can fail together, which is not counted yet: “genset_1”, “genset_2”, “genset_3”, “genset_4”, “genset_new (unit 1)” and 3 more; “site_transformer” and “site_transformer (2)”. Mostly that adds hours; where all of them are needed it takes some away, and the good end of the range allows for it.",
+     "places": []
+    },
+    {
+     "text": "“genset_1”, “genset_2”, “genset_3”, “genset_4”, “genset_new (unit 1)” and 3 more: taken as starting whenever needed. A failure to start is not counted yet.",
+     "places": []
+    }
+   ],
+   "more": 0
+  },
+  "not_covered": {
+   "rows": [
+    "Voltage dips during a fault in the grid or on the site",
+    "Wrong protection settings that cut off more than the faulty part",
+    "Operating errors",
+    "Events that the failure data do not include, such as a flood or a storm",
+    "One cause that takes out several units at the same time: units are taken to fail independently",
+    "What a must-stay-on bus sends back to the hub is not limited by the size of its feeders",
+    "In the simulation, power can flow both ways through a feeder of a must-stay-on bus, even if the feeder runs one way only"
+   ],
+   "more": 0
+  },
+  "added": {
+   "rows": [
+    {
+     "goal": null,
+     "title": "Added to the upper end of the range",
+     "first": {
+      "text": "Upper end of the simulation",
+      "value": "0.530 h a year"
+     },
+     "rows": [
+      {
+       "text": "Faults of the switchboards that the units share: 18 breakers on 2 boards, and 3 that alone feed a load. This holds for repair around the clock · Assumed, one fault of a board in 650 years for each of its breakers, 87 h to repair; one failure in 210 year…",
+       "value": "+ 4.903 h a year"
+      },
+      {
+       "text": "Protection that switches a board off without a fault · Assumed, once in 15 years for each board with a source on it, 4 h",
+       "value": "+ 0.267 h a year"
+      },
+      {
+       "text": "A fault that its breaker does not clear, on 16 branches · Assumed, 0.02 faults a year on each branch, 6% of them not cleared, 4 h to restore the board",
+       "value": "+ 0.077 h a year"
+      },
+      {
+       "text": "Failure of the cooling: the project does not say whether a load stops without it. A fault that stops all chillers at once is not counted, as no published figure was found · Assumed, 0.2 h a year where two of three cooling units are needed",
+       "value": "+ 0.200 h a year"
+      }
+     ],
+     "more": 0,
+     "last": {
+      "text": "Upper end with these effects",
+      "value": "5.977 h a year"
+     }
+    }
+   ],
+   "more": 0
+  },
+  "assumed": {
+   "kinds": [
+    {
+     "kind": "prices",
+     "title": "Prices",
+     "count": 2
+    },
+    {
+     "kind": "goal",
+     "title": "Goal",
+     "count": 1
+    },
+    {
+     "kind": "others",
+     "title": "Other inputs",
+     "count": 3
+    }
+   ],
+   "rows": [
+    {
+     "kind": "prices",
+     "name": "Second transformer beside site_transformer: price",
+     "value": "€ 2.1 m",
+     "source": "Assumed, campus asset library, TR_33_11_40, at power factor 1, scaled by size: it stops at 40 MVA"
+    },
+    {
+     "kind": "prices",
+     "name": "Second transformer beside site_transformer: yearly cost",
+     "value": "€ 150 k",
+     "source": "Assumed, campus asset library, TR_33_11_40, at power factor 1, scaled by size: it stops at 40 MVA; at the pr…"
+    },
+    {
+     "kind": "goal",
+     "name": "Expected shortfall",
+     "value": "at most 3 h a year",
+     "source": "Assumed, site type default"
+    },
+    {
+     "kind": "others",
+     "name": "genset_new: size",
+     "value": "10 MW",
+     "source": "Assumed, unit size from the island settings"
+    },
+    {
+     "kind": "others",
+     "name": "bess_new: size",
+     "value": "5 MW",
+     "source": "Assumed, about a tenth of the electrical peak load of 47 MW"
+    },
+    {
+     "kind": "others",
+     "name": "Second transformer beside site_transformer: size",
+     "value": "80 MW",
+     "source": "Assumed, taken as equal to site_transformer"
+    }
+   ],
+   "more": 0,
+   "note": ""
+  },
+  "tables": {
+   "before": "As it is today",
+   "after": "With upgrades",
+   "baseline": "The site as it is today serves every load when nothing fails.",
+   "figures": {
+    "rows": [
+     {
+      "name": "Expected shortfall",
+      "of": "",
+      "period": null,
+      "unit": "h a year",
+      "before": {
+       "value": "36.1",
+       "range": "26.2 to 52.2",
+       "note": "",
+       "beside": {
+        "rows": [],
+        "more": 0
+       }
+      },
+      "after": {
+       "value": "< 0.1",
+       "range": "up to 6.0",
+       "note": "",
+       "beside": {
+        "rows": [],
+        "more": 0
+       }
+      },
+      "goal": "at most 3 h a year",
+      "state": "not_decided",
+      "word": "not decided",
+      "source": "simulation of random outages"
+     },
+     {
+      "name": "Energy not supplied",
+      "of": "",
+      "period": null,
+      "unit": "MWh a year",
+      "before": {
+       "value": "759.8",
+       "range": "489.6 to 1,263.2",
+       "note": "",
+       "beside": {
+        "rows": [],
+        "more": 0
+       }
+      },
+      "after": {
+       "value": "1.6",
+       "range": "up to 183.3",
+       "note": "",
+       "beside": {
+        "rows": [],
+        "more": 0
+       }
+      },
+      "goal": null,
+      "state": null,
+      "word": "",
+      "source": "simulation of random outages"
+     }
+    ],
+    "more": 0
+   },
+   "costs": [
+    {
+     "name": "Investment in upgrades",
+     "before": "none",
+     "after": "€ 27 m",
+     "note": ""
+    },
+    {
+     "name": "Yearly cost, difference to the site without upgrades",
+     "before": "none",
+     "after": "€ 2.3 m",
+     "note": ""
+    }
+   ],
+   "adds": {
+    "rows": [
+     {
+      "name": "4 × genset_new",
+      "size": "10 MW each",
+      "stage": null,
+      "cost": "€ 25 m",
+      "without": {
+       "rows": [
+        "With one fewer, a rule of the project would be broken: “The site can run without the grid”.",
+        "With one fewer: < 0.1 h a year instead of < 0.1."
+       ],
+       "more": 0
+      }
+     },
+     {
+      "name": "Second transformer beside site_transformer",
+      "size": "80 MW",
+      "stage": null,
+      "cost": "€ 2.1 m",
+      "without": {
+       "rows": [
+        "Without it: 21.5 h a year instead of < 0.1."
+       ],
+       "more": 0
+      }
+     }
+    ],
+    "more": 0,
+    "total": "€ 27 m",
+    "note": "The effect of several units together is not the sum of their single effects."
+   },
+   "checks": {
+    "rows": [
+     {
+      "status": "unknown",
+      "word": "Not decided",
+      "name": "Short circuit at the switchgear",
+      "value": "31.6 kA",
+      "limit": "",
+      "detail": "No rating is entered for the switchgear at “GRID”, “DC_MV” and “IT_BUS”.",
+      "remedy": "",
+      "assumed": {
+       "rows": [
+        "data of the grid connection",
+        "electrical data of grid_import",
+        "electrical data of site_transformer",
+        "electrical data of site_transformer (2)",
+        "electrical data of genset_1",
+        "electrical data of genset_2",
+        "electrical data of genset_3",
+        "electrical data of genset_4",
+        "electrical data of rooftop_pv",
+        "electrical data of genset_new (unit 1)"
+       ],
+       "more": 4
+      },
+      "engine": "campus study",
+      "period": null
+     },
+     {
+      "status": "pass",
+      "word": "Pass, on 7 assumed values",
+      "name": "Reactive power at the grid connection",
+      "value": "16.1 Mvar",
+      "limit": "at most 19.2 Mvar",
+      "detail": "Inverters supply up to 0.0 Mvar; compensation recommended: 0 Mvar capacitive, 0 Mvar inductive.",
+      "remedy": "",
+      "assumed": {
+       "rows": [
+        "data of the grid connection",
+        "electrical data of grid_import",
+        "electrical data of site_transformer",
+        "electrical data of site_transformer (2)",
+        "electrical data of it_load",
+        "electrical data of cooling",
+        "electrical data of offices"
+       ],
+       "more": 0
+      },
+      "engine": "campus study",
+      "period": null
+     },
+     {
+      "status": "pass",
+      "word": "Pass, on 7 assumed values",
+      "name": "Voltage at the grid connection",
+      "value": "1 pu",
+      "limit": "0.9 pu to 1.118 pu",
+      "detail": "Worst at GRID (intact); code band at the connection point; band 0.9-1.118 pu.",
+      "remedy": "",
+      "assumed": {
+       "rows": [
+        "data of the grid connection",
+        "electrical data of grid_import",
+        "electrical data of site_transformer",
+        "electrical data of site_transformer (2)",
+        "electrical data of it_load",
+        "electrical data of cooling",
+        "electrical data of offices"
+       ],
+       "more": 0
+      },
+      "engine": "campus study",
+      "period": null
+     },
+     {
+      "status": "pass",
+      "word": "Pass, on 7 assumed values",
+      "name": "Voltages inside the site",
+      "value": "0.952 pu",
+      "limit": "0.9 pu to 1.1 pu",
+      "detail": "Worst at IT_BUS (N-1:SITE_TRANSFO); design limit inside the campus, the code band applied as one; band 0.9-1.1 pu.",
+      "remedy": "",
+      "assumed": {
+       "rows": [
+        "data of the grid connection",
+        "electrical data of grid_import",
+        "electrical data of site_transformer",
+        "electrical data of site_transformer (2)",
+        "electrical data of it_load",
+        "electrical data of cooling",
+        "electrical data of offices"
+       ],
+       "more": 0
+      },
+      "engine": "campus study",
+      "period": null
+     },
+     {
+      "status": "pass",
+      "word": "Pass, on 7 assumed values",
+      "name": "Transformer loading",
+      "value": "86.6 %",
+      "limit": "at most 100 %",
+      "detail": "GRID_IMPORT: 1 x 63 MVA recommended (now 50 MVA).",
+      "remedy": "",
+      "assumed": {
+       "rows": [
+        "data of the grid connection",
+        "electrical data of grid_import",
+        "electrical data of site_transformer",
+        "electrical data of site_transformer (2)",
+        "electrical data of it_load",
+        "electrical data of cooling",
+        "electrical data of offices"
+       ],
+       "more": 0
+      },
+      "engine": "campus study",
+      "period": null
+     },
+     {
+      "status": "pass",
+      "word": "Pass, on 16 assumed values",
+      "name": "Frequency and voltage without the grid",
+      "value": "",
+      "limit": "",
+      "detail": "Pass.",
+      "remedy": "",
+      "assumed": {
+       "rows": [
+        "electrical data of grid_import",
+        "electrical data of site_transformer",
+        "electrical data of site_transformer (2)",
+        "electrical data of genset_1",
+        "electrical data of genset_2",
+        "electrical data of genset_3",
+        "electrical data of genset_4",
+        "electrical data of rooftop_pv",
+        "electrical data of genset_new (unit 1)",
+        "electrical data of genset_new (unit 2)"
+       ],
+       "more": 6
+      },
+      "engine": "campus study",
+      "period": null
+     },
+     {
+      "status": "pass",
+      "word": "Pass, on 7 assumed values",
+      "name": "Loss of one unit or branch",
+      "value": "",
+      "limit": "",
+      "detail": "",
+      "remedy": "",
+      "assumed": {
+       "rows": [
+        "data of the grid connection",
+        "electrical data of grid_import",
+        "electrical data of site_transformer",
+        "electrical data of site_transformer (2)",
+        "electrical data of it_load",
+        "electrical data of cooling",
+        "electrical data of offices"
+       ],
+       "more": 0
+      },
+      "engine": "campus study",
+      "period": null
+     }
+    ],
+    "more": 0,
+    "summary": "1 not decided · 6 passes (on assumed values)",
+    "reason": "",
+    "skipped": {
+     "rows": [],
+     "more": 0
+    },
+    "grid_code": "eu_rfg_dcc_ce",
+    "strategy": "the settings of the campus study",
+    "note": "Screening only: confirm it in a detailed grid study."
+   }
+  },
+  "curve": {
+   "cost": "Investment in upgrades",
+   "currency": "EUR",
+   "count": "70 designs simulated · 21 shown",
+   "sets": [
+    {
+     "name": "As it is today",
+     "tag": "As it is today",
+     "chosen": false,
+     "amount": 0,
+     "cost": "none",
+     "partial": false,
+     "breaks": true,
+     "rules": "breaks “The site can run without the grid”"
+    },
+    {
+     "name": "Second transformer beside site_transformer",
+     "tag": "",
+     "chosen": false,
+     "amount": 2069000,
+     "cost": "€ 2.1 m",
+     "partial": false,
+     "breaks": true,
+     "rules": "breaks “The site can run without the grid”"
+    },
+    {
+     "name": "bess_new",
+     "tag": "",
+     "chosen": false,
+     "amount": 4866859.5,
+     "cost": "€ 4.9 m",
+     "partial": false,
+     "breaks": true,
+     "rules": "breaks “The site can run without the grid”"
+    },
+    {
+     "name": "genset_new",
+     "tag": "",
+     "chosen": false,
+     "amount": 6331707,
+     "cost": "€ 6.3 m",
+     "partial": false,
+     "breaks": true,
+     "rules": "breaks “The site can run without the grid”"
+    },
+    {
+     "name": "bess_new + Second transformer beside site_transformer",
+     "tag": "",
+     "chosen": false,
+     "amount": 6935859.5,
+     "cost": "€ 6.9 m",
+     "partial": false,
+     "breaks": true,
+     "rules": "breaks “The site can run without the grid”"
+    },
+    {
+     "name": "genset_new + Second transformer beside site_transformer",
+     "tag": "",
+     "chosen": false,
+     "amount": 8400707,
+     "cost": "€ 8.4 m",
+     "partial": false,
+     "breaks": true,
+     "rules": "breaks “The site can run without the grid”"
+    },
+    {
+     "name": "2 × bess_new",
+     "tag": "",
+     "chosen": false,
+     "amount": 9733719,
+     "cost": "€ 9.7 m",
+     "partial": false,
+     "breaks": true,
+     "rules": "breaks “The site can run without the grid”"
+    },
+    {
+     "name": "bess_new + genset_new",
+     "tag": "",
+     "chosen": false,
+     "amount": 11198566.5,
+     "cost": "€ 11 m",
+     "partial": false,
+     "breaks": true,
+     "rules": "breaks “The site can run without the grid”"
+    },
+    {
+     "name": "2 × bess_new + Second transformer beside site_transformer",
+     "tag": "",
+     "chosen": false,
+     "amount": 11802719,
+     "cost": "€ 12 m",
+     "partial": false,
+     "breaks": true,
+     "rules": "breaks “The site can run without the grid”"
+    },
+    {
+     "name": "2 × genset_new",
+     "tag": "",
+     "chosen": false,
+     "amount": 12663414,
+     "cost": "€ 13 m",
+     "partial": false,
+     "breaks": true,
+     "rules": "breaks “The site can run without the grid”"
+    },
+    {
+     "name": "bess_new + genset_new + Second transformer beside site_transformer",
+     "tag": "",
+     "chosen": false,
+     "amount": 13267566.5,
+     "cost": "€ 13 m",
+     "partial": false,
+     "breaks": true,
+     "rules": "breaks “The site can run without the grid”"
+    },
+    {
+     "name": "3 × bess_new",
+     "tag": "",
+     "chosen": false,
+     "amount": 14600578.5,
+     "cost": "€ 15 m",
+     "partial": false,
+     "breaks": true,
+     "rules": "breaks “The site can run without the grid”"
+    },
+    {
+     "name": "2 × genset_new + Second transformer beside site_transformer",
+     "tag": "",
+     "chosen": false,
+     "amount": 14732414,
+     "cost": "€ 15 m",
+     "partial": false,
+     "breaks": true,
+     "rules": "breaks “The site can run without the grid”"
+    },
+    {
+     "name": "2 × bess_new + genset_new",
+     "tag": "",
+     "chosen": false,
+     "amount": 16065426,
+     "cost": "€ 16 m",
+     "partial": false,
+     "breaks": true,
+     "rules": "breaks “The site can run without the grid”"
+    },
+    {
+     "name": "3 × bess_new + Second transformer beside site_transformer",
+     "tag": "",
+     "chosen": false,
+     "amount": 16669578.5,
+     "cost": "€ 17 m",
+     "partial": false,
+     "breaks": true,
+     "rules": "breaks “The site can run without the grid”"
+    },
+    {
+     "name": "bess_new + 2 × genset_new",
+     "tag": "",
+     "chosen": false,
+     "amount": 17530273.5,
+     "cost": "€ 18 m",
+     "partial": false,
+     "breaks": true,
+     "rules": "breaks “The site can run without the grid”"
+    },
+    {
+     "name": "2 × bess_new + genset_new + Second transformer beside site_transformer",
+     "tag": "",
+     "chosen": false,
+     "amount": 18134426,
+     "cost": "€ 18 m",
+     "partial": false,
+     "breaks": true,
+     "rules": "breaks “The site can run without the grid”"
+    },
+    {
+     "name": "3 × genset_new",
+     "tag": "",
+     "chosen": false,
+     "amount": 18995121,
+     "cost": "€ 19 m",
+     "partial": false,
+     "breaks": true,
+     "rules": "breaks “The site can run without the grid”"
+    },
+    {
+     "name": "3 × genset_new + Second transformer beside site_transformer",
+     "tag": "",
+     "chosen": false,
+     "amount": 21064121,
+     "cost": "€ 21 m",
+     "partial": false,
+     "breaks": true,
+     "rules": "breaks “The site can run without the grid”"
+    },
+    {
+     "name": "4 × genset_new",
+     "tag": "",
+     "chosen": false,
+     "amount": 25326828,
+     "cost": "€ 25 m",
+     "partial": false,
+     "breaks": false,
+     "rules": ""
+    },
+    {
+     "name": "4 × genset_new + Second transformer beside site_transformer",
+     "tag": "This design",
+     "chosen": true,
+     "amount": 27395828,
+     "cost": "€ 27 m",
+     "partial": false,
+     "breaks": false,
+     "rules": ""
+    }
+   ],
+   "goals": {
+    "rows": [
+     {
+      "name": "Expected shortfall",
+      "axis": "Expected shortfall (h a year)",
+      "unit": "h a year",
+      "limit": "at most 3 h a year",
+      "at": 3,
+      "lower": true,
+      "points": [
+       {
+        "at": 36.09328571428566,
+        "low": 26.21321959186549,
+        "high": 52.234519832224464,
+        "value": "36.1",
+        "range": "26.2 to 52.2",
+        "period": null,
+        "state": "not_reached",
+        "word": "not reached",
+        "open": true,
+        "line": 0
+       },
+       {
+        "at": 14.620857142857139,
+        "low": 10.556654811273376,
+        "high": 22.833756311633397,
+        "value": "14.6",
+        "range": "10.6 to 22.8",
+        "period": null,
+        "state": "not_reached",
+        "word": "not reached",
+        "open": true,
+        "line": 0
+       },
+       {
+        "at": 36.09328571428566,
+        "low": 21.38869710196859,
+        "high": 52.37836598607062,
+        "value": "36.1",
+        "range": "21.4 to 52.4",
+        "period": null,
+        "state": "not_reached",
+        "word": "not reached",
+        "open": true,
+        "line": null
+       },
+       {
+        "at": 23.138392857142815,
+        "low": 14.776479675791114,
+        "high": 38.563556658541,
+        "value": "23.1",
+        "range": "14.8 to 38.6",
+        "period": null,
+        "state": "not_reached",
+        "word": "not reached",
+        "open": true,
+        "line": null
+       },
+       {
+        "at": 14.620857142857139,
+        "low": 6.379186935226599,
+        "high": 22.97760246547955,
+        "value": "14.6",
+        "range": "6.4 to 23.0",
+        "period": null,
+        "state": "not_reached",
+        "word": "not reached",
+        "open": true,
+        "line": null
+       },
+       {
+        "at": 2.355292857142857,
+        "low": 1.6988442340384715,
+        "high": 7.824903054252803,
+        "value": "2.4",
+        "range": "1.7 to 7.8",
+        "period": null,
+        "state": "not_decided",
+        "word": "not decided",
+        "open": true,
+        "line": 0
+       },
+       {
+        "at": 36.09328571428566,
+        "low": 18.214903792444314,
+        "high": 52.522212139916775,
+        "value": "36.1",
+        "range": "18.2 to 52.5",
+        "period": null,
+        "state": "not_reached",
+        "word": "not reached",
+        "open": true,
+        "line": null
+       },
+       {
+        "at": 23.138392857142815,
+        "low": 14.038678920267957,
+        "high": 38.70740281238716,
+        "value": "23.1",
+        "range": "14.0 to 38.7",
+        "period": null,
+        "state": "not_reached",
+        "word": "not reached",
+        "open": true,
+        "line": null
+       },
+       {
+        "at": 14.620857142857139,
+        "low": 3.68779406090287,
+        "high": 23.121448619325704,
+        "value": "14.6",
+        "range": "3.7 to 23.1",
+        "period": null,
+        "state": "not_reached",
+        "word": "not reached",
+        "open": true,
+        "line": null
+       },
+       {
+        "at": 21.610607142857102,
+        "low": 13.436261469703629,
+        "high": 37.203973326712834,
+        "value": "21.6",
+        "range": "13.4 to 37.2",
+        "period": null,
+        "state": "not_reached",
+        "word": "not reached",
+        "open": true,
+        "line": null
+       },
+       {
+        "at": 2.355292857142857,
+        "low": 0.8440185740998462,
+        "high": 7.968749208098957,
+        "value": "2.4",
+        "range": "0.8 to 8.0",
+        "period": null,
+        "state": "not_decided",
+        "word": "not decided",
+        "open": true,
+        "line": null
+       },
+       {
+        "at": 36.09328571428566,
+        "low": 16.02795022296511,
+        "high": 52.66605829376293,
+        "value": "36.1",
+        "range": "16.0 to 52.7",
+        "period": null,
+        "state": "not_reached",
+        "word": "not reached",
+        "open": true,
+        "line": null
+       },
+       {
+        "at": 0.24872142857142857,
+        "low": 0.10158990233299796,
+        "high": 5.700295867768166,
+        "value": "0.2",
+        "range": "0.1 to 5.7",
+        "period": null,
+        "state": "not_decided",
+        "word": "not decided",
+        "open": true,
+        "line": 0
+       },
+       {
+        "at": 23.138392857142815,
+        "low": 13.716946732229758,
+        "high": 38.851248966233314,
+        "value": "23.1",
+        "range": "13.7 to 38.9",
+        "period": null,
+        "state": "not_reached",
+        "word": "not reached",
+        "open": true,
+        "line": null
+       },
+       {
+        "at": 16.346264285714284,
+        "low": 3.046176830207897,
+        "high": 23.63914930095062,
+        "value": "16.3",
+        "range": "3.05 to 23.6",
+        "period": null,
+        "state": "not_reached",
+        "word": "not reached",
+        "open": true,
+        "line": null
+       },
+       {
+        "at": 21.610607142857102,
+        "low": 13.386272951500935,
+        "high": 37.34781948055899,
+        "value": "21.6",
+        "range": "13.4 to 37.3",
+        "period": null,
+        "state": "not_reached",
+        "word": "not reached",
+        "open": true,
+        "line": null
+       },
+       {
+        "at": 2.355292857142857,
+        "low": 0.3999603217876628,
+        "high": 8.112595361945111,
+        "value": "2.4",
+        "range": "0.4 to 8.1",
+        "period": null,
+        "state": "not_decided",
+        "word": "not decided",
+        "open": true,
+        "line": null
+       },
+       {
+        "at": 21.47503571428567,
+        "low": 13.318089593551447,
+        "high": 37.21398903081405,
+        "value": "21.5",
+        "range": "13.3 to 37.2",
+        "period": null,
+        "state": "not_reached",
+        "word": "not reached",
+        "open": true,
+        "line": null
+       },
+       {
+        "at": 0.060485714285714295,
+        "low": 0.0010152134541973389,
+        "high": 5.83560311898868,
+        "value": "< 0.1",
+        "range": "up to 5.8",
+        "period": null,
+        "state": "not_decided",
+        "word": "not decided",
+        "open": true,
+        "line": 0
+       },
+       {
+        "at": 21.47242857142853,
+        "low": 13.315782458172825,
+        "high": 37.35531919055548,
+        "value": "21.5",
+        "range": "13.3 to 37.4",
+        "period": null,
+        "state": "not_reached",
+        "word": "not reached",
+        "open": true,
+        "line": null
+       },
+       {
+        "at": 0.05057857142857144,
+        "low": 0.00021458542602493177,
+        "high": 5.977003054547639,
+        "value": "< 0.1",
+        "range": "up to 6.0",
+        "period": null,
+        "state": "not_decided",
+        "word": "not decided",
+        "open": true,
+        "line": 0
+       }
+      ],
+      "beaten_by_broken": true,
+      "better": "",
+      "left_out": ""
+     }
+    ],
+    "more": 0
+   },
+   "notes": []
+  }
+ }
+}

@@ -1,0 +1,1093 @@
+{
+ "state": "current",
+ "text": "",
+ "stored_at": "2026-12-30T07:12:31+00:00",
+ "taken_at": null,
+ "because": [],
+ "changed": {
+  "rows": [],
+  "more": 0
+ },
+ "answer": {
+  "marks": [
+   {
+    "id": "not_decided",
+    "text": "Reliability goal not decided"
+   },
+   {
+    "id": "check_fails",
+    "text": "1 grid check fails"
+   },
+   {
+    "id": "not_validated",
+    "text": "Not validated: no load flow of the outages"
+   }
+  ],
+  "goal": "Lowest investment with expected shortfall of at most 3 h a year and expected shortfall of the critical load of at most 3 h a year.",
+  "headline": "The simulation cannot decide yet whether € 1.4 m of upgrades reach the goal, but one grid check fails",
+  "upgrades": "Upgrades: diesel_new.",
+  "text": "",
+  "why": {
+   "rows": [
+    {
+     "text": "“pv_plant” and “wind_turbines” have no failure data. The goal counts as reached only when every unit has them.",
+     "places": [
+      {
+       "id": "assets",
+       "name": "Assets & sizing"
+      }
+     ]
+    },
+    {
+     "text": "Machines of one kind can fail together, which is not counted yet: “diesel_1”, “diesel_2”, “diesel_3” and “diesel_new (unit 1)”. Mostly that adds hours; where all of them are needed it takes some away, and the good end of the range allows for it.",
+     "places": []
+    },
+    {
+     "text": "“diesel_1”, “diesel_2”, “diesel_3” and “diesel_new (unit 1)”: taken as starting whenever needed. A failure to start is not counted yet.",
+     "places": []
+    },
+    {
+     "text": "The failure data of “island_battery” are assumed, and which range they can have is not counted yet. Enter their failure rate and repair time.",
+     "places": []
+    },
+    {
+     "text": "Every modelled period starts with full batteries, so their help at its start is too good.",
+     "places": []
+    },
+    {
+     "text": "A battery that can fail is simulated as a smaller one that never fails.",
+     "places": []
+    },
+    {
+     "text": "The goal counts as reached when the whole likely range is within it.",
+     "places": []
+    }
+   ],
+   "more": 0
+  },
+  "switchgear": {
+   "rows": [
+    {
+     "text": "Expected shortfall: of the 11.7 h a year at the upper end of the range, 8.1 come from switchgear faults. Their failure rate is assumed, and so is repair around the clock.",
+     "places": [],
+     "decides": false
+    },
+    {
+     "text": "Expected shortfall of the critical load: of the 11.7 h a year at the upper end of the range, 8.1 come from switchgear faults. Their failure rate is assumed, and so is repair around the clock.",
+     "places": [],
+     "decides": false
+    }
+   ],
+   "more": 0
+  },
+  "beside": {
+   "rows": [
+    {
+     "text": "Not settled: bess_new for € 973 k is cheaper, and it is not decided whether it reaches the goal.",
+     "places": []
+    }
+   ],
+   "more": 0
+  },
+  "goals": {
+   "rows": [
+    {
+     "name": "Expected shortfall",
+     "period": null,
+     "limit": "at most 3 h a year",
+     "before": "7.1",
+     "after": "2.1",
+     "range": "1.2 to 11.7",
+     "state": "not_decided",
+     "word": "not decided",
+     "note": ""
+    },
+    {
+     "name": "Expected shortfall of the critical load",
+     "period": null,
+     "limit": "at most 3 h a year",
+     "before": "1.8",
+     "after": "1.8",
+     "range": "1.0 to 11.7",
+     "state": "not_decided",
+     "word": "not decided",
+     "note": ""
+    }
+   ],
+   "more": 0
+  },
+  "validated": "",
+  "missing": {
+   "rows": [
+    {
+     "text": "A grid check fails: Frequency and voltage without the grid.",
+     "places": []
+    },
+    {
+     "text": "No load flow was run for the outages. Overloads and voltage problems inside the site’s network are not counted, so the real shortfall can be higher.",
+     "places": []
+    },
+    {
+     "text": "It is not decided whether the goal is reached.",
+     "places": []
+    },
+    {
+     "text": "A grid check is not decided: short circuit at the switchgear. No rating is entered for the switchgear at “MAINLAND”, “ISLAND” and “HOSPITAL”.",
+     "places": []
+    },
+    {
+     "text": "A grid check is not decided: loss of one unit or branch. No loss was judged: the connection to the grid is normally open, and the outage check does not run on the island load flow yet.",
+     "places": []
+    },
+    {
+     "text": "The model covers one week and repeats it for the whole year. Other weeks can have more load or less wind and sun, so the real figures can be better or worse.",
+     "places": []
+    },
+    {
+     "text": "No failure data for “pv_plant” and “wind_turbines”. The run takes them as never failing, so the real shortfall can be higher. Enter their failure rate and repair time.",
+     "places": [
+      {
+       "id": "assets",
+       "name": "Assets & sizing"
+      }
+     ]
+    },
+    {
+     "text": "The grid connection fails as one unit. What fails in the grid behind it is not simulated on its own.",
+     "places": []
+    },
+    {
+     "text": "a second transformer beside hospital_feeder is not offered: hospital_feeder has 11 kV on both sides, so it is no transformer; a second cable is not offered yet.",
+     "places": []
+    },
+    {
+     "text": "Every modelled period starts with full batteries, so their help at its start is too good.",
+     "places": []
+    },
+    {
+     "text": "A battery that can fail is simulated as a smaller one that never fails.",
+     "places": []
+    },
+    {
+     "text": "The result holds if the 3 MW of “diesel_1”, the 3 MW of “diesel_2” and the 3 MW of “diesel_3” are one unit each (assumed).",
+     "places": []
+    },
+    {
+     "text": "import Link subsea_tie: no capacity in any hour; not counted.",
+     "places": []
+    },
+    {
+     "text": "The figure of the critical load takes every other load as switched off before it, and as not needed by it, such as its cooling. The upper end of its range counts every hour in which any load of the site is short. Once the project can say that the other loads are switched off automatically before the critical one, the range gets narrower.",
+     "places": []
+    },
+    {
+     "text": "The site as it is today does not keep the project’s rule for running without the grid, so its running cost leaves that reserve out. What upgrades that keep it add a year includes the cost of keeping it.",
+     "places": []
+    },
+    {
+     "text": "Voltage stability is only screened and does not count here: the screen gave no answer. A dynamic study decides it.",
+     "places": []
+    },
+    {
+     "text": "Torsional interaction with converters is only screened and does not count here: the screen shows a problem. A dynamic study decides it.",
+     "places": []
+    },
+    {
+     "text": "System strength is only screened and does not count here: the screen gave no answer. A dynamic study decides it.",
+     "places": []
+    },
+    {
+     "text": "Harmonics is only screened and does not count here: the screen gave no answer. A dynamic study decides it.",
+     "places": []
+    },
+    {
+     "text": "Voltage dips is only screened and does not count here: the screen gave no answer. A dynamic study decides it.",
+     "places": []
+    },
+    {
+     "text": "Restart is only screened and does not count here: the screen gave no answer. A dynamic study decides it.",
+     "places": []
+    },
+    {
+     "text": "The moment in which the grid is lost is judged by a frequency model of the whole site only, without voltages.",
+     "places": []
+    },
+    {
+     "text": "Machines of one kind can fail together, which is not counted yet: “diesel_1”, “diesel_2”, “diesel_3” and “diesel_new (unit 1)”. Mostly that adds hours; where all of them are needed it takes some away, and the good end of the range allows for it.",
+     "places": []
+    },
+    {
+     "text": "“diesel_1”, “diesel_2”, “diesel_3” and “diesel_new (unit 1)”: taken as starting whenever needed. A failure to start is not counted yet.",
+     "places": []
+    },
+    {
+     "text": "The failure data of “island_battery” are assumed, and which range they can have is not counted yet. Enter their failure rate and repair time.",
+     "places": []
+    }
+   ],
+   "more": 0
+  },
+  "not_covered": {
+   "rows": [
+    "Voltage dips during a fault in the grid or on the site",
+    "Wrong protection settings that cut off more than the faulty part",
+    "Operating errors",
+    "Events that the failure data do not include, such as a flood or a storm",
+    "One cause that takes out several units at the same time: units are taken to fail independently",
+    "What a must-stay-on bus sends back to the hub is not limited by the size of its feeders",
+    "In the simulation, power can flow both ways through a feeder of a must-stay-on bus, even if the feeder runs one way only"
+   ],
+   "more": 0
+  },
+  "added": {
+   "rows": [
+    {
+     "goal": "Expected shortfall",
+     "title": "Added to the upper end of the range",
+     "first": {
+      "text": "Upper end of the simulation",
+      "value": "3.076 h a year"
+     },
+     "rows": [
+      {
+       "text": "Faults of the switchboards that the units share: 12 breakers on 2 boards, and 8 that alone feed a load. This holds for repair around the clock · Assumed, one fault of a board in 650 years for each of its breakers, 87 h to repair; one failure in 210 year…",
+       "value": "+ 8.069 h a year"
+      },
+      {
+       "text": "Protection that switches a board off without a fault · Assumed, once in 15 years for each board with a source on it, 4 h",
+       "value": "+ 0.267 h a year"
+      },
+      {
+       "text": "A fault that its breaker does not clear, on 11 branches · Assumed, 0.02 faults a year on each branch, 6% of them not cleared, 4 h to restore the board",
+       "value": "+ 0.053 h a year"
+      },
+      {
+       "text": "Failure of the cooling: the project does not say whether a load stops without it. A fault that stops all chillers at once is not counted, as no published figure was found · Assumed, 0.2 h a year where two of three cooling units are needed",
+       "value": "+ 0.200 h a year"
+      }
+     ],
+     "more": 0,
+     "last": {
+      "text": "Upper end with these effects",
+      "value": "11.665 h a year"
+     }
+    },
+    {
+     "goal": "Expected shortfall of the critical load",
+     "title": "Added to the upper end of the range",
+     "first": {
+      "text": "Upper end of the simulation",
+      "value": "3.076 h a year"
+     },
+     "rows": [
+      {
+       "text": "Faults of the switchboards that the units share: 12 breakers on 2 boards, and 8 that alone feed a load. This holds for repair around the clock · Assumed, one fault of a board in 650 years for each of its breakers, 87 h to repair; one failure in 210 year…",
+       "value": "+ 8.069 h a year"
+      },
+      {
+       "text": "Protection that switches a board off without a fault · Assumed, once in 15 years for each board with a source on it, 4 h",
+       "value": "+ 0.267 h a year"
+      },
+      {
+       "text": "A fault that its breaker does not clear, on 11 branches · Assumed, 0.02 faults a year on each branch, 6% of them not cleared, 4 h to restore the board",
+       "value": "+ 0.053 h a year"
+      },
+      {
+       "text": "Failure of the cooling: the project does not say whether a load stops without it. A fault that stops all chillers at once is not counted, as no published figure was found · Assumed, 0.2 h a year where two of three cooling units are needed",
+       "value": "+ 0.200 h a year"
+      }
+     ],
+     "more": 0,
+     "last": {
+      "text": "Upper end with these effects",
+      "value": "11.665 h a year"
+     }
+    }
+   ],
+   "more": 0
+  },
+  "assumed": {
+   "kinds": [
+    {
+     "kind": "goal",
+     "title": "Goal",
+     "count": 2
+    },
+    {
+     "kind": "others",
+     "title": "Other inputs",
+     "count": 2
+    }
+   ],
+   "rows": [
+    {
+     "kind": "goal",
+     "name": "Expected shortfall",
+     "value": "at most 3 h a year",
+     "source": "Assumed, site type default"
+    },
+    {
+     "kind": "goal",
+     "name": "Expected shortfall of the critical load",
+     "value": "at most 3 h a year",
+     "source": "Assumed, 3 hours a year for the critical load, the app's default"
+    },
+    {
+     "kind": "others",
+     "name": "diesel_new: size",
+     "value": "3 MW",
+     "source": "Assumed, unit size from the island settings"
+    },
+    {
+     "kind": "others",
+     "name": "bess_new: size",
+     "value": "1 MW",
+     "source": "Assumed, about a tenth of the electrical peak load of 9 MW"
+    }
+   ],
+   "more": 0,
+   "note": ""
+  },
+  "tables": {
+   "before": "As it is today",
+   "after": "With upgrades",
+   "baseline": "The site as it is today serves every load when nothing fails. Not counted as supply: “subsea_tie”, because no hour gives it any capacity.",
+   "figures": {
+    "rows": [
+     {
+      "name": "Expected shortfall",
+      "of": "",
+      "period": null,
+      "unit": "h a year",
+      "before": {
+       "value": "7.1",
+       "range": "5.7 to 17.4",
+       "note": "",
+       "beside": {
+        "rows": [],
+        "more": 0
+       }
+      },
+      "after": {
+       "value": "2.1",
+       "range": "1.2 to 11.7",
+       "note": "",
+       "beside": {
+        "rows": [],
+        "more": 0
+       }
+      },
+      "goal": "at most 3 h a year",
+      "state": "not_decided",
+      "word": "not decided",
+      "source": "simulation of random outages"
+     },
+     {
+      "name": "Expected shortfall of the critical load",
+      "of": "",
+      "period": null,
+      "unit": "h a year",
+      "before": {
+       "value": "1.8",
+       "range": "1.0 to 17.4",
+       "note": "",
+       "beside": {
+        "rows": [],
+        "more": 0
+       }
+      },
+      "after": {
+       "value": "1.8",
+       "range": "1.0 to 11.7",
+       "note": "",
+       "beside": {
+        "rows": [],
+        "more": 0
+       }
+      },
+      "goal": "at most 3 h a year",
+      "state": "not_decided",
+      "word": "not decided",
+      "source": "simulation of random outages"
+     },
+     {
+      "name": "Energy not supplied",
+      "of": "",
+      "period": null,
+      "unit": "MWh a year",
+      "before": {
+       "value": "9.2",
+       "range": "7.3 to 51.5",
+       "note": "",
+       "beside": {
+        "rows": [],
+        "more": 0
+       }
+      },
+      "after": {
+       "value": "3.0",
+       "range": "1.8 to 44.7",
+       "note": "",
+       "beside": {
+        "rows": [],
+        "more": 0
+       }
+      },
+      "goal": null,
+      "state": null,
+      "word": "",
+      "source": "simulation of random outages"
+     }
+    ],
+    "more": 0
+   },
+   "costs": [
+    {
+     "name": "Investment in upgrades",
+     "before": "none",
+     "after": "€ 1.4 m",
+     "note": ""
+    },
+    {
+     "name": "Yearly cost, difference to the site without upgrades",
+     "before": "none",
+     "after": "€ 927 k",
+     "note": ""
+    }
+   ],
+   "adds": {
+    "rows": [
+     {
+      "name": "diesel_new",
+      "size": "3 MW",
+      "stage": null,
+      "cost": "€ 1.4 m",
+      "without": {
+       "rows": [
+        "Without it, a rule of the project would be broken: “The site can run without the grid”.",
+        "Without it: 7.1 h a year instead of 2.1 (expected shortfall).",
+        "Without it: 1.8 h a year instead of 1.8 (expected shortfall of the critical load)."
+       ],
+       "more": 0
+      }
+     }
+    ],
+    "more": 0,
+    "total": "€ 1.4 m",
+    "note": ""
+   },
+   "checks": {
+    "rows": [
+     {
+      "status": "fail",
+      "word": "Fail, on 11 assumed values",
+      "name": "Frequency and voltage without the grid",
+      "value": "",
+      "limit": "",
+      "detail": "Fails in 128 hours. No new cut is proposed for: unit trip (E3) at hours 0, 1, 2, 3, 4 of 2030 and 102 more · PV loss (E5) at hours 14, 15, 16, 36, 37 of 2030 and 18 more · load step (E2) at hours 15, 16, 18, 19, 20 of 2030 and 25 more. Grid opens (E1) and stored energy not judged in 168 hours, because the tie is already open. Load step (E2) at hours 4, 5, 6, 7, 8 of 2030 and 57 more: battery ISLAND_BATTE is empty before the hour is over, at the power it settles on; it must last 20 s, until the event settles; when it ends, DIESEL_1, DIESEL_2, DIESEL_3, DIESEL_NEW must have started, which is no…",
+      "remedy": "",
+      "assumed": {
+       "rows": [
+        "electrical data of subsea_tie",
+        "electrical data of hospital_feeder",
+        "electrical data of pv_plant",
+        "electrical data of wind_turbines",
+        "electrical data of diesel_1",
+        "electrical data of diesel_2",
+        "electrical data of diesel_3",
+        "electrical data of diesel_new (unit 1)",
+        "electrical data of island_battery",
+        "electrical data of residential"
+       ],
+       "more": 1
+      },
+      "engine": "campus study",
+      "period": null
+     },
+     {
+      "status": "unknown",
+      "word": "Not decided",
+      "name": "Short circuit at the switchgear",
+      "value": "15.7 kA",
+      "limit": "",
+      "detail": "No rating is entered for the switchgear at “MAINLAND”, “ISLAND” and “HOSPITAL”.",
+      "remedy": "",
+      "assumed": {
+       "rows": [
+        "data of the grid connection",
+        "electrical data of subsea_tie",
+        "electrical data of hospital_feeder",
+        "electrical data of pv_plant",
+        "electrical data of wind_turbines",
+        "electrical data of diesel_1",
+        "electrical data of diesel_2",
+        "electrical data of diesel_3",
+        "electrical data of diesel_new (unit 1)",
+        "electrical data of island_battery"
+       ],
+       "more": 0
+      },
+      "engine": "campus study",
+      "period": null
+     },
+     {
+      "status": "unknown",
+      "word": "Not decided",
+      "name": "Loss of one unit or branch",
+      "value": "",
+      "limit": "",
+      "detail": "No loss was judged: the connection to the grid is normally open, and the outage check does not run on the island load flow yet.",
+      "remedy": "",
+      "assumed": {
+       "rows": [
+        "data of the grid connection",
+        "electrical data of subsea_tie",
+        "electrical data of hospital_feeder",
+        "electrical data of residential",
+        "electrical data of hospital_load"
+       ],
+       "more": 0
+      },
+      "engine": "campus study",
+      "period": null
+     },
+     {
+      "status": "pass",
+      "word": "Pass, on 5 assumed values",
+      "name": "Voltages inside the site",
+      "value": "0.991 pu",
+      "limit": "0.9 pu to 1.1 pu",
+      "detail": "Worst at HOSPITAL (intact); design limit inside the campus, the code band applied as one; band 0.9-1.1 pu.",
+      "remedy": "",
+      "assumed": {
+       "rows": [
+        "data of the grid connection",
+        "electrical data of subsea_tie",
+        "electrical data of hospital_feeder",
+        "electrical data of residential",
+        "electrical data of hospital_load"
+       ],
+       "more": 0
+      },
+      "engine": "campus study",
+      "period": null
+     },
+     {
+      "status": "pass",
+      "word": "Pass, on 5 assumed values",
+      "name": "Transformer loading",
+      "value": "11.7 %",
+      "limit": "at most 100 %",
+      "detail": "Worst SUBSEA_TIE (intact); normally open tie: rated at p_connection_mw, not sized from islanded hours.",
+      "remedy": "",
+      "assumed": {
+       "rows": [
+        "data of the grid connection",
+        "electrical data of subsea_tie",
+        "electrical data of hospital_feeder",
+        "electrical data of residential",
+        "electrical data of hospital_load"
+       ],
+       "more": 0
+      },
+      "engine": "campus study",
+      "period": null
+     }
+    ],
+    "more": 0,
+    "summary": "1 fail (on assumed values) · 2 not decided · 2 passes (on assumed values)",
+    "reason": "",
+    "skipped": {
+     "rows": [
+      "Does not apply: Reactive power at the grid connection, Voltage at the grid connection, Reactive power band at the grid connection and Power factor at the grid connection. The site runs without the grid."
+     ],
+     "more": 0
+    },
+    "grid_code": "",
+    "strategy": "the settings of the campus study",
+    "note": "Screening only: confirm it in a detailed grid study."
+   }
+  },
+  "curve": {
+   "cost": "Investment in upgrades",
+   "currency": "EUR",
+   "count": "80 designs simulated · 13 shown",
+   "sets": [
+    {
+     "name": "As it is today",
+     "tag": "As it is today",
+     "chosen": false,
+     "amount": 0,
+     "cost": "none",
+     "partial": false,
+     "breaks": true,
+     "rules": "breaks “The site can run without the grid”"
+    },
+    {
+     "name": "bess_new",
+     "tag": "",
+     "chosen": false,
+     "amount": 973371.9,
+     "cost": "€ 973 k",
+     "partial": false,
+     "breaks": false,
+     "rules": ""
+    },
+    {
+     "name": "diesel_new",
+     "tag": "This design",
+     "chosen": true,
+     "amount": 1374541.5,
+     "cost": "€ 1.4 m",
+     "partial": false,
+     "breaks": false,
+     "rules": ""
+    },
+    {
+     "name": "2 × bess_new",
+     "tag": "",
+     "chosen": false,
+     "amount": 1946743.8,
+     "cost": "€ 1.9 m",
+     "partial": false,
+     "breaks": false,
+     "rules": ""
+    },
+    {
+     "name": "bess_new + diesel_new",
+     "tag": "",
+     "chosen": false,
+     "amount": 2347913.4,
+     "cost": "€ 2.3 m",
+     "partial": false,
+     "breaks": false,
+     "rules": ""
+    },
+    {
+     "name": "2 × diesel_new",
+     "tag": "",
+     "chosen": false,
+     "amount": 2749083,
+     "cost": "€ 2.7 m",
+     "partial": false,
+     "breaks": false,
+     "rules": ""
+    },
+    {
+     "name": "3 × bess_new",
+     "tag": "",
+     "chosen": false,
+     "amount": 2920115.7,
+     "cost": "€ 2.9 m",
+     "partial": false,
+     "breaks": false,
+     "rules": ""
+    },
+    {
+     "name": "2 × bess_new + diesel_new",
+     "tag": "",
+     "chosen": false,
+     "amount": 3321285.3,
+     "cost": "€ 3.3 m",
+     "partial": false,
+     "breaks": false,
+     "rules": ""
+    },
+    {
+     "name": "bess_new + 2 × diesel_new",
+     "tag": "",
+     "chosen": false,
+     "amount": 3722454.9,
+     "cost": "€ 3.7 m",
+     "partial": false,
+     "breaks": false,
+     "rules": ""
+    },
+    {
+     "name": "4 × bess_new",
+     "tag": "",
+     "chosen": false,
+     "amount": 3893487.6,
+     "cost": "€ 3.9 m",
+     "partial": false,
+     "breaks": false,
+     "rules": ""
+    },
+    {
+     "name": "3 × diesel_new",
+     "tag": "",
+     "chosen": false,
+     "amount": 4123624.5,
+     "cost": "€ 4.1 m",
+     "partial": false,
+     "breaks": false,
+     "rules": ""
+    },
+    {
+     "name": "3 × bess_new + diesel_new",
+     "tag": "",
+     "chosen": false,
+     "amount": 4294657.2,
+     "cost": "€ 4.3 m",
+     "partial": false,
+     "breaks": false,
+     "rules": ""
+    },
+    {
+     "name": "2 × bess_new + 2 × diesel_new",
+     "tag": "",
+     "chosen": false,
+     "amount": 4695826.8,
+     "cost": "€ 4.7 m",
+     "partial": false,
+     "breaks": false,
+     "rules": ""
+    }
+   ],
+   "goals": {
+    "rows": [
+     {
+      "name": "Expected shortfall",
+      "axis": "Expected shortfall (h a year)",
+      "unit": "h a year",
+      "limit": "at most 3 h a year",
+      "at": 3,
+      "lower": true,
+      "points": [
+       {
+        "at": 7.1044642857142835,
+        "low": 5.737203300264457,
+        "high": 17.398692403693143,
+        "value": "7.1",
+        "range": "5.7 to 17.4",
+        "period": null,
+        "state": "not_decided",
+        "word": "not decided",
+        "open": true,
+        "line": 0
+       },
+       {
+        "at": 5.309185714285713,
+        "low": 3.802186343833769,
+        "high": 15.711201705562864,
+        "value": "5.3",
+        "range": "3.8 to 15.7",
+        "period": null,
+        "state": "not_decided",
+        "word": "not decided",
+        "open": true,
+        "line": 0
+       },
+       {
+        "at": 2.0664214285714273,
+        "low": 1.2451618080439972,
+        "high": 11.6645915182682,
+        "value": "2.1",
+        "range": "1.2 to 11.7",
+        "period": null,
+        "state": "not_decided",
+        "word": "not decided",
+        "open": true,
+        "line": 0
+       },
+       {
+        "at": 3.598899999999999,
+        "low": 2.3906580492578864,
+        "high": 14.133435157493748,
+        "value": "3.6",
+        "range": "2.4 to 14.1",
+        "period": null,
+        "state": "not_decided",
+        "word": "not decided",
+        "open": true,
+        "line": null
+       },
+       {
+        "at": 1.9647428571428558,
+        "low": 1.064590677240304,
+        "high": 11.708912724114612,
+        "value": "2.0",
+        "range": "1.1 to 11.7",
+        "period": null,
+        "state": "not_decided",
+        "word": "not decided",
+        "open": true,
+        "line": 0
+       },
+       {
+        "at": 1.8380357142857129,
+        "low": 1.047452090633861,
+        "high": 8.386565335631849,
+        "value": "1.8",
+        "range": "1.0 to 8.4",
+        "period": null,
+        "state": "not_decided",
+        "word": "not decided",
+        "open": true,
+        "line": 0
+       },
+       {
+        "at": 3.1786285714285696,
+        "low": 2.0468413356897766,
+        "high": 13.855267981158505,
+        "value": "3.2",
+        "range": "2.0 to 13.9",
+        "period": null,
+        "state": "not_decided",
+        "word": "not decided",
+        "open": true,
+        "line": null
+       },
+       {
+        "at": 1.8740142857142845,
+        "low": 0.9923011126640987,
+        "high": 11.764977677901149,
+        "value": "1.9",
+        "range": "1.0 to 11.8",
+        "period": null,
+        "state": "not_decided",
+        "word": "not decided",
+        "open": true,
+        "line": null
+       },
+       {
+        "at": 1.8312571428571418,
+        "low": 0.9583167413249666,
+        "high": 8.523810544986054,
+        "value": "1.8",
+        "range": "1.0 to 8.5",
+        "period": null,
+        "state": "not_decided",
+        "word": "not decided",
+        "open": true,
+        "line": 0
+       },
+       {
+        "at": 2.5941071428571414,
+        "low": 1.5712418671680288,
+        "high": 13.415577922747154,
+        "value": "2.6",
+        "range": "1.6 to 13.4",
+        "period": null,
+        "state": "not_decided",
+        "word": "not decided",
+        "open": true,
+        "line": null
+       },
+       {
+        "at": 1.817699999999999,
+        "low": 1.0299543714979724,
+        "high": 8.510777861042008,
+        "value": "1.8",
+        "range": "1.0 to 8.5",
+        "period": null,
+        "state": "not_decided",
+        "word": "not decided",
+        "open": true,
+        "line": 0
+       },
+       {
+        "at": 1.8515928571428562,
+        "low": 0.9745026514789383,
+        "high": 11.887163813255206,
+        "value": "1.9",
+        "range": "1.0 to 11.9",
+        "period": null,
+        "state": "not_decided",
+        "word": "not decided",
+        "open": true,
+        "line": null
+       },
+       {
+        "at": 1.823957142857142,
+        "low": 0.9525367226218471,
+        "high": 8.660611270427154,
+        "value": "1.8",
+        "range": "1.0 to 8.7",
+        "period": null,
+        "state": "not_decided",
+        "word": "not decided",
+        "open": true,
+        "line": null
+       }
+      ],
+      "beaten_by_broken": false,
+      "better": "",
+      "left_out": ""
+     },
+     {
+      "name": "Expected shortfall of the critical load",
+      "axis": "Expected shortfall of the critical load (h a year)",
+      "unit": "h a year",
+      "limit": "at most 3 h a year",
+      "at": 3,
+      "lower": true,
+      "points": [
+       {
+        "at": 1.817699999999999,
+        "low": 1.0299543714979724,
+        "high": 17.398692403693143,
+        "value": "1.8",
+        "range": "1.0 to 17.4",
+        "period": null,
+        "state": "not_decided",
+        "word": "not decided",
+        "open": true,
+        "line": 0
+       },
+       {
+        "at": 1.817699999999999,
+        "low": 0.9475580217781346,
+        "high": 15.711201705562864,
+        "value": "1.8",
+        "range": "0.9 to 15.7",
+        "period": null,
+        "state": "not_decided",
+        "word": "not decided",
+        "open": true,
+        "line": null
+       },
+       {
+        "at": 1.817699999999999,
+        "low": 1.0299543714979724,
+        "high": 11.6645915182682,
+        "value": "1.8",
+        "range": "1.0 to 11.7",
+        "period": null,
+        "state": "not_decided",
+        "word": "not decided",
+        "open": true,
+        "line": null
+       },
+       {
+        "at": 1.817699999999999,
+        "low": 0.9475580217781346,
+        "high": 14.133435157493748,
+        "value": "1.8",
+        "range": "0.9 to 14.1",
+        "period": null,
+        "state": "not_decided",
+        "word": "not decided",
+        "open": true,
+        "line": null
+       },
+       {
+        "at": 1.817699999999999,
+        "low": 0.9475580217781346,
+        "high": 11.708912724114612,
+        "value": "1.8",
+        "range": "0.9 to 11.7",
+        "period": null,
+        "state": "not_decided",
+        "word": "not decided",
+        "open": true,
+        "line": null
+       },
+       {
+        "at": 1.817699999999999,
+        "low": 1.0299543714979724,
+        "high": 8.386565335631849,
+        "value": "1.8",
+        "range": "1.0 to 8.4",
+        "period": null,
+        "state": "not_decided",
+        "word": "not decided",
+        "open": true,
+        "line": null
+       },
+       {
+        "at": 1.817699999999999,
+        "low": 0.9475580217781346,
+        "high": 13.855267981158505,
+        "value": "1.8",
+        "range": "0.9 to 13.9",
+        "period": null,
+        "state": "not_decided",
+        "word": "not decided",
+        "open": true,
+        "line": null
+       },
+       {
+        "at": 1.817699999999999,
+        "low": 0.9475580217781346,
+        "high": 11.764977677901149,
+        "value": "1.8",
+        "range": "0.9 to 11.8",
+        "period": null,
+        "state": "not_decided",
+        "word": "not decided",
+        "open": true,
+        "line": null
+       },
+       {
+        "at": 1.817699999999999,
+        "low": 0.9475580217781346,
+        "high": 8.523810544986054,
+        "value": "1.8",
+        "range": "0.9 to 8.5",
+        "period": null,
+        "state": "not_decided",
+        "word": "not decided",
+        "open": true,
+        "line": null
+       },
+       {
+        "at": 1.817699999999999,
+        "low": 0.9475580217781346,
+        "high": 13.415577922747154,
+        "value": "1.8",
+        "range": "0.9 to 13.4",
+        "period": null,
+        "state": "not_decided",
+        "word": "not decided",
+        "open": true,
+        "line": null
+       },
+       {
+        "at": 1.817699999999999,
+        "low": 1.0299543714979724,
+        "high": 8.510777861042008,
+        "value": "1.8",
+        "range": "1.0 to 8.5",
+        "period": null,
+        "state": "not_decided",
+        "word": "not decided",
+        "open": true,
+        "line": null
+       },
+       {
+        "at": 1.817699999999999,
+        "low": 0.9475580217781346,
+        "high": 11.887163813255206,
+        "value": "1.8",
+        "range": "0.9 to 11.9",
+        "period": null,
+        "state": "not_decided",
+        "word": "not decided",
+        "open": true,
+        "line": null
+       },
+       {
+        "at": 1.817699999999999,
+        "low": 0.9475580217781346,
+        "high": 8.660611270427154,
+        "value": "1.8",
+        "range": "0.9 to 8.7",
+        "period": null,
+        "state": "not_decided",
+        "word": "not decided",
+        "open": true,
+        "line": null
+       }
+      ],
+      "beaten_by_broken": true,
+      "better": "",
+      "left_out": ""
+     }
+    ],
+    "more": 0
+   },
+   "notes": []
+  }
+ }
+}

@@ -1,3 +1,5 @@
+> Superseded on 31 December 2026: every PR of this work is merged. See `.scratch/handover/work/pc4bR1LY.md` on `claude/merge-batches-list`.
+
 # Where the integrated design pages stand (24 December 2026, 06:45 UTC)
 
 Working notes of the page builder, not for merging. Delete this branch at the end.
