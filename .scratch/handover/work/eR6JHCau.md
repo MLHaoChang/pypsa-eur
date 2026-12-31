@@ -11,6 +11,17 @@ Successor of KKejDsvN. Order: slice 2, slice 1, the losses (DC-LOSSES-1), #3447,
 | #3447 | @0782fc2b4e | waits for the merge lead's word on #3560's new head; then join once and renew GK app, second pass app, Security |
 | Issue 53 | `claude/loops-judge-every-stage` @f20f38bccb (tests only) | waits until #3317 has taken in master; GK A2's conditions are in `KKejDsvN.md` |
 
+## State 31 December 13:00Z (newer than everything below)
+
+- **#3327** @06a4343e: reported ready for batch.
+- **#3296** @0098d7d6: all four OKs; reported ready for batch, after batch 171. Run premerge again when 171 is on master.
+- **#3680** (draft @0e4d1983): measured, no flip on eh_microgrid (168 of 168 hours pass on both sides) or eh_microgrid_staged (504 of 504). Still to measure: the data centre and hydrogen hub templates. Then PR text, prepush, all of tests/gridspine, out of draft, label, reviews (GK GridSpine, GK A2, second pass, UX).
+- **#3408**: GK A2 NOT OK @cf946d49. The repair (the longer outage holds in each case and at each bus) and its tests are a local commit in the builder's container; pushed when its tests are through. The table of template sizes, master against the repaired head, is being solved and goes to the coordinator before it lands.
+- **Finance slice** `claude/dc-losses-finance`: findings fixed locally, last test run going, then push and PR. **Template values** `claude/dc-losses-template`: after it.
+- **#3661** @1ea5ea4a: GK A2 OK, but it waits for #3656 to be live. Then: write its three files anew on that master, leave out empty cells of the app's own columns, keep a setting that was emptied and differs from its default, send the diff of `study.json` to the coordinator, short renewal by GK A2.
+- **#3637** @e13131d0: reported ready for batch.
+- **#3392** (`-wip` @a7bdeb8f): tests, then push and reviews. **#3336** after it.
+
 ## State 31 December 12:05Z (newer than everything below)
 
 - **#3327** head 06a4343ecc01b8ea584098fba62b437899982ff3: fix of the month rule in two more places. FINANCE OK on it. Asked: GK A2 (GK A's session is inactive), second pass 18, Security. Running: wider finance and billing tests, both qa drivers; the merge lead gets the result. #3560 needs this head joined; its builder's session is inactive, the merge lead knows.
