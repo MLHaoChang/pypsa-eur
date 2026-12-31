@@ -40,3 +40,12 @@ tests/test_project_settings_autonomy.py  PASS  61p 0f  67s
 tests/test_reserve_binding.py  PASS  27p 0f  21s
 tests/test_review_minors.py  PASS  11p 0f  32s
 tests/test_sizing_loop_firm_power_ram.py  PASS  42p 0f  55s
+tests/test_solver_config_parity.py  PASS  2p 0f  11s
+tests/test_reserve_deliverability.py  PASS  67p 0f  128s
+tests/test_run_separability.py  PASS  41p 0f  128s
+tests/test_study_one_engine.py  PASS  11p 0f  50s
+tests/test_weightings_integrity.py  PASS  20p 0f  17s
+tests/test_queued_solve_keeps_project_state.py  PASS  26p 0f  202s
+tests/test_viewer_role_chat.py  PASS  28p 0f  40s
+tests/test_template_outage_data.py  PASS  44p 0f  70s
+DONE 49 pass, 0 fail, 699s

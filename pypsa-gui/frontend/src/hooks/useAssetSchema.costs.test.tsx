@@ -49,6 +49,24 @@ describe('useAssetSchema cost units on a tonne bus (ui-modern 05d)', () => {
     expect(buildPatch([e.result.current.data!.groups[0].fields[0]], { overnight_cost: '123.4' }, { overnight_cost: 0 })).toEqual({ overnight_cost: 123400 })
   })
 
+  it("reads a storage unit's initial charge in % of its capacity, with the note the route gives (task 89)", async () => {
+    useUIStore.setState({ currentProject: 'Demo' })
+    vi.mocked(assetSchemaApi.get).mockResolvedValue({
+      component: 'StorageUnit',
+      groups: [{ id: 'performance', label: 'x', fields: [field('state_of_charge_initial', 'MWh', 1)] }],
+    } as never)
+    // 10 MW x 4 h: 100 % is 40 MWh, so the scale is 100 / 40.
+    vi.mocked(assetSchemaApi.units).mockResolvedValue({ component: 'StorageUnit', name: 's', units: {},
+      costs: { state_of_charge_initial: { unit: '% of capacity', scale: 2.5, note: '100 % is 40 MWh' } } })
+    const t = renderHook(() => useAssetSchema('StorageUnit', 's'), { wrapper: wrapper() })
+    await waitFor(() => expect(t.result.current.data?.groups[0].fields[0].unit_display).toBe('% of capacity'))
+    const [soc] = t.result.current.data!.groups[0].fields
+    expect(soc.unit_note).toBe('100 % is 40 MWh')
+    // 10 MWh reads 25 %; 50 % typed is stored as 20 MWh.
+    expect(seedForm([soc], { state_of_charge_initial: 10 })).toEqual({ state_of_charge_initial: '25' })
+    expect(buildPatch([soc], { state_of_charge_initial: '50' }, { state_of_charge_initial: 10 })).toEqual({ state_of_charge_initial: 20 })
+  })
+
   const schema = { component: 'Generator', groups: [{ id: 'investment', label: 'x', fields: [field('overnight_cost', 'EUR/kW', 0.001)] }] } as never
 
   it('gives no schema, so no cost can be written under the class scale, while the units load or have failed', async () => {

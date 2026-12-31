@@ -945,6 +945,26 @@ def cost_units(n, component: str, name: str | None, bus: str | None = None) -> d
             for f in fields_for(component) if f.unit_display in _TONNE_COST_UNIT}
 
 
+def charge_units(n, component: str, name: str | None) -> dict[str, dict]:
+    """A storage unit's initial charge reads in % of its capacity (power × duration) when the size is fixed and the
+    capacity is above zero; the column still holds the energy, so `scale` is 100 / capacity. Empty for a unit the
+    optimiser sizes (its capacity is not known before the run), for a unit of no capacity and for a unit that does
+    not exist yet: the field then keeps the class-level energy unit."""
+    if component != "StorageUnit" or name is None or name not in n.storage_units.index:
+        return {}
+    row = n.storage_units.loc[name]
+    if bool(row.get("p_nom_extendable", False)):
+        return {}
+    capacity = float(row.get("p_nom", 0.0) or 0.0) * float(row.get("max_hours", 0.0) or 0.0)
+    if not capacity > 0 or capacity == float("inf"):
+        return {}
+    stored = size_units(n, component, name).get("state_of_charge_initial", "MWh")
+    return {"state_of_charge_initial": {
+        "unit": "% of capacity", "scale": 100.0 / capacity,
+        "note": f"The initial state of charge is stored in {stored}; 100 % is {capacity:g} {stored}, this unit's "
+                "power times its duration. It is not rescaled when the power or the duration changes."}}
+
+
 def on_tonne_bus(n, component: str, name: str) -> bool:
     """True when the asset's size is measured in t/h or t (the Economics rows show it per tonne)."""
     from services.flow_service import _size_unit

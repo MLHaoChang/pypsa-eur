@@ -17,6 +17,7 @@ import { DEPTH_NAMES, DEPTHS, isBlankValue, lensNeeds, needsHeadline, planGroups
 import { usePanelView } from '../../catalogue/panelStore'
 import { ownerWord } from '../../catalogue/fieldWords'
 import { useUIStore } from '../../store/uiStore'
+import { TONNE_COST_NOTE } from '../../hooks/useAssetSchema'
 import { useCatalogue } from '../../catalogue/useCatalogue'
 import {
   InfoTip, LifetimeInherit, SectionHdr,
@@ -356,7 +357,7 @@ export function AssetFieldsEdit(props: FieldProps) {
         onApplied={written => set(prev => ({ ...prev, ...appliedFields(schema, written) }))} />
     )
   }
-  const costNote = specs.find(f => f.unit_note)?.unit_note
+  const unitNotes = [...new Set(specs.map(f => f.unit_note).filter((t): t is string => !!t))]
 
   /** One field and what goes with it (references, money year, hints), as the card had them. */
   const field = (f: AssetFieldSpec, depth?: CatalogueDepth) => (
@@ -402,7 +403,10 @@ export function AssetFieldsEdit(props: FieldProps) {
 
   return (
     <>
-      {costNote && <div className="col-span-2 text-[9px] text-muted" data-testid="asset-tonne-cost-note">{costNote}</div>}
+      {unitNotes.map(note => (
+        <div key={note} className="col-span-2 text-[9px] text-muted"
+          data-testid={note === TONNE_COST_NOTE ? 'asset-tonne-cost-note' : 'asset-unit-note'}>{note}</div>
+      ))}
       {catalogue && canOpenParameter({ scope: schema.component }) ? (
         <CatalogueGroups catalogue={catalogue} component={schema.component} specs={specs.filter(listed)} byKey={byKey} away={away} fs={fs}
           provenance={provenance} assetName={assetName} focusField={focusField ?? null} field={field} />

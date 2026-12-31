@@ -862,6 +862,9 @@ def get_asset_units(component: str, name: str, bus: str | None = None) -> dict:
             raise HTTPException(404, f"Bus '{bus}' not found")
     out = {"component": component, "name": name, "units": asset_fields.size_units(n, component, name, bus),
            "costs": asset_fields.cost_units(n, component, name, bus)}
+    if bus is None:
+        # Not a cost, but the same kind of answer (unit and scale of this one asset), so the card reads it the same.
+        out["costs"] = out["costs"] | asset_fields.charge_units(n, component, name)
     if component == "Load" and bus is None:
         from services import load_reactive
 
