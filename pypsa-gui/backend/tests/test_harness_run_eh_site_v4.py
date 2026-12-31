@@ -19,6 +19,7 @@ import time
 from datetime import datetime, timedelta, UTC
 from types import SimpleNamespace
 
+import pypsa
 import pytest
 from harness import run_handoff, run_ic
 from services import assistant_tasks, ic_counterfactual, run_envelope, run_profiles
@@ -112,8 +113,9 @@ def test_the_baseline_runs_at_most_the_reserved_solves(monkeypatch):
         calls.append(conf.island_constraints)
         return "infeasible", "infeasible"
 
-    monkeypatch.setattr(B, "baseline_network", lambda n, plan, supplies: object())
-    monkeypatch.setattr(B, "_CACHE", {})
+    monkeypatch.setattr(
+        B, "baseline_network", lambda n, plan, supplies: pypsa.Network()
+    )
     monkeypatch.setattr(
         PyPSAService, "solve_target_context", staticmethod(lambda: None), raising=False
     )
