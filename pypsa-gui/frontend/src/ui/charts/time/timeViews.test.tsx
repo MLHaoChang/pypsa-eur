@@ -79,3 +79,11 @@ it('prepares all views of five full-year series within the test time budget', ()
   }
   expect((performance.now() - t) / 4).toBeLessThan(1500)
 })
+
+it('shows the selected UTC day at its actual sub-hour timestamps', () => {
+  const source = prepareSeries(raw([2, 4, 6], { hours: [0.25, 0.5, 1] }))
+  const trace = timeView(source, 'day', 80, '2024-01-01')
+  expect(trace.points).toEqual([{ x: 0, y: 2 }, { x: 0.25, y: 4 }, { x: 0.75, y: 6 }, { x: 1.75, y: 6 }])
+  expect(trace.rows.hours).toEqual([0.25, 0.5, 1])
+  expect(trace.bounds).toEqual([0, 24])
+})

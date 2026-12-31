@@ -66,3 +66,9 @@ it('switches views from the tablist and asks for the neighbouring week', async (
   expect(onFrom).toHaveBeenCalledWith('2023-12-25')
 })
 
+
+it('uses an explicitly shared per-series unit', () => {
+  render(<SeriesOverTime {...props} series={[raw([2, 7], { unit: 'kW' })]} sumUnit={undefined} />)
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(screen.getByText('7 kW')).toBeTruthy()
+})

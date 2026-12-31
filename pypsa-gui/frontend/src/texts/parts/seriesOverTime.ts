@@ -18,6 +18,7 @@ export const timeWords = {
   previousWeek: 'Previous week',
   nextWeek: 'Next week',
   weekOf: 'Week of',
+  date: 'Date',
   averageDay: 'Average day',
   allDays: 'All days',
   weekday: 'Weekdays',
