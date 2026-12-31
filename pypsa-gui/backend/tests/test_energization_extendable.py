@@ -649,6 +649,10 @@ SOLVES = {
         "_solve_window",
     ): 1,  # wrap_lp on the window's copy
     ("services/solver/island.py", "_default_solve"): 1,  # wrap_lp in island_study
+    (
+        "services/solver/stopped.py",
+        "counted_windows",
+    ): 3,  # no solve: it puts a counter in place of ``n.optimize`` for the rolling loop above, and takes it away
     ("services/adequacy/island_survival.py", "_solve"): 1,  # wrap_lp in survival
     (
         "services/adequacy/sizing_loop_runner.py",

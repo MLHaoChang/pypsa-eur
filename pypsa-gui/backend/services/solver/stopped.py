@@ -15,6 +15,11 @@ from __future__ import annotations
 
 import contextlib
 
+from services.solver import inactive_parts
+
+# `counted_windows` stands in the solve call of the rolling loop, so this module is a solve site like the others.
+inactive_parts.install()
+
 LIMITS = ("time_limit", "iteration_limit", "terminated_by_limit")
 _OK = ("ok", "optimal")
 
