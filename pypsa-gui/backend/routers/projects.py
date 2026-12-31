@@ -812,6 +812,7 @@ def _keep_lp_dispatch(data: dict, project_name: str, project_dir: pathlib.Path, 
             "Dispatch saved from load flow: this project's results come from "
             "the AC power flow, not the LP, and its LP dispatch was not kept. "
             "Re-run the solve to see the LP dispatch.",
+            ctx=ctx,
         )
 
 
@@ -2132,6 +2133,7 @@ def _open_imported_bundle(db: DBSession, session: SessionRow | None, _imported_p
         f"Imported project bundle '{filename}' as '{target_name}' "
         f"({len(n.buses)} buses, {len(n.snapshots)} snapshots)" + _rederived_note(rederived)
         + (f". {_stripped_note(stripped_fields)}" if stripped_fields else ""),
+        **change_log_service.owner_of(_imported_project),
     )
     from routers.simulation import _state as _sim_state
     library_issues = _library_pin_issues(
@@ -2752,6 +2754,7 @@ def _finish_created_project(made: _Materialised, db: DBSession, user: User | Non
         "import", "Project", target_name,
         f"Created project '{target_name}' from template '{template_id}' "
         f"({len(n.buses)} buses, {len(n.snapshots)} snapshots)",
+        **change_log_service.owner_of(_created_project),
     )
     return {
         "imported": target_name,
@@ -3591,6 +3594,8 @@ def _save_context(ctx, name: str, *args, **kwargs):
     so the binding it read is the one the save copies from. Busy → 409
     `report_busy` and nothing is written. A save to the bound project copies
     no reports and takes neither here.
+
+    What the save logs belongs to the project it writes.
     """
     with contextlib.ExitStack() as held:
         held.enter_context(ctx.mutation_lock)
@@ -3604,7 +3609,19 @@ def _save_context(ctx, name: str, *args, **kwargs):
                                  project_uuid=ctx.project_uuid),
                 storage_dir if storage_dir is not None else _safe_project_dir(name),
             ))
+        held.enter_context(_logged_under_target(ctx, name, kwargs.get("project_row")))
         return _write_context(ctx, name, *args, **kwargs)
+
+
+def _logged_under_target(ctx, name: str, row):
+    """The change-log owner of a save of `ctx` as `name`: the target's row, else
+    the owner the caller bound, else the project `ctx` is bound to."""
+    if row is not None:
+        return change_log_service.owning_project(row.org_id, row.id)
+    if change_log_service.owner_bound():
+        return contextlib.nullcontext()
+    return change_log_service.owning_project(
+        ctx.org_id, ctx.project_uuid if ctx.loaded_project == name else None)
 
 
 def _write_context(
@@ -4190,7 +4207,7 @@ def _queue_solve_conflict(name: str) -> HTTPException:
     )
 
 
-def _tariff_ref_load_issues(cfg, project_name: str | None) -> list[dict]:
+def _tariff_ref_load_issues(cfg, project) -> list[dict]:
     """`[issue]` when the loaded config's inline import tariff no longer hashes
     to its `import_tariff_ref` (`import_tariff_ref_conflict_on_load`), logged;
     `[]` otherwise. Flagged, never repaired (the solve refuses the copy)."""
@@ -4199,8 +4216,9 @@ def _tariff_ref_load_issues(cfg, project_name: str | None) -> list[dict]:
     issue = tariff_ref_load_issue(getattr(cfg, "commercial", None)) if cfg is not None else None
     if issue is None:
         return []
-    change_log_service.log("warn", "Project", project_name or "(unsaved)",
-                           f"{issue['code']} ({issue['reason']}): {issue['message']}")
+    change_log_service.log("warn", "Project", project.name if project is not None else "(unsaved)",
+                           f"{issue['code']} ({issue['reason']}): {issue['message']}",
+                           **(change_log_service.owner_of(project) if project is not None else {}))
     return [issue]
 
 
@@ -4248,7 +4266,7 @@ def _library_pin_issues(db, project, src: pathlib.Path, cfg) -> list[dict]:
 
     # The Library tariff ref's inline copy is re-hashed on EVERY load (IC P4
     # WP4.6b): no database needed, so single-user mode checks it too.
-    local = _tariff_ref_load_issues(cfg, getattr(project, "name", None))
+    local = _tariff_ref_load_issues(cfg, project)
     if db is None or project is None:
         return local
     issues = local + bundle_pins.check_pins(
@@ -4257,6 +4275,7 @@ def _library_pin_issues(db, project, src: pathlib.Path, cfg) -> list[dict]:
         change_log_service.log(
             "warn", "Project", project.name,
             f"Library pin {issue['code']} ({issue['reason']}): {issue['message']}",
+            **change_log_service.owner_of(project),
         )
     return issues
 
@@ -4357,6 +4376,7 @@ def _hydrate_context_from_disk(ctx, src: pathlib.Path, name: str, *, allow_netwo
                 f"Couldn't read user_ts.json ({type(exc).__name__}: {exc}). The "
                 f"netcdf still carries the profiles; only series longer than the "
                 f"saved snapshot range are affected.",
+                ctx=ctx,
             )
             user_ts_data = {}
     _restore_user_ts(user_ts_data, store=ctx.user_ts)
@@ -4404,6 +4424,7 @@ def _hydrate_context_from_disk(ctx, src: pathlib.Path, name: str, *, allow_netwo
                 f"Couldn't restore results_state.pkl for background solve "
                 f"({type(exc).__name__}: {exc}). The netcdf still carries the "
                 f"dispatch; only side-results are affected.",
+                ctx=ctx,
             )
 
     ctx.solver_state["eh_study_record"] = None
@@ -4530,10 +4551,11 @@ def activate_project(
             # projects evicted to make room — the freshly-activated project is
             # protected (it's the new active id) so it's never its own victim.
             ctx = PyPSAService.build_context()
-            if networkless_study:
-                _hydrate_context_from_disk(ctx, src, project.name, allow_networkless=True)
-            else:
-                _hydrate_context_from_disk(ctx, src, project.name)
+            with change_log_service.owning_project(project.org_id, project.id):
+                if networkless_study:
+                    _hydrate_context_from_disk(ctx, src, project.name, allow_networkless=True)
+                else:
+                    _hydrate_context_from_disk(ctx, src, project.name)
             project_registry.bind_context(ctx, project)
             evicted = PyPSAService.activate_context(ctx, register=True)
             _migrate_library_copies(db, project, src, user)
@@ -4568,8 +4590,9 @@ def activate_project(
         for issue in library_issues:
             change_log_service.log(
                 "warn", "Project", project.name,
-                f"Library pin {issue['code']} ({issue['reason']}): {issue['message']}")
-        library_issues = _tariff_ref_load_issues(cfg, project.name) + library_issues
+                f"Library pin {issue['code']} ({issue['reason']}): {issue['message']}",
+                **change_log_service.owner_of(project))
+        library_issues = _tariff_ref_load_issues(cfg, project) + library_issues
     return {"activated": project.name, "evicted": evicted, "lock": lock_info,
             "library_issues": library_issues,
             **project_acl.access_fields(db, user, project)}
@@ -4735,6 +4758,7 @@ def load_project(
             "warn", "Project", name,
             f"Orphaned partial save detected at '{tmp_orphan.name}' (last save "
             f"was interrupted). Project loaded from the previous good copy.",
+            **change_log_service.owner_of(project),
         )
 
     # A load REPLACES this project's resident context with the copy on disk,
@@ -4864,6 +4888,7 @@ def load_project(
             f"Metadata mismatch: project list cached bus_count={cached_bus_count} "
             f"but network.nc has {actual_bus_count} buses. Possible interrupted "
             f"save or external edit — verify the project is intact.",
+            **change_log_service.owner_of(project),
         )
     # Atomic lifecycle hydration via `_state_update` so a concurrent
     # `GET /api/simulation/status` poll can't read a half-applied tuple
@@ -4986,6 +5011,7 @@ def load_project(
     change_log_service.log(
         "load", "Project", name,
         f"Loaded project '{name}' ({len(n.buses)} buses, {len(n.generators)} generators, {len(n.snapshots)} snapshots)",
+        **change_log_service.owner_of(project),
     )
     summary = ImportSummary(
         buses=len(n.buses),
@@ -5116,6 +5142,7 @@ def _copy_scenario_db(db, user, base: str, req: CreateScenarioRequest) -> Projec
         "scenario_create", "Project", req.name,
         f"Created scenario '{req.name}' from base '{base_project.name}'"
         + (f": {desc[:80]}" if desc else ""),
+        **change_log_service.owner_of(child),
     )
     return _project_info_db(db, child)
 
@@ -5256,6 +5283,7 @@ def update_scenario_metadata(
         f"Scenario metadata updated on '{project.name}'"
         + (f" · type={project.scenario_type}" if project.scenario_type else "")
         + (f" · {project.scenario_description[:60]}" if project.scenario_description else ""),
+        **change_log_service.owner_of(project),
     )
     return _project_info_db(db, project)
 
@@ -5324,6 +5352,7 @@ def update_project_settings(
     change_log_service.log(
         "update_settings", "Project", project.name,
         f"Project settings updated on '{project.name}' · {changed}",
+        **change_log_service.owner_of(project),
     )
     return _project_info_db(db, project)
 
@@ -5412,6 +5441,7 @@ def _delete_project_db(db, user, name: str, cascade: bool) -> dict:
     retired: list[pathlib.Path | None] = []
     # A scenario-bundle fork leaves its base's index when deleted (DC chain
     # 31, GK A C8). Read before the row goes: a deleted row has no id.
+    owner = change_log_service.owner_of(project)
     own_id, parent_row = str(project.id), (
         db.get(type(project), project.parent_project_id)
         if project.parent_project_id is not None else None
@@ -5441,6 +5471,7 @@ def _delete_project_db(db, user, name: str, cascade: bool) -> dict:
                     change_log_service.log(
                         "warn", "Project", target.name,
                         f"Could not fully delete '{target.name}': {exc}.",
+                        **change_log_service.owner_of(target),
                     )
                     continue
                 # Capture the registry key BEFORE the row is deleted — it is derived
@@ -5467,7 +5498,7 @@ def _delete_project_db(db, user, name: str, cascade: bool) -> dict:
         except Exception:  # noqa: BLE001 - the GET read lists a gone fork as deleted
             logger.exception("delete: scenario bundle index of '%s' not updated", parent_row.name)
 
-    change_log_service.log("delete_project", "Project", project.name, f"Deleted project '{project.name}'")
+    change_log_service.log("delete_project", "Project", project.name, f"Deleted project '{project.name}'", **owner)
     if failed and not deleted:
         raise HTTPException(500, f"Failed to delete '{project.name}': {', '.join(failed)}.")
     return {"deleted": deleted, "failed": failed}
@@ -5572,7 +5603,8 @@ def _rename_project_db(db, user, name: str, req: RenameProjectRequest) -> Projec
             project_registry.bind_context(_renamed_ctx, project)
             PyPSAService.rekey_context(_renamed_ctx)
 
-    change_log_service.log("rename_project", "Project", new_name, f"Renamed project '{old_name}' → '{new_name}'")
+    change_log_service.log("rename_project", "Project", new_name, f"Renamed project '{old_name}' → '{new_name}'",
+                           **change_log_service.owner_of(project))
     return _project_info_db(db, project)
 
 
@@ -6351,7 +6383,7 @@ def osm_suggestions(
 
 
 def _project_bundle_bytes(name: str, src: pathlib.Path | None = None, *,
-                          project_kind: str | None = None) -> bytes:
+                          project_kind: str | None = None, owner: dict | None = None) -> bytes:
     """
     Materialise a zipped project bundle (.pypsaproj.zip) as bytes.
 
@@ -6422,6 +6454,7 @@ def _project_bundle_bytes(name: str, src: pathlib.Path | None = None, *,
             zf.writestr(rel.as_posix(), data)
     change_log_service.log(
         "export", "Project", name, f"Downloaded project bundle '{name}.pypsaproj.zip'",
+        **(owner or {}),
     )
     from services import bundle_manifest
 
@@ -6441,10 +6474,11 @@ def download_bundle(
     project = project_registry.resolve_project(db, user, name)
     src = project_registry.project_dir(project)
     name, project_kind = project.name, project.project_kind
+    owner = change_log_service.owner_of(project)
     # The client may read slowly; the answer holds no connection meanwhile.
     db.close()
     return StreamingResponse(
-        io.BytesIO(_project_bundle_bytes(name, src, project_kind=project_kind)),
+        io.BytesIO(_project_bundle_bytes(name, src, project_kind=project_kind, owner=owner)),
         media_type="application/zip",
         headers={"Content-Disposition": content_disposition(f"{name}.pypsaproj.zip")},
     )
@@ -6462,14 +6496,14 @@ def download_workbook(
     project_registry.require_user(user)
     project = project_registry.resolve_project(db, user, name)
     src = project_registry.project_dir(project)
-    name, org_id = project.name, str(project.org_id)
+    name, owner = project.name, change_log_service.owner_of(project)
     # The client may read slowly; the answer holds no connection meanwhile.
     db.close()
     data = excel_workbook.export_bytes(src, name)
     change_log_service.log(
         "export", "Project", name,
         f"Downloaded the Excel input workbook of '{name}' (as last saved)",
-        org_id=org_id,
+        **owner,
     )
     return StreamingResponse(
         io.BytesIO(data),

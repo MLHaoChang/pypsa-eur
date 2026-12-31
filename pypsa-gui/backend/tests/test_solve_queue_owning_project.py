@@ -91,7 +91,7 @@ def test_a_queued_solve_stamps_its_own_projects_revision_and_org(
     # The foreground gets nothing (GK B, Q4).
     assert int(decoy_foreground.network_revision) == DECOY_REVISION
     assert (
-        change_log_service.get_all(org_id=DECOY_ORG)
+        [e for e in change_log_service.get_all() if e["org_id"] == DECOY_ORG]
         == [e for e in change_log_service.get_all() if e["org_id"] is None]
         == []
     ), "the decoy's org gained a change-log entry from A's solve"

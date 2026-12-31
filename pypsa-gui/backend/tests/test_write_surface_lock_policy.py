@@ -117,8 +117,8 @@ _R_LIBRARY = (
     "written into them by these routes."
 )
 _R_CHANGELOG = (
-    "the org's audit trail, not a project; scoped per org (OPEN-ITEMS item 4, "
-    "`tests/test_changelog_scoping.py`)."
+    "the open project's change history, kept in memory; the project's files are "
+    "not written (`tests/test_change_history_project.py`)."
 )
 _R_STOP = (
     "only STOPS work already running; it writes nothing to the project. Gating "

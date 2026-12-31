@@ -654,9 +654,10 @@ def create_snapshot(
     Callers that want to capture in-memory state should Save first.
     """
     _enforce_project_lock(db, _lock_target(project), user)
-    return _create_snapshot_internal(
-        project.name, req.label, req.message or "", project_dir=project.directory
-    )
+    with change_log_service.owning_project(project.org_id, project.uuid):
+        return _create_snapshot_internal(
+            project.name, req.label, req.message or "", project_dir=project.directory
+        )
 
 
 @router.get("/{name}/snapshots")
@@ -1067,4 +1068,5 @@ def delete_snapshot(
     change_log_service.log(
         "delete_snapshot", "Project", name,
         f"Deleted snapshot '{label}' of '{name}'",
+        org_id=project.org_id, project_id=project.uuid,
     )

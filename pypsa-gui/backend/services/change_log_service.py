@@ -18,12 +18,11 @@ class LogEntry:
     component_type: str   # 'Bus', 'Generator', 'Network', 'Project', …
     name: str
     description: str
-    # Owning organization, or None for an entry written before any project was
-    # bound (a fresh unsaved network). Tenancy (Step 0a): the deque is
-    # PROCESS-GLOBAL, so before this field every org read every other org's
-    # audit trail — component names, project names, and edit timing. `get_all`
-    # now filters on it and `clear` only drops the caller's own rows.
+    # The organization, project and author the entry belongs to. No project: it
+    # was made on a draft. No author: a background run wrote it.
     org_id: str | None = field(default=None)
+    project_id: str | None = field(default=None)
+    user_id: str | None = field(default=None)
 
 _entries: deque[LogEntry] = deque(maxlen=MAX_ENTRIES)
 # `itertools.count` is thread-safe at the C level (the increment-and-return
@@ -57,41 +56,65 @@ def suppressed():
         _SUPPRESSED.reset(token)
 
 
-# The org a worker's writes belong to, bound by the worker that knows it (the
-# solve queue binds its job's org around the write-back). The dispatcher thread
-# has no request, so the active context there is the process foreground, which
-# may be another org's project (SQ-FG).
-_OWNING_ORG: ContextVar[str | None] = ContextVar("change_log_owning_org", default=None)
+# The organization and project the entries belong to, bound by code that works on
+# a project other than the active one: the solve queue around its write-back
+# (its thread has no request, so the active context there is the process
+# foreground, SQ-FG), a save under another name, a read into a private context.
+_OWNER: ContextVar[tuple[str | None, str | None] | None] = ContextVar(
+    "change_log_owner", default=None
+)
+# The signed-in user of the request, bound by `main`'s session middleware.
+_AUTHOR: ContextVar[str | None] = ContextVar("change_log_author", default=None)
 
 
 @contextmanager
-def owning_org(org_id: str):
-    token = _OWNING_ORG.set(org_id)
+def owning_project(org_id, project_id):
+    """Entries written inside belong to this project (None: to no project)."""
+    token = _OWNER.set((_text(org_id), _text(project_id)))
     try:
         yield
     finally:
-        _OWNING_ORG.reset(token)
+        _OWNER.reset(token)
 
 
-def _active_org_id() -> str | None:
-    """
-    Org of the context the write belongs to.
+def owner_bound() -> bool:
+    return _OWNER.get() is not None
 
-    Read from the ACTIVE `ProjectContext` rather than from the request, because
-    most writers are not in a request at all (the solver worker, the eviction
-    save, the undo middleware). While the process holds one active project this
-    is exactly the owning org; Step 0b, which moves the active-project pointer
-    into the session, is what makes it correct under concurrent users too.
-    """
-    bound = _OWNING_ORG.get()
+
+def owner_of(project) -> dict[str, str]:
+    """`log`'s owner arguments for a project row."""
+    return {"org_id": str(project.org_id), "project_id": str(project.id)}
+
+
+def set_author(user_id) -> None:
+    _AUTHOR.set(_text(user_id))
+
+
+def _text(value) -> str | None:
+    return None if value is None else str(value)
+
+
+def _default_owner(ctx) -> tuple[str | None, str | None]:
+    bound = _OWNER.get()
     if bound is not None:
         return bound
     try:
         from services.pypsa_service import PyPSAService
 
-        return PyPSAService.get_active_context().org_id
+        ctx = ctx or PyPSAService.get_active_context()
+        return _text(ctx.org_id), _text(ctx.project_uuid)
     except Exception:  # noqa: BLE001 — the audit log must never break a mutation
-        return None
+        return None, None
+
+
+def _author() -> str | None:
+    """The person an assistant turn acts for, else the request's user."""
+    try:
+        from services.chat_tools import acting_user_id
+
+        return acting_user_id() or _AUTHOR.get()
+    except Exception:  # noqa: BLE001 — the audit log must never break a mutation
+        return _AUTHOR.get()
 
 
 def log(
@@ -100,10 +123,17 @@ def log(
     name: str,
     description: str,
     org_id: str | None = None,
+    project_id: str | None = None,
+    ctx=None,
 ) -> None:
+    """Record one entry. It belongs to `org_id`/`project_id` when either is
+    given, else to the owner bound by `owning_project`, else to the project of
+    `ctx` (default: the active context)."""
     if _SUPPRESSED.get():
         return
-    resolved_org = org_id if org_id is not None else _active_org_id()
+    if org_id is None and project_id is None:
+        org_id, project_id = _default_owner(ctx)
+    user_id = _author()
 
     def append() -> None:
         with _lock:
@@ -116,7 +146,9 @@ def log(
                 component_type=component_type,
                 name=name,
                 description=description,
-                org_id=resolved_org,
+                org_id=_text(org_id),
+                project_id=_text(project_id),
+                user_id=user_id,
             ))
 
     # AA 49: inside a chat row write's backup/restore gate the entry waits for
@@ -128,33 +160,39 @@ def log(
         append()
 
 
-def get_all(org_id: str | None = None) -> list[dict]:
+def _belongs(entry: LogEntry, project_id: str | None, user_id: str | None) -> bool:
+    if project_id is not None:
+        return entry.project_id == project_id
+    return entry.project_id is None and user_id is not None and entry.user_id == user_id
+
+
+def _newest_first(keep) -> list[dict]:
     with _lock:
         # Snapshot the deque under the lock so a concurrent append doesn't
-        # race with the reverse-iteration below. `list(...)` materialises
-        # synchronously; the reverse + asdict happen on the local copy.
+        # race with the reverse-iteration below.
         snap = list(_entries)
-    if org_id is not None:
-        # Entries with org_id=None were written while no project was bound
-        # (a fresh unsaved network). They belong to whoever is at the keyboard,
-        # so they stay visible; they carry no other tenant's data by
-        # construction, because an unbound context has no other tenant's rows.
-        snap = [e for e in snap if e.org_id == org_id or e.org_id is None]
-    return [asdict(e) for e in reversed(snap)]   # newest first
+    return [asdict(e) for e in reversed(snap) if keep(e)]
 
 
-def clear(org_id: str | None = None) -> None:
-    """
-    Drop audit entries. Scoped to ``org_id`` when given.
+def entries_for(project_id: str | None, user_id: str | None) -> list[dict]:
+    """The project's entries, or without a project the user's own draft entries."""
+    return _newest_first(lambda e: _belongs(e, project_id, user_id))
 
-    An unscoped clear wipes every tenant's history and is reachable only from
-    test setup and the in-process reset helpers. The HTTP route always passes
-    the caller's org.
-    """
+
+def clear_for(project_id: str | None, user_id: str | None) -> None:
+    """Drop exactly the entries `entries_for` returns."""
     with _lock:
-        if org_id is None:
-            _entries.clear()
-            return
-        kept = [e for e in _entries if e.org_id != org_id and e.org_id is not None]
+        kept = [e for e in _entries if not _belongs(e, project_id, user_id)]
         _entries.clear()
         _entries.extend(kept)
+
+
+def get_all() -> list[dict]:
+    """Every entry. For tests; no route calls it."""
+    return _newest_first(lambda e: True)
+
+
+def clear() -> None:
+    """Drop every entry. For test setup and the in-process reset helpers."""
+    with _lock:
+        _entries.clear()

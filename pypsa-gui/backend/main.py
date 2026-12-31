@@ -1028,6 +1028,9 @@ async def undo_snapshot_middleware(request: Request, call_next):
             return JSONResponse(status_code=503, content={"detail": detail})
         if request.state.auth_user is None:
             return _authentication_required()
+        from services import change_log_service  # local, as `PyPSAService` below is
+
+        change_log_service.set_author(request.state.auth_user.id)
 
         # ── Session-bound active project (Step 0b) ─────────────────────────
         # Bound here for the whole request: for this middleware's own code (the

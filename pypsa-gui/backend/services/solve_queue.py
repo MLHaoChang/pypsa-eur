@@ -211,7 +211,7 @@ def _capture_public(record: dict) -> dict:
 
 @contextlib.contextmanager
 def _owning_org(project_key: str | None):
-    """Bind the change log to the org a job was queued for, never the
+    """Bind the change log to the org and project a job was queued for, never the
     foreground's (the dispatcher thread has no request, so the active context
     is the process foreground). Every route queues an `org:uuid` key, local
     mode included (its one org). A key with no org (a hand-made job's name, or
@@ -219,7 +219,7 @@ def _owning_org(project_key: str | None):
     from services import change_log_service
 
     org, _, rest = (project_key or "").partition(":")
-    with (change_log_service.owning_org(org) if org and rest
+    with (change_log_service.owning_project(org, rest) if org and rest
           else change_log_service.suppressed()):
         yield
 
@@ -1907,7 +1907,8 @@ class SolveQueue:
                     if job.storage_dir
                     else _safe_project_dir(project_id)
                 )
-                _hydrate_context_from_disk(fresh, src, project_id)
+                with _owning_org(key):
+                    _hydrate_context_from_disk(fresh, src, project_id)
                 return fresh
 
             if job.capture is not None:
@@ -1917,7 +1918,8 @@ class SolveQueue:
                 from services import solve_capture
                 manifest = solve_capture.verify(job.capture)
                 ctx = PyPSAService.build_context()
-                _hydrate_context_from_disk(ctx, pathlib.Path(job.capture["dir"]), project_id)
+                with _owning_org(key):
+                    _hydrate_context_from_disk(ctx, pathlib.Path(job.capture["dir"]), project_id)
                 ctx.storage_dir = job.capture["dir"]
             elif key is None:
                 # A legacy or hand-made job carries no registry identity: there

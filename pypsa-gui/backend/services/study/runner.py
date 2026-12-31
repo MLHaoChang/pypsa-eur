@@ -227,14 +227,15 @@ def release_unlocated_base(ctx, base_dir, key: str, registered: bool) -> None:
 def base_context(base_row):
     """The base project's own context: resident, or hydrated and registered."""
     from routers.projects import _hydrate_context_from_disk
-    from services import project_registry
+    from services import change_log_service, project_registry
 
     key = project_registry.registry_key(base_row)
     with PyPSAService.hydrate_or_adopt(key) as resident:
         if resident is not None:
             return resident
         ctx = PyPSAService.build_context()
-        _hydrate_context_from_disk(ctx, project_registry.project_dir(base_row), base_row.name)
+        with change_log_service.owning_project(base_row.org_id, base_row.id):
+            _hydrate_context_from_disk(ctx, project_registry.project_dir(base_row), base_row.name)
         project_registry.bind_context(ctx, base_row)
         PyPSAService.register(key, ctx)
         return ctx

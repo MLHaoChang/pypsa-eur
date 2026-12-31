@@ -89,7 +89,7 @@ def held(child, task_id: str):
     held for `task_id`: the harness hold on the child, then the context's
     `mutation_lock` and `solver_state_lock`, all released on exit."""
     from routers.projects import _hydrate_context_from_disk
-    from services import harness_locks, project_registry
+    from services import change_log_service, harness_locks, project_registry
     from services.pypsa_service import PyPSAService
 
     key = project_registry.registry_key(child)
@@ -97,9 +97,10 @@ def held(child, task_id: str):
         ctx = resident
         if ctx is None:
             ctx = PyPSAService.build_context()
-            _hydrate_context_from_disk(
-                ctx, project_registry.project_dir(child), child.name
-            )
+            with change_log_service.owning_project(child.org_id, child.id):
+                _hydrate_context_from_disk(
+                    ctx, project_registry.project_dir(child), child.name
+                )
             project_registry.bind_context(ctx, child)
             PyPSAService.register(key, ctx)
     harness_locks.hold(str(child.id), task_id)

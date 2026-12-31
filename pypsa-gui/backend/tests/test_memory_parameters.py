@@ -552,7 +552,7 @@ def test_the_change_log_entry_belongs_to_the_projects_org(client, proj):
     chip = _saved_chip(client, proj)
     card = _preview(client, proj, chip).json()
     assert _apply(client, proj, chip, card["digest"]).status_code == 200
-    entries = change_log_service.get_all(org_id=str(proj.org_id))
+    entries = change_log_service.entries_for(str(proj.id), None)
     newest = entries[0]  # get_all is newest first
     assert newest["component_type"] == "Generator" and newest["org_id"] == str(
         proj.org_id

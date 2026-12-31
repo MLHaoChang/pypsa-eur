@@ -23,6 +23,7 @@ import { validateAndCoerce } from '../utils/gridEdit'
 import {
   guardCell, parseTsv, resolvePasteShape, serialiseTsv, unguardCell,
 } from '../utils/clipboardTsv'
+import { errorText } from '../utils/errorText'
 import { isNumericDtype } from '../utils/attributeCatalog'
 import BusAutocomplete from '../components/BusAutocomplete'
 import CarrierSelect from '../components/CarrierSelect'
@@ -1493,6 +1494,7 @@ function ChangeHistory() {
   const clearMut = useMutation({
     mutationFn: changelogApi.clear,
     onSuccess: () => refetch(),
+    onError: (e) => toast.error(errorText(e, 'Could not clear the history')),
   })
 
   return (

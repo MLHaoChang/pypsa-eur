@@ -5813,7 +5813,8 @@ def download_project_bundle(name: str) -> dict:
         row = project_registry.find_project(db, user, proj.uuid) if user is not None else None
     return _save_agent_export(
         _project_bundle_bytes(proj.name, proj.directory,
-                              project_kind=getattr(row, "project_kind", None)),
+                              project_kind=getattr(row, "project_kind", None),
+                              owner={"org_id": proj.org_id, "project_id": proj.uuid}),
         f"{proj.name}.pypsaproj.zip",
         "application/zip",
     )
@@ -6327,7 +6328,7 @@ def export_matpower(snapshot: str | None = None, period: int | None = None) -> d
 
 def audit_log(limit: int | None = None) -> list[dict]:
     # Both changelog handlers take `user`/`db` as unresolved `Depends` defaults
-    # and org-scope the trail off `user`, so they must be routed, not called.
+    # and scope the trail by `user` and the open project, so they must be routed, not called.
     from routers.changelog import get_changelog as _h
     entries = _route(_h)
     if limit is not None and isinstance(entries, list):

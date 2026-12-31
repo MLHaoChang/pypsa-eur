@@ -90,7 +90,7 @@ async def import_workbook(
         f"Imported Excel workbook '{prep.filename}' as '{project.name}' "
         f"({len(n.buses)} buses, {len(n.snapshots)} snapshots)"
         + _rederived_note(prep.rederived),
-        org_id=str(project.org_id),
+        **change_log_service.owner_of(project),
     )
     return {
         "project_id": str(project.id),
