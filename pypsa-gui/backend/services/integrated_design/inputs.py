@@ -202,7 +202,7 @@ RULE_HELPERS = {
     "services.solver.adequacy": ("_grid_imports",),
     "services.solver.envelope_floors": ("_flagged",),
     "services.solver.held_reserves": ("time_unchecked",),
-    "services.solver.process_uc": ("_fallback_truthy", "flag_column"),
+    "services.solver.process_uc": ("_fallback_truthy", "flag_column", "process_mask"),
     "services.solver.split_storage": ("_tagged",),
     "services.vintage_service": ("get_all_bounds",),
 }

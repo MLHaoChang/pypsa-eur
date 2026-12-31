@@ -688,8 +688,11 @@ def _anchor_preview(args: dict) -> list[dict]:
     if old == new:
         _refuse("empty_edit", "The project already has these site coordinates.")
     if old and (old.get("lat"), old.get("lng")) != (new["lat"], new["lng"]):
-        rows.append(_note("Settings", "Site coordinates", "note_0",
-                          "Moving the anchor does not move an existing Site; Sites far from it are flagged."))
+        example = stored.get("example")
+        note = ("The example layout moves with it. What you changed yourself stays."
+                if isinstance(example, dict) and not example.get("moved")
+                else "Moving the anchor does not move an existing Site; Sites far from it are flagged.")
+        rows.append(_note("Settings", "Site coordinates", "note_0", note))
     return rows
 
 

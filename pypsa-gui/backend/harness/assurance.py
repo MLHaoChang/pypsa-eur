@@ -882,9 +882,11 @@ class Turn:
                     }
                 )
             else:
-                from harness.history import is_turn_summary
+                from harness.history import is_app_note, is_turn_summary
 
-                if not is_turn_summary(message):
+                # ALT-01: an app note is the loop's word to the model for one
+                # round; a later checked turn must not read it as the user's.
+                if not (is_turn_summary(message) or is_app_note(message)):
                     seed.append(message)
         return seed
 

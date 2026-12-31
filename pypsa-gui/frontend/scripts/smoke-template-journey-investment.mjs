@@ -75,9 +75,12 @@ try {
     { headers: { 'X-CSRF-Token': csrf }, data: { dc_load: {} }, timeout: 240000 })
   assert(made.ok(), `Template creation failed: ${made.status()} ${await made.text()}`)
   // A missing site location blocks Run and the solve queue (template-e2e 01, 48): confirm the fixture's site coordinates.
-  const anchored = await context.request.put(`${base}/api/projects/${encodeURIComponent(PROJECT)}/site-anchor`, {
+  const anchorUrl = `${base}/api/projects/${encodeURIComponent(PROJECT)}/site-anchor`
+  // The template writes an example site (SITE-EXAMPLE-1), so read the revision to save over.
+  const { revision } = await (await context.request.get(anchorUrl)).json()
+  const anchored = await context.request.put(anchorUrl, {
     headers: { 'X-CSRF-Token': csrf },
-    data: { anchor: { lat: 52.52, lng: 13.4, source: 'manual', confirmed: true }, expected_revision: 0 } })
+    data: { anchor: { lat: 52.52, lng: 13.4, source: 'manual', confirmed: true }, expected_revision: revision } })
   assert(anchored.ok(), `Site anchor failed: ${anchored.status()} ${await anchored.text()}`)
   await context.route(url => ['http:', 'https:'].includes(url.protocol) && url.hostname !== '127.0.0.1', route => route.abort())
   await page.addInitScript(project => {
