@@ -237,3 +237,39 @@ def test_no_sum_of_the_commercial_terms_stands_without_it_either(site):
     # By item the charge is there and unknown: a reader that adds it up says "unknown", not 0.
     by_item = commercial_cost_terms(n, cfg.commercial)["block"]["by_item"]
     assert "demand_charge" in by_item and by_item["demand_charge"] is None
+
+
+def test_the_assistants_cost_check_still_knows_of_a_charge_it_cannot_read(site):
+    """A tariff whose only committed term is the demand charge: without its items the hand basis must not stand."""
+    from types import SimpleNamespace
+
+    from harness.system_cost_calculations import _extra_terms, _guard
+
+    n, cfg = site
+    ctx = SimpleNamespace(network=n, solver_state={"solver_config": cfg})
+    raw = {
+        "valid_solve": True,
+        "objective": 1.0,
+        "objective_scale": 1.0,
+        "objective_constant": 0.0,
+        "mip": False,
+    }
+    assert _extra_terms(ctx) is True
+    n.meta[L.META_DEMAND_INFO]["scaled_months"] = "2030-02"
+    assert commercial_cost_terms(n, cfg.commercial)["items"] == []
+    assert _extra_terms(ctx) is True
+    assert (
+        _guard({**raw, "extra_objective_terms": _extra_terms(ctx)}, [1.0])
+        == "extra_objective_terms"
+    )
+    # Without a tariff there is no such term and no record to read.
+    n.meta.pop(L.META_DEMAND), n.meta.pop(L.META_DEMAND_INFO)
+    assert (
+        _extra_terms(
+            SimpleNamespace(
+                network=n,
+                solver_state={"solver_config": SimpleNamespace(commercial=None)},
+            )
+        )
+        is False
+    )
