@@ -29,6 +29,9 @@ _MESSAGES = {
 }
 _MAX_BYTES = 25 * 1024 * 1024
 _MAX_UNPACKED = 100 * 1024 * 1024
+_WORD_RATIO_FLOOR = 5 * 1024 * 1024
+_MAX_XML_NAME_BYTES = 256
+_MAX_XML_NAMES = 32_768
 _MAX_LINES = 250_000
 _MAX_PARTS = 2_000_000
 _MAX_LINE_CHARS = 2_000_000
@@ -36,10 +39,45 @@ _MAX_LINE_CHARS = 2_000_000
 # a page fits under one million bytes. Search returns at most 100 x 600.
 _PAGE_CHARS = 60_000
 _PAGE_ROWS = 2_000
+_PREVIEW_CHARS = 600
 _MAIN = "word/document.xml"
 _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
-_CONTROLS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+_M = "{http://schemas.openxmlformats.org/officeDocument/2006/math}"
+_WRAPPERS = (_W + "sdt", _W + "sdtContent", _W + "customXml")
+_EQUATIONS = (_M + "oMath", _M + "oMathPara")
+_RUN_BREAKS = {
+    _W + "br": "\n", _W + "cr": "\n", _W + "tab": "\t", _W + "ptab": "\t",
+}
+_OMITTED_PARTS = {
+    "footnotes": "Footnotes are not read.",
+    "endnotes": "Endnotes are not read.",
+    "header": "Headers are not read.",
+    "footer": "Footers are not read.",
+    "comments": "Comments are not read.",
+}
+_OMITTED_REFERENCES = {
+    _W + "footnoteReference": _OMITTED_PARTS["footnotes"],
+    _W + "endnoteReference": _OMITTED_PARTS["endnotes"],
+    _W + "headerReference": _OMITTED_PARTS["header"],
+    _W + "footerReference": _OMITTED_PARTS["footer"],
+    _W + "commentReference": _OMITTED_PARTS["comments"],
+    _W + "commentRangeStart": _OMITTED_PARTS["comments"],
+    _W + "commentRangeEnd": _OMITTED_PARTS["comments"],
+}
+# Control characters and the Unicode Default_Ignorable_Code_Point ranges,
+# including zero-width characters, bidi controls and supplementary tags.
+_CONTROLS = re.compile(
+    r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u00ad\u034f\u061c\u115f-\u1160"
+    r"\u17b4-\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f"
+    r"\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufff8\U0001bca0-\U0001bca3"
+    r"\U0001d173-\U0001d17a\U000e0000-\U000e0fff]"
+)
 _SPACE = re.compile(r"\s+")
+_WORD = re.compile(r"\S+")
+_XML_TAG_NAME = re.compile(rb"[^ \t\r\n/>?!]+")
+_XML_ATTRIBUTE = re.compile(
+    rb"""[ \t\r\n]+([^ \t\r\n=]+)[ \t\r\n]*=[ \t\r\n]*(?:"([^"]*)"|'([^']*)')"""
+)
 
 
 class UploadTextError(ValueError):
@@ -80,8 +118,11 @@ def _check_archive(archive):
     _limit(sum(part.file_size for part in members) > _MAX_UNPACKED)
     seen = set()
     for part in members:
-        _limit(part.file_size > 100 * part.compress_size)
-        if part.filename == _MAIN:
+        main = part.filename == _MAIN
+        # Repeated Word rows pack well. Allow them only under a small fixed ceiling.
+        floor = _WORD_RATIO_FLOOR if main else 0
+        _limit(part.file_size > max(floor, 100 * part.compress_size))
+        if main:
             # Also bound parser buffers for a single huge XML attribute or text node.
             _limit(part.file_size > _MAX_BYTES)
         if part.filename in seen or part.compress_type not in (
@@ -92,6 +133,8 @@ def _check_archive(archive):
         seen.add(part.filename)
     # Scan every member before parsing anything, even one with an arbitrary
     # name. Do not load its tree, resolve a relationship or run a field.
+    names = set()
+    namespaces = set()
     for part in members:
         tail = b""
         pending = b""
@@ -114,7 +157,7 @@ def _check_archive(archive):
                             raise UploadTextError("unsafe_word")
                 tail = block[-16:]
                 if part.filename == _MAIN:
-                    pending = _check_tags(pending + block)
+                    pending = _check_tags(pending + block, names, namespaces)
         if decoder:
             _check_utf8(decoder, b"")
     return seen
@@ -129,7 +172,7 @@ def _check_utf8(decoder, block):
         raise UploadTextError("unsafe_word") from None
 
 
-def _check_tags(data):
+def _check_tags(data, names, namespaces):
     # ElementTree materialises the entire opening tag before the start event.
     # Check each one first, carrying any incomplete tag into the next chunk.
     sections = data.split(b"<")
@@ -143,6 +186,9 @@ def _check_tags(data):
                 _limit(
                     token.start() > 16384 or section.count(b"=", 0, token.start()) > 256
                 )
+                name = _XML_TAG_NAME.match(section, 0, token.start())
+                if name:
+                    _check_names(section, name, token.start(), names, namespaces)
                 break
             else:
                 quote = token[0]
@@ -151,6 +197,22 @@ def _check_tags(data):
             if i == len(sections) - 1:
                 return b"<" + section
     return b""
+
+
+def _check_names(section, name, end, names, namespaces):
+    _limit(name.end() > _MAX_XML_NAME_BYTES)
+    names.add(name[0])
+    for attr in _XML_ATTRIBUTE.finditer(section, name.end(), end):
+        attr_name = attr[1]
+        _limit(len(attr_name) > _MAX_XML_NAME_BYTES)
+        names.add(attr_name)
+        if attr_name == b"xmlns" or attr_name.startswith(b"xmlns:"):
+            uri = attr[2] if attr[2] is not None else attr[3]
+            _limit(len(uri) > _MAX_XML_NAME_BYTES)
+            namespaces.add(uri)
+    # A prefix can be rebound. Bound the product, allowing every raw name to
+    # appear in every declared namespace, the implicit xml namespace or none.
+    _limit(len(names) * (len(namespaces) + 2) > _MAX_XML_NAMES)
 
 
 def _check_encoding(data):
@@ -191,9 +253,10 @@ def _word(blob, notes):
     _limit(blob.count(b"PK\x01\x02") > 4096)
     with ZipFile(BytesIO(blob)) as archive:
         members = _check_archive(archive)
-        notes.add("Text hidden by styles may be included because styles are not read.")
-        if "word/footnotes.xml" in members:
-            notes.add("Footnotes are not read.")
+        notes.add("Text hidden by styles, colour or size may be included.")
+        for prefix, notice in _OMITTED_PARTS.items():
+            if any(m.startswith(f"word/{prefix}") and m.endswith(".xml") for m in members):
+                notes.add(notice)
         with archive.open(_MAIN) as stream:
             events = iterparse(stream, events=("start", "end"), forbid_dtd=True)
             yield from _body(events, notes)
@@ -204,15 +267,24 @@ def _body(events, notes):
     parts = []
     elements = chars = paragraphs = tables = row = fields = skip = 0
     body = False
-    path = []  # Logical ancestry without transparent Word content controls.
+    hidden = struck = superscript = False
+    cell_span = 1
+    path = []  # Logical ancestry without transparent Word wrappers.
     where = None
+
+    def append(text):
+        nonlocal chars
+        chars += len(text)
+        _limit(chars > _MAX_LINE_CHARS)
+        parts.append(text)
+
     for event, node in events:
         tag = node.tag
         if event == "start":
             stack.append(node)
             elements += 1
             _limit(len(stack) > 128 or elements > 1_000_000)
-            if tag in (_W + "sdt", _W + "sdtContent"):
+            if tag in _WRAPPERS:
                 continue
             path.append(tag)
             depth = len(path)
@@ -220,16 +292,28 @@ def _body(events, notes):
                 raise UploadTextError("damaged_word")
             if tag == _W + "txbxContent":
                 notes.add("Text boxes are not read.")
-            if tag == _W + "footnoteReference":
-                notes.add("Footnotes are not read.")
+            if tag in _OMITTED_REFERENCES:
+                notes.add(_OMITTED_REFERENCES[tag])
             if skip:
                 continue
             if depth == 2 and tag == _W + "body":
                 body = True
+            elif tag in _EQUATIONS:
+                notes.add("Equations were omitted.")
+                if where and not fields:
+                    append("[equation]")
+                elif depth == 3 and path[-2] == _W + "body":
+                    paragraphs += 1
+                    yield "[equation]", f"paragraph {paragraphs}"
+                skip = depth
+            elif tag == _W + "fldSimple":
+                notes.add("Fields were omitted.")
+                if where and not fields:
+                    append("[field]")
+                skip = depth
             elif depth == 2 or tag in (
                 _W + "txbxContent",
                 _W + "del",
-                _W + "fldSimple",
                 _W + "object",
                 _W + "moveFrom",
                 _W + "comment",
@@ -237,17 +321,18 @@ def _body(events, notes):
             ):
                 skip = depth
                 notes.add("Some Word content was omitted.")
-            elif tag in (_W + "vanish", _W + "webHidden", _W + "specVanish"):
-                if node.get(_W + "val") in ("0", "false", "off"):
-                    continue
-                # A run's properties precede the run's text.
-                skip = next(
-                    (i for i in range(depth, 0, -1) if path[i - 1] == _W + "r"),
-                    depth,
-                )
-                notes.add("Hidden text was omitted.")
-            elif tag == _W + "fldChar":
+            elif tag == _W + "r":
+                hidden = struck = superscript = False
+            elif depth >= 3 and path[-2] == _W + "rPr" and path[-3] == _W + "r":
+                value = node.get(_W + "val")
+                if value not in ("0", "false", "off"):
+                    hidden |= tag in (_W + "vanish", _W + "webHidden", _W + "specVanish")
+                    struck |= tag in (_W + "strike", _W + "dstrike")
+                    superscript |= tag == _W + "vertAlign" and value == "superscript"
+            elif tag == _W + "fldChar" and path[-2] == _W + "r":
                 kind = node.get(_W + "fldCharType")
+                if where and kind == "begin" and not fields:
+                    append("[field]")
                 fields = max(0, fields + (kind == "begin") - (kind == "end"))
                 notes.add("Fields were omitted.")
             elif depth == 3 and tag == _W + "p":
@@ -259,27 +344,52 @@ def _body(events, notes):
             elif depth == 4 and tag == _W + "tr" and path[-2] == _W + "tbl":
                 row += 1
                 where = f"table {tables}, row {row}"
+            elif depth == 5 and tag == _W + "tc" and path[-2] == _W + "tr":
+                cell_span = 1
+            elif depth == 6 and tag == _W + "gridBefore" and path[-3:-1] == [_W + "tr", _W + "trPr"]:
+                count = _grid_count(node, 0)
+                _limit(chars + count > _MAX_LINE_CHARS)
+                append("\t" * count)
+            elif depth == 7 and tag == _W + "gridSpan" and path[-3:-1] == [_W + "tc", _W + "tcPr"]:
+                cell_span = _grid_count(node, 1)
             continue
 
         stack.pop()
-        if tag in (_W + "sdt", _W + "sdtContent"):
+        if tag in _WRAPPERS:
             depth = -1
         else:
             depth = len(path)
             path.pop()
         if not skip and where:
-            if tag == _W + "t" and not fields:
-                parts.append(node.text or "")
-                chars += len(node.text or "")
-                _limit(chars > _MAX_LINE_CHARS)
-            elif tag in (_W + "br", _W + "cr", _W + "tab") and not fields:
-                parts.append("\t" if tag == _W + "tab" else "\n")
+            if path and path[-1] == _W + "r":
+                if tag == _W + "rPr":
+                    if hidden:
+                        notes.add("Hidden text was omitted.")
+                    elif struck and not fields:
+                        append("[struck text]")
+                        notes.add("Struck-through text was omitted.")
+                elif not (fields or hidden or struck):
+                    if tag in (_W + "t", _W + "noBreakHyphen"):
+                        text = (node.text or "") if tag == _W + "t" else "-"
+                        if text and superscript:
+                            append("^")
+                            superscript = False
+                        append(text)
+                    elif tag in _RUN_BREAKS:
+                        append(_RUN_BREAKS[tag])
+                    elif tag == _W + "sym":
+                        append("[symbol]")
+                        notes.add("Symbols were omitted.")
             elif tag == _W + "p" and depth > 4:
-                parts.append("\n")
+                append("\n")
             elif tag == _W + "tc" and depth == 5:
                 if parts and parts[-1] == "\n":
                     parts.pop()
-                parts.append("\t")
+                    chars -= 1
+                _limit(chars + cell_span > _MAX_LINE_CHARS)
+                if cell_span > 1:
+                    append("\t" * (cell_span - 1))
+                append("\t")
             elif (depth == 3 and tag == _W + "p") or (depth == 4 and tag == _W + "tr"):
                 if depth == 4 and parts and parts[-1] == "\t":
                     parts.pop()
@@ -294,6 +404,14 @@ def _body(events, notes):
             stack[-1].remove(node)
     if not body:
         raise UploadTextError("damaged_word")
+
+
+def _grid_count(node, minimum):
+    count = int(node.attrib[_W + "val"])
+    _limit(count > _MAX_LINE_CHARS)
+    if count < minimum:
+        raise UploadTextError("damaged_word")
+    return count
 
 
 def _positive(*values):
