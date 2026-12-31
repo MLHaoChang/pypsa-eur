@@ -3,9 +3,9 @@ SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pyps
 SPDX-License-Identifier: CC-BY-4.0
 -->
 
-# PyPSA GUI — an interactive workbench for PyPSA
+# GridSpine — an interactive workbench for PyPSA
 
-> This repository is a fork of **PyPSA-Eur** that adds **PyPSA GUI**, a
+> This repository is a fork of **PyPSA-Eur** that adds **GridSpine**, a
 > graphical web application for building, solving and analysing
 > [PyPSA](https://pypsa.org) energy-system networks **without writing Python**.
 > The original PyPSA-Eur model and documentation are preserved in full
@@ -59,7 +59,7 @@ see [**`pypsa-gui/README.md`**](pypsa-gui/README.md).
 ---
 
 *The remainder of this README is the upstream PyPSA-Eur documentation — the
-open model that PyPSA GUI sits on top of.*
+open model that GridSpine sits on top of.*
 
 [![GitHub release (latest by date including pre-releases)](https://img.shields.io/github/v/release/pypsa/pypsa-eur?include_prereleases)](https://github.com/PyPSA/pypsa-eur/releases)
 [![Documentation](https://readthedocs.org/projects/pypsa-eur/badge/?version=latest)](https://pypsa-eur.readthedocs.io/en/latest/?badge=latest)

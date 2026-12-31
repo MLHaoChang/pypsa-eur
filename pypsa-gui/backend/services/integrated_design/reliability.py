@@ -58,7 +58,10 @@ def named(names: Iterable) -> str:
 
 
 class NotSupported(ValueError):
-    """The network has something this engine cannot judge; the message says what."""
+    """The network has something this engine cannot judge; each of ``args`` says one such thing. ``of_loads``: those that a load has
+    to put right."""
+
+    of_loads: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -493,7 +496,7 @@ def _pockets(n, scope, inputs, cfg) -> tuple[tuple[mc.PocketSpec, ...], dict[str
         s.name: s
         for s in cf.mc_pocket_specs(n, scope.critical_feeders, pockets, inputs)
     }
-    out, behind = [], {}
+    out, behind, whys, of_loads = [], {}, [], set()
     names = {u.name for u in inputs.units}, {s.name for s in inputs.storage}
     for p in pockets:
         name = cf.mc_pocket_name(p)
@@ -504,23 +507,30 @@ def _pockets(n, scope, inputs, cfg) -> tuple[tuple[mc.PocketSpec, ...], dict[str
         unknown = [f for f in live if rows[f].get("q") is None]
         units, stores, missing = cf._carried_supply(n, p, *names)
         load = np.asarray(p.load, dtype=float)
+        if (load < 0).any():
+            why = f"{named([name])} takes less than 0 MW in some hours. Enter a load of at least 0."
+            whys.append(why)
+            of_loads.add(why)
+            continue
         parks = [x for x in missing if x in inputs.vre_profiles]
         # What a park gives is off the load of the whole site beforehand, so it is off the load of its bus too.
         left = load - np.sum([np.zeros_like(load), *(inputs.vre_profiles[x] for x in parks)], axis=0)  # fmt: skip
         if parks and not unknown and (left < 0).any():
-            raise NotSupported(
+            whys.append(
                 f"{named(parks)} can give more than {named([name])} takes. The power it sends out from {named(parks)} "
                 f"through {named(p.feeders)} cannot be simulated yet. Connect {'it' if len(parks) == 1 else 'them'} to the main bus of the site, and start again."
             )
+            continue
         if unknown or set(missing) - set(parks) or (p.bound and not missing):
             why = (
                 f"{named(unknown)} has no failure data. Enter its failure rate and repair time"
                 if unknown
                 else "the simulation does not know every unit behind it. Connect those units to the main bus of the site"
             )
-            raise NotSupported(
+            whys.append(
                 f"The outages of {named(p.feeders)}, in front of {named([name])}, cannot be drawn: {why}."
             )
+            continue
         behind |= dict.fromkeys(parks, name)
         out.append(
             mc.PocketSpec(
@@ -538,6 +548,10 @@ def _pockets(n, scope, inputs, cfg) -> tuple[tuple[mc.PocketSpec, ...], dict[str
                 else (),
             )
         )
+    if whys:
+        exc = NotSupported(*whys)
+        exc.of_loads = frozenset(of_loads)
+        raise exc
     buses = {
         cf.mc_pocket_name(p): {*map(str, p.buses), *map(str, p.pocket_buses)}
         for p in pockets

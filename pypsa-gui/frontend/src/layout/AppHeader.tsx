@@ -205,7 +205,7 @@ export default function AppHeader() {
   const [nameInput, setNameInput] = useState(projectName)
   const nameRef = useRef<HTMLInputElement>(null)
 
-  useEffect(() => { document.title = projectName + ' — PyPSA Studio' }, [projectName])
+  useEffect(() => { document.title = projectName + ' — GridSpine' }, [projectName])
 
   // commitName has two paths:
   //   • Active project loaded (currentProject is set) → call the rename

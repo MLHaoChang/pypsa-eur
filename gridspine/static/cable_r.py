@@ -178,7 +178,7 @@ def export_note(net, written):
 #: What each export writes as a converted cable's R.
 OPERATING_WRITTEN = (
     "the operating AC resistance at 90 °C (assumed, XLPE continuous) with skin effect, "
-    "the R gridspine's load flow uses; the 20 °C DC value times 1 + 0.00403 x 70 "
+    "the R the grid study engine's load flow uses; the 20 °C DC value times 1 + 0.00403 x 70 "
     "(NBS Handbook 109) times 1 + ys"
 )
 R20_WRITTEN = "R at 20 °C DC (IEC 60228), no temperature or skin correction applied"
@@ -190,6 +190,6 @@ PSSE_SPLIT = (
 #: The DGS note: PowerFactory uses TypLne rline as written (no material or
 #: temperature field is exported), so its load flow runs on the 20 °C value.
 DGS_WRITTEN = (
-    f"{R20_WRITTEN}; PowerFactory uses rline as written, while gridspine's load "
+    f"{R20_WRITTEN}; PowerFactory uses rline as written, while the grid study engine's load "
     "flow uses about 1.28-1.30 times it (90 °C AC)"
 )

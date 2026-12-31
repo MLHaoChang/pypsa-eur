@@ -475,7 +475,7 @@ def _set_grid_code(project_dir, what: str) -> tuple[dict | None, str | None]:
     if not ce.CAMPUS_AVAILABLE:  # resolve_dir would raise require_engine's 503
         return (
             None,
-            "the grid-code profiles need gridspine, which this build does not have",
+            "the grid-code profiles need the grid study engine, which this build does not have",
         )
     code = grid_code_setting.resolve_dir(project_dir)
     if code["missing"]:

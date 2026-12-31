@@ -792,7 +792,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="PyPSA Studio API",
+    title="GridSpine API",
     version=APP_VERSION,
     lifespan=lifespan,
     # Runs before every endpoint on every router: binds the caller's session to
@@ -1017,7 +1017,7 @@ async def undo_snapshot_middleware(request: Request, call_next):
                 # the realistic cause is a second copy holding the SQLite file.
                 detail = (
                     "Local database unavailable. Close any other running copy "
-                    "of PyPSA Studio and try again."
+                    "of GridSpine and try again."
                 )
             else:
                 detail = (
@@ -1091,7 +1091,7 @@ async def undo_snapshot_middleware(request: Request, call_next):
             content={
                 "code": shutdown_service.SHUTTING_DOWN_CODE,
                 "detail": (
-                    "PyPSA Studio is shutting down and is no longer accepting "
+                    "GridSpine is shutting down and is no longer accepting "
                     "changes. If you cancelled the quit, this clears itself."
                 ),
             },
