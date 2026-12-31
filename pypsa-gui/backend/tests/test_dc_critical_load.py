@@ -347,11 +347,13 @@ def test_no_room_beside_the_curtailable_share_keeps_the_share_and_says_so(
 
 
 def _confirm_site(client, name, lat):
+    # A template project comes with its example's place (SITE-EXAMPLE-1), so the revision is read, not assumed.
+    rev = client.get(f"/api/projects/{name}/site-anchor").json()["revision"]
     r = client.put(
         f"/api/projects/{name}/site-anchor",
         json={
             "anchor": {"lat": lat, "lng": 8.5, "source": "manual", "confirmed": True},
-            "expected_revision": 0,
+            "expected_revision": rev,
         },
     )
     assert r.status_code == 200, r.text
