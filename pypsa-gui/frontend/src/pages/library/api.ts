@@ -56,6 +56,8 @@ interface FitPage {
 }
 
 const fitPageSize = 50
+// Fit pages cover all shelves. Cap a lookup at 1,000 entries (20 requests).
+const maxFitPages = 20
 const emptyShelfPage = 'A Library shelf page returned no entries.'
 
 export const libraryKeys = {
@@ -78,20 +80,28 @@ export const shelvesApi = {
     if (!first.entries.length) throw new Error(emptyShelfPage)
 
     const entries = [...first.entries]
+    const seen = new Set(entries.map(entry => entry.id))
     let leftOut = first.left_out
     for (let page = 2; leftOut > 0; page += 1) {
       signal?.throwIfAborted()
       const next = (await client.get<ShelfPage>('/library/shelves', { ...config, params: { shelf, page } })).data
       if (!next.entries.length) throw new Error(emptyShelfPage)
+      if (!(next.left_out < leftOut) || next.entries.every(entry => seen.has(entry.id))) {
+        throw new Error('A Library shelf page did not advance.')
+      }
+      for (const entry of next.entries) seen.add(entry.id)
       entries.push(...next.entries)
       leftOut = next.left_out
     }
     return { counts: first.counts, unreadable: first.unreadable, entries }
   },
   async fit(project: string, total: number, signal?: AbortSignal): Promise<Record<string, Fit>> {
+    const pages = Math.ceil(total / fitPageSize)
+    if (!Number.isSafeInteger(total) || total < 0 || pages > maxFitPages) {
+      throw new Error('Too many Library entries to read project fits.')
+    }
     const fits: Record<string, Fit> = Object.create(null)
     const url = `/library/shelves/fit/${encodeURIComponent(project)}`
-    const pages = Math.ceil(total / fitPageSize)
     for (let page = 1; page <= pages; page += 1) {
       signal?.throwIfAborted()
       const response = await client.get<FitPage>(url, { signal, skipErrorToast: true, params: { page } })
