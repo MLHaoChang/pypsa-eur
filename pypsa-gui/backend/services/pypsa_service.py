@@ -1056,7 +1056,7 @@ class PyPSAService:
         the swap, so the open project stays as it was."""
         n = pypsa.Network()
         n.name = "Untitled Project"
-        with cls.get_netcdf_io_lock():
+        with PyPSAService.get_netcdf_io_lock():
             cls.import_network_from_netcdf(n, path)
         return n
 
