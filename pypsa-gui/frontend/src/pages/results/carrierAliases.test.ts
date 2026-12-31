@@ -7,8 +7,9 @@ describe('storage carrier aliases', () => {
   it.each([
     ['battery', 'battery'], [' BESS ', 'battery'], ['Li-Ion', 'battery'], ['lithium', 'battery'], ['lithium-ion', 'battery'],
     ['h2', 'hydrogen'], ['H2 Storage', 'hydrogen'], ['H2_storage', 'hydrogen'], [' hydrogen storage ', 'hydrogen'],
+    ['thermal', 'heat'], ['heat storage', 'heat'],
     ['TES', 'heat'], [' Thermal Storage ', 'heat'], ['urban heat tank', 'heat'], ['water tanks', 'heat'],
-    ['PHS', 'pumped_hydro'], ['Pumped Hydro', 'pumped_hydro'], ['pumped storage', 'pumped_hydro'],
+    ['psh', 'pumped_hydro'], ['PHS', 'pumped_hydro'], ['Pumped Hydro', 'pumped_hydro'], ['pumped storage', 'pumped_hydro'],
     ['', 'unspecified'], [' ', 'unspecified'], [undefined, 'unspecified'], [null, 'unspecified'],
     [' Synthetic-Fuel ', 'synthetic-fuel'],
   ])('%j maps to %s', (raw, key) => {
@@ -55,6 +56,7 @@ describe('cross-class grouping and labels', () => {
   })
 
   it.each([
+    ['dc', 'DC'], ['h2', 'H2'], ['ng', 'NG'], ['ror', 'ROR'],
     ['co2', 'CO2'], ['ac', 'AC'], ['pv', 'PV'], ['lng', 'LNG'], ['pumped_hydro', 'Pumped Hydro'],
     ['mixed-fuel_store', 'Mixed Fuel Store'], ['new carrier', 'New Carrier'], ['', 'Unspecified'],
     ['unspecified', 'Unspecified'],
