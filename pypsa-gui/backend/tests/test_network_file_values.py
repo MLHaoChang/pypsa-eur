@@ -3,6 +3,8 @@
 import io
 import zipfile
 
+import pandas as pd
+import pypsa
 import pytest
 import xarray as xr
 
@@ -39,7 +41,16 @@ def _deep(levels):
     return '{"a": ' * levels + "1" + "}" * levels
 
 
-NOTES = ["x", "[1]", "null", _deep(101), _deep(1_000), _deep(100_000)]
+NOTES = [
+    "x",
+    "[1]",
+    "null",
+    _deep(101),
+    _deep(1_000),
+    _deep(100_000),
+    '{"a": "\\ud800"}',
+    '{"\\ud800": 1}',
+]
 
 
 def _with_values(path, table, value):
@@ -55,6 +66,13 @@ def _with_values(path, table, value):
     ds.to_netcdf(path)
 
 
+def _open(client):
+    """The generators of the open network and the project it belongs to."""
+    r = client.get("/api/network/generators")
+    assert r.status_code == 200 and r.json()
+    return r.json(), PyPSAService.get_binding()
+
+
 def _refused(answer, why):
     assert answer.status_code == 422, answer.text
     detail = answer.json()["detail"]
@@ -66,7 +84,7 @@ def _refused(answer, why):
     "table, value, why",
     [(t, v, "values that are not numbers") for t, v in ODD.items()]
     + [("meta", v, "the notes saved with the network") for v in NOTES],
-    ids=list("abcdefghij"),
+    ids=list("abcdefghijkl"),
 )
 def test_a_file_that_cannot_be_read_is_refused_wherever_it_is_opened(
     table, value, why, client, saved
@@ -80,7 +98,7 @@ def test_a_file_that_cannot_be_read_is_refused_wherever_it_is_opened(
         for name in old.namelist():
             if name != "manifest.json":
                 new.writestr(name, data if name == "network.nc" else old.read(name))
-    before = client.get("/api/network/summary").json()
+    before = _open(client)
     _refused(client.post("/api/io/import/netcdf", files={"file": ("n.nc", data)}), why)
     _refused(
         client.post(
@@ -90,9 +108,11 @@ def test_a_file_that_cannot_be_read_is_refused_wherever_it_is_opened(
         ),
         why,
     )
-    assert client.get("/api/network/summary").json() == before
+    assert _open(client) == before
     assert "new" not in {p["name"] for p in client.get("/api/projects/").json()}
     _refused(client.post("/api/projects/saved/activate"), why)
+    _refused(client.get("/api/projects/saved"), why)
+    assert _open(client) == before
 
 
 @pytest.mark.parametrize("notes", ["{}", _deep(100)], ids=list("ab"))
@@ -102,3 +122,74 @@ def test_a_solved_project_opens_as_before(notes, client, saved):
     assert r.status_code == 200, r.text
     r = client.get("/api/projects/saved/results_bundle")
     assert r.status_code == 200 and r.json()["available"]
+
+
+@pytest.mark.parametrize(
+    "name, old, new, why",
+    [
+        ("generators-p_max_pu.csv", "0.9", "abc", "values that are not numbers"),
+        ("meta.json", "{}", _deep(101), "the notes saved with the network"),
+    ],
+    ids=["a", "b"],
+)
+def test_a_folder_of_tables_that_cannot_be_read_is_refused(
+    name, old, new, why, client, saved, tmp_path
+):
+    n = pypsa.Network(saved / "network.nc")
+    n.meta = {}
+    n.export_to_csv_folder(tmp_path / "csv")
+    text = (tmp_path / "csv" / name).read_text()
+    assert old in text
+
+    def zipped(content):
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w") as zf:
+            for path in (tmp_path / "csv").iterdir():
+                zf.writestr(
+                    path.name, content if path.name == name else path.read_bytes()
+                )
+        return client.post(
+            "/api/io/import/csv", files={"file": ("n.zip", out.getvalue())}
+        )
+
+    _refused(zipped(text.replace(old, new)), why)
+    assert zipped(text).status_code == 200
+
+
+def test_a_saved_version_is_restored_over_a_file_that_cannot_be_read(client, saved):
+    r = client.post("/api/projects/saved/snapshots", json={"label": "good"})
+    good = r.json()["id"]
+    _with_values(saved / "network.nc", "generators_t_p", "text")
+    _refused(client.post("/api/projects/saved/activate"), "values that are not numbers")
+    r = client.post("/api/projects/saved/snapshots", json={"label": "bad"})
+    bad = r.json()["id"]
+
+    r = client.post(f"/api/projects/saved/snapshots/{good}/restore")
+    assert r.status_code == 200, r.text
+    assert client.get("/api/projects/saved/results_bundle").json()["available"]
+    kept = (saved / "network.nc").read_bytes()
+    before = _open(client)
+    r = client.post(f"/api/projects/saved/snapshots/{bad}/restore")
+    _refused(r, "values that are not numbers")
+    assert (saved / "network.nc").read_bytes() == kept
+    assert _open(client) == before
+
+
+def test_an_undo_that_cannot_be_read_changes_nothing(client, saved, tmp_path):
+    from services import undo_service
+
+    path = tmp_path / "n.nc"
+    path.write_bytes((saved / "network.nc").read_bytes())
+    _with_values(path, "generators_t_p", "text")
+    undo_service.push(path.read_bytes(), {})
+    before = (_open(client), undo_service.depth())
+    _refused(client.post("/api/network/undo"), "values that are not numbers")
+    assert (_open(client), undo_service.depth()) == before
+
+
+def test_true_and_false_with_missing_values_are_numbers(client, saved):
+    n = pypsa.Network(saved / "network.nc")
+    marks = pd.Series([True, None, False, True], index=n.snapshots, dtype=object)
+    n.generators_t["on"] = pd.DataFrame({"gas": marks})
+    n.export_to_netcdf(saved / "network.nc")
+    assert client.post("/api/projects/saved/activate").status_code == 200

@@ -4804,12 +4804,10 @@ def load_project(
     fresh_mark = (_saved_network_revision(src), [])
     read_from = nc_path.stat().st_mtime_ns
     with PyPSAService.get_lock():
-        PyPSAService.reset_network()
+        n = PyPSAService.read_network_file(nc_path)
+        PyPSAService.reset_network(network=n)
         undo_service.clear()
         dirty_state.clear()  # memory and disk now agree
-        n = PyPSAService.get_network()
-        with PyPSAService.get_netcdf_io_lock():
-            PyPSAService.import_network_from_netcdf(n, nc_path)
         # Bind identity atomically with the swap — inside the SAME lock that
         # `reset_network()` just set to None. Otherwise a concurrent save could
         # observe the transient unbound state (loaded is None) and wrongly
