@@ -721,7 +721,7 @@ def _goal_block(metrics: dict, target: dict, target_horizon: float | None, input
     later goal change never re-labels it."""
     if metrics.get("goal") is None:
         return None
-    from services.adequacy.connected import STORE_ORDER
+    from services.adequacy.connected import store_order
     from services.adequacy.lole_verdict import ONE_OF_TWO, OTHER_MISSING, undecided_text
 
     goal, target_h = metrics["goal"], float(target["value"])
@@ -731,8 +731,8 @@ def _goal_block(metrics: dict, target: dict, target_horizon: float | None, input
             # B5: the connection's data settles it, no draw count does.
             **({"undecided_by_battery": True}
                if goal.get("settle_reason") in (ONE_OF_TWO, OTHER_MISSING) else {}),
-            **({"store_order": STORE_ORDER}
-               if goal["verdict"] == "miss" and getattr(inputs, "stores_differ", False) else {})}
+            **({"store_order": order}
+               if goal["verdict"] == "miss" and (order := store_order(inputs)) else {})}
 
 
 def _installed(n, name: str) -> dict | None:

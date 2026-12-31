@@ -69,6 +69,10 @@ PLACES = {
     "assets": "Assets & sizing",
     "goal": "Goal of the integrated design",
     "solver": "Solver settings",
+    "connection": "Connection & grid",
+    "loads": "Loads & demand",
+    "project": "Project & site",
+    "finance": "Commercial & parties",
 }
 
 #: What changed since the run, from the ids of ``store.Design.because``. A file is never named.
