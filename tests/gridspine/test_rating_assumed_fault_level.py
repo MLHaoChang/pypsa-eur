@@ -401,8 +401,10 @@ def test_a_fail_stays_a_fail_and_names_the_assumed_level_and_the_field():
 
 
 def _study(tmp_path, source=None, rated=None):
-    """A drafted hub run through sizing, rating and the purchase; ``source`` states its highest level,
-    ``rated`` the switchgear at the PCC."""
+    """
+    A drafted hub run through sizing, rating and the purchase; ``source`` states its highest level,
+    ``rated`` the switchgear at the PCC.
+    """
     import json
 
     from gridspine.drivers import campus_study as cs

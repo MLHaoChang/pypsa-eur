@@ -86,8 +86,10 @@ def _no_figure(reason: str) -> str:
 
 
 def fault_tables(campus, installed) -> tuple:
-    """``(buses, switches, calculations)`` of one period as the study judges them; ``switches`` is None without
-    switches."""
+    """
+    ``(buses, switches, calculations)`` of one period as the study judges them; ``switches`` is None without
+    switches.
+    """
     if not campus.switches:
         return campus_fault_levels(campus, installed), None, 1
     found = position_fault_levels(campus, installed)
@@ -96,8 +98,10 @@ def fault_tables(campus, installed) -> tuple:
 
 
 class _Levels:
-    """``{(kind, name): [(ikss, ip) per period]}`` at a highest grid level, each level calculated once. A True
-    ``should_stop()`` between two calculations ends the search (``parallel.Stopped``)."""
+    """
+    ``{(kind, name): [(ikss, ip) per period]}`` at a highest grid level, each level calculated once. A True
+    ``should_stop()`` between two calculations ends the search (``parallel.Stopped``).
+    """
 
     def __init__(self, campus, installed: dict, should_stop=None):
         self.campus, self.installed, self.seen = campus, installed, {}
