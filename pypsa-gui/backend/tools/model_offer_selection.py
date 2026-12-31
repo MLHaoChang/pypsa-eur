@@ -11,7 +11,7 @@ from functools import lru_cache
 import os
 import sys
 from dataclasses import dataclass
-from typing import Iterable
+from collections.abc import Iterable
 
 if __name__ == "__main__":
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -43,9 +43,10 @@ def _unique(names: Iterable[str]) -> list[str]:
 
 def _validate(names: Iterable[str]) -> list[str]:
     result = _unique(names)
-    unknown = [name for name in result if name not in _known_names()]
-    if unknown:
-        raise ValueError(f"unknown tool name: {unknown[0]}")
+    known = _known_names()
+    unknown = next((name for name in result if name not in known), None)
+    if unknown is not None:
+        raise ValueError(f"unknown tool name: {unknown}")
     return result
 
 
@@ -88,29 +89,37 @@ def replay(
     *,
     rank_each_message: bool = False,
 ) -> list[dict[str, int]]:
-    """Replay wanted tools and attach cold retry-request costs to each row."""
+    """Build every request offer, then model their cache costs in sequence.
+
+    A tool call starts with the current offer, including any open-task tools.
+    Each unique wanted tool absent from that offer adds one retry request after
+    it is loaded. All requests, including retries, pass through ``conversation``
+    so shared tool prefixes and history invalidation are accounted for alike.
+    """
     loaded: list[str] = []
     offers: list[list[str]] = []
-    retries: list[int] = []
+    extras: list[int] = []
     for message in turns:
         wanted = _validate(message.get("wanted", []))
         task = _validate(message.get("open_task", []))
         if rank_each_message:
-            loaded = []
             wanted.sort(key=lambda name: (-sizes[name], name))
-        missing = sum(name not in loaded and name not in policy.core for name in wanted)
-        offer, loaded = step(policy, loaded, wanted, task)
-        offers.append(offer)
-        retries.append(missing)
+            base_offer, loaded = step(policy, [], wanted, task)
+        else:
+            already_available = [name for name in wanted if name in loaded]
+            base_offer, loaded = step(policy, loaded, already_available, task)
+
+        offers.append(base_offer)
+        missing = [name for name in wanted if name not in base_offer]
+        extras.append(len(missing))
+        for name in missing:
+            used_here = [tool for tool in wanted if tool in loaded or tool == name]
+            retry_offer, loaded = step(policy, loaded, used_here, task)
+            offers.append(retry_offer)
+            extras.append(0)
 
     rows = counter.conversation(offers, sizes, system, turn)
-    for index, (row, extra) in enumerate(zip(rows, retries)):
-        # A retry follows an unavailable-tool response and uses the now-expanded
-        # offer. Charge its entire prompt as uncached, a conservative cold-start
-        # estimate, so the aggregate includes every additional request.
-        retry_cost = extra * (sum(sizes[name] for name in offers[index]) + system + index * turn + turn)
-        row["written"] += retry_cost
-        row["total"] += retry_cost
+    for row, extra in zip(rows, extras):
         row["extra_requests"] = extra
     return rows
 
@@ -150,14 +159,61 @@ def example_policies() -> dict[str, Policy]:
 def example_conversations() -> dict[str, list[dict[str, list[str]]]]:
     """Three illustrative ten-turn conversations using catalogue names."""
     results = ["get_aggregate_load", "read_result", "get_load_shape", "ui_open_panel"]
-    site = ["list_projects", "create_component", "run_simulation", "read_result", "ui_open_panel"]
-    subject = ["find_capabilities", "list_projects", "get_aggregate_load", "create_component"]
+    site = [
+        "list_projects",
+        "create_component",
+        "run_simulation",
+        "read_result",
+        "ui_open_panel",
+    ]
+    subject = [
+        "find_capabilities",
+        "list_projects",
+        "get_aggregate_load",
+        "create_component",
+    ]
     patterns = {
-        "reading_results": [results[:2], results[:3], results[1:], results, results[:2], results[:3], results[1:], results, results[:2], results],
-        "building_site": [site[:1], site[:2], site[:3], site[:4], site, site[1:], site[:3], site[2:], site, site[1:]],
-        "changing_subject": [subject[:1], subject[:2], subject[2:], subject[1:], subject[:3], subject[:1], subject[1:], subject[2:], subject, subject[:2]],
+        "reading_results": [
+            results[:2],
+            results[:3],
+            results[1:],
+            results,
+            results[:2],
+            results[:3],
+            results[1:],
+            results,
+            results[:2],
+            results,
+        ],
+        "building_site": [
+            site[:1],
+            site[:2],
+            site[:3],
+            site[:4],
+            site,
+            site[1:],
+            site[:3],
+            site[2:],
+            site,
+            site[1:],
+        ],
+        "changing_subject": [
+            subject[:1],
+            subject[:2],
+            subject[2:],
+            subject[1:],
+            subject[:3],
+            subject[:1],
+            subject[1:],
+            subject[2:],
+            subject,
+            subject[:2],
+        ],
     }
-    return {name: [{"wanted": list(wanted)} for wanted in turns] for name, turns in patterns.items()}
+    return {
+        name: [{"wanted": list(wanted)} for wanted in turns]
+        for name, turns in patterns.items()
+    }
 
 
 def report() -> str:
