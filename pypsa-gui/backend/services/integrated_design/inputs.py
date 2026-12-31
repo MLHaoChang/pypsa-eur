@@ -139,6 +139,8 @@ DESIGN_MODULES = (
     "services.adequacy.island_config",
     "services.adequacy.island_survival",
     "services.solver.island",
+    "services.solver.import_room",
+    "services.integrated_design.sharing",
     "services.solver.island_fuel",
     "services.campus_island_verdict",
     "services.site_facts",
@@ -368,7 +370,7 @@ def _own_profile(name: str, dirs) -> str | None:
         from gridspine.schema.refusal import MAX_WRITTEN_CHARS
     except ImportError as exc:
         raise OSError(
-            "a grid code needs gridspine, which this build does not have"
+            "a grid code needs the grid study engine, which this build does not have"
         ) from exc
 
     for path in (pathlib.Path(d) / f"{name}.yaml" for d in dirs):

@@ -11,18 +11,18 @@ set FRONTEND=%ROOT%\pypsa-gui\frontend
 rem A local development run: a per-install SECRET_KEY unless one is set.
 set PYPSAGUI_DEV=1
 
-echo Starting PyPSA GUI...
+echo Starting GridSpine...
 echo Backend:  http://localhost:8000
 echo Frontend: http://localhost:5173
 echo.
 
 REM Start backend in a new window
-start "PyPSA-GUI Backend" /D "%BACKEND%" cmd /k ""%PYTHON%" -m uvicorn main:app --host 0.0.0.0 --reload --port 8000"
+start "GridSpine Backend" /D "%BACKEND%" cmd /k ""%PYTHON%" -m uvicorn main:app --host 0.0.0.0 --reload --port 8000"
 
 REM Wait a moment then start frontend
 timeout /t 2 /nobreak >nul
 
 REM Start frontend in a new window
-start "PyPSA-GUI Frontend" cmd /k "set PATH=%ROOT%\pypsa-gui\.nodeenv\Scripts;%PATH% && cd /d "%FRONTEND%" && "%NPM%" run dev"
+start "GridSpine Frontend" cmd /k "set PATH=%ROOT%\pypsa-gui\.nodeenv\Scripts;%PATH% && cd /d "%FRONTEND%" && "%NPM%" run dev"
 
 echo Both services starting. Open http://localhost:5173 in your browser.

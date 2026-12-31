@@ -487,6 +487,16 @@ def test_the_front_and_the_certification_table_carry_the_step_note():
     assert "Steps of 3 h." in str(evidence._t_certification({"clock": CLOCK}))
 
 
+def _staged_net():
+    """Two periods, and a unit without a build year whose lifetime is entered."""
+    n = _net()
+    hours = pd.date_range("2030-01-01", periods=4, freq="h")
+    n.set_snapshots(pd.MultiIndex.from_product([[2030, 2040], hours]))
+    n.investment_periods = [2030, 2040]
+    n.generators.loc["g", "lifetime"] = 25.0
+    return n
+
+
 @pytest.mark.parametrize("made_with, old", [(None, True), (9, True), (10, False)])
 def test_an_older_study_with_storage_and_a_week_for_the_year_is_old(made_with, old):
     # Revision 10 (E4-35): storage no longer starts such a week full.
@@ -558,6 +568,7 @@ def test_every_revision_has_its_rule(monkeypatch):
         12: (passed("ALL"), _net()),
         13: ({"mc_lole_h": 1.0}, shut),
         14: ({"mc_lole_h": 1.0}, camp),
+        15: ({"mc_lole_h": 1.0}, _staged_net()),
     }
     # 12 marks every verdict and 9 every study with must-stay-on feeders, so 3, 4, 6
     # and 11 mark no study alone any more.
@@ -768,7 +779,9 @@ def test_the_battery_sentence_stands_beside_every_other_cause(monkeypatch, moved
 
 def test_a_study_whose_table_took_plants_at_their_average_is_marked():
     """More than eight plants with an hourly availability (E4-56)."""
-    old = _record(report={"mc_lole_h": 1.0}, **{R.ENGINE_KEY: 7})
+    # Of a plan without stages, which revision 24 never marks.
+    report = {"mc_lole_h": 1.0, "period_basis": "single_period"}
+    old = _record(report=report, **{R.ENGINE_KEY: 7})
     n = _net()
     for i in range(9):
         assert not R.outdated(old, n), i

@@ -34,6 +34,11 @@
      {
       "carrier": "rooftop",
       "component": "Generator"
+     },
+     {
+      "carrier": "^(?!.*thermal)(?=.*(solar|(^|[^a-z])pv([^a-z]|$)))",
+      "component": "Generator",
+      "name": "roof"
      }
     ],
     "only_for": [],
@@ -11896,7 +11901,7 @@
     "short_help": "Where a value came from. Read-only."
    }
   ],
-  "version": "17eab40e586f40d370d681b9a560ffbfb665f75de5c67b0922afaeee67be3d7d"
+  "version": "c727b4cf23507f94b18c5857d328035eaf9b6c7ea42fe43199fe41f67e268d4a"
  },
  "schemas": {
   "Bus": {

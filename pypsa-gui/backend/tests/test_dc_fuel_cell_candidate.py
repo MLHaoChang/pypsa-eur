@@ -852,6 +852,8 @@ from tests.test_energy_hub_template_staged import _without_technology, before_th
 n = _without_technology(T.BUILDERS["eh_datacenter"]())
 def before(data):
     heads = _heads(data)
+    assert not any(heads["About"][1:])
+    heads["About"] = []  # the title line carries the tool's name (NAME-1), which is not what is pinned here
     heads["Links"].remove("Physical connection")  # which links are one connection: a column added since
     for label in ("Maximum reactive power", "Minimum reactive power"):  # E2-21: two generator fields added since
         heads["Generators"].remove(label)
@@ -898,8 +900,10 @@ def test_the_blank_template_the_default_export_and_the_schema_payload_are_master
         # (the five relief columns of a storage unit and of a store), and by #3376, which gives those five
         # a name and a form field, so that an export carries them too. Moved again by claude/turbine-upkeep, the
         # O&M per MWh beside a fuel curve: without its column, and its words in two help texts, all three are the ones before.
-        "5ce61346df87b76a",
-        "2748294ed94173ce",
+        # The first two taken again for NAME-1: the About sheet's title line is left out, so the tool's name
+        # cannot move them again (they are the same with the old name and with the new one).
+        "a472794bb25f1392",
+        "507410e325a696dd",
         "893c84b50cc9ed80",
     ]
 
