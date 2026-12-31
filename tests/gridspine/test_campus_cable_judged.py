@@ -302,8 +302,46 @@ def test_a_gap_that_only_the_recheck_of_every_hour_sees_keeps_the_search_unfinis
 
     monkeypatch.setattr(campus_joint, "_compliance", compliance)
     out = _joint_of(tmp_path, PROFILE)  # without the gap the joint choice wins here
-    assert out["fallback"] == campus_joint.GAP_ASIDE  # the judged choice stands, though dearer
+    assert (
+        out["fallback"] == campus_joint.GAP_ASIDE
+    )  # the judged choice stands, though dearer
     assert out["summary"]["finished"] is False and "set_aside" not in out["summary"]
+
+
+def test_a_cheaper_purchase_the_inner_search_set_aside_for_a_gap_keeps_the_joint_result_unfinished(
+    tmp_path, monkeypatch
+):
+    from gridspine.static import campus_joint, campus_milp
+
+    real = campus_milp._compliance
+
+    def compliance(study, *args, **kw):
+        study.line.loc[study.line["cable"] == "CB1", "loading_pct"] = math.nan
+        return real(study, *args, **kw)
+
+    monkeypatch.setattr(
+        campus_milp, "_compliance", compliance
+    )  # every point of the search, not C8's
+    out = _joint_of(tmp_path, PROFILE)
+    assert out["fallback"] == out["summary"]["reason"] == campus_joint.GAP_ASIDE
+    assert out["summary"]["finished"] is False
+
+
+def test_a_standing_joint_choice_is_not_confirmed_over_a_cheaper_one_set_aside_for_a_gap(
+    tmp_path, monkeypatch
+):
+    from gridspine.static import campus_joint
+
+    real = campus_joint.select_assets_milp
+    monkeypatch.setattr(
+        campus_joint,
+        "select_assets_milp",
+        lambda *args, **kw: {**real(*args, **kw), "gap_aside_cost": 0.0},
+    )
+    out = _joint_of(tmp_path, PROFILE)
+    summary = out["summary"]
+    assert out["fallback"] is None and summary["finished"] is False
+    assert summary["reason"] == summary["set_aside"] == campus_joint.GAP_ASIDE
 
 
 @pytest.mark.parametrize("s_mva,status", [(3.0, "unknown"), (0.0, "pass")])

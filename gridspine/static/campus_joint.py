@@ -403,7 +403,7 @@ def select_joint(
             f"the search limit ({limit.words()}) was reached before a purchase held "
             "at every hour"
         )
-    keep, aside = full, math.inf
+    keep, aside, gap_aside = full, math.inf, math.inf
     if held is not None:
         inv, costs, horizon = _investment(
             held.needs,
@@ -422,12 +422,14 @@ def select_joint(
             out.get("set_aside_cost", math.inf),
             mine if operator_limits(left_open) else math.inf,
         )
+        unjudged = len(left_open) > len(operator_limits(left_open))
+        gap_aside = min(
+            out.get("gap_aside_cost", math.inf), mine if unjudged else math.inf
+        )
         if state.stands_against(frozenset(left_open), mine, cost):
             why = (
                 SET_ASIDE
                 if aside < cost - COST_TOL
-                else GAP_ASIDE  # fewer limits are open in the least-cost choice, and it is not the cheaper one
-                if mine < cost - COST_TOL
                 else "no purchase that holds at every hour is cheaper than the least-cost choice "
                 f"(EUR {cost:,.0f} per year)"
             )
@@ -456,21 +458,33 @@ def select_joint(
             }
             keep = leave_open(keep, left_open)
     needs = state.needs if held is None else held.needs
-    set_aside = aside < (cost if held is None else mine) - COST_TOL
+    standing = cost if held is None else mine
+    set_aside = aside < standing - COST_TOL
+    gap_set_aside = (
+        gap_aside < standing - COST_TOL
+    )  # cheaper, but a cable of it was not judged
+    if gap_set_aside and held is None:
+        why = GAP_ASIDE
     columns = [*HISTORY_COLUMNS, "round", "hours"]
     summary = {
         "method": "milp",
         "hours_rule": HOURS_RULE,
         "fallback": held is None,
-        "reason": why if held is None else "",
+        "reason": GAP_ASIDE if gap_set_aside else why if held is None else "",
         "stop": stop,
         # only a search that found nothing better, for a purchase with no open need, confirms the cost; else it
         # stays preliminary. A cheaper purchase set aside for a limit the search does not know is something better.
         "finished": stop in ("converged", "delta_floor")
         and not keep["unresolved"]
         and not set_aside
-        and not (held is None and why == GAP_ASIDE),
-        **({"set_aside": SET_ASIDE} if set_aside else {}),
+        and not gap_set_aside,
+        **(
+            {"set_aside": SET_ASIDE}
+            if set_aside
+            else {"set_aside": GAP_ASIDE}
+            if gap_set_aside and held
+            else {}
+        ),
         "c8_cost": cost,
         "milp_cost": cost if held is None else mine,
         "c8_feasible": bool(state.feasible),

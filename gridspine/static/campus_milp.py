@@ -1180,7 +1180,7 @@ def select_assets_milp(campus_spec, hourly, selection, library, req, profile,
     ``dispatch``, ``spec``, ``history`` (C8's escalations), ``unresolved``,
     ``pcc``, ``short_circuit``, ``scope``), plus ``milp_history`` (one row
     per iteration), ``sizing`` (the transformer sizing the margin was
-    judged by, on C8's dispatch), ``set_aside_cost`` (the cheapest point
+    judged by, on C8's dispatch), ``gap_aside_cost`` (the cheapest point with a cable nobody judged, ``GAP_ASIDE``), ``set_aside_cost`` (the cheapest point
     that leaves an operator's limit open, ``SET_ASIDE``),
     ``lin_errors`` (per trial and constraint, AC minus the
     linear prediction, in scale units), ``comparison`` (per need, C8
@@ -1208,7 +1208,7 @@ def select_assets_milp(campus_spec, hourly, selection, library, req, profile,
         return _fallback(c8, prob, [], "the least-cost choice does not converge in the joint optimisation's re-solve", c8_cost)
     delta, d_cap, d_floor = DELTA_START * prob.q_ref, DELTA_CAP * prob.q_ref, DELTA_FLOOR * prob.q_ref
     best = cur if cur.feasible else None
-    set_aside = _open_cost(prob, cur)
+    set_aside, gap_aside = _open_cost(prob, cur), _gap_cost(prob, cur)
     stop, cuts, lin_rows = "max_iter", [], []
     try:
         lin = _linearise(prob, cur)
@@ -1284,6 +1284,7 @@ def select_assets_milp(campus_spec, hourly, selection, library, req, profile,
         if trial.feasible and (best is None or _rank(prob, trial) < _rank(prob, best)):
             best = trial
         set_aside = min(set_aside, _open_cost(prob, trial))
+        gap_aside = min(gap_aside, _gap_cost(prob, trial))
         row.update(cost=trial.cost, feasible=trial.feasible, worst_violation=t_worst, worst_lin_error=worst_err,
                    beta_mean=float(np.mean(list(beta.values()))), beta_max=float(max(beta.values())),
                    beta_up="; ".join(_key_label(k) for k in grown[:5]), rho=rho, accepted=accepted,
@@ -1328,7 +1329,7 @@ def select_assets_milp(campus_spec, hourly, selection, library, req, profile,
     out["lin_errors"] = pd.DataFrame(lin_rows, columns=["iteration", "constraint", "error"])
     out["sizing"] = (best.study if out["fallback"] is None else state.study).sizing
     out["chosen"] = (prob, best if out["fallback"] is None else None)
-    out["set_aside_cost"] = set_aside
+    out["set_aside_cost"], out["gap_aside_cost"] = set_aside, gap_aside
     return out
 
 
@@ -1346,6 +1347,14 @@ def _open_cost(prob, point) -> float:
     if not point.feasible or not operator_limits(study_open_limits(point.study, prob.req, prob.st.profile)):
         return math.inf
     return point.cost
+
+
+def _gap_cost(prob, point) -> float:
+    """The cost of a point that keeps every check but has a cable nobody judged; inf for any other."""
+    if not point.feasible:
+        return math.inf
+    left = study_open_limits(point.study, prob.req, prob.st.profile)
+    return point.cost if len(left) > len(operator_limits(left)) else math.inf
 
 
 def _key_label(key):
