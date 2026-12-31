@@ -1,6 +1,6 @@
-# Order for task 15: States as shared parts, small window and phone
+# States as shared parts, small window and phone
 
-Page lead, 31 December 2026; read on master afd1f0c6. Task: `../issues/15-states-as-shared-parts-small-window-and-phone.md`. Shared rules: `../page-orders.md`.
+## Order (page lead, 31 December 2026; read on master afd1f0c6; shared rules in `../page-orders.md`)
 
 **Files today:** `components/EmptyState.tsx`, `Skeleton.tsx`, `LoadingKey.tsx`, `ErrorBoundary.tsx`, `CanvasEmptyState.tsx`, `SiteEmptyNotice.tsx`, `components/runStatus/`, `runMonitor/`, `pages/hubDesign/noVerdict.tsx`, `hooks/useResultsOutOfDate.ts`, `useIsCoarsePointer.ts`, `useElementWidth.ts`.
 

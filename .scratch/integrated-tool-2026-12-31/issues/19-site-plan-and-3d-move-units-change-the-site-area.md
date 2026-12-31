@@ -5,6 +5,8 @@ Blocked by: 18
 
 Package D2 of `../plan.md`, step 3 of its order. Builder track: **Views**. Led by: page lead. Reviewed by: GK app, SP17 (second pass), Design check.
 
+Build order (files, slices, tests): `../orders/19-site-plan-and-3d-move-units-change-the-site-area.md`; rules for all pages: `../page-orders.md`; tests the pages replace: `../tests-replaced.md`.
+
 ## What
 
 In place of Site 3D. Moving a unit and dragging the boundary; the area follows the boundary.

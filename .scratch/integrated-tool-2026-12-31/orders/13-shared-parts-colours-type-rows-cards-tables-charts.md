@@ -1,6 +1,6 @@
-# Order for task 13: Shared parts: colours, type, rows, cards, tables, charts
+# Shared parts: colours, type, rows, cards, tables, charts
 
-Page lead, 31 December 2026; read on master afd1f0c6. Task: `../issues/13-shared-parts-colours-type-rows-cards-tables-charts.md`. Shared rules: `../page-orders.md`.
+## Order (page lead, 31 December 2026; read on master afd1f0c6; shared rules in `../page-orders.md`)
 
 **Files today:** `index.css` (850 lines, tokens of DENSITY-1), `public/brand.css` (234), `components/Kpi.tsx`, `EmptyState.tsx`, `Skeleton.tsx`, `Dialog.tsx`, `ProvenanceChip.tsx`, `CardMeta.tsx`, `components/charts/`, `layout/properties/cardKit.tsx` (1,145), `pages/hubDesign/shared/`. Guards: `theme.contrast.test.ts`, `typeTokens.test.ts`, `colourLiteral.guard.test.ts` (with `colourLiteral.allow.json`), `statusFill.guard.test.ts`, `textColour.guard.test.ts`, `brand.theme.test.ts`.
 
