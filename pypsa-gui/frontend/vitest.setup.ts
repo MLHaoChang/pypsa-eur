@@ -167,7 +167,11 @@ beforeAll(() => {
 // `test_the_frontend_fixture_is_the_route_s_body` keeps equal to the route's body.
 vi.mock('./src/hooks/useNewUnitDefaults', async () => {
   const fixture = (await import('./src/test/fixtures/newUnitDefaults.json')).default
-  return { useNewUnitDefaults: () => fixture }
+  return {
+    NEW_UNIT_DEFAULTS_FAILED: 'Could not read the starting values of a new unit.',
+    useNewUnitDefaults: () => fixture,
+    useNewUnitDefaultsState: () => ({ data: fixture, failed: false, retry: () => {} }),
+  }
 })
 
 vi.mock('./src/hooks/useAssetSchema', async () => {

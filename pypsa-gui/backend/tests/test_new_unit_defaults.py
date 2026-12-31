@@ -22,27 +22,74 @@ BACKEND = pathlib.Path(__file__).resolve().parents[1]
 FRONTEND = BACKEND.parent / "frontend" / "src"
 MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
-#: The columns two ways of adding still fill differently, checked on master 01dbd662 (the list with every value:
-#: `.scratch/defaults-disagree/list.md`). The owner chooses the value of each; a column leaves this set with the
-#: change that makes its ways agree, and nothing may join it.
+#: The columns two ways of adding still fill differently, checked on master 01dbd662 (also in
+#: `.scratch/defaults-disagree/list.md`): the assistant's and a bare request's value, then each way that differs.
+#: The owner chooses the value of each; a column leaves with the change that makes its ways agree, and nothing may
+#: join or move.
 KNOWN_DISAGREEMENTS = {
-    ("Line", "length"),
-    ("Line", "r"),
-    ("Line", "s_nom"),
-    ("Line", "x"),
-    ("Link", "committable"),
-    ("Link", "efficiency"),
-    ("Link", "efficiency2"),
-    ("Link", "min_down_time"),
-    ("Link", "min_up_time"),
-    ("Link", "p_min_pu"),
-    ("Link", "p_nom"),
-    ("StorageUnit", "efficiency_dispatch"),
-    ("StorageUnit", "efficiency_store"),
-    ("StorageUnit", "max_hours"),
-    ("Store", "e_cyclic"),
-    ("Store", "e_nom"),
-    ("Transformer", "s_nom"),
+    ("Line", "length"): (1.0, {"form:line": 10.0}),
+    ("Line", "r"): (0.0, {"quick_add": 0.01, "form:line": 0.3}),
+    ("Line", "s_nom"): (
+        0.0,
+        {"quick_add": 100.0, "connect": 100.0, "form:line": 100.0},
+    ),
+    ("Line", "x"): (0.01, {"quick_add": 0.1, "connect": 0.1, "form:line": 3.0}),
+    ("Link", "committable"): (False, {"form:process_unit": True}),
+    ("Link", "efficiency"): (
+        1.0,
+        {
+            "form:electrolyzer": 0.7,
+            "form:fuel_cell": 0.55,
+            "form:power_to_heat": 3.5,
+            "form:chp": 0.4,
+        },
+    ),
+    ("Link", "efficiency2"): (1.0, {"form:chp": 0.4}),
+    ("Link", "min_down_time"): (0, {"form:process_unit": 8}),
+    ("Link", "min_up_time"): (0, {"form:process_unit": 24}),
+    ("Link", "p_min_pu"): (0.0, {"form:process_unit": 0.4}),
+    ("Link", "p_nom"): (
+        0.0,
+        {
+            "form:electrolyzer": 100.0,
+            "form:fuel_cell": 50.0,
+            "form:process_unit": 100.0,
+            "form:power_to_heat": 50.0,
+            "form:chp": 100.0,
+        },
+    ),
+    ("StorageUnit", "efficiency_dispatch"): (
+        0.9,
+        {
+            "form:battery": 0.95,
+            "form:psh": 0.95,
+            "form:hydrogen": 0.95,
+            "form:caes": 0.95,
+            "form:flywheel": 0.95,
+        },
+    ),
+    ("StorageUnit", "efficiency_store"): (
+        0.9,
+        {
+            "form:battery": 0.95,
+            "form:psh": 0.95,
+            "form:hydrogen": 0.95,
+            "form:caes": 0.95,
+            "form:flywheel": 0.95,
+        },
+    ),
+    ("StorageUnit", "max_hours"): (
+        6.0,
+        {
+            "form:battery": 4.0,
+            "form:hydrogen": 24.0,
+            "form:caes": 12.0,
+            "form:flywheel": 0.25,
+        },
+    ),
+    ("Store", "e_cyclic"): (False, {"form:thermal_storage": True}),
+    ("Store", "e_nom"): (0.0, {"form:thermal_storage": 100.0}),
+    ("Transformer", "s_nom"): (0.0, {"connect": 100.0, "form:transformer": 100.0}),
 }
 
 #: The same new battery by the four ways: the columns in which a way still differs from the assistant's battery.
@@ -59,8 +106,22 @@ BATTERY_KNOWN_DIFFERENCES = {
 }
 
 
-def test_no_new_disagreement_between_two_ways_of_adding():
-    assert set(N.disagreements()) == KNOWN_DISAGREEMENTS
+def test_no_disagreement_between_two_ways_of_adding_appears_or_moves():
+    """Per column: what the assistant and a bare request get, and every way that gets something else."""
+    found = {}
+    for key, row in N.disagreements().items():
+        base = row["schema"]
+        found[key] = (base, {way: v for way, v in row.items() if not N.same(v, base)})
+    assert found == KNOWN_DISAGREEMENTS
+
+
+def test_a_way_that_alone_differs_is_listed(monkeypatch):
+    monkeypatch.setitem(N.WAYS["quick_add"], "Load", {"p_set": 1.0})
+    assert N.disagreements()[("Load", "p_set")] == {"schema": 0.0, "quick_add": 1.0} | {
+        f"form:{item}": 0.0 for item in ("load_elec", "load_h2", "load_heat")
+    }
+    with pytest.raises(KeyError):
+        N.written("form:battery", "Line")
 
 
 def test_every_value_held_differs_from_the_engine_s_or_from_the_class_s():
@@ -139,6 +200,13 @@ def test_the_creation_form_holds_no_default_of_its_own():
     """A literal starting value in `FIELD_MAP` is a text (a carrier, a type), zero for an input that is not a column,
     or the engine's default. Every other one is read from `GET /api/network/new_unit_defaults`."""
     eng = N.engine_defaults()
+    # The reader below knows a single-quoted literal and the helper's `carrier`; nothing else may stand there.
+    source = matrix.CREATION_FORM.read_text()
+    tables = source[
+        source.index("const genFields") : source.index("const COMPONENT_TYPE")
+    ]
+    assert tables.count("defaultValue:") > 50
+    assert not re.findall(r"defaultValue:\s*+(?!'[^']*'|carrier\b)[^,}\n]*", tables)
     for item, fields in _form_fields().items():
         cls = N.FORM_CLASS[item]
         keys = {f["key"] for f in fields}
@@ -166,7 +234,39 @@ def test_the_creation_form_holds_no_default_of_its_own():
             )
 
 
-_OWN_FALLBACK = re.compile(r"\|\|\s*(?!0\b(?!\.))\d|useState\('(?!0'\))\d")
+#: A number a view would fall back to by itself: after `||` or `??` (bare, quoted or in `Number(...)`), as a
+#: `useState` start, or as the else of a `? :`. Zero is no default of its own.
+_NUMBER = r"""['"]?(?!0['"]?(?![.\d]))\d"""
+_OWN_FALLBACK = re.compile(
+    rf"""(?:\|\||\?\?)\s*(?:Number\(\s*)?{_NUMBER}|useState(?:<[^>]*>)?\(\s*{_NUMBER}|\?[^?:\n]*:\s*{_NUMBER}"""
+)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "|| 6",
+        "?? 6",
+        "|| '6'",
+        "|| Number('6')",
+        "useState(100)",
+        'useState("100")',
+        "useState<string>('100')",
+        "c > 0 ? c : 1",
+        "|| 0.1",
+        "useState('0.1')",
+    ],
+)
+def test_the_fallback_guard_sees_a_number_of_its_own(text):
+    assert _OWN_FALLBACK.search(text), text
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["|| 0", "?? 0", "useState('')", "useState('0')", "|| fallback('x')", "a ? b : c"],
+)
+def test_the_fallback_guard_lets_zero_and_names_pass(text):
+    assert not _OWN_FALLBACK.search(text), text
 
 
 @pytest.mark.parametrize(

@@ -39,7 +39,7 @@ const VNOM_TOL_KV = 0.5
 
 /** Opens once the starting values are read from the backend; the dialog holds none of its own. */
 export default function MapConnectDialog(props: Props) {
-  const start = useConnectDefaults()
+  const start = useConnectDefaults(props.onClose)
   return start ? <MapConnectDialogBody {...props} start={start} /> : null
 }
 

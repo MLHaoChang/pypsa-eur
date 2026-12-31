@@ -9,7 +9,7 @@ import { useCatalog } from '../hooks/useCatalog'
 import { useAssetSchema } from '../hooks/useAssetSchema'
 import FieldsPending from './properties/FieldsPending'
 import { SCHEMA_CLASSES, newUnitStart, type AssetSchema, type NewUnitDefaults } from '../api/assetSchema'
-import { useNewUnitDefaults } from '../hooks/useNewUnitDefaults'
+import { NEW_UNIT_DEFAULTS_FAILED, useNewUnitDefaultsState } from '../hooks/useNewUnitDefaults'
 import { costBasisOf, tidy, unitLabel } from '../utils/assetForm'
 import { creationScope, loadExtras, saveExtras } from '../utils/extrasStore'
 import { nk } from '../utils/queryKeys'
@@ -502,7 +502,15 @@ export default function CreationForm({ item }: { item: CreationRequest }) {
   const cls = COMPONENT_TYPE[item.id] ?? ''
   const described = SCHEMA_CLASSES.has(cls)
   const { data: schema } = useAssetSchema(described ? cls : null)
-  const newUnits = useNewUnitDefaults()
+  const { data: newUnits, failed, retry } = useNewUnitDefaultsState()
+  if (failed) {
+    return (
+      <p className="p-3 text-xs text-muted" role="alert">
+        {NEW_UNIT_DEFAULTS_FAILED}{' '}
+        <button type="button" className="underline text-text" onClick={retry}>Try again</button>
+      </p>
+    )
+  }
   if ((described && !schema) || !newUnits) return <p className="p-3 text-xs text-muted">Loading…</p>
   return <CreationFormBody item={item} schema={schema} newUnit={newUnits[cls]} />
 }

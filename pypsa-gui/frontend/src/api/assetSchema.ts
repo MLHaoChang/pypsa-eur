@@ -59,7 +59,7 @@ export interface NewUnitDefaults {
   defaults: Record<string, number | boolean | string>
   /** Palette item of the creation form -> its starting values that are not the class's. */
   form: Record<string, Record<string, number | boolean>>
-  /** Another way of adding (`quick_add`, `map_connect`) -> its fallbacks that are not the class's. */
+  /** Another way of adding (`quick_add`, `connect`) -> its fallbacks that are not the class's. */
   ways: Record<string, Record<string, number | boolean>>
 }
 
@@ -73,7 +73,7 @@ export function newUnitStart(nu: NewUnitDefaults | undefined, itemId: string | u
   return (itemId ? nu?.form[itemId]?.[key] : undefined) ?? nu?.defaults[key]
 }
 
-/** The fallback of `key` for another way of adding (`quick_add`, `map_connect`): the way's own, else the class's. */
+/** The fallback of `key` for another way of adding (`quick_add`, `connect`): the way's own, else the class's. */
 export function newUnitFallback(nu: NewUnitDefaults | undefined, way: string, key: string) {
   return nu?.ways[way]?.[key] ?? nu?.defaults[key]
 }

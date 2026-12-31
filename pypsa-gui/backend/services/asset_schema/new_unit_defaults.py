@@ -1,10 +1,12 @@
 """What a new unit gets when nothing is entered: the one place that holds it.
 
 The engine (PyPSA) has a default for every column. This file holds every value the app writes for a new unit that is
-NOT the engine's, by the way the unit is added. Nothing else may hold one: the request schema
-(`models/schemas.py`), the catalogue (`catalogue.py`), the creation form, the quick add on a bus and the connect
-dialogs of the map and the diagram all read from here (the last three through `GET /api/network/new_unit_defaults`), and
-`tests/test_new_unit_defaults.py` fails on a second copy.
+NOT the engine's, by the way the unit is added. The request schema (`models/schemas.py`), the creation form, the
+quick add on a bus and the connect dialogs of the map and the diagram read from here (the last three through
+`GET /api/network/new_unit_defaults`) and hold no starting value of their own; `tests/test_new_unit_defaults.py`
+fails on a second copy there. Not yet here: what the form snaps in when a type is chosen (`DEPENDENT_DEFAULTS` in
+`CreationForm.tsx`: a heat pump's efficiency by type, a transformer's voltage-step presets). A file's empty cells
+and the templates do not read it (`.scratch/defaults-disagree/list.md`).
 
 Three tables, each `{column: value}` in the stored unit:
 
@@ -15,8 +17,8 @@ Three tables, each `{column: value}` in the stored unit:
 - `WAYS`: the fallback of another way of adding, where it is not the class's.
 
 A column with more than one value over these tables is a disagreement: `disagreements()` lists them and the test
-pins the list, so a new one cannot appear unseen. Carriers and other texts are not defaults of a parameter and are
-not held here.
+pins the list with its values, so none can appear or move unseen. A text the form or a dialog chooses (a palette
+item's carrier, a transformer's type) is not held here.
 """
 
 from __future__ import annotations
@@ -141,12 +143,9 @@ def class_defaults(cls: str) -> dict[str, Any]:
 
 
 def same(a: Any, b: Any) -> bool:
-    if isinstance(a, bool) or isinstance(b, bool):
-        return bool(a) == bool(b)
+    """Equal as a stored value: a tick equals 1 or 0, and 0.03 × 10 equals 0.3."""
     if isinstance(a, (int, float)) and isinstance(b, (int, float)):
-        return math.isclose(float(a), float(b), rel_tol=1e-12, abs_tol=0.0) or (
-            math.isnan(float(a)) and math.isnan(float(b))
-        )
+        return math.isclose(float(a), float(b), rel_tol=1e-12, abs_tol=0.0)
     return a == b
 
 

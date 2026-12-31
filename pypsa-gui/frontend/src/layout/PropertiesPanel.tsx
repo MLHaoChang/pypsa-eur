@@ -45,7 +45,7 @@ import { vintageCloneToast, saveFailedToast } from '../utils/toasts'
 import VintagePeriodBoundsModal from '../components/VintagePeriodBoundsModal'
 import { useAssetSchema } from '../hooks/useAssetSchema'
 import { newUnitFallback } from '../api/assetSchema'
-import { useNewUnitDefaults } from '../hooks/useNewUnitDefaults'
+import { NEW_UNIT_DEFAULTS_FAILED, useNewUnitDefaultsState } from '../hooks/useNewUnitDefaults'
 import { useAssetProvenance } from '../hooks/useAssetProvenance'
 import { buildPatch, cardCostClaim, omitDerived, seedForm } from '../utils/assetForm'
 import { AssetFieldsEdit, assetReadoutItems, fieldHelp, fieldUnit, schemaFields } from './properties/AssetFields'
@@ -1292,7 +1292,7 @@ function AddForm({ bus, type, onClose }: { bus: string; type: AddType; onClose: 
   const set = (k: string, v: string) => setFields(p => ({ ...p, [k]: v }))
   // What an empty input falls back to is the backend's (`new_unit_defaults.py`); this form holds no number of
   // its own. Left out of the request, a column gets the class's default.
-  const newUnits = useNewUnitDefaults()
+  const { data: newUnits, failed: newUnitsFailed, retry: retryNewUnits } = useNewUnitDefaultsState()
   const newUnit = type ? newUnits?.[type] : undefined
   const fallback = (k: string) => {
     const v = newUnitFallback(newUnit, 'quick_add', k)
@@ -1312,7 +1312,10 @@ function AddForm({ bus, type, onClose }: { bus: string; type: AddType; onClose: 
     mutationFn: async () => {
       const name = f('name')
       if (!name) throw new Error('Name required')
-      if (!newUnit) throw new Error('Still loading; try again in a moment')
+      if (!newUnit) {
+        if (newUnitsFailed) retryNewUnits()
+        throw new Error(newUnitsFailed ? `${NEW_UNIT_DEFAULTS_FAILED} Try again.` : 'Still loading; try again in a moment')
+      }
       const proj = useUIStore.getState().currentProject
       if (type === 'Generator') {
         await networkApi.createGenerator({ name, bus, carrier: carrierValue, p_nom: parseFloat(f('p_nom')) || 0, marginal_cost: parseFloat(f('mc')) || 0, capital_cost: parseFloat(f('cc')) || 0 } as Partial<Generator>)

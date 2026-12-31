@@ -1561,7 +1561,7 @@ const TRANSFORMER_PRESETS_UI: Record<string, { v_nom_0: string; v_nom_1: string;
 
 /** Opens once the starting values are read from the backend; the dialog holds none of its own. */
 function NewConnectionDialog(props: NewConnectionDialogProps) {
-  const start = useConnectDefaults()
+  const start = useConnectDefaults(props.onClose)
   return start ? <NewConnectionDialogBody {...props} start={start} /> : null
 }
 
