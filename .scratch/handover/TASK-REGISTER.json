@@ -3761,9 +3761,9 @@
     "pypsa-gui/frontend/src/utils/clipboardTsv.test.ts",
     "doc/release-notes.d/codex-cx-116-copied-cells.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T19:30Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T19:31:46Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-B: check, then ACK or BLOCKED",
    "team": "CODEX-B",
    "session": "gridspine-codex-b",
@@ -3774,7 +3774,8 @@
    ],
    "not_allowed": "everything else.",
    "validation": "the table above; negative numbers. Fault: \"only the first skipped character is removed\".",
-   "reviewers": "GK app, second pass, Security."
+   "reviewers": "GK app, second pass, Security.",
+   "offer": "posted"
   }
  ],
  "task_counts": {
@@ -8831,10 +8832,10 @@
    "status": "PR_SUBMITTED",
    "platform": "codex",
    "assignment_id": "CX-104-r1",
-   "last_update": "2026-12-31T18:49:38Z",
+   "last_update": "2026-12-31T19:31:48Z",
    "assigned_to": "",
    "branch": "codex/cx-104-library-years",
-   "sha": "fb1af568861fe1896d3251d9ff51a7944d62a80c",
+   "sha": "d9f5ce9c159813ef8de5910091d7b95d1eb387db",
    "base": "master",
    "draft": true,
    "batch": "",
@@ -11663,7 +11664,7 @@
    "status": "CHANGES_REQUESTED",
    "platform": "claude",
    "assignment_id": null,
-   "last_update": "2026-12-31T12:36:17Z",
+   "last_update": "2026-12-31T19:31:43Z",
    "assigned_to": "session_01G7qCumALoLRn49Kis2Nu95",
    "branch": "claude/gensets-fail-to-start",
    "sha": "b7ff320f1b8513847b3278d53ec6e3056fb129cf",

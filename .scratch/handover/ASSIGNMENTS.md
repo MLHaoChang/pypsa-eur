@@ -83,7 +83,7 @@ In work: 0. Waiting in the queue: 38.
 | CX-101-r1 | Guided 7: how reliable must it be? The goal, set once | 50 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-102-r1 | Guided 8a: what can fail: failures a year and repair time per kind, with source and range | 50 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-103-r1 | Guided 8b: when is it serviced, and what fails together | 50 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
-| CX-116-r1 | A copied text stays a text | 31 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
+| CX-116-r1 | A copied text stays a text | 31 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 
 ## CODEX-C (`gridspine-codex-c`)
 

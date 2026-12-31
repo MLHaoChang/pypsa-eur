@@ -5161,9 +5161,9 @@
     "pypsa-gui/frontend/src/utils/clipboardTsv.test.ts",
     "doc/release-notes.d/codex-cx-116-copied-cells.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T19:30Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T19:31:46Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-B: check, then ACK or BLOCKED",
    "team": "CODEX-B",
    "session": "gridspine-codex-b",
@@ -5174,7 +5174,8 @@
    ],
    "not_allowed": "everything else.",
    "validation": "the table above; negative numbers. Fault: \"only the first skipped character is removed\".",
-   "reviewers": "GK app, second pass, Security."
+   "reviewers": "GK app, second pass, Security.",
+   "offer": "posted"
   }
  ]
 }
