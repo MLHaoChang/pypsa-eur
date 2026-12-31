@@ -308,9 +308,12 @@ export interface McMetrics {
   rare_outages?: { name: string; kind?: string }[]
   /** E4-40: the same study where generators fail to start as often as the worst ones measured. */
   worst_starts?: WorstStarts | null
+  starts_made?: StartsMade | null
 }
 
 export interface WorstStarts { lole_h_per_year: number; text: string }
+/** How often each generator starts in a simulated year, for comparison with the log of the site. */
+export interface StartsMade { per_year: Record<string, number>; text: string }
 
 /** One ELCC row — nine keys, always all present (spec §3, [v1.2]). */
 export interface ElccRow {
@@ -1136,6 +1139,7 @@ export interface EhCertificationPayload {
   /** Must-stay-on feeders inside the hub, one sentence (walkthrough 2026-11-17 issue 02). */
   critical_feeder_note?: string | null
   worst_starts?: WorstStarts | null
+  starts_made?: StartsMade | null
   /** A repair longer than the hours modelled at a time is cut off. */
   repair_note?: string
   critical_feeders?: EhCriticalFeeder[]

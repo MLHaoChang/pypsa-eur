@@ -52,7 +52,7 @@ def _names(fleet):
 
 def test_every_generator_that_burns_a_fuel_has_to_start():
     fleet = sampled_fleet(_net())
-    assert _names(fleet) == {"one": 0.0013, "two": 0.0013}
+    assert _names(fleet) == {"one": 0.0094, "two": 0.0094}
     worst = start_range.worst(fleet)
     assert _names(worst) == {"one": 0.0188, "two": 0.0188} and worst.starts.high is None
     assert [g.members for g in fleet.starts.groups] == [(0, 1)]
@@ -62,7 +62,7 @@ def test_every_generator_that_burns_a_fuel_has_to_start():
 def test_an_entered_value_counts_at_both_ends():
     n = _net(start_failure_rate={"one": 0.01})
     fleet = sampled_fleet(n)
-    assert _names(fleet) == {"one": 0.01, "two": 0.0013}
+    assert _names(fleet) == {"one": 0.01, "two": 0.0094}
     assert _names(start_range.worst(fleet)) == {"one": 0.01, "two": 0.0188}
 
 
@@ -74,7 +74,7 @@ def test_a_value_that_is_no_number_is_an_empty_one(value):
     n.generators["start_failure_rate"] = pd.Series(
         {"one": value}, dtype=object
     ).reindex(n.generators.index)
-    assert _names(sampled_fleet(n)) == {"one": 0.0013, "two": 0.0013}
+    assert _names(sampled_fleet(n)) == {"one": 0.0094, "two": 0.0094}
 
 
 def test_a_generator_of_another_kind_starts_where_the_user_says_so():
@@ -170,7 +170,7 @@ def test_a_plant_is_as_good_as_the_same_units_in_rows_of_their_own(load):
     assert abs(a - b) < 4 * (da**2 + db**2) ** 0.5, hours
 
 
-def test_a_plants_units_keep_the_stated_rate_with_their_failed_starts():
+def test_a_plants_units_have_their_failed_starts_on_top_of_the_stated_rate():
     n = _plants({"plant": 4.0}, load=11.0, rate=0.1)
     fleet = start_range.worst(sampled_fleet(n))
     seen: dict = {}
@@ -179,8 +179,9 @@ def test_a_plants_units_keep_the_stated_rate_with_their_failed_starts():
     mc._run_blocks(
         starts.settled(fleet), draws=20_000, seed=5, starts_seen=seen
     )  # fmt: skip
-    assert (seen["down"] / seen["hours"]).mean() == pytest.approx(0.1, abs=0.004)
-    assert (seen["blocked"] > 0.0).all()
+    kept = seen["kept"] / seen["hours"]
+    assert (seen["down"] / seen["hours"] - kept).mean() == pytest.approx(0.1, abs=0.004)
+    assert (kept > 0.0).all()
 
 
 def test_a_unit_of_a_plant_that_stands_still_can_fail_to_start():
@@ -206,6 +207,32 @@ def test_a_fleet_at_other_ends_is_measured_again():
     assert starts.settled(good).units[0].q <= good.units[0].q
     worst = start_range.worst(good)
     assert starts.settled(worst).units[0].q <= good.units[0].q
+
+
+def test_a_failed_start_of_assumed_data_has_the_shorter_repair_time():
+    """GK A2: 37.3 h, or the set's own hours at that end; hours the user entered count for both."""
+    from services.adequacy import assumed_ranges as ar
+    from services.adequacy.range_certificate import network_at
+
+    n = _net(("one",))
+    assert starts.repair_hours(sampled_fleet(n)) == [24.0]
+    n.generators.loc["one", "mttr_hours"] = 478.0
+    assert starts.repair_hours(sampled_fleet(n)) == [478.0]
+    n.generators.loc["one", ["outage_rate_value", "mttr_hours"]] = float("nan")
+    n.generators["outage_rate_basis"] = None
+    n.generators[ar.CLASS_COL] = pd.Series({"one": "diesel_engine"}).reindex(n.generators.index)
+    ends = ar.CLASSES["diesel_engine"].range
+    for end, hours in ((ends.good, ends.good.hours_to_repair), (ends.bad, 37.3)):
+        case = sampled_fleet(network_at(n, {("generators", "one"): end}))
+        assert starts.repair_hours(case) == [hours]
+        assert case.units[0].mttr_hours == end.hours_to_repair
+    assert starts.repair_hours(sampled_fleet(n)) == [37.3]
+    n.generators.loc["one", ar.CLASS_COL] = ar.OWN
+    for cols, values in ((ar.GOOD_COLS, (1.0, 30.0)), (ar.BAD_COLS, (2.0, 90.0))):
+        for col, x in zip(cols, values):
+            n.generators[col] = pd.Series({"one": x}).reindex(n.generators.index)
+    case = sampled_fleet(network_at(n, {("generators", "one"): ar.End(2.0, 90.0)}))
+    assert starts.repair_hours(case) == [90.0] == starts.repair_hours(sampled_fleet(n))
 
 
 def test_the_assumptions_count_a_plants_units():
@@ -290,7 +317,7 @@ def test_the_first_chance_entered_on_the_form_is_kept(client, install_network):
 
 def test_the_assumed_values_are_listed():
     chance, shared = start_rows(_net())
-    assert "0.13 % per start; a pass must also hold at 1.88 %" in chance["shown"]
+    assert "0.94 % per start; a pass must also hold at 1.88 %" in chance["shown"]
     assert (
         chance["field"] == "start_failure_rate" and "“one” and “two”" in chance["label"]
     )
@@ -333,7 +360,7 @@ def _with_line(site, draws, seed=1):
     )
 
 
-def _trio(chance=0.0013):
+def _trio(chance=0.0094):
     """Three sets, two of which carry the load; only a cause that takes two or all of them hurts."""
     units = [_set(x, 6.0, 0.02, 24.0) for x in "abc"]
     group = starts.Group(
@@ -893,11 +920,11 @@ def _behind_a_grid(grid_rate):
     return hub, area
 
 
-def _own_rate(hub, area):
+def _away(hub, area):
     from services.adequacy import mc_zonal
 
     out = mc_zonal.settled(mc_zonal.ZonalInputs(hub=hub, areas=(area,))).hub
-    return out.units[1].q
+    return out.starts.blocked[0]
 
 
 def test_each_grid_is_measured_as_itself(monkeypatch):
@@ -906,22 +933,22 @@ def test_each_grid_is_measured_as_itself(monkeypatch):
     # As if every new area got the address of one that is gone.
     monkeypatch.setattr(mc_zonal, "id", lambda _x: 1, raising=False)
     hub, _ = _behind_a_grid(0.0)
-    got = [_own_rate(hub, _behind_a_grid(q)[1]) for q in (0.5, 0.3, 0.1, 0.05, 0.02)]
+    got = [_away(hub, _behind_a_grid(q)[1]) for q in (0.5, 0.3, 0.1, 0.05, 0.02)]
     alone = []
     for q in (0.5, 0.3, 0.1, 0.05, 0.02):
         fresh_hub, area = _behind_a_grid(q)
-        alone.append(_own_rate(fresh_hub, area))
-    assert got == alone and got == sorted(got) and got[0] < got[-1]
+        alone.append(_away(fresh_hub, area))
+    assert got == alone and got == sorted(got, reverse=True) and got[0] > got[-1]
 
 
 @pytest.mark.parametrize("where", ["grid", "common_mode"])
 def test_the_sets_are_measured_without_the_outage_that_a_run_brings_about(where):
     hub, area = _behind_a_grid(0.001)
     marked = ro._with_certain(hub, (area,), (where, 0, 0))[1][0]
-    want = _own_rate(hub, area)
-    assert _own_rate(_behind_a_grid(0.001)[0], marked) == want
+    want = _away(hub, area)
+    assert _away(_behind_a_grid(0.001)[0], marked) == want
     assert len(hub.starts.measured) == 1
-    _own_rate(hub, marked)
+    _away(hub, marked)
     assert len(hub.starts.measured) == 1  # the same grid: not measured again
 
 

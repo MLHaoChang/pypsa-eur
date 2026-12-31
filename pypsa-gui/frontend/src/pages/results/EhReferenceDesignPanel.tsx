@@ -2019,6 +2019,11 @@ export function EhReferenceDesignPanel({ showRequest = 0 }: {
                           {certification.worst_starts.text}
                         </span>
                       )}
+                      {certification.starts_made && (
+                        <span data-testid="eh-certification-starts-made" className="text-muted">
+                          {certification.starts_made.text}
+                        </span>
+                      )}
                       {certification.repair_note && (
                         <span data-testid="eh-certification-repair" className="text-muted">
                           {certification.repair_note}

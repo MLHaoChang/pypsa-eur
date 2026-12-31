@@ -666,10 +666,13 @@ def test_the_assumptions_route_body_is_pinned_field_by_field(
                 key="run:start_failure_rate:Generator:gas",
                 stage="planning",
                 label="Chance that gas generators fail to start (\u201cgas\u201d)",
-                shown="0.13 % per start; a pass must also hold at 1.88 %",
-                source="0.13 % is the average of the best kept standby diesels measured, 1.88 % the worst value of the "
-                "badly kept ones (Marqusee and Jenket 2020, table 3); part of the outage rate; no figures for gas "
-                "generators were found, so those of diesels are used",
+                shown="0.94 % per start; a pass must also hold at 1.88 %",
+                source="0.94 % is what NREL advises for well kept standby diesels (NREL 2023, TP-7A40-83132, p. 19), "
+                "1.88 % the worst value of badly kept ones (Marqusee and Jenket 2020, table 3); on top of the outage "
+                "rate; a failed start takes a generator out for the repair time you entered, else for 37.3 h, or for "
+                "its assumed repair time where that is shorter. The 37.3 h are for all failures of US Army diesels, "
+                "waits for parts included (the same report, table A-2); no figure for failed starts alone was found; "
+                "no figures for gas generators were found, so those of diesels are used",
                 fix={
                     "card": "reliability",
                     "component": "Generator",

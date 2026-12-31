@@ -852,6 +852,7 @@ def _stage_mc_certify(st: _Study) -> None:
         **({"rare_outages_held": rare_held} if rare_held else {}),
         # E4-40: the hours at the worst chance of a failed start measured.
         **({"worst_starts": res["worst_starts"]} if "worst_starts" in res else {}),
+        **({"starts_made": res["starts_made"]} if "starts_made" in res else {}),
         **({"store_order": order} if order else {}),
         **({"no_failure_data": no_data} if no_data else {}),
         **({"not_counted": left_out} if left_out else {}),

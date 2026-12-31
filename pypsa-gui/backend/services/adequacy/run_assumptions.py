@@ -521,9 +521,12 @@ def start_rows(n, cfg: Any = None, island: dict | None = None) -> list[dict]:
                     f"{percent(sf.START_FAILURE)} per start; a pass must also hold at "
                     f"{percent(sf.START_FAILURE_HIGH)}",
                     "default",
-                    f"{percent(sf.START_FAILURE)} is the average of the best kept standby diesels measured, "
-                    f"{percent(sf.START_FAILURE_HIGH)} the worst value of the badly kept ones ({sf.SOURCE}); part of "
-                    f"the outage rate{borrowed}",
+                    f"{percent(sf.START_FAILURE)} is what NREL advises for well kept standby diesels ({sf.SOURCE}), "
+                    f"{percent(sf.START_FAILURE_HIGH)} the worst value of badly kept ones ({sf.SOURCE_HIGH}); on top "
+                    "of the outage rate; a failed start takes a generator out for the repair time you entered, else "
+                    f"for {sf.START_REPAIR_HOURS:g} h, or for its assumed repair time where that is shorter. The "
+                    f"{sf.START_REPAIR_HOURS:g} h are for all failures of US Army diesels, waits for parts included "
+                    f"(the same report, table A-2); no figure for failed starts alone was found{borrowed}",
                     ASSET_SECTION,
                     component="Generator",
                     entity=", ".join(assumed),

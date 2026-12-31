@@ -1332,7 +1332,7 @@ def test_a_typed_chance_to_fail_at_a_start_reads_stale_even_at_the_assumed_value
 ):
     # It replaces the worst value too, so the upper end changes.
     _with_starts(assumed)
-    assumed.network.generators["start_failure_rate"] = [0.0013, math.nan, math.nan]
+    assumed.network.generators["start_failure_rate"] = [0.0094, math.nan, math.nan]
     out = explain_study_figure("expected_shortfall")
     assert out["outcome"]["state"] == "stale"
     assert any("d1" in label for label in _broken_labels(out))

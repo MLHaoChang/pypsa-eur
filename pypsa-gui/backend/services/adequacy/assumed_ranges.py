@@ -185,6 +185,8 @@ _ENGINE_BAD = (
 )
 _ENGINE_NOTE = (
     "Typical fleets of piston engines were out 6.5 % of the time when needed (NERC, 2021 to 2025). "
+    "The bad case holds some hours after failed starts, which the simulation counts by themselves as well, so it is a "
+    "little too bad. The good case does not. "
     + _OWN_RECORDS
 )
 
