@@ -4,7 +4,7 @@ Written by `tools/assignments.py` from `data/assignments.json`. Don't edit by ha
 
 ## CODEX-A (`gridspine-pilot-root`)
 
-In work: 4. Waiting in the queue: 12.
+In work: 4. Waiting in the queue: 18.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -24,10 +24,16 @@ In work: 4. Waiting in the queue: 12.
 | CX-025-r1 | the site's area as a soft limit in the least-cost calculation | 40 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-028-r1 | steam in tonnes per hour, energy and let-down between two pressures | 70 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-065-r1 | Calculation settings: how the years are planned, which hours, what the run contains | 103 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-067-r1 | Shape: what a site needs and produces, each with its own goal | 10 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-068-r1 | Shape: one record for all results of a design | 12 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-069-r1 | Shape: the time step, and which study reads the original hours | 8 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-070-r1 | Cooling that stops in a transfer: the gap, by hand and with sources | 86 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-071-r1 | Fuel on site: days without a delivery, shortest month, one long outage by hand | 82 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-072-r1 | The sizing loop solves a site in stages, with the cost of every stage | 97 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 
 ## CODEX-B (`gridspine-codex-b`)
 
-In work: 0. Waiting in the queue: 17.
+In work: 0. Waiting in the queue: 18.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -48,10 +54,11 @@ In work: 0. Waiting in the queue: 17.
 | CX-059-r1 | Guided 1: the shell of every step, and the place of the site | 45 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-060-r1 | Guided 2a: which years, and how much load: years, chart and table | 46 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-061-r1 | Guided 2b: one load in detail, what must never stop, all kinds of energy | 46 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-062-r1 | Project pages 1: the tab row, versions, people | 43 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 
 ## CODEX-C (`gridspine-codex-c`)
 
-In work: 0. Waiting in the queue: 17.
+In work: 0. Waiting in the queue: 20.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -72,6 +79,9 @@ In work: 0. Waiting in the queue: 17.
 | CX-053-r1 | What a project card may say: kind, place, goal, and since when | 42 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-054-r1 | Library pages 1: home, search in plain words, shelf as cards and as table | 78 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-055-r1 | Reports page 1: list, make a report, follow the job, download | 58 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-063-r1 | Library pages 2: the page of one entry, and "Use in this project" | 78 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-064-r1 | Fill from a file 1: the list of found values with the choice what to use | 49 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-066-r1 | Shipped template files (grid codes and others) are parsed once per process | 42 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 
 ## Details
 
@@ -887,3 +897,171 @@ In work: 0. Waiting in the queue: 17.
 - **Depends on:** nothing
 - **Tests and mutants:** written first, most on `calcSettings.ts`; each state; the points above. Mutants: "look ahead saved as stage by stage", "opening rewrites an old combination", "rolling offered with several years", "own code dropped by a save". Commands: `VALIDATION.md`, `npx vitest run src/pages/settings-calculation/<file>`, `npx tsc --noEmit -p .`. Pictures in the PR: Guided and Expert, light and dark, each state, beside the approved picture (`VALIDATION.md` section on pictures: small files only). All figures in the approved pictures are made up: never copy one into the code; test data say "Example". In the PR: the function list of the page (ids from `.scratch/one-template-2026-12-30/functions.tsv`), each with the control that does it, or "next package".  Functions here: the solver settings' functions in `functions.tsv` (D rows) and B15; D44 only where it has a safe field.
 - **Reviewers outside Codex:** **GK A2 (the words of the ways)**, GK app, second pass, UX.
+
+### CX-062-r1: Project pages 1: the tab row, versions, people
+
+- **Team:** CODEX-B, session `gridspine-codex-b`
+- **Specification:** on branch `claude/merge-batches-list`: the approved design `.scratch/design-approved-2026-12-31/README.md` (it wins over every older text), `.scratch/integrated-tool-2026-12-31/page-orders.md`, `.scratch/integrated-tool-2026-12-31/orders/43-*.md` (`Versions`, `People`)
+- **Accepted when:**
+  - What the page hides isn't its protection: every refusal of the server (401, 403, 409, 423) is shown as its sentence and changes nothing on the page.
+  - No control for a right the user lacks; the page never guesses a right, it asks today's helpers or the server's answer.
+  - Going back, deleting, removing a person: one request after the question, none on Escape or Keep.
+  - After going back every part of the page shows the restored project, and a running or old result isn't shown as fitting.
+  - The rights page shows only people of the own workspace; a person is added by choosing, not by a typed address.
+  - Names and notes are text; two versions with the same name can be told apart.
+- **Allowed files:** `pypsa-gui/frontend/src/pages/project/shell/**`, `pypsa-gui/frontend/src/pages/project/versions/**`, `pypsa-gui/frontend/src/pages/project/people/**`, `pypsa-gui/frontend/src/texts/pages/projectVersions.ts`, `pypsa-gui/frontend/src/texts/pages/projectPeople.ts`, `doc/release-notes.d/codex-cx-062-project-tabs.md`
+- **Not allowed:** everything else. In particular `ui/contracts*`, every index file (`ui/index.ts`, `texts/` index), `index.css`, `routes.tsx`, `App.tsx`, `api/types.ts`, `package.json`, all of `frame/`, and every old page and part: they stay as they are, nothing is deleted. The foundation session exports your parts and connects your pages, behind the switch that is off. Need one of these changed: BLOCKED with the change you want. 
+- **Branch and base:** `codex/cx-062-project-tabs` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** written first; each state; the points above; the server's refusals each once. Mutants: "restore without a question", "viewer sees remove", "list sent from old data", "refused change shown as done". Commands: `VALIDATION.md`, `npx vitest run src/pages/project/<file>`, `npx tsc --noEmit -p .`. Pictures in the PR: Guided and Expert, light and dark, each state, beside the approved picture (`VALIDATION.md` section on pictures: small files only). All figures in the approved pictures are made up: never copy one into the code; test data say "Example". In the PR: the function list of the page (ids from `.scratch/one-template-2026-12-30/functions.tsv`), each with the control that does it, or "next package".  Functions here: H80, G70, H25. ## Demands of the security reviewer (part of this offer) **Saving the member list:** the request replaces the whole list. Read it again right before AND after saving, and show what is stored, never the page's own copy. (A server check that refuses a changed list with 409 comes as a separate task; treat 409 as "someone else changed it; here is the new list".) **Who may do what:** the server decides. The page shows the server's refusal and hides nothing on a guess. Nobody changes their own role. **People of the workspace:** load that list only when "Add a person" is opened; don't store it in the browser; never put an address into a link, a log or an error text. **Role:** always send the role that is on screen for each person; a person sent without a role would be able to change. **Versions:** names and notes are text only; ids go into the address encoded. After going back, drop every cached answer of the project. **Faults to plant as well:** the role is left out when adding; the page shows its own list after a refused save.
+- **Reviewers outside Codex:** **Security (text first, then the PR at its exact head)**, GK app, second pass, UX.
+
+### CX-063-r1: Library pages 2: the page of one entry, and "Use in this project"
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** on branch `claude/merge-batches-list`: the approved design `.scratch/design-approved-2026-12-31/README.md` (it wins over every older text), `.scratch/integrated-tool-2026-12-31/page-orders.md`, `.scratch/integrated-tool-2026-12-31/orders/78-*.md` (slice 2)
+- **Accepted when:**
+  - Opening, reading and previewing write nothing. One click on "Use these values" sends exactly one `apply` with the digest of the preview on screen, for the project and unit named on screen.
+  - Project, unit or answer changed since the preview: the button is off until a new preview is there. A refused digest shows the new preview, never applies by itself.
+  - The values on screen are the server's: the page converts, rounds and adds nothing; missing is "not known", never 0.
+  - "Assumed" stays "Assumed" after it is used; using a value is not checking it.
+  - Source links open only `https` addresses, in a new tab without access to ours; anything else is text. Names, notes and licences are text.
+  - The licence and the attribution stand where the server gives them.
+  - An entry of another workspace can't be told apart from one that doesn't exist.
+- **Allowed files:** `pypsa-gui/frontend/src/pages/library/entry/**`, `pypsa-gui/frontend/src/texts/pages/libraryEntry.ts`, `doc/release-notes.d/codex-cx-063-library-entry.md`
+- **Not allowed:** everything else. In particular `ui/contracts*`, every index file (`ui/index.ts`, `texts/` index), `index.css`, `routes.tsx`, `App.tsx`, `api/types.ts`, `package.json`, all of `frame/`, and every old page and part: they stay as they are, nothing is deleted. The foundation session exports your parts and connects your pages, behind the switch that is off. Need one of these changed: BLOCKED with the change you want. 
+- **Branch and base:** `codex/cx-063-library-entry` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** written first; each state; the points above. Mutants: "apply without preview", "old digest sent", "wrong unit after a switch", "assumed becomes sourced", "`javascript:` link opens". Commands: `VALIDATION.md`, `npx vitest run src/pages/library/entry/<file>`, `npx tsc --noEmit -p .`. Pictures in the PR: Guided and Expert, light and dark, each state, beside the approved picture (`VALIDATION.md` section on pictures: small files only). All figures in the approved pictures are made up: never copy one into the code; test data say "Example". In the PR: the function list of the page (ids from `.scratch/one-template-2026-12-30/functions.tsv`), each with the control that does it, or "next package".  Functions here: A72, E21 and F12 in part. ## Demands of the security reviewer (part of this offer) **Preview:** clear it when the open project changes; never send an old digest again by itself. A preview writes nothing. **Rights:** a viewer's write is refused by the server; show that sentence. **Entry that can't be opened:** the same sentence and the same look for 403 and 404, without the id and without the server's detail. **Source links:** parse with `new URL`; protocol exactly `https:`; no user name or password in it; `rel="noopener noreferrer"`; show the host name beside the link. Test `javascript:`, `data:`, `//host`, `https:\\host`, an address with a user name, a leading blank. **Values from the address bar** (`from` and others): only from a fixed list, never used as a link target.
+- **Reviewers outside Codex:** **Security (text first, then the PR at its exact head)**, GK app, second pass, UX.
+
+### CX-064-r1: Fill from a file 1: the list of found values with the choice what to use
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** on branch `claude/merge-batches-list`: the approved design `.scratch/design-approved-2026-12-31/README.md` (it wins over every older text), `.scratch/integrated-tool-2026-12-31/page-orders.md`, `.scratch/integrated-tool-2026-12-31/orders/49-*.md` (`FoundValues`)
+- **Accepted when:**
+  - Nothing is applied without a click; the ids given to `onApply` are exactly the ticked rows on screen, also with a filter or a scrolled list; ticked rows hidden by a filter are counted and said.
+  - No state that needs a look can be ticked by "all"; it takes its own click.
+  - Everything from the file is text: HTML, links, formulas and control signs are shown as signs and never run; a very long text is cut with "show all".
+  - File value and project value have units; different units are both shown, never compared as bare numbers.
+  - A new list with other ids drops the ticks of the changed rows and says how many.
+  - A double click applies once. The number on the button is the number that is sent.
+  - 2,000 rows open under 500 ms on average (the test allows 2 s); keyboard and screen reader name row, state and tick.
+- **Allowed files:** `pypsa-gui/frontend/src/imports/FoundValues/**`, `pypsa-gui/frontend/src/texts/parts/foundValues.ts`, `doc/release-notes.d/codex-cx-064-found-values.md`
+- **Not allowed:** everything else. In particular `ui/contracts*`, every index file (`ui/index.ts`, `texts/` index), `index.css`, `routes.tsx`, `App.tsx`, `api/types.ts`, `package.json`, all of `frame/`, and every old page and part: they stay as they are, nothing is deleted. The foundation session exports your parts and connects your pages, behind the switch that is off. Need one of these changed: BLOCKED with the change you want. 
+- **Branch and base:** `codex/cx-064-found-values` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** written first, most on `foundChoice.ts`; each state; the points above. Mutants: "typed value ticked at the start", "filter hides a ticked row silently", "all ticks a conflict", "old ids kept". Commands: `VALIDATION.md`, `npx vitest run src/imports/FoundValues/<file>`, `npx tsc --noEmit -p .`. Pictures in the PR: Guided and Expert, light and dark, each state, beside the approved picture (`VALIDATION.md` section on pictures: small files only). All figures in the approved pictures are made up: never copy one into the code; test data say "Example".  ## Demands of the security reviewer (part of this offer) **Text from the file:** React text only, no `dangerouslySetInnerHTML`, no links made from it. Show direction marks and other invisible characters as signs. Cut before drawing: 300 characters, then "show all" up to 5,000. **Contract for every caller, write it into the component's text:** `onApply` gets ids and chosen values; the server takes the values for ticked ids from its OWN list, not from the request, and refuses an id it does not know. Only own numbers ("Yours") come from the page. **Own numbers:** finite, at most 30 characters, inside the field's range, no unit guessed; "1,234" is asked back, not guessed. The server checks the same again. **Limits:** 2,000 rows, 200 characters per name, 600 per quote, 5,000 ids per click; more rows are counted and said. One row with a missing or odd field never breaks the list. **Faults to plant as well:** a value from the page wins over the server's list; a row with a missing field breaks the list.
+- **Reviewers outside Codex:** **Security (text first, then the PR at its exact head)**, GK app, second pass, UX.
+
+### CX-066-r1: Shipped template files (grid codes and others) are parsed once per process
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** none; this offer is the specification
+- **Accepted when:**
+  - `read_yaml` gives the same data for all four shipped files as before: equal and with the same `repr` (order and number types too), on the first and on later calls, with both loaders.
+  - The stored designs of `test_integrated_design_store.py` read back the same bytes (`json.dumps` of the view) with and without the kept data.
+  - What one caller changes, at any depth, no other caller sees.
+  - A shipped file changed on disk, also with the same length and the same file time, is seen at the next call.
+  - A project's own grid code changed between two calls is seen at once, also with the same length and time; two projects with the same code name get their own.
+  - 100 different project folders with a stored design are read in under 1 s on average on a normal machine, with both loaders; the test allows 5 s. It counts too: each shipped file is parsed once at most.
+- **Allowed files:** `gridspine/templates/yaml_read.py`, `tests/gridspine/test_shipped_yaml_once.py`, `pypsa-gui/backend/tests/test_design_read_speed.py`, `doc/release-notes.d/codex-cx-066-shipped-yaml-once.md`
+- **Not allowed:** everything else. In particular `grid_codes.py`, `templates/data/**`, `store.py`, everything under `services/`, and the existing tests: read only. No stored field, no value, no result changes. 
+- **Branch and base:** `codex/cx-066-shipped-yaml-once` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** written first; the points above; eight threads at once. Mutants, each must turn a test red: "the kept object is given out without a copy", "own files are kept too", "the text isn't compared, so a changed shipped file goes unnoticed", "the loader isn't part of the comparison". Commands: `VALIDATION.md`; from the root `$PY -m pytest tests/gridspine/test_shipped_yaml.py tests/gridspine/test_shipped_yaml_once.py -q`; from `pypsa-gui/backend` `$PY -m pytest tests/test_design_read_speed.py tests/test_integrated_design_store.py tests/test_grid_code_byte_identity.py -q`. In the PR: ms per read before and after, both loaders.
+- **Reviewers outside Codex:** GK app, GK GridSpine, second pass. The coordinator calls them.
+
+### CX-067-r1: Shape: what a site needs and produces, each with its own goal
+
+- **Team:** CODEX-A, session `gridspine-pilot-root`
+- **Specification:** `.scratch/shapes-second-half/plan.md` on branch `claude/shape-years`; on `claude/merge-batches-list`: `.scratch/handover/work/FysThY9J.md` (the reviewers' conditions; the ones for this package are repeated below), `.scratch/integrated-tool-2026-12-31/issues/10-*.md`
+- **Accepted when:**
+  - For all nine templates: the needs equal the loads the solver scales, the products equal `site_facts.read_products`, and the targets, taken together, equal `goal.read(...).goal.targets`, none twice.
+  - Energy types are never added together; missing is "not set", 0 stays 0, NaN and infinity never reach the answer.
+  - At most 50 rows a page with `total` and `left_out`; the answer stays under 1 MB for 2,000 loads; reading changes nothing in the project (compare bytes and the undo stack).
+  - Names from the project are cleaned as in `shapes/common.py`. No engine file changes (show the diff list) and `smoke/template_parity_fixture.py` stays green unchanged.
+- **Allowed files:** `pypsa-gui/backend/services/shapes/need.py`, `pypsa-gui/backend/services/shapes/source.py`, `pypsa-gui/backend/harness/catalogue_tools/shapes.py`, `pypsa-gui/backend/tests/test_shape_need.py`, `doc/release-notes.d/codex-cx-067-shape-need-goal.md`
+- **Not allowed:** everything else. In particular every engine, `models/schemas.py`, `services/shapes/unit.py`, `years.py`, `branch.py`, `taken.py`, `routers/shapes.py`, the chat dispatcher and the existing tests: read only. No route, no stored field, no migration, no figure of any engine. `integrated_design/goal.py` and `site_facts.py` too. 
+- **Branch and base:** `codex/cx-067-shape-need-goal` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** written first; the points above; the chat tool and the route once each; open and saved project give the same. Mutants (`scripts/coord/mutants.py`): "no target counts as reached", "deleted load's target dropped", "site target put under electricity", "critical share taken of IT", "difference between the critical marks hidden". Commands: from `pypsa-gui/backend/`: `$PY -m pytest tests/test_shape_need.py tests/test_shapes.py tests/test_shape_years.py tests/test_integrated_design_goal.py -q` (`VALIDATION.md`).
+- **Reviewers outside Codex:** GK A2, GK app, SP18, and Security (it reads saved projects). The coordinator calls them.
+
+### CX-068-r1: Shape: one record for all results of a design
+
+- **Team:** CODEX-A, session `gridspine-pilot-root`
+- **Specification:** `.scratch/shapes-second-half/plan.md` on branch `claude/shape-years`; on `claude/merge-batches-list`: `.scratch/handover/work/FysThY9J.md` (the reviewers' conditions; the ones for this package are repeated below), `.scratch/integrated-tool-2026-12-31/issues/12-*.md`
+- **Accepted when:**
+  - For each stored example (`tests/test_integrated_design_page_examples.py`, `test_integrated_design_store.py`) each figure and word equals `words.view(...)` for the same design.
+  - Take each part of a stored result away, one at a time: none then reads as passed, reached or 0. Also: an open check, a check not run, a damaged file, another format version (reads `unreadable` with its fixed sentence), no design at all (says so).
+  - A test fails when `Result`, `Check` or `Compliance` gets a field that the record neither shows nor lists as left out on purpose.
+  - The answer is under 1 MB for the largest stored result; long lists are paged with `total` and `left_out`; no NaN; names are cleaned.
+  - `contracts.py`, `store.py` and the stored bytes are unchanged; there is no second, more lenient reader. No engine file changes (show the diff list) and `smoke/template_parity_fixture.py` stays green unchanged.
+- **Allowed files:** `pypsa-gui/backend/services/shapes/result.py`, `pypsa-gui/backend/harness/catalogue_tools/shapes.py`, `pypsa-gui/backend/tests/test_shape_result.py`, `doc/release-notes.d/codex-cx-068-shape-result-record.md`
+- **Not allowed:** everything else. In particular every engine, `models/schemas.py`, `services/shapes/unit.py`, `years.py`, `branch.py`, `taken.py`, `routers/shapes.py`, the chat dispatcher and the existing tests: read only. No route, no stored field, no migration, no figure of any engine. All of `integrated_design/` too. 
+- **Branch and base:** `codex/cx-068-shape-result-record` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** written first; the points above; route and chat tool once each. Mutants: "out of date shown as current", "open check counted as passed", "unconfirmed figure shown as the design's", "checks of another design shown", "assumed not known shown as none". Commands: from `pypsa-gui/backend/`: `$PY -m pytest tests/test_shape_result.py tests/test_shapes.py tests/test_integrated_design_store.py tests/test_integrated_design_words.py -q` (`VALIDATION.md`).
+- **Reviewers outside Codex:** GK A2, GK app, SP18, and Security (it reads saved projects). The coordinator calls them. And GK GridSpine for the grid checks.
+
+### CX-069-r1: Shape: the time step, and which study reads the original hours
+
+- **Team:** CODEX-A, session `gridspine-pilot-root`
+- **Specification:** `.scratch/shapes-second-half/plan.md` on branch `claude/shape-years`; on `claude/merge-batches-list`: `.scratch/handover/work/FysThY9J.md` (the reviewers' conditions; the ones for this package are repeated below), `.scratch/integrated-tool-2026-12-31/issues/08-*.md`
+- **Accepted when:**
+  - Hourly, 3-hour, daily, weekly and monthly steps: energy equal within 1e-9 relative, the hours add up to the period.
+  - For every series of the nine templates the function gives exactly what #3602's gives.
+  - An hourly project says so in one line and does no extra work; 400 series are read in under 2 s on average (the test allows 6 s).
+  - "Not known" is said when no original is stored (generated series, imported networks): never "original". The tests of #3602 stay green unchanged. No engine file changes (show the diff list) and `smoke/template_parity_fixture.py` stays green unchanged.
+- **Allowed files:** `pypsa-gui/backend/services/shapes/time_step.py`, `pypsa-gui/backend/harness/catalogue_tools/shapes.py`, `pypsa-gui/backend/tests/test_shape_time_step.py`, `doc/release-notes.d/codex-cx-069-shape-time-step.md`
+- **Not allowed:** everything else. In particular every engine, `models/schemas.py`, `services/shapes/unit.py`, `years.py`, `branch.py`, `taken.py`, `routers/shapes.py`, the chat dispatcher and the existing tests: read only. No route, no stored field, no migration, no figure of any engine. `user_timeseries.py` and `snapshot_index.py` too. 
+- **Branch and base:** `codex/cx-069-shape-time-step` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** written first; the points above; route and chat tool once each; no full solve. Mutants: "mean weighted by the yearly count", "step across a period", "peak taken from the averages", "a moment averaged", "study without proof listed as reading the original". Commands: from `pypsa-gui/backend/`: `$PY -m pytest tests/test_shape_time_step.py tests/test_shapes.py tests/test_fine_step_weights.py tests/test_calendar_step_weights.py -q` (`VALIDATION.md`).
+- **Reviewers outside Codex:** GK A2, GK app, SP18, and Security (it reads saved projects). The coordinator calls them.
+
+### CX-070-r1: Cooling that stops in a transfer: the gap, by hand and with sources
+
+- **Team:** CODEX-A, session `gridspine-pilot-root`
+- **Specification:** on `claude/merge-batches-list`: `.scratch/integrated-tool-2026-12-31/issues/86-*.md` and `.scratch/handover/work/kvn3ud7Yq.md`. This offer is the first part only and wins where they differ
+- **Accepted when:**
+  - the hand cases; longer restart or later supply never makes a gap shorter; the order of the parts changes nothing; no default time hidden in the code; no existing file changes.
+- **Allowed files:** `gridspine/static/cooling_gap.py`, `tests/gridspine/test_cooling_gap.py`, `doc/release-notes.d/codex-cx-070-cooling-gap.md`
+- **Not allowed:** everything else: every engine, every template, `solve_rules.py`, `models/schemas.py`, stored fields, library values, routes, pages and existing tests are read only. 
+- **Branch and base:** `codex/cx-070-cooling-gap` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** the above, plus a property test on random times. Mutants (`scripts/coord/mutants.py`): "gap without the restart", "UPS that ends early counts as enough", "missing hall time counts as met", "shortest gap rules", "overlapping ranges count as met". Command: `$PY -m pytest tests/gridspine/test_cooling_gap.py -q` from the root (`handover/VALIDATION.md`).
+- **Reviewers outside Codex:** GK GridSpine, GK A2, SP18. The coordinator calls them.
+
+### CX-071-r1: Fuel on site: days without a delivery, shortest month, one long outage by hand
+
+- **Team:** CODEX-A, session `gridspine-pilot-root`
+- **Specification:** on `claude/merge-batches-list`: `.scratch/integrated-tool-2026-12-31/issues/82-*.md` and `.scratch/handover/work/kvn3ud7Yq.md`. This offer is the first part only and wins where they differ
+- **Accepted when:**
+  - The hand cases; `lasts` equals a plain loop over every start on random series; for one tank, one genset and an outage of fixed length the shortest time equals `lasts_h` within 1e-6 h, or the difference is explained in the PR.
+  - A larger tank never lasts shorter; at a constant burn a later delivery never gives fewer hours without fuel in an outage from a full tank (with a varying burn it can); hours served plus hours without equal the hours in which fuel was needed.
+  - 8,760 steps in under 1 s without a loop over all starts. No existing file changes and no figure in the app moves.
+- **Allowed files:** `pypsa-gui/backend/services/fuel_days.py`, `pypsa-gui/backend/tests/test_fuel_days.py`, `doc/release-notes.d/codex-cx-071-fuel-days.md`
+- **Not allowed:** everything else: every engine, every template, `solve_rules.py`, `models/schemas.py`, stored fields, library values, routes, pages and existing tests are read only. `adequacy/fuel_tank.py`, `site_fuel.py` and `island_fuel.py` too. 
+- **Branch and base:** `codex/cx-071-fuel-days` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** written first; the above, also with steps of 3 h. Mutants (`scripts/coord/mutants.py`): "delivery ordered when the tank is empty", "delivery never arrives", "electricity taken for fuel", "outage stops at the end of the year", "assumed time shown as entered". Command: from `pypsa-gui/backend/`: `$PY -m pytest tests/test_fuel_days.py -q` (`handover/VALIDATION.md`).
+- **Reviewers outside Codex:** GK A2, GK GridSpine, SP18, UX for the words. The coordinator calls them.
+
+### CX-072-r1: The sizing loop solves a site in stages, with the cost of every stage
+
+- **Team:** CODEX-A, session `gridspine-pilot-root`
+- **Specification:** on `claude/merge-batches-list`: `.scratch/integrated-tool-2026-12-31/issues/97-*.md` (the larger task that follows; this offer is complete and wins where they differ)
+- **Accepted when:**
+  - A small site with two stages of different load and different weights: `solve_once` gives the same cost and sizes as the direct solve of the same site (within 1e-6 relative), and the cost equals the sum worked out by hand in the test (yearly cost in each stage in which the unit stands, times the weight of the stage, plus energy).
+  - A unit that starts in the second stage is paid from then on only.
+  - `run_sizing` with `reduce=False` runs through on that site; the project's own network keeps its bytes and its index name.
+  - With one stage or none, cost and sizes stay bit for bit; the existing tests of the loop stay green unchanged.
+  - On a reduced year the loop still refuses a site in stages, with today's sentence (`:503`). Stage-by-stage planning is still not followed, and the line under the result still says so.
+- **Allowed files:** `pypsa-gui/backend/services/adequacy/sizing_loop_runner.py`, `pypsa-gui/backend/tests/test_sizing_loop_stages.py`, `doc/release-notes.d/codex-cx-072-sizing-loop-stages.md`
+- **Not allowed:** everything else. In particular `sizing_loop.py`, `solver_service.py`, `services/solver/**` (except the one row named below), every template and every existing test. No stored field, no migration. 
+- **Branch and base:** `codex/cx-072-sizing-loop-stages` from `20b89ef806e219aab608e0b5f63d857996340b6e`
+- **Depends on:** nothing
+- **Tests and mutants:** written first; the points above. Mutants (`scripts/coord/mutants.py`): "index name not set", "`multi_investment_periods` left out", "always True, also without stages", "name set on the project's own network". Each half must have a test that fails without it.
+- **Reviewers outside Codex:** GK A2, SP18. The coordinator calls them.

@@ -1,0 +1,23 @@
+# Wrap-up to 15 Claude sessions (owner, 31 December 2026, about 10:55Z)
+
+Owner's words: "Let's wrap up the implementation so that we have in total 15 sessions that are running. So that everything is finished, we archive and close."
+
+## What a closing session does
+1. Starts nothing new. Finishes only the step it is in (at most about one hour).
+2. In every checkout: `git status --short; git stash list; git log --branches --not --remotes --oneline`. Pushes what is worth keeping, as a `-wip` branch where it is not ready.
+3. PR text current: exact head, which verdicts stand on which head, what is missing.
+4. State note `.scratch/handover/work/<last 8 of the id>.md`: open PRs, next steps, plans, known limits.
+5. Tells its reviewers who takes over. Sends the coordinator three lines: DONE, what was unpushed, what is open. Confidential points go to the coordinator only.
+
+## Who takes the open PRs
+| Area | Session |
+| --- | --- |
+| Engines: reliability, sizing, failure data, outages, sections, periods, grid protection | session_01G7qCuivkC63sLKhvoffYqe |
+| Money, library, prices, sites, values of templates | session_01G7qCummeaVkKLjxZdT9vfc |
+| Data centre, grid connection sizing (task 25), grid studies (#3269, #3296, #3408, #3455, unit trip) | session_01G7qCumsBwwr3v9eR6JHCau |
+| New design, its shared parts | session_01G7qCumSMiqpaxtQz9F9YXk |
+| Everything else (app, imports, checks, shared project data, planned stops) | session_01G7qCunEoU4EQ21Nzw9RPkd |
+
+New building goes to Codex through the coordinator.
+
+**Changed 31 Dec 11:20Z:** session_01G7qCummeaVkKLjxZdT9vfc closes too (its model is no longer used). Everything this file and the notes hand to it (library, money, prices, template values, claude/wip-first-purchase) waits for a fresh session; the coordinator names it. SP19 has closed: its open second passes are with SP17.

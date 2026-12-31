@@ -1,5 +1,7 @@
 # State note: Shapes builder, second half
 
+> 31 December, coordinator: shapes 10, 12 and 08 are given to CODEX-A as CX-067, CX-068, CX-069. The harness rule "one builder at a time" is lifted for `harness/catalogue_tools/shapes.py` and `shapes/source.py` only, because these packages stand on the open changes. Shape 12 comes before issues 37 and 39.
+
 - Role: builder, package A1 "shared shapes", tasks 05, 08, 10, 12 of `.scratch/integrated-tool-2026-12-31/`. Session session_01G7qCujQaFLPXuZFysThY9J. Written 2026-12-31 10:00Z.
 
 ## Tasks and PRs

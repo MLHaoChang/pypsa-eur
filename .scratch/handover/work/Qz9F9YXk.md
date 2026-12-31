@@ -1,19 +1,14 @@
 # Foundation of the new design (tasks 13 slices 1 and 2, task 14)
 
-Session: session_01G7qCumSMiqpaxtQz9F9YXk. Commissioned by the coordinator.
+Session: session_01G7qCumSMiqpaxtQz9F9YXk
 
-## Task and PR
-- Branch `claude/design-shared-parts`, pushed head 3b9ee8098ab45ae3649457a914554073356ca140. No PR yet.
+Stacked in this order, all labelled `lands-in-batch`:
 
-## Done
-- `pypsa-gui/frontend/src/ui/contracts.ts`: typed props of all parts of tasks 13, 14, 15. Pre-push check passed.
-
-## Unpublished
-- Slice 1, local commit 32286b20655987ad5134badaa33ceac45709885d: tokens, Button, Field, SourceMark, StatusWord, Why, gallery, guards. Pre-push check running.
-
-## Next step
-- Push slice 1, open the PR, reviews (GK app, UX, second pass). Then slice 2 and the page frame, stacked.
-
-## Open
-- `pages/Main.dc.html` is in no commit; asked the coordinator.
-- Task 14 slice 3 (undo) waits for task 09.
+- **Task 13 slice 1:** PR 3654, head 402c2ec80. GK OK, UX OK. Second pass and Security asked.
+- **Task 13 slice 2:** PR 3658, head 3fbfb9402. GK OK, UX OK. Second pass and Security asked.
+- **Task 14 slice 1a (page frame, behind a switch that is off):** PR 3669, head c920337bf. GK OK, UX OK. Second pass and Security asked.
+- **Task 14 slice 1b (moves):** PR 3674, head 9d55a3e33. GK OK. UX, second pass and Security asked.
+- **Task 14 slice 2a (one way to save):** PR 3678, head 2e4ac7927. All four asked. Builders start from its `ui/contracts.ts`.
+- **Task 14 slice 2b (header, saved state, lock, other project):** written, local commit 508e41e6c on `claude/design-frame-header`, in review before the push.
+- **Task 14 slice 4 (search, shortcuts, theme):** next. **Slice 3 (undo)** waits for task 09.
+- **Open:** `Main.dc.html` is in no commit; H76 (density) is with the coordinator.

@@ -5,7 +5,7 @@ Role: builder, session_01G7qCuk8xvhhwBkrQwSDUeG.
 ## Tasks and PRs
 - Part 5 of `.scratch/switches-leftover/open-parts.md` in its order 5a to 5f, part 3 between 5b and 5c. One PR at a time.
 - **#3617** "Harmonic impedance scan reads a campus with switches (part 5b-1a)", branch `claude/switches-harmonics`,
-  head `a6be31657b02a44a9fc2b5d64f0f857df7215a79`, label `lands-in-batch`. Planned for batch 89, behind #3606.
+  head `f354a82155bbe4a07641de479fb7e9329090af7a`, label `lands-in-batch`. Reported ready for batch 89.
 - Branch `claude/switches-purchases-plan`, head `8daeff4c36cbeed6c60770571605dbb5b0c67d64`: only
   `.scratch/switches-leftover/plan-5a.md` (plan for 5a, with GK GridSpine's GO and its 14 conditions). No PR.
 - `.scratch/switches-leftover/plan-5b.md` is on `claude/switches-harmonics` (plan for 5b, GK's GO, 14 conditions).
@@ -20,25 +20,22 @@ Role: builder, session_01G7qCuk8xvhhwBkrQwSDUeG.
 Nothing. Both branches are pushed; the main checkout is clean.
 
 ## Next step, and what I wait for
-State of 2026-12-31 about 09:50 UTC.
-- #3617 head is now `a6be31657b02a44a9fc2b5d64f0f857df7215a79`: ea6c7530 merged once with #3606
-  @b89ff885ec19156843d18e7db4b4a0268b030ed6, the commit the merge lead named (it holds #3224 and #3256).
-  It lands with or right after #3606 in batch 89. No later commit of #3606 is taken in unless the merge lead says so.
-- Reviews: GK GridSpine, Security and UX gave OK at ea6c7530 (posted on the PR) and are asked to renew for the
-  merge commit; second pass engine is asked at a6be3165. No push until a reviewer asks for one.
-- The merge carries logic GK GridSpine agreed beforehand: `harmonic_scan.states_scan` scans each state of the
-  network (build years) in its own switch positions, the 512 limit shared among the states; a branch not built
-  in a period counts as out for the interlocks (`positions_with_one_out(absent=)`). Known gap with its issue:
-  `.scratch/switches-leftover/issues/01-absent-branches-in-other-studies.md` (on the PR branch).
-- When all four are OK at the head: `scripts/coord/premerge.sh 3617`, then "ready for batch <sha>" with its
-  output to the merge lead.
-- On the merge, `scripts/coord/prepush.sh` fails ruff only on `gridspine/static/campus_joint.py`, which is
-  identical to #3606's head. `tests/test_template_names_in_engines.py` is red on #3606 for a known reason
-  (`said.bridge` in campus_study.py); #3383 solves it, the merge lead says to leave it.
-- Local results on the merge: 469 engine tests in 9 files pass, `tests/test_campus_switches_run.py` and
-  `tests/test_campus_scan_and_grid_code_since_run.py` exit 0, page test 14 passed, tsc clean.
-- UX points that can wait (next slice): keep the notes that "(the notes say why)" points to first in the
-  50-note cut; say where all rows can be found.
+State of 2026-12-31 about 10:25 UTC.
+- #3617 head `f354a82155bbe4a07641de479fb7e9329090af7a`: ea6c7530 merged once with #3606
+  @b89ff885ec19156843d18e7db4b4a0268b030ed6 (named by the merge lead), plus 9b6fd3fd (notes capped once, for
+  GK) and f354a821 (a note of one network state names it, for the second pass).
+- GK GridSpine, UX, Security and second pass are all OK at this head, posted on the PR. CI on the head passed.
+- "Ready for batch f354a821" is sent to the merge lead. No push to the branch after this. It lands with or
+  right after #3606 in batch 89.
+- `scripts/coord/premerge.sh 3617`: every section passes up to "code overlap tests", which did not finish here
+  (stopped by the 30-minute limit at 6% with no failure; the branch holds #3606, not on master yet). The merge
+  lead knows; run it in slices if asked.
+- The merge carries `harmonic_scan.states_scan` (each state of the network in its own switch positions, the
+  512 limit shared) and `positions_with_one_out(absent=)`. Known gap with its issue on the PR branch:
+  `.scratch/switches-leftover/issues/01-absent-branches-in-other-studies.md`.
+- UX points for the next slice: keep the notes that "(the notes say why)" points to first in the 50-note cut;
+  say where all rows can be found; name whole states not scanned (at most five), singular for one; "in the
+  normal switch position" instead of "normal:"; say a note once when it is the same in every state.
 - Then 5b-1b (harmonic filter and emissions read the positions), 5b-2 (sub-synchronous scan, unit interaction
   factor), part 3, 5c to 5f. 5a code only once #3336, #3224, #3383, #3606 and #3239 are on master.
 - For the owner, through the coordinator, with my next message: list GK's bay assumption for 5a (a tie has one

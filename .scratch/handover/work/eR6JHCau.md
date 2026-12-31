@@ -1,0 +1,33 @@
+# State note eR6JHCau: builder of task 25 (one plan) and the data centre losses
+
+Successor of KKejDsvN. Order: slice 2, slice 1, the losses (DC-LOSSES-1), #3447, issue 53, then the plan's next slices.
+
+| Work | Where | State |
+|---|---|---|
+| Slice 2, one predicate for stages | #3637 @e13131d036 | GK OK, Security OK; second pass asked of SP18 |
+| Slice 1, lock of the templates' figures | #3661 @1ea5ea4a3e, stacked on #3618 | open; GK A2 asked (tests only) |
+| Losses, finance slice | `claude/dc-losses-finance`, on #3327 @ac702d0429 | reviewed, findings fixed locally; mutation run and prepush, then its pull request (GK, second pass, GK finance) |
+| Losses, template values | not started | after the finance slice and the lock; the before/after table goes to the coordinator before it lands |
+| #3447 | @0782fc2b4e | waits for the merge lead's word on #3560's new head; then join once and renew GK app, second pass app, Security |
+| Issue 53 | `claude/loops-judge-every-stage` @f20f38bccb (tests only) | waits until #3317 has taken in master; GK A2's conditions are in `KKejDsvN.md` |
+
+## For the next one
+
+- Slice 3 needs the lock of slice 1.
+- `_import_capacity` (`finance_case.py`) counts an import link the owner builds as if the site had it anyway. That is older than the losses and is left alone; GK finance decides.
+- DC-LOSSES-1 is not in `docs/agents/owner-decisions.md` yet; the code cites it.
+- Second half of slice 2: the remaining guards are listed in `claude-one-predicate-for-stages.md` on its branch.
+
+## Update 31 Dec, 11:30Z
+
+- **#3637** @e13131d036b303b5eb94c19cf52aaa25d862c765: GK, second pass and Security OK; reported to the merge lead ("own tests skipped, needs the batch's full test").
+- **#3661** @1ea5ea4a3e9928ebb3105e67acb2897f99e162dc (lock of solved figures): open, waits for GK A2.
+- **DC-LOSSES-1**: the owner said yes to the before/after table (31 Dec, relayed by the coordinator). Finance slice `claude/dc-losses-finance`: code done, last tests running, no PR yet. Template values `claude/dc-losses-template`: built on it, PR after it.
+- **Slice 3** (generator): may start once #3637 and #3661 are on master; conditions at the end of task file 25.
+
+Taken over, in this order after the two data centre PRs; no branch of the wave 3b builder is touched before its DONE:
+
+1. #3269 (GK OK @fae7f4f722087e0aecdddff4ac6174064fee041b): conflicts with its base; the join with #3606 goes back to GK b6KvCYQb (cable gap rows carry no `demand_limit_only`). #3296: new head to the same GK, with the files changed by hand named.
+2. #3408; #3455 after #3383; fault 5 (which microgrid templates flip goes to the coordinator as a table before it goes live).
+3. From `dFrePppF.md`: hourly reactive limits (step 2), then CAP-RESERVE-2, then E9-02; conditions in `dFrePppF/conditions.md`.
+4. From `R74wRvwg.md`: six follow-ups, first the fault levels the campus draft does not read. None started.

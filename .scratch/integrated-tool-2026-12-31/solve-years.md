@@ -26,7 +26,7 @@ With one year there is nothing to choose: "stage by stage" is refused (`validati
 | Load flow alone on a site in stages | refuses (it counted every branch in every year) | same | same | `solver/solve_rules.py:64`, `ac_pf_service.py:193` |
 | Reliability loop (plan until the hours without supply reach the goal) | works | **refuses** | **refuses** | `adequacy/coupling_loop_runner.py:297` |
 | Limit on energy not supplied (the loop's lever) | works | **refuses** | **refuses** | `validation_service.py:2433` |
-| Sizing loop | works | **silent**: always solves all years together, whatever the project says; one line under the result says so | **silent**, same | `adequacy/sizing_loop_runner.py:210`, `:683` |
+| Sizing loop | **fails** at a site in stages with an error (master 20b89ef8; repair = CX-072); works at a site without stages | **silent**: always solves all years together, whatever the project says; one line under the result says so | **silent**, same | `adequacy/sizing_loop_runner.py:210`, `:683` |
 | Sizing loop with linked sample days | works | refuses | refuses | `adequacy/sizing_loop_runner.py:166` |
 | Sizing loop on a reduced year | **refuses any site in stages** | same | same | `adequacy/sizing_loop_runner.py:503` |
 | Margin loop and reserve margin | works | works; **silent in the report**: only the last stage's margin is stored (a warning says so) | as stage by stage | `adequacy/margin_loop_runner.py:234`; `validation_service.py:2661` |

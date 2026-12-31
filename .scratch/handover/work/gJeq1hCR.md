@@ -1,33 +1,28 @@
-# Checks A0: five faults that can show a false pass
+# gJeq1hCR: Checks task 02 (false passes). Closed 31 Dec ~11:45Z (WRAP-UP)
+Takes over: session_01G7qCunEoU4EQ21Nzw9RPkd (#3606, #3653, #3655, #3677).
 
-Session: session_01G7qCuk8EXhVb4GgJeq1hCR. Task plan: .scratch/integrated-tool-2026-12-31/ (track "Checks", task 02).
-
-## State of the five fixes
-All five were present on master cf449f89 (read in code, 2026-12-31). One PR each.
-
-1. Cable without a loading figure passes: PR #3606, branch claude/checks-cable-loading, head b89ff885ec (#3256
-   merged in). GK (2), UX, SECURITY and SECOND PASS OK at this head. Waiting for CI, then premerge.sh and
-   "ready for batch" to the merge lead. 56/57 local; the one failure is #3256's and is fixed in #3383.
-2. Weak split (share by connection size, archetypes.py, three places and the min-size warning): not begun.
-   GK A2: a total of 0 is refused, not split; test 30 MW@0.5 + 10 MW@1 gives 25 MW.
-3. Backup window: PR #3653, branch claude/checks-backup-windows, head ed29085abb (format-only commit after
-   eafbbe77ec). Reviews asked at eafbbe77ec (GK A2, SP18, UX). CI running. No verdict flips on shipped DC templates.
-4. Recording gap: PR #3655, branch claude/checks-recording-gap, head 9ae8560b6a. GK A2, SP18 asked. GridSpine
-   asked (letter): the sample spacing in front of a time counts from a tenth of its limit (built), because
-   always adding it breaks 4 exact-limit tests. CI running.
-5. Unit trip (frequency.py): NOT this session's. Given to session_01G7qCuj9invhnxEKrcsCAq3; see its note.
-
-Order kept here: 3, 4, 2.
+## Open PRs
+1. Cable without a loading figure: #3606, head b89ff885ec. GK, UX, SP18, SECURITY OK.
+   premerge: waits for claude/batch-1228-171 to land; own tests skipped, needs the batch's full test.
+   Merge lead told. Next: premerge again once batch 171 has landed. The 1 local failure
+   (test_template_names_in_engines) comes from #3256 and is fixed in #3383.
+2. Weak-grid split: #3677, head 5cc7a5c66b. UX OK. Missing GK A2 and SP18 (both asked), CI. Guards green.
+3. Backup window: #3653, head eef6db1f8b. GK, UX, SP18 OK; label lands-in-batch.
+   Next: premerge, report to the merge lead.
+4. Recording gap: #3655, head 70618d9fc5. SP18 OK. GK NOT OK, one small ask: in judge.py drop the
+   sample spacing in front of a time from the PASS branch (and the ramp's line), keep it for a fail,
+   say at FRONT_SHARE that it only turns a fail into unknown; two pass cases in test_judge_gaps.py
+   become passes. GridSpine accepted option B with conditions (message of 10:48Z): where a time
+   STARTS at a value read from samples, the gap in front of the start makes it longer and is added
+   (threshold FRONT_SHARE); test it. Not checked against the code. No GridSpine OK yet.
+5. Unit trip (fault 5) belongs to another session.
 
 ## Unpublished
-Nothing.
+Nothing. Worktrees wt-backup, wt-gap, wt-split are clean and pushed.
 
-## Next
-#3606 to batch when CI is green; #3653 and #3655 CI and verdicts; then fault 2.
+## Follow-up (can wait)
+UX wordings on #3653 (see its PR body) and three on #3677 (UX comment there).
 
-## Follow-up from UX (not for this head)
-Case in words with case_words ("N-1:T1" is a raw key), cable name once and in quotes, a next step, and the cause in
-the joint optimisation's own out-of-date line.
-
-## Files only this session should change now
-The #3606, #3653 and #3655 branches.
+## Known limits
+The pre-merge script's overlap tests run on one core and take hours; PYTEST_ADDOPTS="-n 4" helps.
+Ruff: CI uses 0.15.9. Six microgrid hub tests fail in this container on master too.

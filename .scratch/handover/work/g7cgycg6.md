@@ -1,55 +1,40 @@
-# Builder, full year: session_01G7qCun31ocX4yUg7cgycg6
-
-State at 2026-12-31 09:30 CET. Runs are still going; this note is rewritten at each step's end.
+# Builder, full year: session_01G7qCun31ocX4yUg7cgycg6 (closed at the wrap-up, 31 December 2026)
 
 ## Tasks
-- Task 85 PR 1 (run times of every template over a full year) and task 94 (the three ways to plan the years): one script, one table. Measurement only, no product code. No PR yet.
-- Branch `claude/full-year-measure`, head 4aef89c4ffdb51851bad2b811438b41e9b7791bc (from master 01dbd662b).
+- Task 85 PR 1 (run times of every template over a full year) and task 94 (the three ways to plan the years). Measurement only, no product code, **no PR opened**. Task 85 goes to session_01G7qCuivkC63sLKhvoffYqe.
+- Branch `claude/full-year-measure`, head c0cd154eb2c54af5fa390ad80d7d167b30dfa8b1 (from master 01dbd662b). Everything is pushed; nothing runs any more.
 
-## Done
-- Harness `.scratch/full-year/measure_full_year.py`: one case per process; creates the project from its template through the app's route, optionally makes the year, runs the plan with the exact check (`run_simulation`) and the whole integrated run (`job.execute`), writes time, memory, sizes, cost, verdict as JSON.
-- Raw results so far: `.scratch/full-year/results/*.json` on the branch.
+## Where it all is (on that branch)
+- `.scratch/full-year/README.md`: every measured figure, in four tables (plan week against year; the whole integrated run; full year against real starts; the three ways), what was not run, and the successor's first steps.
+- `.scratch/full-year/cheaper-reliability-year.md`: three ways to make the reliability year cheap without changing the answer, each with what must be proven. No code.
+- `.scratch/full-year/measure_full_year.py`: the harness (its first lines say how to run it); `results/*.json` raw; `q*.txt`, `case.sh`, `queue.sh`, `watchdog.sh` the queue as it ran; `table.py` prints rows from the results.
 
-## How to run
-Copy the harness to `pypsa-gui/backend/tests/test_zz_full_year_tmp.py` (never commit that copy), then from `pypsa-gui/backend`:
-`FY_TID=<template> FY_MODE=today|year_tiled|year_season|year FY_OUT=<dir> [FY_STEPS=plan] [FY_UC=binary|linearised] [FY_MIP_GAP=..] [FY_MIP_LIMIT=s] [FY_CHECK_WEEKS=all] [FY_CFG=solve_strategy=myopic,lf_aggregate_future=true,lf_k_periods=8] [FY_TAG=x] python -m pytest tests/test_zz_full_year_tmp.py -x -q -p no:cacheprovider`
-`case.sh`, `queue.sh` and `q*.txt` beside the harness are the queue as run.
-`year_tiled` repeats the template's week to 8,760 hours of weight 1 (no seasons: it measures time, the result must stay the same). `year_season` adds stand-in seasons (not data). `year` is the concentrator's own year build.
-
-## Measurements so far
-Machine: 4 cores, 15 GB, no swap; up to five runs shared it, so times are upper bounds.
-
-| Template | Hours | Step | Time | Peak memory | Result |
+## Full year against real starts, every figure (4 cores, 15 GB, runs side by side: upper bounds)
+| Case | Method | Time | Memory | Cost | Exact check |
 |---|---|---|---|---|---|
-| Microgrid | 168 | plan | 3.7 s | 0.6 GB | battery 6.0 MW, cost 3,642,289 |
-| Microgrid | 8,760 repeated | plan | 77 s | 1.5 GB | battery 6.0 MW, cost 3,633,353 |
-| Microgrid | 8,760 stand-in seasons | plan | 61 s | 1.5 GB | battery 5.57 MW, cost 5,024,143 |
-| Data centre | 168 | plan | 2.7 s | 0.6 GB | gensets 36.67 MW, cost 48,127,671 |
-| Data centre | 8,760 repeated | plan | 12.8 s | 1.3 GB | gensets 36.67 MW, cost 48,126,949 |
-| Data centre in stages | 3 x 168 | plan | 13 s | 0.6 GB | cost 470,630,806 |
-| Own site | 3 x 168 | plan | 12 s | 0.6 GB | cost 84,026,618 |
-| Hydrogen hub | 168 | plan | 2.9 s | 0.6 GB | cost 6,461,640 |
-| Ammonia | 3 x 168 | plan 14 s + exact check 76 s | 90 s | 0.65 GB | cost 124,500,486; check flags 2030 (+383 % in the week) |
-| Ammonia | 3 x 8,760 repeated | plan without starts 1,727 s + check of 4 weeks a period 226 s | 1,955 s | 3.4 GB | cost 123,654,160; flagged 2027 (+30 to +76 %) and 2030 (+250 %) |
-| Concentrator | 3 x 1,030 (today) | plan without starts 39 s + check 81 s | 121 s | 0.84 GB | cost 185,374,833; not flagged (at most +1.56 %) |
+| Ammonia, week | linearised (today) | 14 s + check 76 s | 0.65 GB | 124,500,486 | flags 2030 (+383 % in the week) |
+| Ammonia, week | real starts | 9 min, optimal | 1.9 GB | 126,541,229 (+1.6 %) | is the plan |
+| Ammonia, year | without starts + 4 weeks a period | 29 min + 4 min | 3.4 GB | 123,654,160 | flags 2027 (+30 to +76 %), 2030 (+250 %) |
+| Ammonia, year | real starts | killed for memory after 7 min | more than about 5 GB | - | - |
+| Concentrator, window | without starts + 2 weeks a period | 39 s + 81 s | 0.84 GB | 185,374,833 | not flagged (at most +1.56 %) |
+| Concentrator, window | real starts | 1 hour limit, not proven optimal | 3.8 GB | 186,309,390 (+0.5 %) | is the plan |
+| Concentrator, year | without starts + 4 weeks a period | 46 min + 3 min | 4.5 GB | 191,328,311 | flags 2027: +9.8 % in the week of 15 January (cut hours) |
+| Concentrator, year | real starts | killed for memory after 65 min, no plan | more than 6.8 GB | - | - |
 
-Whole integrated run (still running, so no end figures yet):
-- Microgrid, week: search of 80 sets took 3,184 s; the confirmation after it is past 30 minutes.
-- Data centre, week: search of 65 sets took 4,624 s; in confirmation.
-- Data centre, year: baseline 64 s; the search could afford 16 of 65 sets inside its own 8-hour budget and took 3,741 s; in the grid checks; 4.6 GB and growing.
-- Microgrid, year: killed by the kernel for memory while five runs shared the machine; to be run again.
+Answer so far: on this machine the full year and real starts in one solve did not fit for either site. The year without starts solves in under an hour, and its check flags both sites. The way in between (all 52 weeks checked, `FY_CHECK_WEEKS=all`) is prepared and not run.
 
-## Findings not on GitHub yet
-- The reliability draws are sized per modelled hour (`reliability.py:48`, 20,000 draws of a week a batch): a year is about 52 times the work per candidate set, so the search, not the plan, decides whether a year stays under 24 hours.
-- The integrated run does not make the exact check of starts and stops (`uc_check=False`).
-- On master a plan with process units on a year or on the concentrator's window is solved without starts and checked in sampled weeks; on a week it is linearised. PR #3416 plans with real starts except on the full year.
-- Task 94: the data centre in stages refuses "myopic" in every form: "island constraints run on the plain solve only".
+## Other findings
+- The reliability search decides the whole run, not the plan: microgrid on the week 3 h 21 min (search 3 h 14 min); data centre on the year 1 h 34 min, but its search was cut to 16 of 70 sets by the run's own 8-hour budget and reads "undecided". Uncut it reached 24 of 70 sets in 63 minutes (first of five passes) before it was killed for memory.
+- Plans on the year: one period about a minute; three periods together 30 to 60 minutes and 3 to 4.5 GB.
+- Task 94: the data centre in stages, the microgrid in stages and the own site refuse "myopic" (island constraints). Hydrogen hub in stages on the year: all together 56 min, myopic 5.7 min with the same build, look ahead 8.5 % dearer. The concentrator's myopic horizon cost is 1.0 % below "all together": not explained, settle before the table goes to the owner.
 
-## Next
-Queue running: the three ways on every staged template (week), real starts on week and year for ammonia and the concentrator, the check of all 52 weeks, then the other templates' year and whole runs. First two templates' figures go to the coordinator when their whole runs end.
+## Checks not run
+No test, no mutant run, no code review, no reviewer verdict: there is no product code. Pre-push check passed on the harness commits that ran it. Not run at all: see "Not run" in the README (whole runs of most templates, year plans of three staged templates, linearised year, 52-week check, real starts on the year to an end, the long case). `research/three-ways-measured.md` of task 94 was not written; its content so far is table 4 of the README.
+
+## A successor does first
+1. Read the README's last section. Decide the reliability year first (way 1 of `cheaper-reliability-year.md`).
+2. Run the year with real starts for each process site alone on 32 GB or more; run nothing beside it (four runs were lost here to the kernel's memory kill).
+3. To run the harness: copy it to `pypsa-gui/backend/tests/test_zz_full_year_tmp.py`, never commit that copy.
 
 ## Unpublished
-Nothing but runs in progress (results in the session's scratchpad until each ends).
-
-## Files only I change now
-`.scratch/full-year/**`
+Nothing.
