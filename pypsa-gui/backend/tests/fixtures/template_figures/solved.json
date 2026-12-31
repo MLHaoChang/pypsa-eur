@@ -84,10 +84,7 @@
   "co2_t": 148186.05132879163,
   "mwh": {
    "grid_supply": 350400.0,
-   "genset_1": 0.0,
-   "genset_2": 0.0,
-   "genset_3": 37.3,
-   "genset_4": 31933.5,
+   "genset_1 + genset_2 + genset_3 + genset_4": 31970.8,
    "rooftop_pv": 9687.0,
    "genset_new": 29339.7
   },
@@ -110,10 +107,7 @@
   "co2_t": 1441206.096218462,
   "mwh": {
    "grid_supply": 5810214.1,
-   "genset_1": 0.0,
-   "genset_2": 0.0,
-   "genset_3": 0.0,
-   "genset_4": 4145.3,
+   "genset_1 + genset_2 + genset_3 + genset_4": 4145.3,
    "rooftop_pv": 174366.3,
    "genset_new_2027": 5424.0,
    "genset_new_2030": 0.0,
@@ -232,9 +226,7 @@
    "mainland_supply": 0.0,
    "pv_plant": 28238.0,
    "wind_turbines": 16755.4,
-   "diesel_1": 4198.5,
-   "diesel_2": 3529.5,
-   "diesel_3": 4134.9,
+   "diesel_1 + diesel_2 + diesel_3": 11862.9,
    "diesel_new": 0.0
   },
   "built": {
@@ -257,9 +249,7 @@
    "mainland_supply": 0.0,
    "pv_plant": 155417.4,
    "wind_turbines": 182592.6,
-   "diesel_1": 5389.5,
-   "diesel_2": 5163.7,
-   "diesel_3": 5485.2,
+   "diesel_1 + diesel_2 + diesel_3": 16038.4,
    "diesel_new_2027": 0.0,
    "pv_new_2027": 321513.1,
    "wind_new_2027": 166751.5,

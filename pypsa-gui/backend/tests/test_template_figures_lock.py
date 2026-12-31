@@ -8,8 +8,8 @@ diff of that file is the before and after for the review.
 
 Three locks, each a JSON file under ``tests/fixtures/template_figures/``:
 
-* ``inputs.json``: what goes into the solve, read from the project the app makes of each template, without a solve.
-  It runs with the quick tests.
+* ``inputs.json``: what goes into the solve, read from the project the app makes of each template, without a solve:
+  every unit with its values, the solver settings and the island file. It runs with the quick tests.
 * ``solved.json``: cost, CO2, energy and the sizes built, from the solve (``live_solve`` and ``slow``).
 * ``study.json``: the Energy Hub study's verdict, hours without supply and cost, per stage where there are stages
   (``test_template_study_lock.py``, a file of its own so that the full run can work on both at once).
@@ -23,15 +23,25 @@ Write a lock anew, from ``pypsa-gui/backend``::
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import math
 import os
 import pathlib
 
 import numpy as np
-import pandas as pd
 import pytest
 
+# By name, so that a change to any file that builds a template selects this lock on its own pull request
+# (scripts/coord/affected-tests.py goes by the imports).
+from project_templates import (  # noqa: F401
+    eh_ammonia,
+    eh_concentrator,
+    eh_ipp,
+    eh_site,
+    eh_staged_hubs,
+    eh_templates,
+)
 from tests import template_figures as F
 
 LOCKS = pathlib.Path(__file__).parent / "fixtures" / "template_figures"
@@ -53,55 +63,80 @@ def _kept(x: float) -> float:
     return x if x == 0.0 or not math.isfinite(x) else float(f"{x:.{DIGITS}g}")
 
 
-def _sums(df: pd.DataFrame) -> dict[str, float]:
-    """Per numeric column the sum of its finite values, and how many are not finite; columns of zeros are left out."""
-    out: dict[str, float] = {}
-    for col in sorted(map(str, df.columns)):
-        values = pd.to_numeric(df[col], errors="coerce").to_numpy(dtype=float)
-        if df[col].dtype == object and np.isnan(values).all():
-            continue
-        finite = np.isfinite(values)
-        if total := _kept(values[finite].sum()):
-            out[col] = total
-        if endless := int(np.isinf(values).sum()):
-            out[f"{col}:endless"] = endless
+def _value(x):
+    """One fixed value of a unit, as JSON holds it; what is not finite is named ("nan", "inf", "-inf")."""
+    if isinstance(x, (bool, np.bool_)):
+        return bool(x)
+    if isinstance(x, (int, float, np.number)):
+        return _kept(x) if math.isfinite(x) else str(float(x))
+    return str(x)
+
+
+def _series(values) -> dict:
+    """A series in figures that see a changed amount, a changed order and a changed spread."""
+    v = np.asarray(values, dtype=float)
+    ok = np.isfinite(v)
+    out = {
+        "sum": _kept(v[ok].sum()),
+        "sum_by_place": _kept((v * np.arange(1, len(v) + 1) / len(v))[ok].sum()),
+        "sum_of_squares": _kept((v[ok] ** 2).sum()),
+    }
+    for name, there in (("nan", np.isnan(v)), ("inf", v == np.inf), ("-inf", v == -np.inf)):  # fmt: skip
+        if there.any():
+            out[name] = int(there.sum())
     return out
 
 
-def inputs_of(n) -> dict:
-    """What the solve reads of the network: its time steps and, per kind of component, how many there are and the
-    sum of every number they carry, fixed and by time step."""
+def _units(c) -> dict:
+    """Per unit of a kind of component every value that is not the one PyPSA gives by itself: text such as its bus,
+    numbers, and its series."""
+    usual = c.defaults["default"]
+    out: dict = {}
+    for unit, row in c.static.iterrows():
+        out[str(unit)] = {
+            str(col): _value(x)
+            for col, x in sorted(row.items())
+            if col not in usual.index or _value(x) != _value(usual[col])
+        }
+    for attr, df in sorted(c.dynamic.items()):
+        for unit in df.columns:
+            out.setdefault(str(unit), {})[f"{attr} by time step"] = _series(df[unit])
+    return out
+
+
+def _plain(x):
+    """Settings as JSON holds them, without what is empty or as it comes in ``SolverConfig()``, so that a new setting
+    moves no lock until a template sets it; a long list of numbers as a series."""
+    if dataclasses.is_dataclass(x) and not isinstance(x, type):
+        usual = type(x)()
+        x = {f.name: v for f in dataclasses.fields(x)
+             if (v := getattr(x, f.name)) != getattr(usual, f.name)}  # fmt: skip
+    if isinstance(x, dict):
+        full = {str(k): v for k, v in x.items() if v is not None and v not in ("", [], {})}  # fmt: skip
+        return {k: _plain(v) for k, v in sorted(full.items())}
+    if isinstance(x, (list, tuple)):
+        numbers = all(isinstance(v, (int, float)) for v in x)
+        return _series(x) if numbers and len(x) > 48 else [_plain(v) for v in x]
+    return _value(x)
+
+
+def inputs_of(n, cfg, island) -> dict:
+    """What the solve gets: the time steps, every unit with its values, the solver settings and the island file."""
     weights = n.snapshot_weightings
     out: dict = {
-        "snapshots": len(n.snapshots),
+        "snapshots": [len(n.snapshots), str(n.snapshots[0]), str(n.snapshots[-1])],
         "periods": [int(p) for p in n.investment_periods],
-        "hours": {c: _kept(weights[c].sum()) for c in weights.columns},
+        "hours": {c: _series(weights[c]) for c in weights.columns},
+        "settings": _plain(cfg),
+        "island": _plain(island),
     }
     if len(n.investment_periods):
         years = n.investment_period_weightings
         out["period_weights"] = {c: [_kept(v) for v in years[c]] for c in years.columns}
     for name in COMPONENTS:
-        c = n.c[name]
-        if c.static.empty:
-            continue
-        by_time = {
-            attr: _sums(df) for attr, df in sorted(c.dynamic.items()) if not df.empty
-        }
-        out[name] = {
-            "count": len(c.static),
-            "names": hash_of(sorted(map(str, c.static.index))),
-            "fixed": _sums(c.static),
-            "by_time_step": {
-                attr: _kept(sum(s.values())) for attr, s in by_time.items() if s
-            },
-        }
+        if not n.c[name].static.empty:
+            out[name] = _units(n.c[name])
     return out
-
-
-def hash_of(names: list[str]) -> str:
-    import hashlib
-
-    return hashlib.sha256("\n".join(names).encode()).hexdigest()[:16]
 
 
 def _differences(
@@ -135,10 +170,10 @@ def _locked(name: str, tid: str, found: dict, allowed: dict | None = None) -> No
     path = LOCKS / name
     lock = json.loads(path.read_text()) if path.exists() else {}
     if WRITE:
-        lock[tid] = found
+        lock = {t: v for t, v in lock.items() if t in _templates()} | {tid: found}
         LOCKS.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(dict(sorted(lock.items())), indent=1) + "\n")
-        return
+        pytest.skip(f"written to {name}, not compared")
     assert tid in lock, (
         f"{tid} has no figures in {path.name}: write the lock anew (see this file's head)"
     )
@@ -158,13 +193,14 @@ def _locked(name: str, tid: str, found: dict, allowed: dict | None = None) -> No
 def test_the_inputs_of_a_template_are_as_locked(
     tid, client, tmp_projects_dir, bound_ctx, monkeypatch, tmp_path
 ):
-    with F.open_as_project(tid, client, bound_ctx, monkeypatch, tmp_path) as (n, _cfg):
-        found = inputs_of(n)
+    with F.open_as_project(tid, client, bound_ctx, monkeypatch, tmp_path) as (n, cfg):
+        found = inputs_of(n, cfg, eh_templates.ISLAND_CONFIG.get(tid))
     _locked("inputs.json", tid, found)
 
 
-#: A solve may stop at another plan within the solver's gap: 0.01 % of a figure, and what rounding leaves
-#: (energy is kept to 0.1 MWh, a size to 0.001 MW).
+#: Two runs gave the same figures; 0.01 % and what rounding leaves (energy is kept to 0.1 MWh, a size to 0.001 MW)
+#: is room for another machine. The solver's gap bounds the cost alone: if only energy or sizes move and inputs and
+#: cost do not, it is another plan of the same cost.
 SOLVED = {
     "cost_total": (1e-4, 0.0),
     "co2_t": (1e-4, 0.0),
@@ -175,25 +211,31 @@ SOLVED = {
 RUN_ONLY = ("commit", "changed_files", "seconds")
 
 
+def _alike_as_one(mwh: dict, units: dict) -> dict:
+    """Energy with interchangeable generators summed: how equal units share their work is the solver's free choice."""
+    alike: dict[str, list[str]] = {}
+    for g in mwh:
+        alike.setdefault(json.dumps(units.get(g, g), sort_keys=True), []).append(g)
+    return {" + ".join(gs): round(sum(mwh[g] for g in gs), 1) for gs in alike.values()}
+
+
 @pytest.mark.live_solve
 @pytest.mark.slow
 @pytest.mark.parametrize("tid", _templates())
 def test_the_solved_figures_of_a_template_are_as_locked(
     tid, client, tmp_projects_dir, bound_ctx, monkeypatch, tmp_path
 ):
-    """Cost, CO2, energy and the sizes built, as ``template_figures.py solve`` writes them. About a minute and a half
-    a template on four cores."""
+    """Cost, CO2, energy and the sizes built, as ``template_figures.py solve`` writes them. About 3.5 minutes for all
+    nine on four cores."""
     out = tmp_path / "figures"
     out.mkdir()
     monkeypatch.setenv("FIGURES_OUT", str(out))
     F.test_solve(tid, client, tmp_projects_dir, bound_ctx, monkeypatch, tmp_path)
     found = json.loads((out / f"{tid}.json").read_text())
-    _locked(
-        "solved.json",
-        tid,
-        {k: v for k, v in found.items() if k not in RUN_ONLY},
-        SOLVED,
-    )
+    found = {k: v for k, v in found.items() if k not in RUN_ONLY}
+    units = json.loads((LOCKS / "inputs.json").read_text())[tid]["Generator"]
+    found["mwh"] = _alike_as_one(found["mwh"], units)
+    _locked("solved.json", tid, found, SOLVED)
 
 
 def test_the_lock_holds_every_template_and_no_other():
@@ -226,3 +268,35 @@ def test_a_size_is_held_closer_than_an_energy(tmp_path, monkeypatch):
     _locked("solved.json", "t", {**old, "mwh": {"pv": 1.15}}, SOLVED)
     with pytest.raises(AssertionError, match="/built/pv: 1.0 -> 1.15"):
         _locked("solved.json", "t", {**old, "built": {"pv": 1.15}}, SOLVED)
+
+
+def test_the_inputs_see_a_moved_unit_and_a_shifted_series():
+    """A unit on another bus, two units that swap a value and a profile shifted by an hour all keep every sum."""
+    import pypsa
+
+    def site(bus="a", costs=(1.0, 2.0), shift=0, top=5.0):
+        n = pypsa.Network(snapshots=range(4))
+        n.add("Bus", ["a", "b"])
+        n.add("Generator", ["g1", "g2"], bus="a", marginal_cost=list(costs))
+        n.add("Store", "s", bus=bus)
+        n.stores.loc["s", "e_initial"] = top
+        n.add("Load", "l", bus="a", p_set=np.roll([1.0, 2.0, 3.0, 5.0], shift))
+        return inputs_of(n, {"discount_rate": 0.07, "voll": None}, None)
+
+    assert _differences(site(), site()) == []
+    assert _differences(site(), site(bus="b")) == ["/Store/s/bus: 'a' -> 'b'"]
+    assert len(_differences(site(), site(costs=(2.0, 1.0)))) == 2
+    assert _differences(site(), site(shift=1)) == [
+        "/Load/l/p_set by time step/sum_by_place: 8.5 -> 6.25"
+    ]
+    assert _differences(site(), site(top=np.nan)) == [
+        "/Store/s/e_initial: 5.0 -> 'nan'"
+    ]
+    assert _differences(site()["settings"], {"discount_rate": 0.08}) == [
+        "/discount_rate: 0.07 -> 0.08"
+    ]
+
+
+def test_equal_units_are_held_by_their_sum():
+    units = {"g1": {"bus": "a"}, "g2": {"bus": "a"}, "pv": {"bus": "b"}}
+    assert _alike_as_one({"g1": 0.1, "g2": 3.0, "pv": 2.0}, units) == {"g1 + g2": 3.1, "pv": 2.0}  # fmt: skip

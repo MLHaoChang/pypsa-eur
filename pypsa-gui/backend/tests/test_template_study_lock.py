@@ -20,8 +20,9 @@ from tests import template_figures as F
 from tests.test_template_figures_lock import _locked, _templates
 
 DRAWS, SEED = 500, 0
-#: The hours come from a fixed seed, so only the plan can move them: a unit within the solver's gap of its size.
-STUDY = {"cost": (1e-4, 0.0), "hours": (1e-2, 0.01), "unserved_permyriad": (1e-2, 1e-3)}
+#: The draws have a fixed seed (500 are the first look, the study draws on until it knows), and two runs gave the same
+#: hours: a tenth of a percent is room for a unit of another size within the solver's gap.
+STUDY = {"cost": (1e-4, 0.0), "hours": (1e-3, 0.0), "unserved_permyriad": (1e-3, 1e-3)}
 
 
 def study_of(report: dict) -> dict:
@@ -52,7 +53,7 @@ def study_of(report: dict) -> dict:
 def test_the_study_of_a_template_is_as_locked(
     tid, client, tmp_projects_dir, bound_ctx, monkeypatch, tmp_path
 ):
-    """As ``template_figures.py study`` runs it. About a minute a template on four cores."""
+    """As ``template_figures.py study`` runs it. About 7 minutes for all nine on four cores."""
     out = tmp_path / "figures"
     out.mkdir()
     for k, v in {"OUT": out, "DRAWS": DRAWS, "SEED": SEED, "STAGES": F.STAGES}.items():
