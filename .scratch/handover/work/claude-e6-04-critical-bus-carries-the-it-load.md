@@ -15,9 +15,13 @@ E6-04: a data-centre project whose critical bus carries less than the IT load ge
 
 ## Next step
 
-1. Verdicts on the pushed head: the app gatekeeper for the five frontend joins (`api/simulation.ts`, `ResultsCard.tsx`, `EhReferenceDesignPanel.tsx`, `McPanel.tsx`, `api/siteScene.ts`); renewals of the second pass and security; UX and the engine gatekeeper only for the join with #3600 (both approved 6dc9ceeb).
-2. `scripts/coord/premerge.sh 3186`, then "ready for batch <head>" to the merge lead (batch 89 or 90).
-3. The five false-pass fixes of another session join this PR's batch later (coordinator's decision).
+Builder UVN6b8zK closed in the owner's wrap-up of 31 December; the taker is named in `.scratch/handover/work/UVN6b8zK.md` on `claude/merge-batches-list`.
+
+1. Verdicts on the head with the fix for a staged plan (`McPanel.tsx` `stagedGoalText` names the held-back critical load; the one ask of the app gatekeeper and of the second pass on 94447b33): app gatekeeper, second pass (18), UX (one new sentence), Security (not answered yet on any head since the merges), engine gatekeeper GK A2 (a carry of GK OK @6dc9ceeb over the join with #3600: `grid_readiness.py` and `site_location_apply.py` were merged by git, no hand work in the backend).
+2. #3600 has moved on to a42376cb (joined with #3656); this branch holds c1dc3027. Do not merge again now; join once #3600 is on master, as the coordinator said.
+3. `scripts/coord/premerge.sh 3186`, then "ready for batch <head>" to the merge lead.
+4. The five false-pass fixes of another session join this PR's batch later (coordinator's decision).
+5. UX, can wait: `eh_review.py:382` says "Certification not decided".
 
 ## Open questions
 
