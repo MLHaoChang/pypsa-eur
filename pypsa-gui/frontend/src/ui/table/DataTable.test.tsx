@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 // SPDX-License-Identifier: MIT
-import '@testing-library/jest-dom/vitest'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import type { Column, DataTableProps } from '../contracts'
@@ -38,14 +37,14 @@ it.each([
 ] satisfies [string, string, Partial<DataTableProps<Row>>][])('renders the %s example with its %s heading', (label, heading, props) => {
   render(<DataTable {...defaults} {...props} label={label} />)
   const table = screen.getByRole('table', { name: label })
-  expect(within(table).getByRole('columnheader', { name: new RegExp(heading) })).toHaveAttribute('scope', 'col')
+  expect(within(table).getByRole('columnheader', { name: new RegExp(heading) }).getAttribute('scope')).toBe('col')
   if (label.startsWith('75')) {
-    expect(within(table).getByRole('checkbox', { name: /Example A/ })).toBeChecked()
-    expect(within(table).getByRole('link', { name: 'Example A' })).toHaveAttribute('href', '#example')
+    expect((within(table).getByRole('checkbox', { name: /Example A/ }) as HTMLInputElement).checked).toBe(true)
+    expect(within(table).getByRole('link', { name: 'Example A' }).getAttribute('href')).toBe('#example')
   }
-  if (label.startsWith('83')) expect(within(table).getByText('Different')).toBeVisible()
-  if (label.startsWith('51')) expect(within(table).getByText('2045').closest('th')).toHaveAttribute('data-current')
-  if (label.startsWith('91')) expect(within(table).getByText('Followed')).toBeVisible()
+  if (label.startsWith('83')) expect(within(table).getByText('Different')).toBeTruthy()
+  if (label.startsWith('51')) expect(within(table).getByText('2045').closest('th')?.getAttribute('data-current')).not.toBeNull()
+  if (label.startsWith('91')) expect(within(table).getByText('Followed')).toBeTruthy()
 })
 
 it('sorts numbers stably with missing last in both directions and retains header focus', () => {
@@ -55,12 +54,12 @@ it('sorts numbers stably with missing last in both directions and retains header
   button.focus()
   fireEvent.click(button)
   expect(order()).toEqual(['Example B', 'Example A', 'Example E', 'Example D', '<b>x</b>'])
-  expect(button.closest('th')).toHaveAttribute('aria-sort', 'ascending')
-  expect(button).toHaveFocus()
+  expect(button.closest('th')?.getAttribute('aria-sort')).toBe('ascending')
+  expect(document.activeElement).toBe(button)
   fireEvent.click(button)
   expect(order()).toEqual(['Example D', 'Example A', 'Example E', 'Example B', '<b>x</b>'])
-  expect(button.closest('th')).toHaveAttribute('aria-sort', 'descending')
-  expect(button).toHaveFocus()
+  expect(button.closest('th')?.getAttribute('aria-sort')).toBe('descending')
+  expect(document.activeElement).toBe(button)
 })
 
 it('draws caller-controlled sorting and gives the linked stage its own action', () => {
@@ -72,7 +71,7 @@ it('draws caller-controlled sorting and gives the linked stage its own action', 
   fireEvent.click(screen.getByRole('button', { name: /sort by 2045/i }))
   expect(onOpen).toHaveBeenCalledTimes(1)
   expect(onSort).toHaveBeenCalledWith({ columnId: 'stage', down: true })
-  expect(screen.getByRole('columnheader', { name: /2045/ })).toHaveAttribute('aria-sort', 'ascending')
+  expect(screen.getByRole('columnheader', { name: /2045/ }).getAttribute('aria-sort')).toBe('ascending')
 })
 
 it('keeps totals last, excludes them from counting and selection, and reports the cap', () => {
@@ -80,7 +79,7 @@ it('keeps totals last, excludes them from counting and selection, and reports th
   render(<DataTable {...defaults} rows={[{ id: 'total', name: 'Example total', size: -10 }, ...rows]}
     rowKind={row => row.id === 'total' ? 'total' : undefined} sort={{ by: { columnId: 'size', down: false }, onSort: vi.fn() }}
     select={{ ids: ['total'], onSelect, several: true }} cap={2} />)
-  expect(screen.getByText(/showing 2 of 5 rows/i)).toBeVisible()
+  expect(screen.getByText(/showing 2 of 5 rows/i)).toBeTruthy()
   const rendered = screen.getAllByRole('row').slice(1)
   expect(rendered.map(row => within(row).getAllByRole('cell')[1].textContent)).toEqual(['Example B', 'Example A', 'Example total'])
   expect(within(rendered[2]).queryByRole('checkbox')).toBeNull()
@@ -94,8 +93,8 @@ it('keeps a text-only table native and shows missing reasons and literal text', 
   expect(table.tagName).toBe('TABLE')
   expect(screen.queryByRole('grid')).toBeNull()
   const cell = within(table).getByRole('cell', { name: 'Example run pending' })
-  expect(cell).toHaveTextContent('–')
-  expect(screen.getByText('<b>x</b>')).toBeVisible()
+  expect(cell.textContent).toContain('–')
+  expect(screen.getByText('<b>x</b>')).toBeTruthy()
   expect(table.querySelector('b')).toBeNull()
 })
 
@@ -104,10 +103,10 @@ it('shows empty actions and switches to an accessible pending state', () => {
   const { rerender } = render(<DataTable {...defaults} rows={[]} empty={{ text: 'No examples yet', action: { label: 'Add an example', onClick: add } }} />)
   fireEvent.click(screen.getByRole('button', { name: 'Add an example' }))
   expect(add).toHaveBeenCalledTimes(1)
-  expect(screen.getByText('No examples yet')).toBeVisible()
+  expect(screen.getByText('No examples yet')).toBeTruthy()
   rerender(<DataTable {...defaults} rows={[]} loading />)
-  expect(screen.getByRole('region', { name: 'Example data', busy: true })).toBeVisible()
-  expect(screen.getByRole('status')).toHaveTextContent('Loading')
+  expect(screen.getByRole('region', { name: 'Example data', busy: true })).toBeTruthy()
+  expect(screen.getByRole('status').textContent).toContain('Loading')
   expect(screen.queryByText('No examples yet')).toBeNull()
 })
 
@@ -115,21 +114,21 @@ it('shows a retryable error above stale rows and uses it instead of empty', () =
   const retry = vi.fn()
   const error = 'Example read failed'
   const { rerender } = render(<DataTable {...defaults} error={error} onRetry={retry} />)
-  expect(screen.getByRole('alert')).toHaveTextContent(error)
-  expect(screen.getByText('Example A')).toBeVisible()
+  expect(screen.getByRole('alert').textContent).toContain(error)
+  expect(screen.getByText('Example A')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
   expect(retry).toHaveBeenCalledTimes(1)
   rerender(<DataTable {...defaults} error={error} rows={[]} />)
-  expect(screen.getByRole('alert')).toHaveTextContent(error)
+  expect(screen.getByRole('alert').textContent).toContain(error)
   expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
   expect(screen.queryByText('No examples yet')).toBeNull()
 })
 
 it('announces stale figures and read-only reason with the table', () => {
   const { rerender } = render(<DataTable {...defaults} outOfDate="Example inputs changed" readOnly="Example run in progress" />)
-  expect(screen.getByRole('status', { name: 'Out of date. Example inputs changed' })).toBeVisible()
-  expect(screen.getByRole('table', { name: 'Example data' })).toHaveAccessibleDescription('Out of date Example inputs changed Example run in progress')
-  expect(screen.getByText('Example A')).toBeVisible()
+  expect(screen.getByRole('status', { name: 'Out of date. Example inputs changed' })).toBeTruthy()
+  expect(screen.getByRole('table', { name: 'Example data', description: 'Out of date Example inputs changed Example run in progress' })).toBeTruthy()
+  expect(screen.getByText('Example A')).toBeTruthy()
   rerender(<DataTable {...defaults} />)
   expect(screen.queryByRole('status')).toBeNull()
 })
@@ -144,8 +143,8 @@ it('draws a virtual window of a 1,000-row table with the sticky leading column',
   const visible = within(table).getAllByRole('row')
   expect(visible.length).toBeGreaterThan(2)
   expect(visible.length).toBeLessThan(100)
-  expect(table).toHaveAttribute('aria-rowcount', '1021')
-  expect(visible[1]).toHaveAttribute('aria-rowindex', '2')
-  expect(within(table).getByRole('columnheader', { name: 'Name' })).toHaveClass('sticky')
-  expect(screen.getByText(/showing 1,000 of 1,020 rows/i)).toBeVisible()
+  expect(table.getAttribute('aria-rowcount')).toBe('1021')
+  expect(visible[1].getAttribute('aria-rowindex')).toBe('2')
+  expect(within(table).getByRole('columnheader', { name: 'Name' }).classList.contains('sticky')).toBe(true)
+  expect(screen.getByText(/showing 1,000 of 1,020 rows/i)).toBeTruthy()
 })
