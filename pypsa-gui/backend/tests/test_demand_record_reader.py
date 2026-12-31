@@ -180,3 +180,14 @@ def test_a_damaged_record_states_no_demand_charge_and_asks_to_solve_again(site, 
     assert "demand_recipe_changed" in flags and not solve["drift"]["demand"]
     gap = G.billing_vs_lp_gap(n, cfg.commercial, B.bill_site(n, cfg.commercial))
     json.dumps(gap, allow_nan=False, default=str).encode("utf-8")
+
+
+@pytest.mark.parametrize("months", [0, 0.0, 12, 12.0])
+def test_none_and_all_twelve_months_are_numbers_of_months(site, months):
+    n, _ = site
+    _first_peak(n)["months_factor"] = months
+    n.meta[L.META_DEMAND_INFO]["month_factors"] = {"_": {"2030-01": months}}
+    peaks, _info, readable = L.demand_record(n)
+    assert readable and L.demand_amount(next(iter(peaks.values()))) == pytest.approx(
+        months * ONE_MONTH
+    )
