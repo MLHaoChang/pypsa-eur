@@ -188,6 +188,32 @@ def test_line_type_uses_no_active_or_default_network(monkeypatch):
     assert t.resolve("edit", {row: ""}).values[row] == "custom"
 
 
+def test_catalogue_validation_needs_no_engine_defaults(monkeypatch, size):
+    from services.asset_schema import catalogue, ranges
+
+    def unexpected_defaults():
+        pytest.fail("Scenario resolution must not request engine defaults")
+
+    monkeypatch.setattr(ranges, "_numeric_entries", ranges._numeric_entries.__wrapped__)
+    monkeypatch.setattr(catalogue, "entries", catalogue.entries.__wrapped__)
+    monkeypatch.setattr(catalogue, "_engine_defaults", unexpected_defaults)
+    t = s.Table().add_row("size", size).add("edit", {"size": s.Cell("value", 3)})
+    assert t.resolve("edit", {size: 2}).values[size] == 3
+
+
+def test_voltage_bound_edits_use_the_resulting_column():
+    lo = s.Row(component="buses", unit="AC", attribute="v_mag_pu_min")
+    hi = s.Row(component="buses", unit="AC", attribute="v_mag_pu_max")
+    base = {lo: 0.9, hi: 1.0}
+    t = s.Table().add_row("lo", lo).add_row("hi", hi)
+    increase = s.Cell("value", 1.1)
+    valid = t.add("both", {"lo": increase, "hi": s.Cell("value", 1.2)})
+    assert valid.resolve("both", base).values == {lo: 1.1, hi: 1.2}
+    for edits in ({"lo": increase}, {"hi": s.Cell("value", 0.8)}):
+        with pytest.raises(ValueError, match="Minimum voltage must not exceed"):
+            t.add("bad", edits).resolve("bad", base)
+
+
 def test_unbounded_input_preserves_numeric_type():
     import pypsa
 

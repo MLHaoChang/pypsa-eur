@@ -28,6 +28,7 @@ from services.study_chain import bundle
 
 Name = Annotated[str, Field(strict=True, pattern=r"\S")]
 CONFIG = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
+_VOLTAGE_BOUNDS = ("v_mag_pu_min", "v_mag_pu_max")
 
 
 class Row(BaseModel):
@@ -130,6 +131,7 @@ def _describe(row, old, new):
 def _check(row, value, limits):
     attr = row.attribute.removesuffix(" (series)")
     component = attribute_catalog_class(row.component)
+    hard = ranges.HARD.get((component, attr))
     numeric = component is not None and any(
         field.key == attr and field.kind in ranges.NUMERIC_KINDS
         for field in fields_for(component)
@@ -140,13 +142,22 @@ def _check(row, value, limits):
             for item in v if isinstance(v, list) else v.values():
                 check(item)
             return
-        if type(v) in (float, int) or numeric or limits:
+        if type(v) in (float, int) or numeric or hard or limits:
             _number(v)
         if limits and not limits[0] <= v <= limits[1]:
             raise ValueError(f"{row.label} outside {limits}")
+        if hard:
+            if hard.min is not None and (
+                v < hard.min or hard.min_open and v == hard.min
+            ):
+                raise ValueError(f"{row.label} outside lower bound")
+            if hard.max is not None and (
+                v > hard.max or hard.max_open and v == hard.max
+            ):
+                raise ValueError(f"{row.label} outside upper bound")
         # Line types can be project-specific. Resolving the table has no project.
         if component and (component, attr) != ("Line", "type"):
-            message = ranges.problem(component, attr, v)
+            message = ranges._extra_problem(component, attr, v, None)
             if message is not None:
                 raise ValueError(f"{row.label} outside catalogue rules. {message}")
 
@@ -339,6 +350,23 @@ class Table(BaseModel):
                         chosen[target] = (key, new)
             for target, (_, new) in chosen.items():
                 values[target] = new
+            # Compare the effective bounds after every edit in this column.
+            for target in chosen:
+                if (
+                    target.component != "buses"
+                    or target.attribute not in _VOLTAGE_BOUNDS
+                ):
+                    continue
+                band = {
+                    attr: values.get(target.model_copy(update={"attribute": attr}))
+                    for attr in _VOLTAGE_BOUNDS
+                }
+                if message := ranges._extra_problem(
+                    "Bus", target.attribute, values[target], band
+                ):
+                    raise ValueError(
+                        f"{target.label} outside catalogue rules. {message}"
+                    )
         changes = [_describe(r, base[r], v) for r, v in values.items() if base[r] != v]
         return Resolution(values, changes, notices)
 
