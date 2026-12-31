@@ -386,6 +386,8 @@ export interface Column<Row> {
   value: (row: Row) => Cell
   /** How it is shown; absent = the value as text. A null value is shown as "not calculated". */
   show?: (row: Row) => ReactNode
+  /** Read out beside "–" for a missing cell; absent or undefined leaves just the missing value. */
+  missingReason?: (row: Row) => string | undefined
   align?: 'start' | 'end'
   sortable?: boolean
   /** The stage or scenario in view: a tinted column. */
@@ -428,6 +430,10 @@ export interface DataTableProps<Row> {
   loading?: boolean
   /** Said instead of an empty table. */
   empty: EmptyProps
+  /** Explains why the list could not be read and takes precedence over empty; absent leaves empty in use. */
+  error?: string
+  /** Shows Out of date and reads the reason with the title; absent omits the status. Figures stay visible. */
+  outOfDate?: string
 }
 
 // ── Charts (slice 4): ui/charts/*.tsx ───────────────────────────────────────
@@ -464,9 +470,27 @@ export interface GoalBarProps {
   /** The black line; null with `noGoal`. */
   goal: { value: number; text: string } | null
   /** Without new equipment. */
-  before?: { label: string; value: number | null; shown: ShownValue; verdict: GoalVerdict }
+  before?: {
+    label: string
+    value: number | null
+    shown: ShownValue
+    verdict: GoalVerdict
+    /** Shows uncertainty between these endpoints; absent shows only the value. */
+    range?: readonly [number, number]
+  }
   /** With this design. */
-  after: { label: string; value: number | null; shown: ShownValue; verdict: GoalVerdict }
+  after: {
+    label: string
+    value: number | null
+    shown: ShownValue
+    verdict: GoalVerdict
+    /** Shows uncertainty between these endpoints; absent shows only the value. */
+    range?: readonly [number, number]
+  }
+  /** Lets the bar flag figures that contradict the caller's verdict; absent omits that notice. */
+  better?: 'higher' | 'lower'
+  /** Shows Out of date and reads the reason with the title without pass colour; absent keeps verdict styling. */
+  outOfDate?: string
 }
 
 export interface Axis {
@@ -502,6 +526,14 @@ export interface ChartFrameProps {
   /** Said when no series has a value. */
   empty: string
   onOpenTable?: () => void
+  /** Replaces the frame's drawing while series feeds the table; absent shows the frame's drawing. */
+  children?: ReactNode
+  /** Shows caller-supplied chart controls; absent leaves those controls out. */
+  controls?: ReactNode
+  /** Explains why the chart could not be read and takes precedence over empty; absent leaves empty in use. */
+  error?: string
+  /** Shows Out of date and reads the reason with the title; absent omits the status. Figures stay visible. */
+  outOfDate?: string
 }
 
 export type YearPointKind = 'measured' | 'published' | 'between' | 'heldConstant' | 'yours'
@@ -527,6 +559,22 @@ export interface ValueOverYearsProps {
   others?: readonly ChartSeries[]
   /** Points can be dragged, and moved with the arrow keys, when given. Called once, on release. */
   onMove?: (year: number, value: number) => void
+  /** Reports intermediate values while dragging; absent reports only the committed move. */
+  onMoving?: (year: number, value: number) => void
+  /** Sets the increment for point editing; absent uses the default increment. */
+  step?: number
+  /** Bounds edited values; absent leaves them unbounded. */
+  limits?: { min?: number; max?: number }
+  /** Draws a line or steps; absent draws a line. */
+  form?: 'line' | 'steps'
+  /** Only these years can be edited; absent allows every year when editing is enabled. */
+  editableYears?: readonly number[]
+  /** Sets both year-axis ends; absent uses the plotted extent. */
+  years?: { from: number; to: number }
+  /** Labels held-constant values; absent uses the chart's wording. */
+  heldWords?: string
+  /** Labels a line without published points; absent uses the chart's wording. */
+  pointsOnly?: string
   readOnly?: DisabledReason
   table: { open: boolean; onToggle: () => void }
   loading?: boolean
@@ -546,6 +594,10 @@ export interface SeriesOverTimeProps {
     start: string
     stepMinutes: number
     values: readonly (number | null)[]
+    /** Shows this series' unit; absent uses the chart unit. */
+    unit?: string
+    /** Actual step durations in hours, one per value; absent uses stepMinutes for every step. */
+    hours?: readonly number[]
     carrier?: string
     role?: SeriesRole
   }[]
@@ -558,6 +610,12 @@ export interface SeriesOverTimeProps {
   marks?: readonly { value: number; label: string }[]
   loading?: boolean
   empty: string
+  /** Shows the sum with this unit; absent omits the sum. */
+  sumUnit?: string
+  /** Draws a line or steps; absent draws a line. */
+  form?: 'line' | 'steps'
+  /** Shows Out of date and reads the reason with the title; absent omits the status. Figures stay visible. */
+  outOfDate?: string
 }
 
 /** The usual range beside a library value, with a mark where the value lies. */
@@ -774,7 +832,12 @@ export interface EmptyProps {
 }
 
 export type LoadingProps =
-  | { state: 'loading'; what: string }
+  | {
+      state: 'loading'
+      what: string
+      /** Shows a placeholder for the named layout; absent uses the default loading view. */
+      shape?: 'rows' | 'cards' | 'chart' | 'form'
+    }
   /** The read failed. This is not "has not run", and never shows 0 or a tick. */
   | { state: 'unreadable'; what: string; onRetry: () => void }
   | { state: 'notRun'; what: string; action?: Action }
@@ -784,6 +847,8 @@ export interface Stage {
   /** As a question: "How reliable is the site today?". */
   text: string
   state: 'done' | 'running' | 'waiting' | 'stopped' | 'skipped'
+  /** Shows a supporting line under the stage; absent shows the stage alone. */
+  detail?: string
 }
 
 export interface CalculatingProps {
@@ -793,8 +858,8 @@ export interface CalculatingProps {
   /** In words: "about 12 min left"; null = not known. */
   timeLeft: string | null
   mayClose: boolean
-  /** Always there; the label says that inputs and the last result stay. */
-  onAbort: () => void
+  /** Shows a stop button whose label says inputs and the last result stay; absent omits the button. */
+  onAbort?: () => void
   /** The stop was asked for and is under way. */
   stopping?: boolean
 }
@@ -810,6 +875,8 @@ export interface FailedProps {
   title: string
   /** The server's sentence, never a raw error text. */
   cause: string
+  /** Shows details as text in an initially closed disclosure; absent omits the disclosure. */
+  details?: string
   /** Removes the cause: the red button. */
   fix?: Action
   others?: readonly Action[]
@@ -834,6 +901,8 @@ export interface GoalStateProps {
   worstYear?: string
   /** What is still needed, in words. */
   need?: string
+  /** Shows the caller's distance from the goal in words; absent omits the distance. */
+  distance?: string
   /** Opens the matching row. */
   onOpen?: () => void
 }
