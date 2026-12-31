@@ -33,7 +33,7 @@ export function LibraryHome({ onOpenShelf, search, targets, ...props }: LibraryH
     else next.delete('fit')
     setParams(next, { replace: true })
   }
-  const shelves = useShelves(props.scope, props.read, !text)
+  const shelves = useShelves(props.scope, props.read)
   const results = useQuery({
     queryKey: libraryKeys.search(props.scope, text, project?.id ?? null, fits),
     queryFn: ({ signal }) => search ? search(text, fits, signal) : shelvesApi.search(text, signal),
@@ -72,6 +72,7 @@ export function LibraryHome({ onOpenShelf, search, targets, ...props }: LibraryH
           disabled={!project ? w.noProject : !search ? w.noFitSearch : undefined} />
       </form>
       {!!unreadable && <p role="status">{w.unreadable(unreadable)}</p>}
+      {text && shelves.isError && <Loading state="unreadable" what={w.totalsError} onRetry={() => void shelves.refetch()} />}
       {pending ? <Loading state="loading" what={w.loading} /> : failed ?
         <Loading state="unreadable" what={text ? w.searchError : w.error} onRetry={retry} /> : text ?
           (results.data?.hits.length ? <>

@@ -24,6 +24,7 @@ export const libraryWords = {
   loading: 'Reading the library…',
   error: 'The library could not be read.',
   searchError: 'The library search could not be read.',
+  totalsError: 'The library totals could not be read.',
   noResults: 'Nothing found. Try other words.',
   noEntries: 'No entries in this shelf yet.',
   noFiltered: 'No entries match these filters.',
