@@ -1094,13 +1094,16 @@ def _site_generation(n, parsed, result_df, mask) -> float | None:
 
 # ── C13: the counterfactual ──────────────────────────────────────────────────
 
-_LOSSY_POC = "counterfactual_not_established:lossy_poc"
 _SITE_TODAY_WAY_OUT = (". To get a case, enter the equipment the site already has, with an overnight cost of 0 and the "
                        "same owner. The app then compares with the site as it stands today.")
 _NOT_BY_HOUR = "and the app does not calculate the site without the investment hour by hour"
 #: Buses with a second way of other losses that are searched one by one; with more, each counts as unknown. The search
 #: runs under the network lock.
 _MAX_WAY_SEARCHES = 200
+
+
+def _lossy_poc(why: str) -> FinanceRefused:
+    return FinanceRefused("counterfactual_not_established:lossy_poc", why + _SITE_TODAY_WAY_OUT)
 
 
 def _efficiency_from_meter(n, parsed, owned, load: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
@@ -1150,11 +1153,11 @@ def _efficiency_in_period(n, parsed, owned, load, period, at) -> dict[str, np.nd
     there = [m for m in members if m not in built] or members
     imports = [series("efficiency", m) for m in there] or [one]
     if built == set(members) and not all(same(e, one) for e in imports):
-        raise FinanceRefused(_LOSSY_POC, "only an import link the owner builds, one that loses energy, leads to the "
-                             "site: without the owner's assets it has no supply" + _SITE_TODAY_WAY_OUT)
+        raise _lossy_poc("only an import link the owner builds, one that loses energy, leads to the "
+                         "site: without the owner's assets it has no supply")
     if not all(same(e, imports[0]) for e in imports) or not a_share(imports[0]):
-        raise FinanceRefused(_LOSSY_POC, "the import links lose different shares of what they carry: how the "
-                             f"import splits between them is not known, {_NOT_BY_HOUR}" + _SITE_TODAY_WAY_OUT)
+        raise _lossy_poc("the import links lose different shares of what they carry: how the "
+                         f"import splits between them is not known, {_NOT_BY_HOUR}")
 
     electric = _lp._electric_bus_test(n, parsed)
     meter = set(_lp.import_links(parsed)) | ({parsed.export_link} if parsed.export_link else set())
@@ -1237,11 +1240,11 @@ def _efficiency_in_period(n, parsed, owned, load, period, at) -> dict[str, np.nd
         else:
             way, depends = share.get(b, one), b in unsure or (b not in share and b in unowned)
         if depends or way is None:
-            raise FinanceRefused(_LOSSY_POC, f"what is lost between the meter and “{b}” depends on the way the "
-                                 f"power takes, {_NOT_BY_HOUR}" + _SITE_TODAY_WAY_OUT)
+            raise _lossy_poc(f"what is lost between the meter and “{b}” depends on the way the "
+                             f"power takes, {_NOT_BY_HOUR}")
         if b not in share and b not in with_free and b in anyway:
-            raise FinanceRefused(_LOSSY_POC, f"only a link of the owner that loses energy leads to “{b}”: the site "
-                                 "without the owner's assets has no way to supply it" + _SITE_TODAY_WAY_OUT)
+            raise _lossy_poc(f"only a link of the owner that loses energy leads to “{b}”: the site "
+                             "without the owner's assets has no way to supply it")
         out[b] = imports[0] * way
     return out
 
