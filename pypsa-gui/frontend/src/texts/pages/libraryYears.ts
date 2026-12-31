@@ -40,6 +40,7 @@ export const libraryYearsText = {
   main: 'Main source',
   makeMain: (label: string) => `Make ${label} the main source`,
   wrongBasis: "Other money year, can't be drawn together.",
+  wrongCapacityBasis: "Other capacity basis, can't be drawn together.",
   wrongUnit: "Other unit, can't be drawn together.",
   unknownBasis: "Money year is unknown, can't be drawn together.",
   moneyYear: (year: number) => `Prices of ${year}`,

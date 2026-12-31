@@ -47,16 +47,18 @@ describe('compareRows', () => {
         fig('Other year', 3), fig('Unknown money basis', 3, { money_year: null }),
         fig('Text', 'Type A', { unit: '', money_year: null }),
         fig('Technical', 0, { unit: 'years', money_year: null }),
+        fig('Apparent power', 25, { unit: 'MVA', money_year: null }),
       ]),
       entry('b', [
         fig('Missing', 0), fig('Known zero', 0), fig('Other currency', 3, { unit: 'USD/MW' }),
         fig('Other year', 3, { money_year: 2024 }), fig('Unknown money basis', 3, { money_year: null }),
         fig('Text', 'Type B', { unit: '', money_year: null }),
         fig('Technical', 1, { unit: 'years', money_year: null }),
+        fig('Apparent power', 30, { unit: 'MVA', money_year: null }),
       ]),
     ])
     expect(rows.map(row => row.state)).toEqual([
-      'incomplete', 'same', 'not comparable', 'not comparable', 'not comparable', 'different', 'different',
+      'incomplete', 'same', 'not comparable', 'not comparable', 'not comparable', 'different', 'different', 'different',
     ])
     expect(rows[0].figures[1]?.value).toBe(0)
     expect(rows[2].figures.map(figure => figure?.unit)).toEqual(['EUR/MW', 'USD/MW'])
@@ -71,7 +73,7 @@ describe('compareRows', () => {
   })
 })
 
-export const series = (id: string, values: readonly (readonly [number, number | null])[], changes: Partial<YearSeries> = {}): YearSeries => ({
+const series = (id: string, values: readonly (readonly [number, number | null])[], changes: Partial<YearSeries> = {}): YearSeries => ({
   id, label: id, quantity: 'price', unit: 'EUR/MWh', money_year: 2025,
   source: 'Example outlook', source_year: 2024, country: null, group: 'studies', licence: null, notes: [],
   points: values.map(([year, value]) => ({ year, value, kind: 'published', range_kind: null })),
@@ -87,6 +89,8 @@ describe('crossover', () => {
     expect(crossover({ ...a, money_year: null }, { ...b, money_year: null })).toBeNull()
     expect(crossover(a, { ...b, unit: 'USD/MWh' })).toBeNull()
     expect(crossover(a, { ...b, quantity: 'investment' })).toBeNull()
+    expect(crossover({ ...a, capacity_basis: 'input_electric' },
+      { ...b, capacity_basis: 'output_electric' })).toBeNull()
   })
 
   it('does not report a crossover for parallel or merely touching lines', () => {
