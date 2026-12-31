@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Compare the rated voltages of an entry with an existing project."""
 
+from dataclasses import dataclass
 from math import isfinite
 import re
 
@@ -23,21 +24,34 @@ def _voltage(value: object) -> float | None:
     return number if isfinite(number) and number > 0 else None
 
 
-def of_network(network) -> tuple[tuple[float, ...], str | None]:
+@dataclass(frozen=True, slots=True)
+class SiteVoltages:
+    voltages_kv: tuple[float, ...] = ()
+    country: str | None = None
+    has_unrated_bus: bool = False
+
+
+def of_network(network) -> SiteVoltages:
     """Read the electrical buses without modifying the network."""
     buses = network.buses
     if "carrier" in buses:
         electrical = buses["carrier"].fillna("").astype(str).str.strip().str.upper()
         buses = buses[electrical.isin(("", "AC", "DC"))]
-    rated = sorted(
-        {v for raw in buses.get("v_nom", ()) if (v := _voltage(raw)) is not None}
-    )
+    rated = set()
+    has_unrated_bus = False
+    for raw in buses.get("v_nom", ()):
+        voltage = _voltage(raw)
+        # PyPSA and the map editor use 1 kV when no rating is supplied.
+        if voltage is None or voltage == 1.0:
+            has_unrated_bus = True
+        else:
+            rated.add(voltage)
     countries = {code for raw in buses.get("country", ()) if (code := _country(raw))}
     country = next(iter(countries)) if len(countries) == 1 else None
-    return tuple(rated[:50]), country
+    return SiteVoltages(tuple(sorted(rated)[:50]), country, has_unrated_bus)
 
 
-def fit(entry, *, voltages_kv, country) -> tuple[str, str]:
+def fit(entry, *, voltages_kv, country, has_unrated_bus=False) -> tuple[str, str]:
     """Each rated entry voltage must match one of the project's bus voltages."""
     if entry.unreadable:
         return "unknown", "This Library entry could not be read."
@@ -58,6 +72,11 @@ def fit(entry, *, voltages_kv, country) -> tuple[str, str]:
         )
     for voltage in needed:
         if not any(max(voltage, bus) / min(voltage, bus) <= 1.05 for bus in known):
+            if has_unrated_bus:
+                return (
+                    "unknown",
+                    f"The entry needs {voltage:g} kV. Some project buses have no rated voltage.",
+                )
             nearest = min(known, key=lambda bus: max(voltage, bus) / min(voltage, bus))
             return (
                 "no",

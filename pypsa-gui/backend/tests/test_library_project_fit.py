@@ -50,20 +50,24 @@ def test_network_summary_ignores_other_carriers_and_nonphysical_values():
             "country": ["de", "DE", "", "DE", "DE", "GB", "DE", "FR"],
         }
     )
-    assert project_fit.of_network(SimpleNamespace(buses=buses)) == ((33, 110), "DE")
+    assert project_fit.of_network(
+        SimpleNamespace(buses=buses)
+    ) == project_fit.SiteVoltages((33, 110), "DE", True)
     buses.loc[1, "country"] = "FR"
-    assert project_fit.of_network(SimpleNamespace(buses=buses))[1] is None
+    assert project_fit.of_network(SimpleNamespace(buses=buses)).country is None
 
 
 def test_network_voltage_count_is_bounded_and_deduplicated():
     buses = pd.DataFrame({"v_nom": list(range(1, 102)) + [10]})
-    voltages, country = project_fit.of_network(SimpleNamespace(buses=buses))
-    assert len(voltages) == len(set(voltages)) == 50
-    assert country is None
+    site = project_fit.of_network(SimpleNamespace(buses=buses))
+    assert len(site.voltages_kv) == len(set(site.voltages_kv)) == 50
+    assert site.country is None
+    assert 1.0 not in site.voltages_kv
+    assert site.has_unrated_bus
 
 
 def test_uppercase_expansion_is_not_a_valid_country_code():
     entry = SimpleNamespace(voltages_kv=(33,), country="SE", unreadable=False)
     assert project_fit.fit(entry, voltages_kv=(33,), country="ß")[0] == "yes"
     buses = pd.DataFrame({"v_nom": [33, 110], "country": ["ß", "se"]})
-    assert project_fit.of_network(SimpleNamespace(buses=buses))[1] == "SE"
+    assert project_fit.of_network(SimpleNamespace(buses=buses)).country == "SE"

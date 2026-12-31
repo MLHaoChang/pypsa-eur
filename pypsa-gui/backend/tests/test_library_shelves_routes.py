@@ -134,6 +134,25 @@ def test_shelves_search_and_fit_share_scope_and_pagination(scenario):
     assert (tmp_path / "site-0/network.nc").read_bytes() == initial_bytes
 
 
+@pytest.mark.parametrize(
+    ("known_voltage", "expected"), [(None, "unknown"), (110, "unknown"), (33, "yes")]
+)
+def test_fit_considers_unrated_buses_without_inventing_a_voltage(
+    scenario, known_voltage, expected
+):
+    first, _, _, project_ids, _, tmp_path = scenario
+    net = pypsa.Network()
+    net.add("Bus", "Unrated map bus", carrier="AC")
+    assert net.buses.loc["Unrated map bus", "v_nom"] == 1.0
+    if known_voltage is not None:
+        net.add("Bus", "Rated bus", carrier="DC", v_nom=known_voltage)
+    net.export_to_netcdf(tmp_path / "site-0" / "network.nc")
+
+    response = first.get(f"/api/library/shelves/fit/{project_ids[0]}")
+    assert response.status_code == 200
+    assert set(response.json()["fits"].values()) == {expected}
+
+
 def test_fit_authorizes_before_read_and_does_not_identify_rejected_projects(
     scenario, monkeypatch
 ):
