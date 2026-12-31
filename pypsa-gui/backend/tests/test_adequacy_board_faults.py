@@ -375,3 +375,90 @@ def test_a_board_that_feeds_into_the_other_section_stays_with_what_is_on_it():
     )
     assert B.section_loss(layout, "m1").lost == {"grid", "spare"}
     assert B.section_loss(layout, "m2").lost == {"engine", "out", "town"}
+
+
+# A board fault and a grid outage at the same time (GK A2, 28 December).
+
+
+@pytest.mark.parametrize(
+    "grid_hours, hours, places", [(97.7, 0.031, 3), (2.6, 0.0008, 4)]
+)
+def test_a_board_fault_during_a_grid_outage_by_hand(grid_hours, hours, places):
+    """2 x 10 connections x 0.139 h/yr x H / 8,760: either of the two may come first."""
+    found = B.coincidence(10, grid_hours=grid_hours, grid_outages=3.0)
+    assert (found.kind, found.connections, found.share) == (B.COINCIDENCE, 10, 1.0)
+    assert round(found.hours, places) == hours
+
+
+def test_the_coincidence_counts_as_outages_in_both_orders():
+    """10 x (1 / 650 + 1 / 1,000) x 97.7 / 8,760 board faults in a grid outage, bus and breaker as in the hours, and
+    3 grid outages x 10 x 0.139 / 8,760 the other way: 0.00076 a year."""
+    found = B.coincidence(10, grid_hours=97.7, grid_outages=3.0)
+    assert found.faults == pytest.approx(
+        10 * (1 / 650 + 1 / 1000) * 97.7 / 8760 + 3 * 10 * 0.13905 / 8760, rel=1e-3
+    )
+    assert found.faults == pytest.approx(0.00076, abs=5e-6)
+
+
+def test_the_coincidence_uses_the_rates_it_is_given():
+    bad, published = (
+        B.coincidence(10, grid_hours=97.7, grid_outages=3.0, rates=r)
+        for r in (B.BAD_END, B.PUBLISHED)
+    )
+    during = 97.7 / 8760
+    assert published.hours == pytest.approx(2 * 10 * B.PUBLISHED.hours * during)
+    assert published.faults == pytest.approx(
+        10 * B.PUBLISHED.faults * during + 3 * 10 * B.PUBLISHED.hours / 8760
+    )
+    assert published.hours < bad.hours and published.faults != bad.faults
+
+
+@pytest.mark.parametrize("connections", [-3, True, 2.5, "10", None])
+def test_connections_that_are_no_count_are_refused(connections):
+    with pytest.raises(B.LayoutError, match="whole number"):
+        B.coincidence(connections, grid_hours=97.7, grid_outages=3.0)
+
+
+def test_a_site_without_a_connection_has_no_coincidence():
+    found = B.coincidence(0, grid_hours=97.7, grid_outages=3.0)
+    assert found.hours == 0.0 and found.faults == 0.0
+
+
+@pytest.mark.parametrize(
+    "grid_hours, grid_outages",
+    [
+        (None, 3.0),
+        (97.7, None),
+        (-1.0, 3.0),
+        (float("nan"), 3.0),
+        (9000.0, 3.0),
+        (97.7, -1.0),
+    ],
+)
+def test_the_coincidence_is_never_worked_out_from_a_value_that_is_not_known(
+    grid_hours, grid_outages
+):
+    with pytest.raises(B.LayoutError):
+        B.coincidence(10, grid_hours=grid_hours, grid_outages=grid_outages)
+
+
+def test_the_coincidence_counts_every_connection_of_the_boards_the_split_adds_too():
+    """By hand, the data centre: 12 on the main board and 4 on the IT board; in two sections with two second feeders,
+    2 more breakers and the coupler."""
+    one = data_centre()
+    two = B.in_two(one, "dc_mv", DC_SECOND, (COOLING, OFFICES))
+    assert B.connections_of(B.board_faults(one)) == 16
+    assert B.connections_of(B.board_faults(two)) == 19
+
+
+@pytest.mark.parametrize("grid_hours, grid_outages", [(0.0, 0.0), (8760.0, 3.0)])
+def test_the_coincidence_takes_a_grid_never_out_and_always_out(
+    grid_hours, grid_outages
+):
+    found = B.coincidence(10, grid_hours=grid_hours, grid_outages=grid_outages)
+    assert found.hours == pytest.approx(20 * B.BAD_END.hours * grid_hours / 8760)
+
+
+def test_an_endless_count_of_grid_outages_is_not_known():
+    with pytest.raises(B.LayoutError):
+        B.coincidence(10, grid_hours=1.0, grid_outages=float("inf"))

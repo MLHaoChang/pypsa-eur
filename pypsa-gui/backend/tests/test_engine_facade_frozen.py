@@ -31,8 +31,9 @@ keyword of `materialise_poc_prices`; E6-13 of 2026-12-22:
 `ExtraOwnerAsset.stands_for`; and E5-02 of 2026-12-22:
 `FinanceCase.product_equipment`, `unknown_output` and `new_capacity_share`; and CAMPUS-DEPR-1 of 2026-12-22:
 `ExtraOwnerAsset.voltage_kv` and `only_plant`; and MONEY-YEAR-2 of 2026-12-22:
-`ExtraOwnerAsset.money_year` and `FinanceCase.money_conversions`; and
-E8-35 of 2026-12-28: the `cuts_note` keyword of `export_xlsx.build_workbook`).
+`ExtraOwnerAsset.money_year` and `FinanceCase.money_conversions`; E8-35 of
+2026-12-28: the `cuts_note` keyword of `export_xlsx.build_workbook`; and E5-21
+of 2026-12-30: the `ageing` keyword of `build_finance_case`).
 
 Every facade name is imported and its call signature pinned with
 `inspect.signature` against the expectation below, so any change — a renamed
@@ -80,7 +81,9 @@ SIGNATURES: dict[str, str] = {
         # DC chain 45 (2026-12-03, owner DC45-DEGR-ON-1): BESS degradation, on by default.
         "degradation: 'DegradationParams | None' = DegradationParams(cycle_life=6000.0, reference_dod=0.8, dod_exponent=1.5, calendar_fade=0.005, eol_fade=0.2, "
         'source="assumed generic LFP placeholder: power-law cycle-depth stress N(d) = N_ref·(d_ref/d)^k with Miner\'s rule (Xu et al., \'Modeling of lithium-ion battery degradation for cell life assessment\', IEEE Trans. Smart Grid 9(2), 2018); end of life at 80 % state of health; replace with the supplier\'s cycle-life curve"'
-        ", assumed=True)) -> 'FinanceCase'",
+        ", assumed=True), "
+        # E5-21: False for a caller that holds the network lock and calls `add_ageing` later.
+        "ageing: 'bool' = True) -> 'FinanceCase'",
     # The site-today baseline (2026-10-15): which owned rows a baseline removes or keeps.
     "services.results.finance_case.baseline_plan": "(n, cfg, owner: 'str | None' = None)",
     # IC G2 (plan G-11): campus equipment as owner capex.

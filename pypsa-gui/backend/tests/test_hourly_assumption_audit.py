@@ -32,6 +32,8 @@ ALLOWED: dict[str, tuple[int, str]] = {
                                  "occurrence.py formula, a unit"),
     "adequacy/bop.py": (4, "8760 h/yr in q = λr/(8760 + λr) and λ = 8760·q/((1−q)·MTTR), "
                            "the docstrings naming the hour-year convention — a unit"),
+    "adequacy/board_faults.py": (1, "issue 37: HOURS_A_YEAR = 8760, the share of the year the grid is out "
+                                    "(grid hours a year / 8760) in the board-fault coincidence — a unit"),
     "adequacy/ram.py": (2, "docstrings: planned downtime (Ac − Ao)·8760 and Ao with PM/8760, "
                            "hours per year — a unit"),
     "adequacy/ram_inputs.py": (2, "DC 72: YEAR_H = 8760, the maintenance-window year (hours "
@@ -124,6 +126,9 @@ ALLOWED: dict[str, tuple[int, str]] = {
                                    "(Σ snapshot weights, any resolution) are 8760 h (8784 in a leap "
                                    "year); `annualise` scales by 8760 / those hours, and so does the "
                                    "note on short-lived battery cells its cycles — units"),
+    "results/ageing.py": (1, "E5-21: the yearly targets of an aged solve are read per year; Σ snapshot "
+                             "weights / 8760 is the share of a year a period stands for, at any "
+                             "resolution — a unit"),
     "results/asset_economics.py": (1, "capacity factor = energy / (8760 × p_nom × years) — a unit"),
     "serialization.py": (1, "prose about payload size"),
     "solver/load_smoothing.py": (1, "DC chain 07: each 06 high-res window covers one hour (len × resolution "
@@ -242,6 +247,8 @@ def test_the_inventory_is_pinned():
     # Integrated design slice 1: adequacy/eh_study.py +1, a repair longer than a full year (repair_note).
     # solver/minimum_times.py (1), the upper bound of a minimum up or down time.
     # snapshot_index.py (4) turns calendar step lengths into hours and back.
-    assert sum(c for c, _ in ALLOWED.values()) == 132
-    assert len(ALLOWED) == 69
+    # E5-21: results/ageing.py (1), the share of a year each period stands for.
+    # Issue 37 slice 1: adequacy/board_faults.py (1), the share of the year the grid is out.
+    assert sum(c for c, _ in ALLOWED.values()) == 134
+    assert len(ALLOWED) == 71
     assert all(reason for _, reason in ALLOWED.values())

@@ -62,6 +62,7 @@ import pandas as pd
 
 from services.adequacy.battery_relief import Relief, ReliefControl, Split, refuse_worse_order
 from services.adequacy.grid_connection import battery_field, beside_helps, with_range_note
+from services.user_timeseries import averaged_load_note
 
 logger = logging.getLogger(__name__)
 
@@ -878,6 +879,11 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
     stores_w = n.snapshot_weightings["stores"].reindex(snapshots).to_numpy(
         dtype=np.float64)
     step_h, clock = step_clock(snapshots, stores_w, blocks)
+    averaged = averaged_load_note(n)
+    if averaged:
+        clock = clock or {"step_hours": [1.0], "notes": [],
+                          "stores_weight_hours": sorted({float(x) for x in stores_w})}
+        clock = {**clock, "notes": [averaged, *clock["notes"]]}
     from services.adequacy.run_up import stretch_starts
     spare, charged, limits = spare_supply(
         n, seen, units, netted_mw, zip(storage, store_buses), beside)
