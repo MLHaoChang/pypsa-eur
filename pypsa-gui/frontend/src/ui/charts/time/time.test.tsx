@@ -68,9 +68,11 @@ it('switches views from the tablist and asks for the neighbouring week', async (
 
 
 it('uses an explicitly shared per-series unit', () => {
-  render(<SeriesOverTime {...props} series={[raw([2, 7], { unit: 'kW' })]} sumUnit={undefined} />)
+  render(<SeriesOverTime {...props} series={[raw([2, 7], { unit: 'kW' })]} />)
   expect(screen.queryByRole('alert')).toBeNull()
   expect(screen.getByText('7 kW')).toBeTruthy()
+  expect(screen.queryByText('9 MWh')).toBeNull()
+  expect(screen.queryByText('Sum')).toBeNull()
 })
 
 it('uses a dedicated limit dash and keeps the number in the keyboard-reachable legend', () => {

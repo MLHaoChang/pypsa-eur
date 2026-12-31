@@ -30,7 +30,7 @@ export function SeriesOverTime(props: SeriesOverTimeProps) {
     empty, loading, error, onRetry, outOfDate, sumUnit } = props
   const [element, setElement] = useState<HTMLDivElement | null>(null)
   const [table, setTable] = useState(false)
-  const [localDate, setLocalDate] = useState<string>()
+  const [localDate, setLocalDate] = useState<{ date: string; from?: string }>()
   const [day, setDay] = useState('all')
   const tableTrigger = useRef<HTMLElement | null>(null)
   const width = useElementWidth(element)
@@ -51,13 +51,19 @@ export function SeriesOverTime(props: SeriesOverTimeProps) {
   }, [series, unit])
 
   const first = Math.min(...sources.map(source => source.data.t[0] ?? source.end))
-  const startWeek = selectedWeek(Number.isFinite(first) ? first : 0, from ?? localDate)
+  const controlledDate = from !== undefined && onFrom !== undefined
+  const currentDate = !controlledDate && localDate?.from === from ? localDate?.date ?? from : from
+  const startWeek = selectedWeek(Number.isFinite(first) ? first : 0, currentDate)
   const week = dateKey(startWeek)
-  const changeDate = onFrom ?? setLocalDate
-  const requestedDay = calendarDay(from)
+  const changeDate = (date: string) => {
+    if (!controlledDate) setLocalDate({ date, from })
+    onFrom?.(date)
+  }
+  const requestedDay = calendarDay(from === undefined ? undefined : currentDate)
   const dayUnavailable = view === 'day' && requestedDay === undefined
     && sources.some(source => source.data.hours.some(hours => hours > 24))
-  const viewDate = view === 'week' ? week : view === 'day' ? from : undefined
+  const dayDate = requestedDay === undefined ? undefined : dateKey(requestedDay)
+  const viewDate = view === 'week' ? week : view === 'day' ? dayDate : undefined
   const curves = useMemo(() => dayUnavailable ? [] : sources.map(source => ({
     input: source.input, trace: timeView(source, view, limit, viewDate, day),
   })), [sources, view, limit, viewDate, day, dayUnavailable])
@@ -114,7 +120,7 @@ export function SeriesOverTime(props: SeriesOverTimeProps) {
         x={{ label: chronological ? words.time : xLabel, type: chronological ? 'time' : 'number' }}
         y={{ label: words.value, unit: effectiveUnit }} timeZone={chronological ? zone : undefined}
         series={frameSeries} loading={loading} empty={empty} error={problem || undefined}
-        period={view === 'week' ? `${week} – ${dateKey(startWeek + WEEK_MS - DAY_MS)}` : view === 'day' ? from : undefined}
+        period={view === 'week' ? `${week} – ${dateKey(startWeek + WEEK_MS - DAY_MS)}` : view === 'day' ? dayDate : undefined}
         onRetry={error ? onRetry : undefined} outOfDate={outOfDate}
         onOpenTable={canOpenTable ? () => {
           if (!table && document.activeElement instanceof HTMLElement) tableTrigger.current = document.activeElement
@@ -131,15 +137,15 @@ export function SeriesOverTime(props: SeriesOverTimeProps) {
               }} />
           </label>
           <Button label={words.nextWeek} onClick={() => changeDate(dateKey(startWeek + WEEK_MS))} />
-        </div> : view === 'day' && requestedDay !== undefined && onFrom ? <label className="flex flex-wrap items-center gap-2 text-ui-small">
+        </div> : view === 'day' && requestedDay !== undefined ? <label className="flex flex-wrap items-center gap-2 text-ui-small">
           {words.date}
           <input className="ui-focus min-h-ui-control rounded-ui border border-control bg-bg px-ui-field-x"
-            type="date" value={from} onChange={event => { if (event.target.value) onFrom(event.target.value) }} />
+            type="date" value={dayDate} onChange={event => { if (event.target.value) changeDate(event.target.value) }} />
         </label> : view === 'day' && requestedDay === undefined ? <SelectBox label={words.averageDay} value={day}
           options={[...DAY_OPTIONS, ...monthOptions]} onChange={setDay} /> : undefined}>
         <TimePlot curves={curves} view={view} form={form} marks={marks} xLabel={xLabel}
           unit={effectiveUnit} timeZone={zone} formatTick={formatTick} />
-        <SeriesFigures sources={sources} unit={effectiveUnit} sumUnit={sumUnit} formatTime={clockText} />
+        <SeriesFigures sources={sources} unit={effectiveUnit} sumUnit={effectiveUnit === unit ? sumUnit : undefined} formatTime={clockText} />
       </ChartFrame>
       {table && canOpenTable && <SeriesTable key={view} label={label} xLabel={xLabel} unit={effectiveUnit} formatX={formatX}
         sources={curves.map(({ input, trace }) => ({ label: input.label, data: trace.rows }))} onClose={hideTable} />}
