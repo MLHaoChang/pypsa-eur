@@ -102,6 +102,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import numbers
+import re
 
 import numpy as np
 import pandas as pd
@@ -302,6 +304,69 @@ def energy_recipe_of(rec: dict | None) -> int:
     """The recipe a solve was made with. A value no solve writes counts as the first one: solve again."""
     recipe = (rec or {}).get("lp_recipe")
     return recipe if type(recipe) is int and 1 <= recipe <= LP_RECIPE else 1
+
+
+#: What the pages say of a stored demand record that `demand_record` cannot read.
+DEMAND_RECORD_UNREADABLE = "The demand charge stored with this solve cannot be read. Solve the project again."
+_MONTH_LABEL = re.compile(r"\d{4}-(0[1-9]|1[0-2])", re.ASCII)
+
+
+def _text(value) -> bool:
+    """A text that can be written as UTF-8 (half of a surrogate pair cannot)."""
+    if type(value) is not str:
+        return False
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _months(value) -> bool:
+    """A number of months a key can stand for: 0 to 12, so no infinity and no number too large for a float."""
+    return isinstance(value, numbers.Real) and not isinstance(value, bool) and 0 <= value <= 12
+
+
+def _texts(value) -> bool:
+    return isinstance(value, list) and all(_text(v) for v in value)
+
+
+def _month_factors(value) -> bool:
+    return isinstance(value, dict) and all(
+        _text(period) and isinstance(by_month, dict) and all(
+            type(month) is str and _MONTH_LABEL.fullmatch(month) and _months(f) for month, f in by_month.items())
+        for period, by_month in value.items())
+
+
+def demand_recipe_of(info: dict | None) -> int:
+    """The recipe a demand record was made with. A value no solve writes counts as the first one: solve again."""
+    recipe = (info or {}).get("lp_recipe")
+    return recipe if type(recipe) is int and 1 <= recipe <= DEMAND_LP_RECIPE else 1
+
+
+def demand_record(n) -> tuple[dict | None, dict, bool]:
+    """
+    What the solve wrote about the demand charge, as `(peaks, info, readable)`: the one reader of it.
+
+    The record comes back from the project file, so an imported project can hold anything in it. Checked are the
+    fields of the full-year rule (E1-07): `month_factors` (period, then month as `YYYY-MM`, then 0 to 12),
+    `scaled_months` and `seasonal_items` (lists of texts) and each peak's `months_factor` (missing on older
+    records: 1; else 0 to 12). `(None, {}, False)` for a record that fails: it must not read as "not scaled" or as
+    factor 1, so the caller states no demand charge and says `DEMAND_RECORD_UNREADABLE`. No record at all is
+    readable, with no peaks.
+    """
+    meta = getattr(n, "meta", None) or {}
+    peaks, info = meta.get(META_DEMAND), meta.get(META_DEMAND_INFO)
+    info = {} if info is None else info
+    readable = (
+        isinstance(info, dict)
+        and (peaks is None or isinstance(peaks, dict) and all(
+            isinstance(v, dict) and ("months_factor" not in v or _months(v["months_factor"]))
+            for v in peaks.values()))
+        and ("month_factors" not in info or _month_factors(info["month_factors"]))
+        and all(field not in info or _texts(info[field]) for field in ("scaled_months", "seasonal_items"))
+    )
+    return (peaks, info, True) if readable else (None, {}, False)
 
 
 def item_tier_rates(item: TariffItem) -> list[list[float]]:
@@ -1481,7 +1546,7 @@ def demand_year_unscaled(n, info: dict | None, cfg) -> bool:
     """A demand record from before E1-07 whose monthly charges this recipe
     scales to the year: the config is unchanged, a re-solve charges more."""
     return (cfg is not None and bool(info)
-            and int(info.get("lp_recipe") or 1) < FULL_YEAR_RECIPE
+            and demand_recipe_of(info) < FULL_YEAR_RECIPE
             and scales_demand_to_the_year(n, cfg))
 
 

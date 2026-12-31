@@ -212,7 +212,7 @@ def _add(acc: dict, key, period, amount: float) -> None:
 
 
 def _demand_lp(n) -> dict | None:
-    peaks = n.meta.get(_lp.META_DEMAND)
+    peaks, _info, _readable = _lp.demand_record(n)
     if peaks is None:
         return None
     out: dict = {}
@@ -467,7 +467,7 @@ def billing_vs_lp_gap(n, commercial, site_bill, *, settlement_lines: list | None
              if i.measured_on == "net" and _lp._lp_reason(i) is None
              and i.id not in net_group}   # a group net item is priced exactly (WP3.3b)
     demand = _demand_lp(n)
-    demand_info = n.meta.get(_lp.META_DEMAND_INFO) or {}
+    _peaks, demand_info, demand_readable = _lp.demand_record(n)
     demand_notes = demand_info.get("notes") or []
     tiers = _tiers_lp(n)
     capacity, fixed_poc = _capacity_lp(n)
@@ -509,6 +509,9 @@ def billing_vs_lp_gap(n, commercial, site_bill, *, settlement_lines: list | None
         # demand
         if by_kind["demand"]:
             causes, flags, rows = [], [], {}
+            if not demand_readable:
+                # No figure of the solve to compare with (`lp` is None below).
+                causes.append({"cause": "demand_record_unreadable", "amount": None})
             # The bill rates the modelled months; the LP charged them for the
             # year (E1-07): both sides take the solve's own factor.
             seasonal = demand_info.get("seasonal_items") or []
@@ -522,7 +525,7 @@ def billing_vs_lp_gap(n, commercial, site_bill, *, settlement_lines: list | None
                     # A month without a row of the item (NaN in the join) billed nothing.
                     b = float(sum(v * factors.get(m, 1.0)
                                   for m, v in res.monthly[item.id].dropna().items()))
-                lp_i = 0.0 if reason is not None or demand is None and not wanted_demand else (
+                lp_i = 0.0 if reason is not None or demand is None and not wanted_demand and demand_readable else (
                     None if demand is None else (demand.get(item.id) or {}).get(period, 0.0))
                 rows[item.id] = {"lp": lp_i, "billed": b}
                 if reason is not None:

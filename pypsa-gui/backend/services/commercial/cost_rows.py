@@ -102,8 +102,7 @@ def commercial_cost_terms(n, commercial: dict | None, *, years=None) -> dict:
             block["simultaneous_snapshots"] = rows["simultaneous_snapshots"]
 
     # Peak-demand charges (WP1.5a): €/MW × solved (billed) monthly peak.
-    peaks = n.meta.get(_lp.META_DEMAND)
-    info = n.meta.get(_lp.META_DEMAND_INFO) or {}
+    peaks, info, readable = _lp.demand_record(n)
     wanted: list[str] = []
     wanted_items: list = []
     cfg_parsed = None
@@ -117,7 +116,12 @@ def commercial_cost_terms(n, commercial: dict | None, *, years=None) -> dict:
                            if wanted_items else None)
         except Exception:  # noqa: BLE001
             wanted = []
-    if peaks:
+    if not readable:
+        # Not "no charge" and not "one month": no figure, and the reason (E1-07).
+        block["demand_charge"] = None
+        block["demand_charge_note"] = _lp.DEMAND_RECORD_UNREADABLE
+        flags.append("demand_record_unreadable")
+    elif peaks:
         for v in peaks.values():
             amount = _lp.demand_amount(v)
             items.append(("demand_charge", v.get("inv_period"), 0.0, amount))
