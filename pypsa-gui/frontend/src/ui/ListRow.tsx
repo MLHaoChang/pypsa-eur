@@ -15,7 +15,7 @@ export function ListRow({ title, detail, value, status, picture, current, onOpen
         aria-current={current ? 'true' : undefined}
         aria-describedby={disabled ? id : undefined}
         aria-disabled={disabled ? true : undefined}
-        className={`ui-focus flex min-h-ui-row w-full cursor-pointer items-center gap-4 text-left aria-disabled:cursor-not-allowed aria-disabled:text-off ${current ? 'bg-plain-tint' : ''}`}
+        className={`ui-focus flex min-h-ui-row w-full cursor-pointer items-center gap-4 text-left aria-disabled:cursor-not-allowed aria-disabled:text-off ${current ? 'bg-plain-tint px-2' : ''}`}
         onClick={() => { if (!disabled) onOpen() }}
         type="button"
       >

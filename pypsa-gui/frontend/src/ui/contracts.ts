@@ -50,10 +50,12 @@ export interface Option<Id extends string = string> {
   disabled?: DisabledReason
 }
 
-/** A value ready to show. `text` null = not calculated. */
+/** A value ready to show. `text` null = there is none, and the page says which kind is missing. */
 export interface ShownValue {
   text: string | null
   unit?: string
+  /** What a missing value is: a result (the default) or something the user has to enter. */
+  missing?: 'notCalculated' | 'notEntered'
 }
 
 export interface SourceRef {
@@ -351,6 +353,8 @@ export interface ExpertValuesProps {
   count: number
   /** How many of them are assumed; 0 or absent shows nothing. */
   assumed?: number
+  /** A fault inside, said while the row is closed too: "1 value needs a correction." */
+  fault?: string
   open: boolean
   onToggle: () => void
   children: ReactNode
