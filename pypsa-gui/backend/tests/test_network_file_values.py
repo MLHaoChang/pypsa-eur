@@ -271,6 +271,7 @@ def test_an_undo_keeps_a_study_that_ends_meanwhile(client, edited, during_the_re
 def test_a_restore_is_refused_before_it_writes_when_a_study_starts_meanwhile(
     client, saved, edited, during_the_read, worker
 ):
+    _save_project(client, "saved")  # nothing left that the restore would save first
     made = client.post("/api/projects/saved/snapshots", json={"label": "s"}).json()
     n = pypsa.Network(saved / "network.nc")
     n.generators.loc["gas", "p_nom"] = 7.0
