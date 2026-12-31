@@ -59,6 +59,31 @@ const siteForm = async page => {
 }
 const dcForm = async page => { await page.getByTestId('dc-form-create').click() }
 
+/** The allowed shortfall is stored once and edited in the card "Goal of the integrated design": its old places in
+ *  Guided's section 8 (`hub`) and Expert's Solver settings (`solver`) show the value with a link to that card. */
+const GOAL_ROW = '[id="integrated-goal-row-lole/all_load//any"]'
+const sharedGoal = (page, place) => page.getByTestId(`${place}-goal-lole-shared`)
+/** The hours a year the old place shows, as text ("2"); null where it shows no limit. */
+async function shownGoal(page, place) {
+  const row = sharedGoal(page, place)
+  await row.waitFor({ timeout: UI_WAIT_MS })
+  return (await row.innerText()).match(/([\d.]+) h a year/)?.[1] ?? null
+}
+/** Follows the link from the old place to the card, types the hours there and saves, as a user does. */
+async function saveGoalInCard(page, place, hours) {
+  await sharedGoal(page, place).getByRole('button', { name: /^Change it in/ }).click()
+  const input = page.locator(`${GOAL_ROW} input[type="number"]`)
+  await input.waitFor({ timeout: UI_WAIT_MS })
+  await input.fill(hours)
+  // Wait on the write itself: the card's "Saved." also stands there after an earlier save.
+  const stored = page.waitForResponse(r => r.request().method() === 'PUT'
+    && new URL(r.url()).pathname === '/api/simulation/solver_config', { timeout: UI_WAIT_MS })
+  await page.getByRole('button', { name: 'Save goal', exact: true }).click()
+  assert.ok((await stored).ok(), 'Save goal did not store the goal')
+  await page.locator('#integrated-goal-why').getByText('Saved.', { exact: true }).waitFor({ timeout: UI_WAIT_MS })
+  assert.equal(await input.inputValue(), hours, 'the card does not show the saved goal')
+}
+
 /** id, card name in the wizard, optional form, goal: the template asks for a reliability goal.
  *  short_budget_s: the staged concentrator's study draws 256,000 years, all needed for each period's own answer (E4-32).
  *  Measured 272 s, about 305 s expected on a CI runner, plus a margin of more than half. */
@@ -514,7 +539,7 @@ async function journey(t) {
       const assumed = (texts[8] || '').match(/Reliability goal \(LOLE\): ([\d.]+) h\/yr/)?.[1]
       assert.ok(assumed, 'the template shows no assumed goal')
       await L.goSection(ctx, 'Scenarios & optimisation')
-      assert.equal(await page.getByTestId('hub-goal-lole').inputValue(), assumed, 'the editor does not show the assumed goal')
+      assert.equal(await shownGoal(page, 'hub'), assumed, 'section 8 does not show the assumed goal')
       assert.doesNotMatch(await panelText(ctx), /No goal yet/)
       await L.chooseMode(ctx, 'Expert')
       await page.locator('[data-testid="flow-section-scenarios"]').getByText('Grid study', { exact: true }).first().click({ timeout: UI_WAIT_MS })
@@ -658,9 +683,8 @@ async function journey(t) {
       if (t.goal) {
         await L.step(ctx, 'decide: save a goal of 2 h/yr in section 8', async () => {
           await L.goSection(ctx, 'Scenarios & optimisation')
-          await page.getByTestId('hub-goal-lole').fill('2')
-          await page.getByTestId('hub-goal-save').click()
-          await page.getByTestId('hub-design-panel').getByText('Saved.', { exact: true }).waitFor()
+          await saveGoalInCard(page, 'hub', '2')
+          assert.equal(await shownGoal(page, 'hub'), '2', 'the old place in section 8 does not show the saved goal')
         })
         await runStudy(ctx, t, 'second run')
         await L.step(ctx, 'hand-off: the new verdict reflects the saved goal', async () => {
@@ -678,7 +702,7 @@ async function journey(t) {
           assert.match(await page.locator('body').innerText(), /(allowed shortfall|LOLE|reliability goal)[^\n]{0,80}\b2\b/i)
           await L.chooseMode(ctx, 'Guided')
           await L.goSection(ctx, 'Scenarios & optimisation')
-          assert.equal(await page.getByTestId('hub-goal-lole').inputValue(), '2')
+          assert.equal(await shownGoal(page, 'hub'), '2')
         })
       }
       if (!t.goal) L.skip(ctx, 'Expert-edit parity', 'template asks for no reliability goal')
@@ -686,7 +710,7 @@ async function journey(t) {
         await L.step(ctx, 'parity: a goal edited in Expert (Solver settings) reads the same in Guided section 8 after a reload', async () => {
           await L.chooseMode(ctx, 'Guided')  // an open gap 06 leaves the journey in Expert
           await L.goSection(ctx, 'Scenarios & optimisation')
-          const before = await page.getByTestId('hub-goal-lole').inputValue()
+          const before = await shownGoal(page, 'hub')
           assert.notEqual(before, '3', 'the parity value 3 is already the saved goal')
           await L.chooseMode(ctx, 'Expert')
           // The sidebar settles after the mode switch: open the panel again if the first click is lost.
@@ -696,14 +720,9 @@ async function journey(t) {
             await network.waitFor({ timeout: 4000 }).catch(() => {})
           }
           await network.click()
-          await page.getByTestId('solver-goal-lole').fill('3')
-          // Wait on the writes themselves, not on "saved" text: the sidebar's "Saved 2m ago"
-          // matches at once, and a reload before the project save lands reads the old goal.
-          const settingsSaved = page.waitForResponse(r => r.request().method() === 'PUT'
-            && new URL(r.url()).pathname === '/api/simulation/solver_config', { timeout: UI_WAIT_MS })
-          await page.getByRole('button', { name: 'Save settings', exact: true }).click()
-          assert.ok((await settingsSaved).ok(), 'Save settings did not store the goal')
-          // Expert's Save settings changes the open session; Save project writes it to the server.
+          // Expert's old place links to the same card; it waits on the write itself, not on "saved" text.
+          await saveGoalInCard(page, 'solver', '3')
+          // The card's save changes the open session; Save project writes it to the server.
           const projectSaved = page.waitForResponse(r => r.request().method() === 'POST'
             && /^\/api\/projects\/[^/]+$/.test(new URL(r.url()).pathname), { timeout: 30000 })
           const saveProject = page.getByRole('button', { name: 'Save project' })
@@ -715,7 +734,8 @@ async function journey(t) {
           await page.reload()
           await L.chooseMode(ctx, 'Guided')
           await L.goSection(ctx, 'Scenarios & optimisation')
-          await page.waitForFunction(() => document.querySelector('[data-testid="hub-goal-lole"]')?.value === '3')
+          await page.waitForFunction(() => /(^|[^\d.])3 h a year/.test(
+            document.querySelector('[data-testid="hub-goal-lole-shared"]')?.textContent ?? ''), null, { timeout: UI_WAIT_MS })
           // The goal stays at 3 afterwards: it is the last step of the journey.
         })
       }
