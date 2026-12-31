@@ -52,14 +52,14 @@ function ChangeRows({ data, currency }: { data: ReferencePreview; currency: stri
         )}</tr></thead>
         <tbody>{rows.map((row, index) => {
           const supplied = data.rows.find(source => source.field === row.field)?.reference
-          const moneyYear = row.money?.money_year ?? supplied?.currency_year
-          const moneyCurrency = row.money?.currency ?? currency
+          const priceYear = row.money?.money_year ?? supplied?.currency_year
+          const currencyCode = row.money?.currency ?? currency
           return <tr key={`${row.field}-${index}`} className="border-b border-line">
             <th scope="row" className="px-2 py-1">{row.label}</th>
             <td className="px-2 py-1">{displayed(row.old_known === false || row.old_applies === false ? null : row.old)}</td>
             <td className="px-2 py-1">{displayed(row.new)}</td>
             <td className="px-2 py-1">
-              {row.unit || supplied?.unit}{moneyYear != null && <> · {w.moneyYear(moneyYear)} {moneyCurrency}</>}
+              {row.unit || supplied?.unit}{priceYear != null && <> · {w.moneyYear(priceYear)} {currencyCode}</>}
             </td>
             <td className="px-2 py-1">{supplied?.label}{supplied?.source && <> · {supplied.source}</>}</td>
           </tr>
