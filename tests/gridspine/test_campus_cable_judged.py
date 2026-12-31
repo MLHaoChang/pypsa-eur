@@ -143,3 +143,13 @@ def test_which_cables_are_not_judged(study, named):
 
 def test_no_cable_is_not_a_gap():
     assert ci._cable_gaps(fake([], [])) == {}
+
+
+@pytest.mark.parametrize("hours,said", [
+    ((1,), "C: no loading figure in period 2030 hour 1 intact"),
+    ((1, 2), "C: no loading figure in period 2030 hour 1 intact and 1 more case"),
+    ((1, 2, 2), "C: no loading figure in period 2030 hour 1 intact and 2 more cases"),
+])
+def test_the_reason_counts_the_cases(hours, said):
+    study = fake(["C"], [(1, "C", 50.0), *((h, "C", NAN) for h in hours)])
+    assert ci._cable_gaps(study) == {"C": said}
