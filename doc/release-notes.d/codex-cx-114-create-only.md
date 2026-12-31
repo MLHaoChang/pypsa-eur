@@ -1,1 +1,1 @@
-The server can now refuse to create a project when its name is already taken.
+The server can create a blank project with its own empty network.

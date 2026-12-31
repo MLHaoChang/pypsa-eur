@@ -297,8 +297,7 @@ export const projectsApi = {
   // Save-a-Copy leaves it false so the original stays the active binding.
   // `replaceResults=true` is the user's yes to the 409 `stored_results_replaced`:
   // the save may remove the result tables stored under `name`.
-  // `createOnly=true` requires an unused project name.
-  save: (name: string, force = false, clearUndo = true, expect?: string, rebind = false, background = false, replaceResults = false, createOnly = false) =>
+  save: (name: string, force = false, clearUndo = true, expect?: string, rebind = false, background = false, replaceResults = false) =>
     client.post<SaveResult>(`/projects/${encodeURIComponent(name)}`, null, {
       params: {
         ...(force ? { force: true } : {}),
@@ -306,7 +305,6 @@ export const projectsApi = {
         ...(expect ? { expect } : {}),
         ...(rebind ? { rebind: true } : {}),
         ...(replaceResults ? { replace_results: true } : {}),
-        ...(createOnly ? { create_only: true } : {}),
       },
       ...(background ? { background: true } : {}),
     }).then(r => {
