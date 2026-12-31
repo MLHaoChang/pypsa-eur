@@ -316,6 +316,8 @@ def _missed_words(loop):
     """Why the run stops at a loop that met no goal, and the way on, for the run's page (E4-13)."""
     if loop.get("error"):  # the refusal before the start, written for the reader
         return str(loop["error"])
+    if loop.get("unsolved") and loop.get("verdict"):  # E8-10: solves a limit stopped, not a spent budget
+        return str(loop["verdict"])
     why = ("The search used up its solves before a plan met the goal." if loop.get("status") == "budget_exhausted"
            else "No plan that the search tried meets the goal.")
     return f"{why} " + (loop.get("feeders_share") or "More firm capacity would lower the shortfall: a planning reserve "

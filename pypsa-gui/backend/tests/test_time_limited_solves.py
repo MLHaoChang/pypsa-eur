@@ -874,6 +874,22 @@ def test_a_stopped_relaxed_round_of_the_sizing_loop_is_no_round():
     )
 
 
+def test_a_relaxed_round_stopped_with_a_plan_in_hand_is_no_round_either(stop_solve):
+    """E1-56 keeps such a plan "ok"; the loop compares its rounds, so it refuses it."""
+    from services.adequacy.sizing_loop_runner import run_sizing
+    from tests.test_sizing_loop_uc import _config, _inputs, _uc_net
+
+    stop_solve(1)
+    out = run_sizing(_uc_net(), _config(), _inputs(reduce=True, uc_inner="relaxed"))
+    assert out["status"] == "failed", out
+    assert (out["final"]["status"], out["final"]["condition"]) == (
+        "warning",
+        "time_limit",
+    )
+    assert out["final"].get("cost_eur") is None and out["sheet"] is None
+    assert out["verdict"].startswith("Failed: round 1 hit the time limit")
+
+
 @pytest.mark.parametrize(
     "basis, who",
     [
@@ -1128,6 +1144,16 @@ def test_each_limit_has_its_own_failure_words(word, category):
     assert classify_failure("warning", word)["category"] == category
 
 
+def test_the_run_s_page_does_not_say_that_the_budget_was_spent():
+    from services import run_gates
+
+    spent = {"status": "budget_exhausted"}
+    assert "used up its solves" in run_gates._missed_words(spent)
+    verdict = "No solve in this search gave a plan to check (2 of 2 did not finish)."
+    unsolved = {**spent, "unsolved": "no_result", "verdict": verdict}
+    assert run_gates._missed_words(unsolved) == verdict
+
+
 # ── a real stop in each study (A5) ──────────────────────────────────────────
 # `_many_units` under FIRST_PLAN: HiGHS stops at its first plan, with the same
 # ending on one thread and on several. No figure of that plan is read here.
@@ -1264,7 +1290,6 @@ REFUSING = {
     ("adequacy/sweep.py", "_solve_once"),
     ("adequacy/sweep.py", "run_contingency_sweep"),
     ("integrated_design/normal_operation.py", "_dispatch"),
-    ("solver/island.py", "_default_solve"),
     ("solver/operational_gap.py", "reference"),
     ("solver/process_uc.py", "_solve_window"),
 }
@@ -1287,6 +1312,9 @@ OTHER_RULE = {
     ("adequacy/sweep.py", "_restore_base_guarded"): "restore",
     # Inside `solve_once`, which judges what it returns.
     ("adequacy/sizing_loop_runner.py", "solve"): "inner",
+    # Master's own rule: a variant counts only with the condition "optimal"
+    # (`island.not_checked_reason`; `test_the_cost_of_islanding_needs_two_optima`).
+    ("solver/island.py", "_default_solve"): "reads the condition itself",
     # Takes only the condition "optimal" as survived (`test_island_survival.py`).
     ("adequacy/island_survival.py", "_solve"): "reads the condition itself",
 }

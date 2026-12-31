@@ -156,7 +156,6 @@ import re
 import numpy as np
 import pandas as pd
 
-from services.solver import stopped
 from services.solver import island_fuel as IF
 from services.solver.process_uc import LinearisedModularRefusal, refuse_linearised_modular
 from services.solver.runtime import _safe_log
@@ -697,9 +696,7 @@ def _default_solve(n, extra_functionality, **kw):
     from services.solver.link_ports import ensure_link_port_frames
 
     ensure_link_port_frames(n)  # the disposable copy; study harness #42
-    # E8-10: the variants' optima are subtracted, so a stopped one has no objective.
-    return stopped.optimum_only(
-        *n.optimize(solver_name="highs", extra_functionality=wrap_lp(n, extra_functionality), **kw))
+    return n.optimize(solver_name="highs", extra_functionality=wrap_lp(n, extra_functionality), **kw)
 
 
 def binding_rows(n, tol=1e-6) -> list[dict]:
