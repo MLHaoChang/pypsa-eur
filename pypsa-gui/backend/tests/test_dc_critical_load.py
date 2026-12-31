@@ -907,7 +907,7 @@ def test_the_island_checks_show_no_pass_on_a_load_that_is_too_small(tmp_path):
     d, n = GR._project(tmp_path, SINGLE, dc_load={"critical_share": 0.8})
     (d / "campus_electrical").mkdir()
 
-    def rows(share, status):
+    def rows(share, status, tank=None):
         path = d / "eh_template.json"
         meta = json.loads(path.read_text())
         meta["dc_load"]["spec"]["critical_share"] = share
@@ -921,6 +921,10 @@ def test_the_island_checks_show_no_pass_on_a_load_that_is_too_small(tmp_path):
         (d / "island_config.json").write_text(json.dumps(config))
         facts = {"critical_loads": ["it_load"], "missing": {}}
         facts["fuel"] = {"status": "row", "unchecked": [], "buses": {}, "rule": IF.FUEL_RULE}  # fmt: skip
+        if (
+            tank is not None
+        ):  # the tank's size is assumed (#3600): the study says what that size gives
+            facts["fuel"]["tank"] = {"mwh": 810.0, "holds": tank}
         condition = "optimal" if status == "ok" else status
         variant = {"status": status, "condition": condition, "facts": facts}
         (d / "campus_electrical" / "island_study.json").write_text(
@@ -938,6 +942,18 @@ def test_the_island_checks_show_no_pass_on_a_load_that_is_too_small(tmp_path):
         assert row["note"].startswith("Not decided. The critical bus carries less")
         assert row["note"].endswith("then run the island study again.")
     assert rows(0.75, "infeasible")[0]["verdict"] == "fail"  # a fail stays a fail
+    # GK A2 on 94447b33: "Reached, if the tank holds ..." was judged for the smaller load too.
+    fuel = rows(0.8, "ok", tank=True)[1]
+    assert fuel["verdict"] == "unknown" and fuel["note"].startswith("Reached, if the tank holds 810 MWh (assumed).")  # fmt: skip
+    fuel = rows(0.75, "ok", tank=True)[1]
+    assert (fuel["verdict"], fuel["project_value"]) == ("unknown", "not decided")
+    assert (
+        fuel["note"].startswith("Not decided. The critical bus carries less")
+        and "Reached" not in fuel["note"]
+    )
+    # A tank that is too small keeps its own reason.
+    fuel = rows(0.75, "ok", tank=False)[1]
+    assert fuel["verdict"] == "unknown" and fuel["note"].startswith("Not decided: a tank of 810 MWh (assumed)")  # fmt: skip
 
 
 def test_a_typed_share_and_the_curtailable_share_hold_the_load_once():

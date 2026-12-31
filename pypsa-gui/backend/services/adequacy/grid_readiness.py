@@ -2706,8 +2706,15 @@ def _island_rows(inp: _Inputs) -> list[dict]:
         rows.append(fuel)
     # E6-04: the study read a critical load that is too small, so what it survives proves nothing.
     if short := critical_load_gate.short_note(inp.dir):
+        # An assumed tank that holds reads "Reached, if ..." under the verdict "unknown": it was judged for the smaller
+        # load too. Read from the study's facts, as `_fuel_row` does: the first checked scenario with a tank answers.
+        tanks = [v["facts"] for sc in scenarios if (v := variants.get(sc)) and v.get("status") == "ok"
+                 and study_rules.fuel_if_assumed(v.get("facts"))]
+        reached_if = not unrun and bool(tanks) and study_rules.assumed_tank_holds(tanks[0])
         for row in rows:
-            if row["verdict"] == "pass" and (row["id"].startswith("ride_through:") or row["id"] == "fuel_on_site"):
+            fuel_row = row["id"] == "fuel_on_site"
+            if (row["verdict"] == "pass" and (row["id"].startswith("ride_through:") or fuel_row)
+                    or fuel_row and row["verdict"] == "unknown" and reached_if):
                 row.update(verdict="unknown", project_value="not decided",
                            note=f"Not decided. {short} Correct it in the Data centre card, "
                                 "then run the island study again.")
