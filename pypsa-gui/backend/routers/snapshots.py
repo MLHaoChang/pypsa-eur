@@ -799,6 +799,9 @@ def restore_snapshot(
     with PyPSAService.get_lock(), _reports_copy_guard(snap_dir, project_dir):
         pass
 
+    # A snapshot that cannot be read is refused before anything is written.
+    restored = PyPSAService.read_network_file(snap_dir / "network.nc")
+
     # Outside the `get_lock()` block below: the save takes that lock itself.
     saved_revision = _save_unsaved_live_state(project, db, user)
 
@@ -847,6 +850,7 @@ def restore_snapshot(
     # to it is in progress.
     with PyPSAService.get_lock(), _reports_copy_guard(snap_dir, project_dir):
         _refuse_if_changed_since(project, saved_revision)
+        PyPSAService.refuse_if_study_running("restore a snapshot")  # one that started since the check above
         # Copy snapshot's files over the project's. Use atomic-write per file
         # so a crash mid-restore leaves either the pre-restore file or the
         # snapshot file in place — never a half-written one.
@@ -917,13 +921,10 @@ def restore_snapshot(
         # gate B-1): the snapshot may be ANOTHER project's, and even for this
         # one the restored state is a new baseline. The clears apply to the
         # new context; they used to run first, on the project being left.
-        PyPSAService.reset_network()
+        n = restored
+        PyPSAService.reset_network(network=n)
         undo_service.clear()
         dirty_state.clear()  # memory and disk now agree
-        n = PyPSAService.get_network()
-        with PyPSAService.get_netcdf_io_lock():
-            PyPSAService.import_network_from_netcdf(
-                n, project_dir / "network.nc")
         # Bind identity atomically with the swap — inside the SAME lock that
         # reset it to None — so a concurrent save can't observe the transient
         # unbound state and wrongly claim/overwrite (see load_project). Binds

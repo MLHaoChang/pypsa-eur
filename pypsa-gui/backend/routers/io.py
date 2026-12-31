@@ -20,7 +20,7 @@ from services.asset_schema import ranges
 from services.network_read import ctx_read
 from services.period_utils import active_assets
 from sqlalchemy.orm import Session as DBSession
-from services.pypsa_service import PyPSAService
+from services.pypsa_service import PyPSAService, refuse_unreadable
 from services.upload_guard import read_capped, safe_extract
 from starlette.responses import StreamingResponse
 
@@ -787,6 +787,7 @@ def _parse_candidate(what: str, parse, *, check_names: bool = True):
         # A zip of no PyPSA tables, a workbook of no component sheets or a
         # MATPOWER file of no `mpc.bus` rows "parses" to an empty network.
         raise _unreadable(what)
+    refuse_unreadable(candidate)
     _refuse_reserved_buses(candidate)
     if check_names:
         _refuse_invalid_names(candidate)

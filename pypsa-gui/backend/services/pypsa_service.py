@@ -1,3 +1,4 @@
+import json
 import logging
 import os
 import threading
@@ -41,6 +42,40 @@ def _copy_undo_state(src: _UndoState) -> _UndoState:
         out.total_bytes = src.total_bytes
         out.last_push = src.last_push
     return out
+
+
+def _unreadable_network(why: str):
+    from fastapi import HTTPException
+
+    return HTTPException(422, {
+        "error_kind": "import_unreadable",
+        "message": f"The network file cannot be read: {why}. "
+                   "Restore a saved version of the project, or import the network again.",
+    })
+
+
+def _readable_notes(meta, levels: int = 100) -> bool:
+    """Whether ``n.meta`` has at most ``levels`` levels and only whole characters, as every answer needs it."""
+    level = [meta]
+    for _ in range(levels):
+        level = [v for held in level if isinstance(held, (dict, list))
+                 for v in (held.values() if isinstance(held, dict) else held)]
+    if any(isinstance(v, (dict, list)) for v in level):
+        return False
+    try:
+        json.dumps(meta, ensure_ascii=False, default=str).encode()
+    except UnicodeEncodeError:  # half of a character pair
+        return False
+    return True
+
+
+def refuse_unreadable(n) -> None:
+    """422 when a network read from a file cannot be used: every import asks it, so that what comes in opens again."""
+    if not _readable_notes(n.meta):
+        raise _unreadable_network("the notes saved with the network cannot be read")
+    if any(kind not in "biuf" for table in n.components for df in table.dynamic.values()
+           for kind in {dtype.kind for dtype in df.dtypes}):
+        raise _unreadable_network("a time series in it holds values that are not numbers")
 
 
 class PyPSAService:
@@ -1017,6 +1052,16 @@ class PyPSAService:
         # Within a component the order stays: it is the order of its columns after a load.
         ds[sorted(ds.variables, key=component)].to_netcdf(path)
 
+    @classmethod
+    def read_network_file(cls, path) -> pypsa.Network:
+        """The network of ``path``, for ``reset_network(network=...)``: a file that cannot be read is refused before
+        the swap, so the open project stays as it was."""
+        n = pypsa.Network()
+        n.name = "Untitled Project"
+        with PyPSAService.get_netcdf_io_lock():
+            cls.import_network_from_netcdf(n, path)
+        return n
+
     @staticmethod
     def import_network_from_netcdf(n, path) -> None:
         """The mirror of ``export_network_to_netcdf``: the ONE runtime path
@@ -1036,7 +1081,15 @@ class PyPSAService:
         from services.commercial.settlement_inputs import install_log_filter
 
         install_log_filter()  # the `ic:` reference frames are not buses (P2 WP2.2-0)
-        n.import_from_netcdf(str(path))
+        try:
+            n.import_from_netcdf(str(path))
+        except (ValueError, RecursionError, TypeError) as exc:
+            # The words of PyPSA for notes that are no table, and of Python for a number of too many digits.
+            if not isinstance(exc, (json.JSONDecodeError, RecursionError)) \
+                    and not str(exc).startswith(("Meta must be", "Exceeds the limit")):
+                raise
+            raise _unreadable_network("the notes saved with the network cannot be read") from exc
+        refuse_unreadable(n)
         from services.commercial.settlement_inputs import reserved_bus_name
 
         bad = [str(b) for b in n.buses.index if reserved_bus_name(b)]
