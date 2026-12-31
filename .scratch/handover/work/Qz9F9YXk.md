@@ -18,4 +18,20 @@ Stacked in this order, all labelled `lands-in-batch`:
 - **Chart and table props:** CX-088 builds them, not this session.
 - **Before the switch goes on:** the search for values should say when it cuts at 8; the search's commands still carry the names of old pages, and Guided offers pages it does not have. Spacing only changes the tables under the diagram in Expert.
 
-- PR 3703, head bd4994805, branch `claude/design-table-props`, on 3702 (Codex B): types only, four additions UX asked for. GK app, UX, Security and second pass asked. The table and chart packages start from it.
+## For the teams that build on this until 4 January
+
+Everything is pushed; no work is only in this session. No new slice is started.
+
+- **Table and chart parts:** start from `claude/design-table-props`, PR 3703, head bd4994805. It is 3658 plus 3702 (Codex B) plus the four additions UX asked for, types only. GK app, UX and Security are OK; the second pass is open. 3702 must land before it.
+- **Pages in the new frame:** start from `claude/design-frame-search-3`, PR 3700, head 0585175a8: the whole frame stack without 3696, 3702 and 3703. 3703 merges into it without conflict (tried); 3696 too.
+- **Where things are:** props in `pypsa-gui/frontend/src/ui/contracts.ts`, parts in `src/ui/`, frame in `src/frame/`. These folders and `src/texts/` and `src/views/` never import from `pages/` or `layout/`; guards test that.
+- **Rules from GK app for the table and chart parts:** in the text of PR 3703.
+- **Landing order:** 3654, 3658, 3669, 3674, 3678, 3682, 3691, 3693, 3700; 3696 any time after 3678; 3702 and then 3703 any time after 3658. The newest frame head merges with master without conflict (31 Dec, 17:00Z).
+- **Watch out:** 3694 (another session) changes `restore_snapshot` like 3696 does. No conflict, but their tests have not run together.
+
+## Left for later
+
+- Undo button, after task 09.
+- Spacing row, clearer line from UX: "How close the rows stand in the tables under the diagram. You see it in Expert."
+- When the switch goes on: take colours and spacing out of the old sidebar.
+- Places on the server that still ask only for unsaved results, and the second pass's extra restore test: listed in the text of PR 3696.
