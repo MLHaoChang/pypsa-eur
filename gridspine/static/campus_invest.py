@@ -1746,6 +1746,9 @@ def leave_open(out, open_limits) -> dict:
     its row has empty costs, never 0, and the scope's ``not_costed`` counts it."""
     named = {u["need"] for u in out["unresolved"] if u["need"].startswith("cable ")}    # a cable is listed once
     inv = out["investment"]
+    if open_limits:
+        # whole costs may be integers: an empty one is not
+        inv = inv.astype({c: float for c in COST_COLUMNS if c in inv})
     left = sorted((v for v in open_limits.values() if v[0] not in named), key=lambda x: x[0] != "reactive")
     unresolved = [*out["unresolved"], *({"need": n, "reason": r} for n, r in left)]
     idle = inv.index[(inv["need"] == "reactive") & (inv["status"] == "not_needed")]
