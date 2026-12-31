@@ -473,6 +473,17 @@ def refuse_bad_fuel_curves(n, unchanged: str = "") -> list[str]:
     return notices
 
 
+def _all_of_the_storage_sheet(line, open_cells) -> bool:
+    """The reader's one line for several storage units with the same empty column ("3 storage")."""
+    from gridspine.ingest import excel_layout as L
+
+    sheet = L.SHEET_OF["StorageUnit"].lower()
+    several = line.asset.endswith(f" {sheet}") and line.asset.split(" ")[0].isdigit()
+    return several and line.parameter in {
+        open_cells.labels.get(col) for cols in open_cells.by_unit.values() for col in cols
+    }
+
+
 def prepare(data: bytes, filename: str | None, *, new_project: bool) -> Prepared:
     """
     Read an uploaded workbook and run every check an import makes, writing nothing.
@@ -533,6 +544,20 @@ def prepare(data: bytes, filename: str | None, *, new_project: bool) -> Prepared
     _refuse_reserved_buses(n)
     _refuse_invalid_names(n)
     res.report.warnings.extend(new_unit_fill.fill(n, open_cells))
+    # The reader said of each of these cells "left empty: the model default"; they hold the app's value now.
+    filled = {
+        (unit, open_cells.labels.get(col))
+        for unit, cols in open_cells.by_unit.items()
+        for col in cols
+    }
+    res.report.assumed[:] = [
+        a
+        for a in res.report.assumed
+        if not (
+            a.why.startswith("left empty")
+            and ((a.asset, a.parameter) in filled or _all_of_the_storage_sheet(a, open_cells))
+        )
+    ]
     refuse_bad_form_values(n, unchanged)
     refuse_bad_technology(n, unchanged)
     refuse_bad_circuit(n, unchanged)

@@ -14,7 +14,7 @@ from db.models import Session as SessionRow
 from db.session import get_db
 from deps import current_session
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
-from models.schemas import ExcelImportSummary, ImportSummary, MatpowerImportSummary
+from models.schemas import CsvImportSummary, ExcelImportSummary, ImportSummary, MatpowerImportSummary
 from services import active_project, assumed_rating, change_log_service
 from services.asset_schema import ranges
 from services.network_read import ctx_read
@@ -905,7 +905,7 @@ async def import_csv(
         + _rederived_note(rederived) + "".join(f" {line}" for line in filled),
     )
     _unbind_session(db, session)
-    return summary
+    return CsvImportSummary(**summary.model_dump(), notes=filled)
 
 
 @router.post("/import/excel")

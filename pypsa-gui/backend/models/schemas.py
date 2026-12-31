@@ -1104,6 +1104,12 @@ class ExcelImportSummary(ImportSummary):
     report: dict
 
 
+class CsvImportSummary(ImportSummary):
+    """/api/io/import/csv: the summary, and the storage units' empty cells that were filled, in sentences."""
+
+    notes: list[str] = []
+
+
 class MatpowerImportSummary(ImportSummary):
     """/api/io/import/matpower: the summary, and what the reader assumed, in sentences for the user."""
 

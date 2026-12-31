@@ -682,3 +682,139 @@ def test_the_initial_charge_reads_in_percent_of_a_fixed_capacity_and_in_energy_o
         "/api/network/asset_schema/StorageUnit/units/new", params={"bus": "B1"}
     )
     assert r.status_code == 200 and "state_of_charge_initial" not in r.json()["costs"]
+
+
+# -- what an independent review of the file fill found ---------------------------------------------------------------
+
+
+def _csv_zip(storage_csv: str, bom: bool = False) -> bytes:
+    import zipfile
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("buses.csv", "name,v_nom,carrier\nB1,110.0,AC\n")
+        z.writestr("storage_units.csv", ("\ufeff" if bom else "") + storage_csv)
+    return buf.getvalue()
+
+
+@pytest.mark.parametrize("bom", [False, True])
+@pytest.mark.parametrize("first", ["name", "", "StorageUnit"])
+def test_a_csv_folder_s_empty_cells_are_filled_and_the_answer_says_so(
+    client, bom, first
+):
+    """The first column is the name whatever its head says; a file saved as "CSV UTF-8" starts with a byte-order
+    mark; "nan" and "N/A" are no value to the engine's reader, so they are an empty cell here too."""
+    body = _csv_zip(
+        f"{first},bus,carrier,p_nom,max_hours,efficiency_store,efficiency_dispatch\n"
+        "a,B1,battery,10.0,,nan,N/A\n"
+        "b,B1,hydro,10.0,0,0.5,\n",
+        bom=bom,
+    )
+    r = client.post(
+        "/api/io/import/csv", files={"file": ("x.zip", body, "application/zip")}
+    )
+    assert r.status_code == 200, r.text
+    rows = _storage_rows(client)
+    battery = N.storage_unit_defaults("battery")
+    assert rows["a"]["max_hours"] == 4.0
+    assert N.same(rows["a"]["efficiency_store"], battery["efficiency_store"])
+    assert N.same(rows["a"]["efficiency_dispatch"], battery["efficiency_dispatch"])
+    assert (rows["b"]["max_hours"], rows["b"]["efficiency_store"]) == (0.0, 0.5)
+    assert rows["b"]["efficiency_dispatch"] == N.class_default(
+        "StorageUnit", "efficiency_dispatch"
+    )
+    # The file has no column for these two: the engine's value stays.
+    assert rows["a"]["cyclic_state_of_charge"] is False
+    notes = " ".join(r.json()["notes"])
+    assert "“a”" in notes and "max_hours = 4" in notes and "“b”" in notes
+    assert "has no column for cyclic_state_of_charge, state_of_charge_initial" in notes
+
+
+def test_the_assistant_s_read_back_of_a_csv_folder_fills_as_the_import_does(client):
+    """`harness.outcomes` reads the file again to see whether the import landed: it must see the same network."""
+    from harness import outcomes
+
+    body = _csv_zip("name,bus,carrier,p_nom,max_hours\na,B1,battery,10.0,\n")
+    n = outcomes._read_file("csv_bundle", body)
+    assert n.storage_units.at["a", "max_hours"] == 4.0
+    # An export's read-back compares with what was written: nothing is filled.
+    kept = outcomes._read_file("csv_bundle", body, export=True)
+    assert kept.storage_units.at["a", "max_hours"] == 1.0
+
+
+def test_a_repeated_name_s_first_row_counts_as_it_does_for_the_reader(client, tmp_path):
+    from services import new_unit_fill
+
+    body = _workbook(
+        ["s", "B1", "battery", 10.0, 2.0, 0, 0.5, False, 0],
+        ["s", "B1", "battery", 10.0, None, None, None, None, None],
+        ["'=t", "B1", "battery", 10.0, None, 0.5, 0.5, False, 0],
+        [" u ", "B1", "battery", 10.0, None, 0.5, 0.5, False, 0],
+    )
+    (tmp_path / "x.xlsx").write_bytes(body)
+    cells = new_unit_fill.empty_cells_xlsx(tmp_path / "x.xlsx")
+    assert "s" not in cells.by_unit
+    assert cells.by_unit == {"'=t": ["max_hours"], " u ": ["max_hours"]}
+
+    # A name the reader changes (the mark before a formula-like name, the spaces around a name) is still found.
+    import pandas as pd
+
+    class Net:
+        storage_units = pd.DataFrame(
+            {"carrier": "battery", "max_hours": 1.0}, index=["s", "=t", "u"]
+        )
+        meta: dict = {}
+
+    said = new_unit_fill.fill(Net, cells)
+    assert list(Net.storage_units["max_hours"]) == [1.0, 4.0, 4.0]
+    assert len(said) == 2
+
+
+def test_the_input_workbook_s_report_does_not_say_two_things_about_one_cell(client):
+    """The reader notes "left empty: the model default" for a blank cell; once the cell holds the app's value that
+    line is gone, and the lines of other sheets and of columns that were not filled stay."""
+    from gridspine.ingest import excel_layout as L
+    from services import excel_workbook
+
+    wb = openpyxl.load_workbook(io.BytesIO(excel_workbook.template_bytes()))
+
+    def put(sheet, row, **cells):
+        keys = [c.value for c in wb[sheet][L.ROW_KEY]]
+        for key, value in cells.items():
+            wb[sheet].cell(row=row, column=keys.index(key) + 1, value=value)
+
+    put("Nodes", L.FIRST_DATA_ROW, name="B1", v_nom=110)
+    put("Storage", L.FIRST_DATA_ROW, name="s1", bus="B1", carrier="battery", p_nom=10)
+    put(
+        "Storage",
+        L.FIRST_DATA_ROW + 1,
+        name="s2",
+        bus="B1",
+        carrier="battery",
+        p_nom=10,
+    )
+    buf = io.BytesIO()
+    wb.save(buf)
+    res = excel_workbook.prepare(buf.getvalue(), "x.xlsx", new_project=True)
+    assert list(res.network.storage_units["max_hours"]) == [4.0, 4.0]
+    labels = dict(
+        zip(
+            (c.value for c in wb["Storage"][L.ROW_KEY]),
+            (c.value for c in wb["Storage"][L.ROW_LABEL]),
+        )
+    )
+    said = {
+        (a.asset, a.parameter)
+        for a in res.report.assumed
+        if a.why.startswith("left empty")
+    }
+    for col in N.CLASS["StorageUnit"]:
+        if col in labels:
+            assert not {
+                s
+                for s in said
+                if s[1] == labels[col] and s[0] in ("s1", "s2", "2 storage")
+            }, col
+    assert any("“s1”" in w and "max_hours = 4" in w for w in res.report.warnings)
+    # Blank cells of other columns of the sheet keep their line.
+    assert any(asset in ("s1", "s2", "2 storage") for asset, _ in said)
