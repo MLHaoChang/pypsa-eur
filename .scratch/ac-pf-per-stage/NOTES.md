@@ -1,13 +1,15 @@
-# Issue 43 (STAGED-AC-1): state on 2026-12-30, resting on the coordinator's word
+# Issue 43 (STAGED-AC-1): state on 2026-12-31
 
 Spec: `git show 876962521f:.scratch/integrated-design/issues/43-ac-power-flow-for-each-stage.md` (branch claude/reliability-network-spec).
-The coordinator wakes this session after 4 January 2027, 17:00Z. No PR is open and no review is asked for.
+Task 26 of `.scratch/integrated-tool-2026-12-31/plan.md` (branch claude/merge-batches-list). A new builder took the
+branch over on 31 December; the former builder pushes nothing more here.
 
-## PR 1 (this branch): built, no PR yet
+## PR 1 (this branch): built
 - Done: the flow per period, slack per period with its MW and Mvar, refusals per period, tests, release note,
   `mp-code-review`, mutants of `pf_stages.py` (named GK mutants all killed).
-- prepush ran once: its one failure was a test of mine, since fixed. NOT re-run after that fix; its random-order
-  step was cut off at 600 s. Run `scripts/coord/prepush.sh` before anything else, after merging origin/master.
+- 31 December: master cf449f89f merged in (one conflict, `tests/test_ac_pf_no_stages.py`: both sides kept).
+  `scripts/coord/prepush.sh` on the merged head, cap 1500 s: every step passed; the random-order step was cut
+  off at the cap with no failure.
 - Mutant survivors for the PR body: `periods` guard reduced to `has_stages(n)` (equivalent: false on a flat
   project); boundary `>` against `>=` at NEED_TOL and at the over-size check; the `Bus`/`SubNetwork` skip in
   `_idle_buses`. `mutants.py` itself stopped on its time budget, so later lines were not all mutated.
