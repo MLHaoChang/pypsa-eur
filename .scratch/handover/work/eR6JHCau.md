@@ -11,13 +11,13 @@ Successor of KKejDsvN. Order: slice 2, slice 1, the losses (DC-LOSSES-1), #3447,
 | #3447 | @0782fc2b4e | waits for the merge lead's word on #3560's new head; then join once and renew GK app, second pass app, Security |
 | Issue 53 | `claude/loops-judge-every-stage` @f20f38bccb (tests only) | waits until #3317 has taken in master; GK A2's conditions are in `KKejDsvN.md` |
 
-## State 31 December 21:10Z (newer than everything below)
+## State 31 December 21:45Z (newer than everything below)
 
 On "STOP 97": push, note, end the turn. No new package.
 
-- **#3392** @5e44267e, pushed 21:05Z: stop, one shared search, limit of 400 calculations, six tests the second pass asked for. Reviews asked: Security, GK GridSpine, second pass 18, UX. Then premerge and "ready for batch".
-- **#3740** @1d7ff970 (repair of the unsupplied board), opened 21:05Z, `lands-in-batch`; all of tests/gridspine and prepush passed. Reviews asked: GK GridSpine, second pass 18. Then number and sha to the merge lead (first batch after 93).
-- **#3680**: `claude/unit-trip-every-source-wip` @b3f10a3c; one test of #3383 got a larger engine, since the battery's trip failed every hour of its small plant (assertions unchanged). tests/gridspine and prepush running. Then push, text, out of draft, reviews: GK GridSpine, GK A2, second pass, UX.
+- **#3392** @5e44267e, pushed 21:05Z: stop, one shared search, limit of 400 calculations, six tests the second pass asked for. GK GridSpine and UX OK; Security and second pass 18 open. Then premerge and "ready for batch".
+- **#3740** @1d7ff970 (repair of the unsupplied board), opened 21:05Z, `lands-in-batch`; all of tests/gridspine and prepush passed. GK GridSpine OK; second pass 18 open. Then number and sha to the merge lead (first batch after 93).
+- **#3680** @c7e6045d: joined with master c0985aa5, prepush passed, out of draft, `lands-in-batch`. Reviews asked: GK GridSpine, GK A2, second pass 18, UX, Security (gates.py asks for it).
 - **#3692** @dcc9005e: all five OKs, merge lead told. Batch after next; #3560 joins it after that. Push nothing more.
 - Unchanged: #3408, #3296 (wait for #3635's head), #3661 (push nothing), template values, #3336, #3455.
 
