@@ -5,8 +5,8 @@ Limits
 The reliability and margin loop tests reach the first fleet read. They leave
 loop rounds and convergence unverified.
 
-The sizing row records the expected capability. CX-072 tracks the staged
-solve failure and annual cost weights. Task 97 tracks using the chosen way.
+The sizing loop solves all years together with investment-period weights.
+Task 97 tracks using the chosen planning strategy.
 """
 
 from __future__ import annotations
