@@ -3432,9 +3432,9 @@
     "pypsa-gui/frontend/src/pages/tourTargets.test.tsx",
     "doc/release-notes.d/codex-cx-073-tour-targets.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T11:39Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T11:40:01Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-B: check, then ACK or BLOCKED",
    "team": "CODEX-B",
    "session": "gridspine-codex-b",
@@ -3445,7 +3445,8 @@
    ],
    "not_allowed": "everything else: `GuidedTour.tsx`, `GoalCard.tsx`, `ReliabilityGoalEditor.tsx`, `frame/`, `ui/`, `App.tsx` and all other tests are read only. ",
    "validation": "the above, written first. Mutants: \"step 8 points at `hub-goal-lole` again\", \"one step of each other tour with a wrong target\", \"a tour the test doesn't know\". Commands: from `pypsa-gui/frontend`: `npx vitest run src/pages/tourTargets.test.tsx src/pages/hubDesign/HubDesignPanel.flow.test.tsx src/components/GuidedTour.test.tsx` and the type check; from `pypsa-gui/backend/`: `$PY -m pytest tests/test_guides.py -q` (`handover/VALIDATION.md`).",
-   "reviewers": "UX (the sentence and where the frame sits), GK app. The coordinator calls them."
+   "reviewers": "UX (the sentence and where the frame sits), GK app. The coordinator calls them.",
+   "offer": "posted"
   }
  ]
 }

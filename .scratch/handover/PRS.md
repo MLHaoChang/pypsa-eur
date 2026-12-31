@@ -1,6 +1,6 @@
 # Open pull requests
 
-Written by `tools/register.py` on 31 December 2026, 11:39 UTC; don't edit by hand. 121 open, 17 old drafts. PR_SUBMITTED 66, IN_REVIEW 15, AWAITING_CI 15, CHANGES_REQUESTED 14, AWAITING_MERGE 6, APPROVED 4, OWNER_DECISION 1.
+Written by `tools/register.py` on 31 December 2026, 11:40 UTC; don't edit by hand. 121 open, 17 old drafts. PR_SUBMITTED 66, IN_REVIEW 15, AWAITING_CI 15, CHANGES_REQUESTED 14, AWAITING_MERGE 6, APPROVED 4, OWNER_DECISION 1.
 
 In the order they are planned to land. **Reviews**: ok = approved on this version; old ok = approved on an earlier one, look again; - = not read. **Missing** is what the merge check asks for. "own tests skipped" means that the batch's full test counts. **Waits for** = must land first. **Who** = builder now (end of the session's id, note in `work/`). Hand-kept: `data/assignments.json`.
 
