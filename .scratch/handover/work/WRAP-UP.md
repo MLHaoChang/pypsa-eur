@@ -26,3 +26,5 @@ New building goes to Codex through the coordinator.
 
 - 31 December 12:08Z, from ...zD1vRTvW (closed; note `zD1vRTvW.md`): E8-10 and #3170 go to session_01G7qCunEoU4EQ21Nzw9RPkd; #3304 (newest work claude/elcc-small-assets-wip-1231 @ea206188) and #3273 (claude/readiness-reactive-row-wip-1231 @d87de651) to session_01G7qCuivkC63sLKhvoffYqe; #3324 with task 82, and #3279: not placed yet, planned for CODEX-A.
 - 31 December 12:04Z, from ...EKrcsCAq3 (closed; note `KrcsCAq3.md`): #3269, #3296, #3408 and #3680 (fault 5) go to session_01G7qCumsBwwr3v9eR6JHCau.
+
+- 31 December 12:19Z, from ...xZdT9vfc (closed; note `xZdT9vfc.md`): #3604, #3605, #3627 and #3649 go to session_01G7qCunEoU4EQ21Nzw9RPkd; #3663 and everything not started in the library wait for the new library and money session. CO2 for 2030 is the Danish value, 103.3; the average applies from then on.
