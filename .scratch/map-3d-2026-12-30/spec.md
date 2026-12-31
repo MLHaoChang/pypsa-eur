@@ -33,3 +33,19 @@ Not tested: 3D after a run, Guided, the OpenStreetMap buildings (their host was 
 ## After 5 January
 
 2. Clear view. 3. Site plan from above with distances and cable routes, which feed cable lengths into costs and load flow after the user confirms. 4. Results in the picture. 5. Better models.
+
+## Owner, 31 December 2026: models, moving, site area
+
+Asked by the owner on seeing the design pages: the 3D view needs realistic models of the assets, not rectangles; assets can be moved inside the designed site area; the site area itself can be set.
+
+Working sample: `sample-realistic/` (three.js, the library the app already uses; `test.js` drives it with a real mouse). It shows:
+
+- one model per kind of unit, drawn from its size: battery containers, engines, transformers, electrolyser hall, methanol plant, tanks, solar rows, charging canopy, cranes and ship. Merged per unit and colour: about 180 draw calls;
+- a switch between blocks and realistic models; blocks stay for units without a model;
+- drag a unit, arrow keys, rotate, undo. A move that would leave the site is refused; quay equipment stays at the quay; units that overlap are named;
+- the site area: drag a corner, drag a small dot for a new corner; area in hectares, fence and trees follow; units left outside are named, never moved or deleted silently;
+- cable lengths follow each move. In the app they reach costs and load flow only after the user confirms (part 3).
+
+For the app: use the appearance library (`src/site3d/assetLibrary.ts`, `heroes.ts`), saved positions of the Site canvas and one undo; every type in the library needs a model or keeps its block; the number of drawn units comes from the calculated size. Names step back where they would overlap.
+
+Blender: "Export for Blender" is live and needs no Blender. The .blend worker exists for administrators only. The reviewed return has a backend and no screen (site-scene-generation 06, slice c).
