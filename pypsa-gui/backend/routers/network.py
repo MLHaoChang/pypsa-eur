@@ -33,6 +33,7 @@ from deps import current_session, optional_user
 from services import active_project, attribute_catalog, provenance_graph
 from services.adequacy import assumed_ranges
 from services.asset_schema import fields as asset_fields
+from services.asset_schema import new_unit_defaults
 from services.asset_schema.schema import CLASS_ATTR
 from services.transient_rows import filter_transient_names
 # Phase 12f's write-path guards live in `services/user_timeseries.py` beside
@@ -814,6 +815,14 @@ def get_asset_schema(component: str) -> dict:
             f"No asset schema for '{component}'. Expected one of: "
             f"{', '.join(asset_fields.known_components())}.",
         )
+
+
+@router.get("/new_unit_defaults")
+def get_new_unit_defaults() -> dict:
+    """What a new unit of each class starts from when nothing is entered, by the way it is added
+    (services/asset_schema/new_unit_defaults.py). The creation form, the quick add on a bus and the connect dialogs
+    read it here and hold no value of their own. The same for every project."""
+    return new_unit_defaults.payloads()
 
 
 @router.get("/assumed_ranges")

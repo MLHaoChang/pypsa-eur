@@ -51,7 +51,8 @@ export interface AssetSchemaGroup {
 
 /**
  * What a new unit of the class starts from when nothing is entered, in the stored unit. The backend holds it
- * (`services/asset_schema/new_unit_defaults.py`); no view keeps a value of its own.
+ * (`services/asset_schema/new_unit_defaults.py`, `GET /network/new_unit_defaults`); no view keeps a value of its
+ * own. Read it with `useNewUnitDefaults`.
  */
 export interface NewUnitDefaults {
   /** The class's default, whatever the way of adding. */
@@ -65,7 +66,6 @@ export interface NewUnitDefaults {
 export interface AssetSchema {
   component: string
   groups: AssetSchemaGroup[]
-  new_unit?: NewUnitDefaults
 }
 
 /** The starting value of `key` for a palette item of the creation form: the item's own, else the class's. */
@@ -154,6 +154,8 @@ export const assetSchemaApi = {
   costs: () => client.get<AssetCostsPayload>('/network/asset_costs').then(r => r.data),
   get: (component: string) =>
     client.get<AssetSchema>(`/network/asset_schema/${component}`).then(r => r.data),
+  newUnitDefaults: () =>
+    client.get<Record<string, NewUnitDefaults>>('/network/new_unit_defaults').then(r => r.data),
   /** The same overrides for an asset not yet created, from the bus it will attach to. */
   unitsForBus: (component: string, bus: string) =>
     client.get<{ component: string; bus: string; units: Record<string, string>;

@@ -1387,7 +1387,8 @@ def recalculate_line_lengths() -> dict:
 # `routers/projects.py` site routes, in process through `_route`: the routes'
 # validation, lock checks, upstream timeouts and refusals apply unchanged.
 
-_ASSET_REFERENCE_VIEWS = ("asset_costs", "asset_schema", "attribute_catalog", "assumed_ranges")
+_ASSET_REFERENCE_VIEWS = ("asset_costs", "asset_schema", "attribute_catalog", "assumed_ranges",
+                          "new_unit_defaults")
 
 
 def get_asset_reference(view: str, component: str | None = None) -> dict:
@@ -1402,6 +1403,8 @@ def get_asset_reference(view: str, component: str | None = None) -> dict:
         return R.get_asset_costs()
     if view == "assumed_ranges":
         return R.get_assumed_ranges()
+    if view == "new_unit_defaults":
+        return R.get_new_unit_defaults()
     if not component:
         raise HTTPException(status_code=422, detail={
             "error_kind": "invalid_tool_args", "message": f"view {view!r} needs component"})

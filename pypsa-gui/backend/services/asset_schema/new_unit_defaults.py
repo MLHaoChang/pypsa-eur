@@ -3,7 +3,7 @@
 The engine (PyPSA) has a default for every column. This file holds every value the app writes for a new unit that is
 NOT the engine's, by the way the unit is added. Nothing else may hold one: the request schema
 (`models/schemas.py`), the catalogue (`catalogue.py`), the creation form, the quick add on a bus and the connect
-dialogs of the map and the diagram all read from here (the last three through `GET /api/network/asset_schema/{class}`), and
+dialogs of the map and the diagram all read from here (the last three through `GET /api/network/new_unit_defaults`), and
 `tests/test_new_unit_defaults.py` fails on a second copy.
 
 Three tables, each `{column: value}` in the stored unit:
@@ -18,6 +18,7 @@ A column with more than one value over these tables is a disagreement: `disagree
 pins the list, so a new one cannot appear unseen. Carriers and other texts are not defaults of a parameter and are
 not held here.
 """
+
 from __future__ import annotations
 
 import math
@@ -26,8 +27,14 @@ from typing import Any
 
 #: Engine attribute of each class the app adds units of.
 CLASS_ATTR = {
-    "Bus": "buses", "Line": "lines", "Link": "links", "Generator": "generators", "StorageUnit": "storage_units",
-    "Store": "stores", "Load": "loads", "Transformer": "transformers",
+    "Bus": "buses",
+    "Line": "lines",
+    "Link": "links",
+    "Generator": "generators",
+    "StorageUnit": "storage_units",
+    "Store": "stores",
+    "Load": "loads",
+    "Transformer": "transformers",
 }
 
 CLASS: dict[str, dict[str, Any]] = {
@@ -45,10 +52,24 @@ CLASS: dict[str, dict[str, Any]] = {
 
 #: Palette item of the creation form -> its class (`paletteData.ts`, `PALETTE_COMPONENT_TYPE`; the test compares).
 FORM_CLASS = {
-    "bus": "Bus", "line": "Line", "transformer": "Transformer", "thermal": "Generator", "renewable": "Generator",
-    "battery": "StorageUnit", "psh": "StorageUnit", "hydrogen": "StorageUnit", "caes": "StorageUnit",
-    "flywheel": "StorageUnit", "electrolyzer": "Link", "fuel_cell": "Link", "process_unit": "Link",
-    "power_to_heat": "Link", "chp": "Link", "thermal_storage": "Store", "load_elec": "Load", "load_h2": "Load",
+    "bus": "Bus",
+    "line": "Line",
+    "transformer": "Transformer",
+    "thermal": "Generator",
+    "renewable": "Generator",
+    "battery": "StorageUnit",
+    "psh": "StorageUnit",
+    "hydrogen": "StorageUnit",
+    "caes": "StorageUnit",
+    "flywheel": "StorageUnit",
+    "electrolyzer": "Link",
+    "fuel_cell": "Link",
+    "process_unit": "Link",
+    "power_to_heat": "Link",
+    "chp": "Link",
+    "thermal_storage": "Store",
+    "load_elec": "Load",
+    "load_h2": "Load",
     "load_heat": "Load",
 }
 
@@ -60,8 +81,13 @@ FORM: dict[str, dict[str, Any]] = {
     "line": {"length": 10.0, "r_per_km": 0.03, "x_per_km": 0.3, "s_nom": 100.0},
     "electrolyzer": {"p_nom": 100.0, "efficiency": 0.70},
     "process_unit": {
-        "p_nom": 100.0, "product_per_t": 1.0, "el_kwh_per_t": 1000.0, "committable": True, "p_min_pu": 0.4,
-        "min_up_time": 24, "min_down_time": 8,
+        "p_nom": 100.0,
+        "product_per_t": 1.0,
+        "el_kwh_per_t": 1000.0,
+        "committable": True,
+        "p_min_pu": 0.4,
+        "min_up_time": 24,
+        "min_down_time": 8,
     },
     "fuel_cell": {"p_nom": 50.0, "efficiency": 0.55},
     "battery": {"max_hours": 4.0, **_FORM_STORAGE_EFFICIENCY},
@@ -96,7 +122,8 @@ def engine_defaults() -> dict[tuple[str, str], Any]:
     import pypsa
 
     n = pypsa.Network()
-    out: dict[tuple[str, str], Any] = {}
+    # A Link's second output exists as a column only once a network has one; its default is the first's.
+    out: dict[tuple[str, str], Any] = {("Link", "efficiency2"): 1.0}
     for cls, attr in CLASS_ATTR.items():
         for col, v in getattr(n.components, attr).defaults["default"].items():
             out[(cls, str(col))] = v.item() if hasattr(v, "item") else v
@@ -118,7 +145,8 @@ def same(a: Any, b: Any) -> bool:
         return bool(a) == bool(b)
     if isinstance(a, (int, float)) and isinstance(b, (int, float)):
         return math.isclose(float(a), float(b), rel_tol=1e-12, abs_tol=0.0) or (
-            math.isnan(float(a)) and math.isnan(float(b)))
+            math.isnan(float(a)) and math.isnan(float(b))
+        )
     return a == b
 
 
@@ -148,7 +176,11 @@ def written(way: str, cls: str) -> dict[str, Any]:
 
 
 def ways_of(cls: str) -> list[str]:
-    return ["schema", *(w for w in WAYS if cls in WAYS[w]), *(f"form:{i}" for i, c in FORM_CLASS.items() if c == cls)]
+    return [
+        "schema",
+        *(w for w in WAYS if cls in WAYS[w]),
+        *(f"form:{i}" for i, c in FORM_CLASS.items() if c == cls),
+    ]
 
 
 def disagreements() -> dict[tuple[str, str], dict[str, Any]]:
@@ -168,11 +200,20 @@ def disagreements() -> dict[tuple[str, str], dict[str, Any]]:
     return out
 
 
+def payloads() -> dict[str, dict[str, Any]]:
+    """The body of `GET /api/network/new_unit_defaults`: `payload` of every class."""
+    return {cls: payload(cls) for cls in CLASS_ATTR}
+
+
 def payload(cls: str) -> dict[str, Any]:
-    """The `new_unit` block of the class's asset schema: what the form, the quick add and the connect dialog start
-    from. `form` and `ways` hold only what differs from `defaults`."""
+    """What the form, the quick add and the connect dialogs start a new unit of the class from. `form` and `ways`
+    hold only what differs from `defaults`."""
     return {
         "defaults": class_defaults(cls),
-        "form": {item: dict(FORM.get(item, {})) for item, c in FORM_CLASS.items() if c == cls},
-        "ways": {way: dict(by_cls[cls]) for way, by_cls in WAYS.items() if cls in by_cls},
+        "form": {
+            item: dict(FORM.get(item, {})) for item, c in FORM_CLASS.items() if c == cls
+        },
+        "ways": {
+            way: dict(by_cls[cls]) for way, by_cls in WAYS.items() if cls in by_cls
+        },
     }

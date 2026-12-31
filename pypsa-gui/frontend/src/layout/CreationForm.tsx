@@ -8,7 +8,8 @@ import { extrasPatch, useSolveMode } from './properties/cardKit'
 import { useCatalog } from '../hooks/useCatalog'
 import { useAssetSchema } from '../hooks/useAssetSchema'
 import FieldsPending from './properties/FieldsPending'
-import { SCHEMA_CLASSES, newUnitStart, type AssetSchema } from '../api/assetSchema'
+import { SCHEMA_CLASSES, newUnitStart, type AssetSchema, type NewUnitDefaults } from '../api/assetSchema'
+import { useNewUnitDefaults } from '../hooks/useNewUnitDefaults'
 import { costBasisOf, tidy, unitLabel } from '../utils/assetForm'
 import { creationScope, loadExtras, saveExtras } from '../utils/extrasStore'
 import { nk } from '../utils/queryKeys'
@@ -38,8 +39,8 @@ interface FieldSpec {
   type: 'text' | 'number' | 'checkbox' | 'bus' | 'select'
   // In the STORED unit (S1d): `withDescriptor` converts it for display. A number or a tick is written here only
   // when it is the engine's own default (or zero for an input that is not a column). Every other starting value
-  // is the backend's (`services/asset_schema/new_unit_defaults.py`), which `withDescriptor` reads from the asset
-  // schema's `new_unit` block; a second copy here fails `tests/test_new_unit_defaults.py`.
+  // is the backend's (`services/asset_schema/new_unit_defaults.py`), which `withDescriptor` takes from
+  // `useNewUnitDefaults`; a second copy here fails `tests/test_new_unit_defaults.py`.
   defaultValue?: string
   options?: string[]
   unit?: string
@@ -464,10 +465,12 @@ const DEPENDENT_DEFAULTS: Record<string, (key: string, value: string) => Partial
  * from the stored unit into the display one (0.95 → 95 %). A field the schema
  * does not describe (a Bus's, r/x/b per km) is returned as it is.
  */
-export function withDescriptor(f: FieldSpec, schema: AssetSchema | undefined, itemId?: string): FieldSpec {
+export function withDescriptor(
+  f: FieldSpec, schema: AssetSchema | undefined, newUnit?: NewUnitDefaults, itemId?: string,
+): FieldSpec {
   if (f.type !== 'number' && f.type !== 'checkbox') return f
   // What a new unit starts from: the palette item's own value, else the class's, else the field's literal.
-  const own = newUnitStart(schema?.new_unit, itemId, f.key)
+  const own = newUnitStart(newUnit, itemId, f.key)
   const start = own === undefined ? f : { ...f, defaultValue: String(own) }
   const d = schema?.groups.flatMap(g => g.fields).find(x => x.key === (f.like ?? f.key))
   if (!d) return start
@@ -492,17 +495,21 @@ const STORAGE_PRICING_NOTE = 'Price the power and energy parts on the asset’s 
 /**
  * Waits for the class's asset schema before the form exists: the form's
  * starting values are display units, which only the schema knows (a default
- * of 0.95 shown under "%" would save 0.0095).
+ * of 0.95 shown under "%" would save 0.0095). Waits for the starting values
+ * too: they are the backend's, and the form holds none to open on.
  */
 export default function CreationForm({ item }: { item: CreationRequest }) {
   const cls = COMPONENT_TYPE[item.id] ?? ''
   const described = SCHEMA_CLASSES.has(cls)
   const { data: schema } = useAssetSchema(described ? cls : null)
-  if (described && !schema) return <p className="p-3 text-xs text-muted">Loading…</p>
-  return <CreationFormBody item={item} schema={schema} />
+  const newUnits = useNewUnitDefaults()
+  if ((described && !schema) || !newUnits) return <p className="p-3 text-xs text-muted">Loading…</p>
+  return <CreationFormBody item={item} schema={schema} newUnit={newUnits[cls]} />
 }
 
-function CreationFormBody({ item, schema }: { item: CreationRequest; schema: AssetSchema | undefined }) {
+function CreationFormBody({ item, schema, newUnit }: {
+  item: CreationRequest; schema: AssetSchema | undefined; newUnit: NewUnitDefaults | undefined
+}) {
   const currentProject = useUIStore(s => s.currentProject)
   // A drop onto the 3D site view (D16): the site restricts the terminal
   // bus to its members (offered AND validated), prefills the primary one,
@@ -521,7 +528,7 @@ function CreationFormBody({ item, schema }: { item: CreationRequest; schema: Ass
   const [picking, setPicking] = useState(false)
   const { data: catalog } = useCatalog(COMPONENT_TYPE[item.id] ?? null)
 
-  const baseFields = useMemo(() => (FIELD_MAP[item.id] ?? []).map(f => withDescriptor(f, schema, item.id)), [item.id, schema])
+  const baseFields = useMemo(() => (FIELD_MAP[item.id] ?? []).map(f => withDescriptor(f, schema, newUnit, item.id)), [item.id, schema, newUnit])
   const qKey = QUERY_KEY[item.id] ?? ''
   const prefix = AUTO_PREFIX[item.id] ?? 'Asset'
 
@@ -607,7 +614,7 @@ function CreationFormBody({ item, schema }: { item: CreationRequest; schema: Ass
   // 05d), so a value typed per tonne is not stored x1000. The initial values above stay in the class's units.
   const sizeBus = (form.bus ?? form.bus0 ?? '') || null
   const { data: liveSchema, unitsReady, unitsFailed, retryUnits } = useAssetSchema(SCHEMA_CLASSES.has(COMPONENT_TYPE[item.id] ?? '') ? COMPONENT_TYPE[item.id] : null, null, sizeBus)
-  const fields = useMemo(() => (FIELD_MAP[item.id] ?? []).map(f => withDescriptor(f, liveSchema ?? schema, item.id)), [item.id, liveSchema, schema])
+  const fields = useMemo(() => (FIELD_MAP[item.id] ?? []).map(f => withDescriptor(f, liveSchema ?? schema, newUnit, item.id)), [item.id, liveSchema, schema, newUnit])
   const [errors, setErrors] = useState<Record<string, string>>({})
 
   const set = (k: string, v: string) => {

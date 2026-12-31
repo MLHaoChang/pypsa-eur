@@ -10,8 +10,8 @@ for a new unit that is not the engine's; `tests/test_new_unit_defaults.py` pins 
 
 | Way of adding | Reads | Before PR 1 |
 | --- | --- | --- |
-| Assistant (`create_component`), any request that leaves a column out | `CLASS`, through the request schema | literals in `models/schemas.py` |
-| Creation form (palette, drag and drop, 3D site) | `FORM` of the palette item, else `CLASS` (asset schema, `new_unit`) | literals in `CreationForm.tsx` |
+| Assistant (`create_component`), any request that leaves a column out | `CLASS`, through the request schema; it can read all three tables (`get_asset_reference`, view `new_unit_defaults`) | literals in `models/schemas.py` |
+| Creation form (palette, drag and drop, 3D site) | `FORM` of the palette item, else `CLASS` (`GET /api/network/new_unit_defaults`) | literals in `CreationForm.tsx` |
 | Quick add on a bus | `WAYS["quick_add"]`, else `CLASS`; an empty duration is left out of the request | `|| 6` and others in `PropertiesPanel.tsx` |
 | Connect dialog (map and diagram) | `WAYS["connect"]`, else `CLASS` | literals in `MapConnectDialog.tsx` and `TopologyCanvas.tsx` |
 | File (Excel workbook, CSV, netCDF) with empty cells | nothing of the app: the engine's default | the same |
@@ -29,6 +29,7 @@ Stored units. "engine" is what a file with an empty cell gets.
 | Line.x | 0.0 | 0.01 | 0.1: quick_add, connect; 3.0: form line |
 | Link.committable | False | False | True: form process_unit |
 | Link.efficiency | 1.0 | 1.0 | 0.7: form electrolyzer; 0.55: form fuel_cell; 3.5: form power_to_heat; 0.4: form chp |
+| Link.efficiency2 | 1.0 | 1.0 | 0.4: form chp |
 | Link.min_down_time | 0 | 0 | 8: form process_unit |
 | Link.min_up_time | 0 | 0 | 24: form process_unit |
 | Link.p_min_pu | 0.0 | 0.0 | 0.4: form process_unit |

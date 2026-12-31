@@ -45,6 +45,7 @@ import { vintageCloneToast, saveFailedToast } from '../utils/toasts'
 import VintagePeriodBoundsModal from '../components/VintagePeriodBoundsModal'
 import { useAssetSchema } from '../hooks/useAssetSchema'
 import { newUnitFallback } from '../api/assetSchema'
+import { useNewUnitDefaults } from '../hooks/useNewUnitDefaults'
 import { useAssetProvenance } from '../hooks/useAssetProvenance'
 import { buildPatch, cardCostClaim, omitDerived, seedForm } from '../utils/assetForm'
 import { AssetFieldsEdit, assetReadoutItems, fieldHelp, fieldUnit, schemaFields } from './properties/AssetFields'
@@ -1289,11 +1290,12 @@ function AddForm({ bus, type, onClose }: { bus: string; type: AddType; onClose: 
   const { data: carriers = [] } = useQuery({ queryKey: nk(currentProject, 'carriers'), queryFn: networkApi.getCarriers })
   const f = (k: string) => fields[k] ?? ''
   const set = (k: string, v: string) => setFields(p => ({ ...p, [k]: v }))
-  // What an empty input falls back to is the backend's (`new_unit_defaults.py`), read with the class's schema;
-  // this form holds no number of its own. Left out of the request, a column gets the class's default.
-  const { data: schema } = useAssetSchema(type)
+  // What an empty input falls back to is the backend's (`new_unit_defaults.py`); this form holds no number of
+  // its own. Left out of the request, a column gets the class's default.
+  const newUnits = useNewUnitDefaults()
+  const newUnit = type ? newUnits?.[type] : undefined
   const fallback = (k: string) => {
-    const v = newUnitFallback(schema?.new_unit, 'quick_add', k)
+    const v = newUnitFallback(newUnit, 'quick_add', k)
     return typeof v === 'number' ? v : undefined
   }
   const hint = (k: string) => { const v = fallback(k); return v === undefined ? undefined : String(v) }
@@ -1310,7 +1312,7 @@ function AddForm({ bus, type, onClose }: { bus: string; type: AddType; onClose: 
     mutationFn: async () => {
       const name = f('name')
       if (!name) throw new Error('Name required')
-      if (!schema) throw new Error('Still loading; try again in a moment')
+      if (!newUnit) throw new Error('Still loading; try again in a moment')
       const proj = useUIStore.getState().currentProject
       if (type === 'Generator') {
         await networkApi.createGenerator({ name, bus, carrier: carrierValue, p_nom: parseFloat(f('p_nom')) || 0, marginal_cost: parseFloat(f('mc')) || 0, capital_cost: parseFloat(f('cc')) || 0 } as Partial<Generator>)

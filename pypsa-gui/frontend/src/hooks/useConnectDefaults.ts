@@ -1,5 +1,5 @@
 import { newUnitFallback } from '../api/assetSchema'
-import { useAssetSchema } from './useAssetSchema'
+import { useNewUnitDefaults } from './useNewUnitDefaults'
 
 /** What a connection drawn between two buses starts from, as the inputs show it. */
 export interface ConnectDefaults {
@@ -9,12 +9,12 @@ export interface ConnectDefaults {
 
 /**
  * The starting values of the connect dialogs (map and diagram): the backend's (`new_unit_defaults.py`, way
- * `connect`), read with the Line and Transformer schemas. `null` until both are read, so a dialog never opens on a
- * number of its own.
+ * `connect`). `null` until they are read, so a dialog never opens on a number of its own.
  */
 export function useConnectDefaults(): ConnectDefaults | null {
-  const line = useAssetSchema('Line').data?.new_unit
-  const transformer = useAssetSchema('Transformer').data?.new_unit
+  const all = useNewUnitDefaults()
+  const line = all?.Line
+  const transformer = all?.Transformer
   if (!line || !transformer) return null
   const of = (nu: typeof line, key: string) => String(newUnitFallback(nu, 'connect', key) ?? '')
   return {
