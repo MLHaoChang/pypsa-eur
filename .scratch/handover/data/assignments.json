@@ -4897,9 +4897,9 @@
     "pypsa-gui/backend/tools/model_offer_selection.py",
     "pypsa-gui/backend/tests/test_model_offer_selection.py"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T17:43Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T17:44:20Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -4914,7 +4914,8 @@
    ],
    "not_allowed": "everything else; shared files stay closed.",
    "validation": "the points above. Faults: \"new tool put first\", \"one dropped per call\", \"extra request not counted\".",
-   "reviewers": "GK app, second pass."
+   "reviewers": "GK app, second pass.",
+   "offer": "posted"
   }
  ]
 }

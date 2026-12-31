@@ -118,7 +118,7 @@ In work: 0. Waiting in the queue: 29.
 | CX-107-r1 | Library pages 4: compare entries side by side | 78 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-108-r1 | The same value in Europe, the UK, the US and Canada | 77 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-109-r1 | Read a price path by year and by period | 77 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
-| CX-110-r1 | What one assistant request carries, and what a smaller tool list would save | - | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-110-r1 | What one assistant request carries, and what a smaller tool list would save | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 
 ## Details
 
