@@ -6,15 +6,11 @@ import { chartWords, goalWords } from '../../../texts/parts/charts'
 import { joinFigure } from '../../../utils/format'
 import { StatusWord } from '../../StatusWord'
 import type { GoalBarProps } from '../../contracts'
-import { barScale, isValue, markInset, spanStyle, valueText } from './chartScale'
+import { barScale, chartNumber, isValue, markInset, spanStyle, valueText } from './chartScale'
 
 function contradicts(row: GoalBarProps['after'], goal: number | undefined, better: GoalBarProps['better']) {
-  if (!better || !isValue(goal) || !isValue(row.value)) return false
-  const meetsGoal = (value: number) => better === 'higher' ? value >= goal : value <= goal
-  const figures = [row.value, ...(row.range ?? [])].filter(isValue)
-  if (row.verdict === 'reached') return figures.some(value => !meetsGoal(value))
-  if (row.verdict === 'notReached') return figures.some(meetsGoal)
-  return false
+  if (row.verdict !== 'reached' || !better || !isValue(goal) || !isValue(row.value)) return false
+  return better === 'higher' ? row.value < goal : row.value > goal
 }
 
 export function GoalBar({ label, goal, before, after, better, outOfDate }: GoalBarProps) {
@@ -58,11 +54,13 @@ export function GoalBar({ label, goal, before, after, better, outOfDate }: GoalB
             <div aria-hidden className={`relative h-ui-tag-x rounded-ui ${isValue(row.value) ? 'bg-plain-tint' : ''}`}>
               {isValue(row.value) && (
                 <>
-                  <span data-goal-value data-goal-pass={pass ? '' : undefined}
-                    className={`absolute inset-y-0 ${pass ? 'bg-passed' : 'bg-ink-600'}`}
-                    style={spanStyle(zero, position(row.value))} />
-                  {range && <span data-goal-range className="absolute inset-y-0 bg-chosen-tint border border-chosen"
+                  {range && <span data-goal-range className="absolute inset-y-0 border border-chosen bg-chosen-tint"
                     style={spanStyle(position(range[0]), position(range[1]))} />}
+                  <span data-goal-value data-goal-pass={pass ? '' : undefined}
+                    className={`absolute ${range ? 'inset-y-1/4' : 'inset-y-0'} ${pass ? 'bg-passed' : 'bg-ink-600'}`}
+                    style={spanStyle(zero, position(row.value))} />
+                  {range && <span data-goal-estimate className="absolute inset-y-0 border-l-2 border-ink-600"
+                    style={{ left: markInset(position(row.value)) }} />}
                   <span className="absolute inset-y-0 border-l border-control" style={{ left: `${zero}%` }} />
                 </>
               )}
@@ -70,7 +68,9 @@ export function GoalBar({ label, goal, before, after, better, outOfDate }: GoalB
                 className="absolute inset-y-0 border-l-2 border-text" style={{ left: markInset(line) }} />}
             </div>
             {range && <p className="text-right tabular-nums text-ink-600">
-              {joinFigure({ value: `${Math.min(...range)}–${Math.max(...range)}`, unit: row.shown.unit })}
+              {joinFigure({ value: [
+                chartNumber(Math.min(...range)), Math.min(...range) < 0 ? ` ${chartWords.to} ` : '–', chartNumber(Math.max(...range)),
+              ].join(''), unit: row.shown.unit })}
             </p>}
           </div>
         )

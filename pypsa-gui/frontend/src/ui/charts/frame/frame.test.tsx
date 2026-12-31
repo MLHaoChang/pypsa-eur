@@ -9,7 +9,7 @@ import { Bars } from './Bars'
 import { ChartFrame } from './ChartFrame'
 import { GoalBar } from './GoalBar'
 
-const shown = (text: string) => ({ text, unit: 'h/yr' })
+const shown = (text: string | null) => ({ text, unit: 'h/yr' })
 const goal: GoalBarProps = {
   label: 'Example reliability',
   goal: { value: 4.4, text: '4.4 h/yr' },
@@ -85,16 +85,15 @@ describe('goal bar', () => {
     expect(container.querySelector('[data-conflict]')).toBeNull()
     expect(container.querySelector('[data-goal-pass]')).toBeTruthy()
     rerender(<GoalBar {...goal} before={undefined} after={{ ...goal.after, range: [1, 6] }} />)
-    expect(container.querySelector('[data-conflict]')).toBeTruthy()
-    expect(container.querySelector('[data-goal-pass], [data-goal-tick]')).toBeNull()
+    expect(container.querySelector('[data-conflict]')).toBeNull()
   })
 
   it('draws a real zero separately from a missing estimate', () => {
     const { container } = render(<GoalBar {...goal}
-      before={{ ...goal.before!, value: null, shown: shown('0'), verdict: 'notDecided' }}
+      before={{ ...goal.before!, value: null, shown: shown(null), verdict: 'notDecided' }}
       after={{ ...goal.after, value: 0, shown: shown('0.0') }} />)
     expect(screen.getByText('Not calculated')).toBeTruthy()
-    expect(screen.getByText('0 h/yr')).toBeTruthy()
+    expect(screen.getByText('0.0 h/yr')).toBeTruthy()
     const values = container.querySelectorAll<HTMLElement>('[data-goal-value]')
     expect(values).toHaveLength(1)
     expect(values[0].style.width).toBe('0%')
@@ -109,7 +108,7 @@ describe('goal bar', () => {
 })
 
 const bar = (label: string, value: number | null): BarValue => ({
-  id: label, label, value, shown: shown(String(value)),
+  id: label, label, value, shown: shown(value === null ? null : String(value)),
 })
 
 describe('bars', () => {

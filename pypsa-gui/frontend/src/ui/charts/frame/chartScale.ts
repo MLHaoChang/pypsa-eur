@@ -3,7 +3,7 @@
 import { chartWords } from '../../../texts/parts/charts'
 import { joinFigure } from '../../../utils/format'
 import { safeMinMax } from '../../../utils/numeric'
-import type { Axis, ChartFrameProps, ShownValue } from '../../contracts'
+import type { Axis, ShownValue } from '../../contracts'
 
 export function isValue(value: number | null | undefined): value is number {
   return value != null && Number.isFinite(value)
@@ -26,8 +26,9 @@ export function barScale(values: number[]) {
 }
 
 export function valueText(value: number | null, shown: ShownValue) {
-  if (!isValue(value)) return chartWords.notCalculated
-  return joinFigure({ value: value === 0 ? '0' : shown.text ?? String(value), unit: shown.unit })
+  if (shown.text !== null) return joinFigure({ value: shown.text, unit: shown.unit })
+  if (isValue(value)) return joinFigure({ value: chartNumber(value), unit: shown.unit })
+  return shown.missing === 'notEntered' ? chartWords.notEntered : chartWords.notCalculated
 }
 
 /** Percentage point lengths are data, while the minimum inset is the spacing token. */
@@ -43,8 +44,11 @@ export function axisLabel({ label, unit }: Axis) {
   return unit ? `${label} (${unit})` : label
 }
 
-export function xLabel(type: ChartFrameProps['x']['type'], value: number) {
-  if (type !== 'time') return String(value)
-  const time = new Date(value)
-  return Number.isFinite(time.getTime()) ? time.toISOString() : String(value)
+const grouped = new Intl.NumberFormat('en', { maximumSignificantDigits: 6 })
+const scientific = new Intl.NumberFormat('en', { notation: 'scientific', maximumSignificantDigits: 6 })
+
+export function chartNumber(value: number) {
+  const size = Math.abs(value)
+  const formatted = size !== 0 && (size < 1e-4 || size >= 1e15) ? scientific.format(value) : grouped.format(value || 0)
+  return formatted.replace(/^-/, '−')
 }
