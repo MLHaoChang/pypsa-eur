@@ -37,3 +37,21 @@ def test_template_feeder_scope(template_network, template, requires_feeder):
     network = template_network(template)
     _, _, scope = site_shortfall.read_loop(network, None, None)
     assert bool(scope.critical_feeders) is requires_feeder
+
+
+@pytest.mark.parametrize("loop", ["coupling_loop", "margin_loop"])
+def test_microgrid_refuses_a_goal_below_the_hospital_feeder(
+    client, session_ctx, template_network, loop
+):
+    from tests.test_site_shortfall import _goal
+
+    template_network("eh_microgrid")
+    _goal(session_ctx, client, 1.5)
+    response = client.post(
+        f"/api/results/{loop}",
+        json={"target_lole_h": 1.5, "draws": 2000, "seed": 1},
+    )
+    assert response.status_code == 422, response.text
+    detail = response.json()["detail"]
+    assert detail["error_kind"] == "goal_out_of_reach", detail
+    assert "hospital_feeder" in detail["message"], detail
