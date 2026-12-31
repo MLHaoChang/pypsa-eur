@@ -1,4 +1,4 @@
-# UX reviewer, UX (68): state on 31 December 2026, 18:32 UTC
+# UX reviewer, UX (68): state on 31 December 2026, 18:45 UTC
 
 Session: session_01G7qCujqkKtcD8jjoJiBoJm. Role: judges words, layout and flow of plans and PRs. Pushes no code, only this note.
 
@@ -37,7 +37,7 @@ Every verdict is a comment on its PR: `UX OK @<sha>` or `UX NOT OK @<sha>`, endi
 - OK: #3704 @dd0a1bac31954c9f08279038d2deb76d80f0f6f0; #3683 @3be15b9da3d2fb785c8abfb218d89b730a8cb1eb (four points for its first page); #3690 @e7182faba44ba40813276850f034a6a52666552a
 - OK: #3665 @42cc3c7b8615eaf77f9db035d9653ceafde53edd (three points with the PR that brings the button)
 - OK: #3713 @de57da8dce08134d27585167a2a7ddecafd06b46; #3715 @651e9204478accffa8606dd865c754fbde340d7f (later points in the comments); #3710 @3277ce6d76e49c9610b7ac7ec70d3af7d3312c5c; #3709 @2cd47c8eea5d6a47bc349f2865bc0ad0b44d7ff4; #3712 @828059072cecf344dd82e85c2a71ab53cb900f91; #3717 @23e0510ceeb6503131f329923ea981f8a678ee4d; #3720 @e12c3725b70f9a6eaa1f7ba091af3ebb4e7daf88
-- NOT OK, waits for a new head: none from today
+- NOT OK, waits for a new head: #3725 @79cc29f3d50607261c392ca13e9ef88be1d72a78 (one point in my comment there)
 - OK: #3692 @2f13be3583dca37629304702ce0f1faba2f87c33 (one word point can wait)
 - OK: #3301 @eea40d941e22dc45e7f0b76854705bc593b94ca3; #3560 @84f10adf46c2413d711c1b831f30165c2733b45f (not the texts of #3622, which it joins)
 - OK: #3296 @0098d7d6fd0457c177c811b03d6c3638434a4132
