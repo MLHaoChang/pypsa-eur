@@ -24,6 +24,7 @@ class Running:
     peak_bytes: int | None
     resident_bytes: int = 0
     threads: int = 1
+    project: str | None = None
 
 
 @dataclass(frozen=True)
@@ -45,6 +46,7 @@ def run_slots(
     threads_per_run: int = 1,
     reserve_bytes: int = 4 * GB,
     running: tuple[Running, ...] = (),
+    project: str | None = None,
     other_project_waiting: bool = False,
 ) -> Decision:
     """Additional starts for the project at the front of the queue.
@@ -53,6 +55,8 @@ def run_slots(
     resident bytes). Count only resident bytes already charged to the reading,
     never shared memory twice. Keep each job's peak until it exits. The caller
     owns FIFO order, caps by pending work and must serialize admission.
+    Supply project IDs on the candidate and running jobs so a different
+    project can claim the last place. Unknown ownership reserves it.
     """
     if not _valid(limit, 1):
         return Decision(0, "Administrator limit is zero or invalid.")
@@ -92,7 +96,8 @@ def run_slots(
         return Decision(
             1, f"One at a time: limited by {reason}. Memory may not be enough."
         )
-    if other_project_waiting and (running or starts > 1):
+    shared = project and any(job.project and job.project != project for job in running)
+    if other_project_waiting and (starts > 1 or (running and not shared)):
         starts -= 1
         reason += ", one place kept for another project"
     return Decision(

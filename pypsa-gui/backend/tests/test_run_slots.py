@@ -233,3 +233,27 @@ def test_namespace_with_controller_listing_and_limits_must_use_limits(monkeypatc
     }
     mounts = "30 12 0:28 / /cg ro - cgroup2 cgroup rw"
     assert linux(monkeypatch, "0::/", mounts, files) == slots.Readings(3 * GB, 2)
+
+
+def test_unrepresented_project_can_claim_the_reserved_place():
+    running = (slots.Running(GB, project="A"),)
+    inputs = dict(limit=2, running=running, other_project_waiting=True)
+    assert capacity(project="A", **inputs).starts == 0
+    assert capacity(project="B", **inputs).starts == 1
+    assert capacity(project="B", memory=5, **inputs).starts == 0
+    assert (
+        capacity(
+            project="B", limit=3, running=running, other_project_waiting=True
+        ).starts
+        == 1
+    )
+
+
+def test_negative_container_usage_is_not_free_memory(monkeypatch):
+    files = {
+        "/cg/memory.max": str(10 * GB),
+        "/cg/memory.current": "-1",
+        "/cg/memory.stat": "inactive_file 0",
+        "/cg/cpu.max": "max 100000",
+    }
+    assert linux(monkeypatch, "0::/", V2, files).available_bytes is None
