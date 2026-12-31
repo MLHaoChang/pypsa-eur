@@ -38,18 +38,18 @@ from gridspine.static.campus_invest import (
     _pcc_table,
     _study_hour,
     leave_open,
+    operator_limits,
     ranked_annual,
     reactive_scope,
     select_assets,
     study_from,
-    operator_limits,
     study_open_limits,
     unsolved_hours,
     with_measures,
 )
 from gridspine.static.campus_milp import (
-    HISTORY_COLUMNS,
     GAP_ASIDE,
+    HISTORY_COLUMNS,
     SET_ASIDE,
     select_assets_milp,
 )
@@ -491,7 +491,9 @@ def select_joint(
     needs = state.needs if held is None else held.needs
     stands = cost if held is None else mine
     set_aside = aside < stands - COST_TOL
-    gap_set_aside = gap_aside < stands - COST_TOL  # cheaper, but a cable of it was not judged
+    gap_set_aside = (
+        gap_aside < stands - COST_TOL
+    )  # cheaper, but a cable of it was not judged
     if gap_set_aside and held is None:
         why = GAP_ASIDE
     # a feeder's largest current may lie outside the search's hours: its bays then cost more at every hour
