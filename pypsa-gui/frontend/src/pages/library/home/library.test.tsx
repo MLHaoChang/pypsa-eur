@@ -15,7 +15,9 @@ const parts: LibraryParts = {
   Empty: ({ text, action }) => <p>{text}{action && <button onClick={action.onClick}>{action.label}</button>}</p>,
   Loading: p => <p>{p.what}{p.state === 'unreadable' && <button onClick={p.onRetry}>Try again</button>}</p>,
   DataTable: <Row,>({ label, rows, rowId, columns, select, onOpenRow }: DataTableProps<Row>) => (
-    <table aria-label={label}><tbody>{rows.map(row => (
+    <table aria-label={label}>
+      <thead><tr>{columns.map(c => <th key={c.id}>{c.label}</th>)}<th /></tr></thead>
+      <tbody>{rows.map(row => (
       <tr key={rowId(row)} data-row-id={rowId(row)}>
         {columns.map(c => <td key={c.id}>{c.show ? c.show(row) : String(c.value(row))}</td>)}
         <td><button onClick={() => onOpenRow?.(rowId(row))}>{rowId(row)}</button>
@@ -91,7 +93,8 @@ afterEach(() => {
 })
 
 const guided = () => within(screen.getByRole('group', { name: 'Library entries' }))
-const expert = () => within(screen.getByRole('table', { name: 'Library entries' }))
+const expertTable = () => screen.getByRole('table', { name: 'Library entries' })
+const expert = () => within(expertTable().getElementsByTagName('tbody')[0])
 
 describe('Library home and search', () => {
   it('shows four shelves with server counts, an unreadable notice and authorized next destinations', async () => {
@@ -182,6 +185,40 @@ describe('Library home and search', () => {
 })
 
 describe('Library shelf', () => {
+  const priceEntries = [2025, 2050, null].map(year => makeEntry(`price-${year}`, {
+    name: 'Electrolysis aec 100mw', kind: 'Electrolysis', shelf: 'prices',
+    figures: [
+      { ...figure, label: 'Fixed O&M', projection_year: 2030 },
+      { ...figure, value: 652362, unit: 'EUR/MW', money_year: 2020, projection_year: year },
+    ],
+  }))
+  const readPrices = async () => ({ ...data, entries: priceEntries })
+
+  it('distinguishes otherwise identical prices by projection year in both modes', async () => {
+    mount({ initial: '/library/prices', read: readPrices })
+    await screen.findByRole('table', { name: 'Library entries' })
+    expect(within(expertTable()).getByRole('columnheader', { name: 'Expected for' })).toBeTruthy()
+    for (const year of [2025, 2050]) {
+      expect(guided().getByText(`652362 EUR/MW · Expected for ${year} · Prices of 2020`)).toBeTruthy()
+      const row = expert().getByRole('row', { name: new RegExp(`Electrolysis aec 100mw .* ${year}( |$)`) })
+      expect(within(row).getByRole('cell', { name: String(year) })).toBeTruthy()
+      expect(within(row).getByRole('cell', { name: '2020' })).toBeTruthy()
+    }
+    expect(guided().getByText('652362 EUR/MW · Prices of 2020')).toBeTruthy()
+  })
+
+  it('filters both modes by the displayed projection year and clears a bookmarked year with no matches', async () => {
+    const { user } = mount({ initial: '/library/prices?projectionYear=2030', read: readPrices })
+    await user.click(await screen.findByRole('button', { name: 'Show all' }))
+    const filter = screen.getByRole('combobox', { name: 'Expected for' })
+    expect(within(filter).queryByRole('option', { name: '2030' })).toBeNull()
+    await user.selectOptions(filter, '2050')
+    expect(screen.getByLabelText('Address').textContent).toBe('/library/prices?projectionYear=2050')
+    expect(guided().getAllByRole('button', { name: 'Electrolysis aec 100mw' })).toHaveLength(1)
+    expect(guided().getByText(/Expected for 2050/)).toBeTruthy()
+    expect(expert().getAllByRole('row').map(row => row.getAttribute('data-row-id'))).toEqual(['price-2050'])
+  })
+
   it('uses the same ordered rows, filters and figures for cards and table', async () => {
     const { user } = mount({ initial: '/library/equipment' })
     await screen.findByRole('group', { name: 'Library entries' })
