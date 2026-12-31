@@ -145,7 +145,7 @@ describe('chapterTiles', () => {
     const both = { currency: 'EUR', project_pre_tax_npv: 5e6, project_pre_tax_npv_without_end_value: 2e6, project_post_tax_npv_without_end_value: -1e6 }
     expect(at(3e6, both)).toBe(`${figureBasis('project_npv')} · Project NPV after tax, without end value: ${signedMoney(-1e6, 'EUR')}`)
     expect(at(null, both)).toBe(`${NO_TAX_PACK_BASIS} · Project NPV before tax, without end value: ${signedMoney(2e6, 'EUR')}`)
-    expect(at(3e6, { project_pre_tax_npv: 5e6 })).toBe(figureBasis('project_npv'))
+    expect(at(3e6, { currency: 'EUR', project_pre_tax_npv: 5e6 })).toBe(figureBasis('project_npv'))
   })
 
   it('investment: says when only the end value makes the NPV positive', () => {
