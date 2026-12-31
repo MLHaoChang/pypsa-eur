@@ -7,7 +7,7 @@ Package C1 of `../plan.md`, step 3 of its order. Builder track: **Library**. Led
 
 ## What
 
-Shelves, search in plain words, pictures, one entry with low and high value and source, compare, newer value with "Update this project" or "Keep", data quality, own entries from a data sheet. Opened from every unit card and source label, and back to the same place. A chart of each value over the years: published points, chosen projection, range low to high, the years of the project stages; projection as a choice: central, low, high, constant, own points or a yearly rate, and other published outlooks (LIBRARY-YEARS-1).
+Shelves, search in plain words, pictures, one entry with low and high value and source, compare, newer value with "Update this project" or "Keep", data quality, own entries from a data sheet. Opened from every unit card and source label, and back to the same place. A chart of each value over the years: published points, chosen projection, range low to high, the years of the project stages; projection as a choice: central, low, high, constant, own points or a yearly rate, and other published outlooks, with history on the left and a source list by kind and country; tariffs and grid codes as a time line of editions, with announced ones (LIBRARY-YEARS-1, LIBRARY-SOURCES-1).
 
 ## Done when
 

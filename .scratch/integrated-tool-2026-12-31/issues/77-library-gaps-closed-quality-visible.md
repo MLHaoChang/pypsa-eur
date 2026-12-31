@@ -7,7 +7,7 @@ Package B9 of `../plan.md`, step 3 of its order. Builder track: **Library**. Led
 
 ## What
 
-Missing entries the templates need (prices above 40 MVA, falling cost to 2050, European tariffs, load shapes, new grid codes), each with low and high value, source, year and a mark: sourced, assumed, yours. One check in CI: no value without source or mark, unit and money year. Values by year with the published points, a low, a central and a high projection and their sources; how a value between two published years and after the last one is found is stored and shown (LIBRARY-YEARS-1).
+Missing entries the templates need (prices above 40 MVA, falling cost to 2050, European tariffs, load shapes, new grid codes), each with low and high value, source, year and a mark: sourced, assumed, yours. One check in CI: no value without source or mark, unit and money year. Values by year with the published points, a low, a central and a high projection and their sources; how a value between two published years and after the last one is found is stored and shown (LIBRARY-YEARS-1). History and several outlooks side by side: measured values, studies, country releases, grid operators and grid codes, estimates (LIBRARY-SOURCES-1), each with publisher, country, release year and licence; older editions stay, a new edition is added and never overwrites. Data whose licence forbids passing it on is only linked. Input: `.scratch/library-review-2026-12-31/series-*`.
 
 ## Done when
 
