@@ -106,6 +106,7 @@ def _project_context(
         return None
 
     from routers.projects import _hydrate_context_from_disk
+    from services import change_log_service
 
     db.close()
     # This function runs TWICE per authenticated request on EVERY route
@@ -117,10 +118,11 @@ def _project_context(
         if adopted is not None:
             return adopted, key
         ctx = PyPSAService.build_context()
-        if networkless_study:
-            _hydrate_context_from_disk(ctx, src, project.name, allow_networkless=True)
-        else:
-            _hydrate_context_from_disk(ctx, src, project.name)
+        with change_log_service.owning_project(project.org_id, project.id):
+            if networkless_study:
+                _hydrate_context_from_disk(ctx, src, project.name, allow_networkless=True)
+            else:
+                _hydrate_context_from_disk(ctx, src, project.name)
         project_registry.bind_context(ctx, project)
         PyPSAService.register(key, ctx)
         return ctx, key

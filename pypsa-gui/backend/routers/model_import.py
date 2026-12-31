@@ -138,6 +138,6 @@ async def import_model(
         project.name,
         f"Imported {body['format_label']} '{', '.join(body['files'])}' as '{project.name}' "
         f"({body['bus_count']} buses, {body['snapshot_count']} snapshots)",
-        org_id=str(project.org_id),
+        **change_log_service.owner_of(project),
     )
     return {"project_id": str(project.id), "name": project.name, **body}

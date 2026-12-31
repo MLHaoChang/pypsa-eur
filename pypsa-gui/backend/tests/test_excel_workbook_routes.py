@@ -482,9 +482,10 @@ def test_a_viewer_of_the_open_project_creates_their_own_but_cannot_replace_it(
     assert _state(world) == before
 
 
-def test_an_import_is_in_the_change_log_of_the_new_project_s_org(client):
+def test_an_import_is_in_the_change_log_of_the_new_project(client):
     r = _import(client, _workbook(), name="Logged")
     assert r.status_code == 200, r.text
+    assert client.post("/api/projects/Logged/activate").status_code == 200
     log = client.get("/api/changelog/").json()
     entries = log if isinstance(log, list) else log.get("entries", [])
     assert any(

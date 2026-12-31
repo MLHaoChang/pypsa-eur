@@ -23,6 +23,7 @@ import { validateAndCoerce } from '../utils/gridEdit'
 import {
   guardCell, parseTsv, resolvePasteShape, serialiseTsv, unguardCell,
 } from '../utils/clipboardTsv'
+import { errorText } from '../utils/errorText'
 import { isNumericDtype } from '../utils/attributeCatalog'
 import BusAutocomplete from '../components/BusAutocomplete'
 import CarrierSelect from '../components/CarrierSelect'
@@ -1483,9 +1484,11 @@ const ACTION_STYLES: Record<string, { bg: string; text: string; label: string }>
   warn: { bg: 'bg-warn/15', text: 'text-warn', label: 'WARN' },
 }
 
-function ChangeHistory() {
+export function ChangeHistory() {
+  // Keyed by the open project, so a switch never shows (or offers to clear) the last one's entries.
+  const currentProject = useUIStore(s => s.currentProject)
   const { data: entries = [], refetch } = useQuery({
-    queryKey: ['changelog'],
+    queryKey: ['changelog', currentProject],
     queryFn: changelogApi.getAll,
     refetchInterval: 5000,
   })
@@ -1493,6 +1496,7 @@ function ChangeHistory() {
   const clearMut = useMutation({
     mutationFn: changelogApi.clear,
     onSuccess: () => refetch(),
+    onError: (e) => toast.error(errorText(e, 'Could not clear the history')),
   })
 
   return (

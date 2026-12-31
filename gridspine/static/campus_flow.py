@@ -72,6 +72,8 @@ from gridspine.schema.campus import STANDARD_MVA
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.switches import refuse_built
 from gridspine.static import series_caps as SC
+from gridspine.static.branch_years import needs_period, not_there, outside
+from gridspine.static.campus_bays import FEEDER_COLUMNS, feeder_currents
 from gridspine.static.switches import (SWITCH_COLUMNS, dead_buses, hours_without_result, joined, never_supplied, no_supply,
                                        rated_currents, switch_flow)
 
@@ -113,6 +115,8 @@ class HourFlow:
     #: Each series capacitor's current (GC-01f, :func:`series_cap_flow`); empty when the campus has none.
     series_cap: pd.DataFrame = dataclasses.field(
         default_factory=lambda: pd.DataFrame(columns=list(SERIES_CAP_COLUMNS)))
+    #: Every feeder's current at its bus (``campus_bays.feeder_currents``), for the switchgear bays.
+    feeders: pd.DataFrame = dataclasses.field(default_factory=lambda: pd.DataFrame(columns=FEEDER_COLUMNS))
     #: Units with power on buses without supply (``static/switches.no_supply``). The case then has no figures and
     #: ``converged`` is False; whoever says why reads this first, because no load flow was tried.
     no_supply: str = ""
@@ -125,12 +129,12 @@ class HourFlow:
 
 
 def trafo_groups(campus) -> dict:
-    """``{"A+B": ["A", "B"]}``: transformers between the same two buses.
-    Buses that a closed switch joins count as one."""
+    """``{"A+B": ["A", "B"]}``: transformers in service between the same two
+    buses. Buses that a closed switch joins count as one."""
     net = campus.net
     node = joined(net)
     groups = {}
-    for i in net.trafo.index:
+    for i in net.trafo.index[net.trafo["in_service"].astype(bool)]:
         key = frozenset((node[int(net.trafo.at[i, "hv_bus"])], node[int(net.trafo.at[i, "lv_bus"])]))
         groups.setdefault(key, []).append(str(net.trafo.at[i, "name"]))
     return {"+".join(sorted(names)): sorted(names) for names in groups.values()}
@@ -158,7 +162,9 @@ def held_transformers(campus) -> set:
 
 def apply_hour(campus, rows: pd.DataFrame) -> None:
     """Put one hour on ``campus.net`` (mutates it). ``rows`` is that hour's
-    slice of the hourly table: ``unit_id``, ``p_mw``, ``status``."""
+    slice of the hourly table: ``unit_id``, ``p_mw``, ``status``. A campus
+    whose branches have build years comes from ``branch_years.at_period``."""
+    needs_period(campus)
     net, units = campus.net, campus.units
     hour = rows.set_index("unit_id")
     missing = sorted(set(units.index) - set(hour.index))
@@ -252,9 +258,9 @@ def copy_net(net):
     return out
 
 
-def _solve(net, ratings=None, flows=None) -> HourFlow:
+def _solve(net, ratings=None, flows=None, absent=None) -> HourFlow:
     """The flow on ``net``; ``ratings`` as ``static/switches.switch_flow`` reads them, ``flows`` as ``solve_cases``."""
-    missing, cut = no_supply(net, P_TOL_MW)
+    missing, cut = no_supply(net, P_TOL_MW, absent)
     if missing:
         return _not_converged(no_supply=missing, cut=cut)
     try:
@@ -273,18 +279,19 @@ def _solve(net, ratings=None, flows=None) -> HourFlow:
     })
     bus = pd.DataFrame({"bus": net.bus["name"].astype(str).to_numpy(),
                         "vm_pu": net.res_bus["vm_pu"].to_numpy()})
-    line = pd.DataFrame({"cable": net.line["name"].astype(str).to_numpy(),
-                         "i_ka": net.res_line["i_ka"].to_numpy(),
-                         "loading_pct": net.res_line["loading_percent"].to_numpy()})
+    laid = net.line["in_service"].astype(bool)
+    line = pd.DataFrame({"cable": net.line.loc[laid, "name"].astype(str).to_numpy(),
+                         "i_ka": net.res_line.loc[laid, "i_ka"].to_numpy(),
+                         "loading_pct": net.res_line.loc[laid, "loading_percent"].to_numpy()})
     dead = dead_buses(net)
     if dead:                       # nothing flows there and nothing is judged there: no voltage, no loading, no current
         trafo.loc[net.trafo.loc[on, "hv_bus"].isin(dead).to_numpy(), ["s_mva", "loading_pct"]] = 0.0, math.nan
-        line.loc[net.line["from_bus"].isin(dead).to_numpy(), ["i_ka", "loading_pct"]] = math.nan
+        line.loc[net.line.loc[laid, "from_bus"].isin(dead).to_numpy(), ["i_ka", "loading_pct"]] = math.nan
         bus = bus[~net.bus.index.isin(dead)].reset_index(drop=True)
     p_grid = float(net.res_ext_grid["p_mw"].sum())
     injected = float(net.res_sgen["p_mw"].sum()) - float(net.res_load["p_mw"].sum())
     return HourFlow(True, p_grid, float(net.res_ext_grid["q_mvar"].sum()), p_grid + injected, trafo, bus, line,
-                    series_cap=series_cap_flow(net),
+                    series_cap=series_cap_flow(net), feeders=feeder_currents(net),
                     not_supplied=tuple(sorted(str(net.bus.at[b, "name"]) for b in dead)),
                     switch=switch_flow(net, ratings or {}))
 
@@ -391,6 +398,7 @@ def solve_cases(campus, rows: pd.DataFrame, setpoints=None, inspect=None, retap=
         if control is not None and setpoints.get("sgen_q"):
             raise ContractError("a reactive dispatch on the units and a plant controller cannot both set their Q")
         apply_setpoints(net, setpoints)
+    absent = not_there(work)
     equivalent = None
     if control is not None:
         from gridspine.static.voltage_control import grid_equivalent
@@ -400,7 +408,8 @@ def solve_cases(campus, rows: pd.DataFrame, setpoints=None, inspect=None, retap=
     def run(case):
         if retap is not None:
             retap(case, net)
-        out[case] = _solve(net, ratings, flows) if control is None else _solve_controlled(net, work, control, equivalent)
+        out[case] = (_solve(net, ratings, flows, absent) if control is None
+                     else _solve_controlled(net, work, control, equivalent))
         if inspect is not None and out[case].converged:
             inspect(case, net)
 
@@ -454,9 +463,12 @@ def case_words(case) -> str:
     return f"with “{case[4:]}” out" if case.startswith("N-1:") else case
 
 
-def _supply_reason(members, flows) -> str:
-    """Why the group ``members`` cannot be judged on ``flows``, or "": an hour
+def _supply_reason(members, flows, absent) -> str:
+    """Why the group ``members`` cannot be judged on ``flows``, or "": no
+    studied period has it (``absent``: those each period leaves out), an hour
     has units without supply, or the group is without supply in every hour."""
+    if all(set(members) <= gone for gone in absent.values()):
+        return f"Not judged: {'+'.join(members)} is in service in no studied period."
     cut = [((*key, case), f.no_supply) for key, cases in flows.items() for case, f in cases.items() if f.no_supply]
     if cut:
         return hours_without_result(len({first[:2] for first, _ in cut}), len(flows), *cut[0])
@@ -471,7 +483,12 @@ def size_transformers(flows: dict, campus, criteria: SizingCriteria = SizingCrit
     without a transformer gets the columns and no rows; a normally open
     tie's groups (``held_groups``) are left out.
 
-    With switches the table has the column ``not_judged``. A group with a
+    Only the units in service in an hour's period share its flow: a group of
+    two in 2040 with one of them in 2030 is one unit in 2030. ``units`` counts
+    all, and a group that no studied period has is not judged.
+
+    With switches, or a branch some studied period does not have, the table has
+    the column ``not_judged``. A group with a
     reason there is not adequate and is never recommended smaller than it is:
     an hour with units without supply counts and has no figures, and a
     transformer without supply in every hour was not tested.
@@ -481,7 +498,8 @@ def size_transformers(flows: dict, campus, criteria: SizingCriteria = SizingCrit
     adequate either and is never recommended smaller than it is: as much in
     all, and so also as much with its largest unit out. ``unit_rating_mva``
     is the smallest unit's; where the units differ, ``UNIT_RATINGS`` has all."""
-    switched = bool(getattr(campus, "switches", None))
+    absent = {p: outside(campus, p) for p, _ in flows}
+    partly = bool(getattr(campus, "switches", None)) or any(absent.values())
     net = campus.net
     rating = dict(zip(net.trafo["name"].astype(str), net.trafo["sn_mva"].astype(float)))
     m = criteria.margin
@@ -504,33 +522,37 @@ def size_transformers(flows: dict, campus, criteria: SizingCriteria = SizingCrit
                 worst["excess"] = max(worst["excess"], s * (1.0 + m) - rating[name])
 
         for (period, hour), cases in flows.items():
+            here = [x for x in members if x not in absent[period]]
+            if not here:
+                continue
+            redundant = len(here) >= 2 and criteria.n_minus_1
             intact = cases["intact"]
-            counted = [f"N-1:{x}" for x in members] if n >= 2 and criteria.n_minus_1 else []
+            counted = [f"N-1:{x}" for x in here] if redundant else []
             lost = [cases[c] for c in ("intact", *counted) if c in cases and not cases[c].converged]
             if any(not f.no_supply for f in lost):
                 unsolved.add((period, hour))
             if not intact.converged:
                 continue
-            t = intact.trafo.set_index("trafo")["s_mva"].reindex(members).fillna(0.0)
+            t = intact.trafo.set_index("trafo")["s_mva"].reindex(here).fillna(0.0)
             total = float(t.sum())
             judge(t.to_dict())
             n1 = 0.0
-            if n >= 2 and criteria.n_minus_1:
-                for name in members:
+            if redundant:
+                for name in here:
                     case = cases.get(f"N-1:{name}")
                     if case is None or not case.converged:
                         continue
-                    surv = case.trafo.set_index("trafo")["s_mva"].reindex([x for x in members if x != name])
+                    surv = case.trafo.set_index("trafo")["s_mva"].reindex([x for x in here if x != name])
                     n1 = max(n1, float(surv.max()))
                     judge(surv.fillna(0.0).to_dict())
-            need = max(total / n, n1)
+            need = max(total / len(here), n1)
             max_intact, max_n1 = max(max_intact, total), max(max_n1, n1)
             if need > best["need"]:
                 best = {"need": need, "period": int(period), "hour": int(hour)}
         ratings = [rating[x] for x in members]
         unit_rating = min(ratings)
         required = max(best["need"], 0.0) * (1.0 + m)
-        reason = _supply_reason(members, flows) if switched else ""
+        reason = _supply_reason(members, flows, absent) if partly else ""
         recommended = _standard_up(required)
         if (reason or unsolved) and not math.isnan(recommended):          # NaN: no standard size is large enough, which stays said
             mean = sum(ratings) / n
@@ -549,4 +571,4 @@ def size_transformers(flows: dict, campus, criteria: SizingCriteria = SizingCrit
             SIZING_REASON: reason,
         })
     unequal = any(r[UNIT_RATINGS] for r in rows)
-    return pd.DataFrame(rows, columns=SIZING_COLUMNS + [UNIT_RATINGS] * unequal + [SIZING_REASON] * switched)
+    return pd.DataFrame(rows, columns=SIZING_COLUMNS + [UNIT_RATINGS] * unequal + [SIZING_REASON] * partly)

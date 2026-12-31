@@ -67,8 +67,8 @@ function percent(share: number): string {
 }
 
 const SCOPE_TEXT = {
-  campus: 'PCC switchgear: costed to the campus',
-  grid_operator: 'PCC switchgear: owned by the grid operator, not costed',
+  campus: 'Bay of the grid connection: costed to the campus',
+  grid_operator: 'Bay of the grid connection: paid by the grid operator, not costed',
 } as const
 
 const TAP_SCOPE_TEXT: Record<PccTapControl, string> = {
@@ -396,6 +396,11 @@ export default function CampusInvestmentSection({ state }: { state: CampusState 
         {r.scope?.parallel && <ParallelLine rules={r.scope.parallel} />}
         {r.scope?.horizon && <HorizonLine horizon={r.scope.horizon} />}
         <InvestmentTable rows={r.investment} />
+        {r.investment.some(x => x.kind === 'switchgear') && (
+          <p data-testid="invest-bays" className="text-[11.5px] text-muted mt-2">
+            Why a board has more bays than connections is in the equipment schedule.
+          </p>
+        )}
         <UnmetNeeds rows={unresolved} testid="unresolved" />
         <NotJudgedNeeds rows={open} testid="needs-not-judged" />
         {r.taps != null && (

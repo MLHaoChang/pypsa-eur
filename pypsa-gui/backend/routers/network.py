@@ -30,6 +30,7 @@ from models.schemas import (
 from db.models import Session as SessionRow
 from db.session import get_db
 from deps import current_session, optional_user
+from services import change_log_service
 from services import active_project, attribute_catalog, provenance_graph
 from services.adequacy import assumed_ranges
 from services.asset_schema import fields as asset_fields
@@ -692,6 +693,7 @@ def reset_network(
 ):
     with PyPSAService.get_lock():
         PyPSAService.reset_network()
+    change_log_service.clear_draft()
     # Atomic clear under the lock — concurrent serialise/iterate paths are safe.
     with _user_ts_lock:
         _user_ts.clear()

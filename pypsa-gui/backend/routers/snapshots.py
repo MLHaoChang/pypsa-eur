@@ -654,9 +654,10 @@ def create_snapshot(
     Callers that want to capture in-memory state should Save first.
     """
     _enforce_project_lock(db, _lock_target(project), user)
-    return _create_snapshot_internal(
-        project.name, req.label, req.message or "", project_dir=project.directory
-    )
+    with change_log_service.owning_project(project.org_id, project.uuid):
+        return _create_snapshot_internal(
+            project.name, req.label, req.message or "", project_dir=project.directory
+        )
 
 
 @router.get("/{name}/snapshots")
@@ -807,13 +808,14 @@ def restore_snapshot(
     # missing files, reload re-imports the unchanged-because-overwritten-by-
     # auto-snapshot project, user sees nothing change).
     try:
-        _create_snapshot_internal(
-            name,
-            project_dir=project_dir,
-            label="before-restore",
-            message=f"Auto-saved before restoring snapshot '{snapshot_id}'",
-            protect=frozenset({snapshot_id}),
-        )
+        with change_log_service.owning_project(project.org_id, project.uuid):
+            _create_snapshot_internal(
+                name,
+                project_dir=project_dir,
+                label="before-restore",
+                message=f"Auto-saved before restoring snapshot '{snapshot_id}'",
+                protect=frozenset({snapshot_id}),
+            )
     except HTTPException as exc:
         if isinstance(exc.detail, dict) and exc.detail.get("error_kind") == "report_busy":
             raise  # 07e: retryable, and nothing was written
@@ -1023,6 +1025,7 @@ def restore_snapshot(
         "restore", "Project", name,
         f"Restored snapshot '{snap_meta.get('label') or snapshot_id}' of '{name}' "
         f"({len(n.buses)} buses, {len(n.snapshots)} snapshots)",
+        org_id=project.org_id, project_id=project.uuid,
     )
     return {
         "restored": snapshot_id,
@@ -1067,4 +1070,5 @@ def delete_snapshot(
     change_log_service.log(
         "delete_snapshot", "Project", name,
         f"Deleted snapshot '{label}' of '{name}'",
+        org_id=project.org_id, project_id=project.uuid,
     )

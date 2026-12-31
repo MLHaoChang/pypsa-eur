@@ -66,7 +66,8 @@ POST   /api/campus-electrical/{name}/milp/cancel  write path:name
 POST   /api/campus-electrical/{name}/psse/{bundle}/emt/judge  write path:name
 POST   /api/campus-electrical/{name}/psse/{bundle}/emt/results  write path:name
 POST   /api/campus-electrical/{name}/run  write path:name
-DELETE /api/changelog/  none the org's change log
+PUT    /api/campus-electrical/{name}/switchgear-bays  write path:name
+DELETE /api/changelog/  write active
 POST   /api/chat/import  write active
 POST   /api/chat/operations/{operation_id}/reconcile  allow controls the caller's own chat session; a confirmed write re-checks the role at execution (restrictions.require_current)
 PUT    /api/chat/restrictions  none a personal rule; it cannot loosen the project role (harness/restrictions._require_role)

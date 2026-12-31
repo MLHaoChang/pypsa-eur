@@ -39,6 +39,7 @@ from sqlalchemy.orm import Session as DBSession
 from db.models import User
 from db.session import get_db
 from deps import optional_user
+from services import change_log_service
 from services.project_context import ProjectContext
 from services.pypsa_service import PyPSAService
 
@@ -146,7 +147,8 @@ def resolve_project_context(
             return resident
 
         ctx = PyPSAService.build_context()
-        _hydrate_context_from_disk(ctx, src, project.name)
+        with change_log_service.owning_project(project.org_id, project.id):
+            _hydrate_context_from_disk(ctx, src, project.name)
         project_registry.bind_context(ctx, project)
         # register() stamps recency + runs the B9 cap check (evicting the LRU
         # non-protected project, saving it first). The evicted ids aren't surfaced

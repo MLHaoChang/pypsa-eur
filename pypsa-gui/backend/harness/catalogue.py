@@ -2082,14 +2082,14 @@ TOOLS: list[dict[str, Any]] = [
 
     _t(
         "audit_log",
-        "Recent audit-log entries (changelog deque). Each entry: {id, action, "
+        "Change history of the open project (on a draft, the user's own edits). Each entry: {id, action, "
         "component_type, name, description, ts}. Chat-driven mutations carry "
         "action prefix 'agent:<verb>:<session6>'. Safety: read.",
         {"limit": {"type": "integer"}},
     ),
     _empty(
         "clear_audit_log",
-        "Empty the changelog deque. Safety: destructive.",
+        "Clear the change history of the open project. Safety: destructive.",
     ),
     _empty(
         "undo_last",
