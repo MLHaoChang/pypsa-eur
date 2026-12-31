@@ -95,9 +95,13 @@ MONEY_YEAR_CORRECTED = "money year corrected"
 
 def reference_money_years(entry: dict) -> tuple[int, int] | None:
     """(labelled, right) for a cost of any component class applied from a Library reference entry whose
-    money year was corrected since, and that still records the old year. None otherwise (also once the
-    user has applied the reference again, which records today's pin and year)."""
+    money year was corrected since, and that still records the old year. None otherwise: once the user
+    has applied the reference again (which records today's pin and year), and for a price typed by hand."""
     if entry.get("status") != "customised":
+        return None
+    # A price the user typed over an applied reference keeps that reference's source and money year
+    # (`mark_customised` drops only the approval). It is the user's own figure: nothing to apply again.
+    if not entry.get("approved_at"):
         return None
     m = _REFERENCE_SOURCE.match(str(entry.get("source")))
     if m is None:
@@ -179,7 +183,9 @@ def _priced_with(component_class: str, field: str, entries: dict[str, dict]):
         scaled, basis = _recorded_input(over), over
     if scaled is not None:
         return scaled
-    corrected = reference_money_year_corrected(basis)
+    # Judged by the field's own record, not the investment's: an applied upkeep beside a typed
+    # investment keeps its line, and a typed upkeep beside an applied investment gets none.
+    corrected = reference_money_year_corrected(entry)
     if corrected is not None:
         return Unrecorded(corrected)
     if _priced_by_scaling_rule(component_class, basis):

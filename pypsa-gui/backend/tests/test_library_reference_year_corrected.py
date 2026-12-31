@@ -64,6 +64,51 @@ def test_fixed_upkeep_applied_with_it_says_the_same():
     )
 
 
+def _typed_over(stamp: dict) -> dict:
+    """What ``provenance.mark_customised`` leaves when the user types over an applied reference: the
+    source and the money year stay, the approval goes."""
+    from services.asset_schema.provenance import _DROPPED_ON_EDIT
+
+    assert "approved_at" in _DROPPED_ON_EDIT
+    return {k: v for k, v in stamp.items() if k not in _DROPPED_ON_EDIT} | {
+        "illustrative": False
+    }
+
+
+def test_a_price_the_user_typed_over_the_old_reference_is_not_called_out_of_date():
+    """Second pass on #3605: "apply it again" would replace the user's own figure."""
+    typed = _typed_over(_stamp("electrolysis-aec-100mw", 2030, OLD, 2020))
+    assert (
+        typed["source"].startswith("eu-dea-2026-08#" + OLD)
+        and typed["currency_year"] == 2020
+    )
+    assert M.reference_money_years(typed) is None
+    assert M._priced_with("Link", "overnight_cost", {"overnight_cost": typed}) is None
+
+
+def test_applied_upkeep_beside_a_typed_investment_keeps_its_line_and_the_reverse():
+    applied = _stamp("electrolysis-aec-100mw", 2030, OLD, 2020)
+    typed = _typed_over(applied)
+    said = M._priced_with(
+        "Link", "fom_cost", {"overnight_cost": typed, "fom_cost": dict(applied)}
+    )
+    assert isinstance(said, Unrecorded) and said.reason.startswith(
+        M.MONEY_YEAR_CORRECTED
+    )
+    assert (
+        M._priced_with(
+            "Link",
+            "overnight_cost",
+            {"overnight_cost": typed, "fom_cost": dict(applied)},
+        )
+        is None
+    )
+    # a typed upkeep beside an applied investment: the investment has the line, the upkeep has none
+    entries = {"overnight_cost": dict(applied), "fom_cost": typed}
+    assert M._priced_with("Link", "fom_cost", entries) is None
+    assert isinstance(M._priced_with("Link", "overnight_cost", entries), Unrecorded)
+
+
 def test_after_applying_again_nothing_is_said():
     entries = {"overnight_cost": _stamp("electrolysis-aec-100mw", 2030, _now(), 2025)}
     assert M._priced_with("Link", "overnight_cost", entries) is None
