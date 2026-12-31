@@ -823,7 +823,6 @@ export default function App() {
           )
   const hosts = (
     <>
-        <FlowReturnButton />
         <CommandPalette />
         <ShortcutsHelp open={showShortcuts} onClose={() => setShowShortcuts(false)} />
         {/* Single app-wide instance of the impedance-rescale consent dialog
@@ -856,6 +855,7 @@ export default function App() {
             <GuideDrawer />
             {fieldPanel}
           </NewFrame>
+          <FlowReturnButton />
           {hosts}
         </AppErrorBoundary>
       </AuthMismatchGate>
@@ -905,6 +905,7 @@ export default function App() {
           {fieldPanel}
         </div>
 
+        <FlowReturnButton />
         <StatusBar />
         {hosts}
       </div>

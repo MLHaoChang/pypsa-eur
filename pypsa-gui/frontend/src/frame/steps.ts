@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 // SPDX-License-Identifier: MIT
+import type { FlowSectionId } from '../api/flow'
 import type { Mode, Step, StepGroup } from '../ui/contracts'
 
-// The one list of steps and pages. The step list, the search and the assistant
-// all read it. `oldPanel` and `oldSections` say where today's app keeps the
-// content, and go when the step's page is rebuilt.
+// The one list of steps and pages: today the step list reads it, later the
+// search and the assistant too. `oldPanel` and `oldSections` say where today's
+// app keeps the content, and go when the step's page is rebuilt.
 
 export const GROUPS: Readonly<Record<StepGroup, string>> = {
   site: 'Your site',
@@ -24,7 +25,7 @@ export const STEPS: readonly Step[] = [
   { id: 'reliability', name: 'Reliability', group: 'goals', modes: BOTH, oldPanel: 'simparams', oldSections: ['scenarios'] },
   { id: 'outages', name: 'Outages and maintenance', group: 'goals', modes: BOTH, oldSections: ['scenarios'] },
   { id: 'limits', name: 'Technical limits', group: 'goals', modes: BOTH, oldSections: ['connection'] },
-  { id: 'co2', name: 'CO2', group: 'goals', modes: BOTH, oldSections: ['scenarios'] },
+  { id: 'co2', name: 'CO2 and sustainability', group: 'goals', modes: BOTH, oldSections: ['scenarios'] },
   { id: 'money', name: 'Money', group: 'goals', modes: BOTH, oldSections: ['commercial'] },
   { id: 'check', name: 'Check', group: 'calculate', modes: BOTH, oldPanel: 'issues', oldSections: ['readiness'] },
 
@@ -55,7 +56,11 @@ export const stepsFor = (mode: Mode): readonly Step[] =>
  * The step in view while today's pages are in the frame: the one opened last if
  * it shows this section, else the first that does. Several steps share a section.
  */
-export function stepOfSection(section: string | null, last: string | null): Step | null {
+export function stepOfSection(section: FlowSectionId | null, last: string | null): Step | null {
   const shows = STEPS.filter(s => s.group && section && s.oldSections?.includes(section))
   return shows.find(s => s.id === last) ?? shows[0] ?? null
 }
+
+/** The step whose content today stands in this panel of its own, such as Issues. */
+export const stepOfPanel = (panel: string | null): Step | null =>
+  STEPS.find(s => s.group && s.oldPanel === panel) ?? null

@@ -14,6 +14,7 @@
 // - `ui/`, `frame/` and `texts/` never import from `pages/` or `layout/`.
 // - A missing value is `null` and is shown as "not calculated", never as 0.
 import type { ReactNode } from 'react'
+import type { FlowSectionId } from '../api/flow'
 import type { ReadOnlyReason } from '../utils/lockState'
 
 // ── Shared words ────────────────────────────────────────────────────────────
@@ -600,7 +601,7 @@ export interface Step {
   /** The panel of today it leads to, until its page is rebuilt. */
   oldPanel?: string
   /** The sections of today it shows, the one it opens first. */
-  oldSections?: readonly string[]
+  oldSections?: readonly FlowSectionId[]
 }
 
 /** What the server says about a step. */
@@ -638,6 +639,7 @@ export interface FrameProps {
   children: ReactNode
 }
 
+/** The one thing a part counts itself: the rows it was given, for the line on a closed group. */
 export interface StepListProps {
   steps: readonly Step[]
   /** By step id. A step without an entry shows no state; it is not "looked at". */
@@ -760,6 +762,7 @@ export interface ShortcutsProps {
 /** A column of its own that never covers a value. */
 export interface AssistantPlaceProps {
   open: boolean
+  /** Put the focus on the button that opens it again; the place itself is gone from view. */
   onClose: () => void
   /** Why it cannot answer; the place says so and the rest of the app works. */
   unavailable?: string
