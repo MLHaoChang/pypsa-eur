@@ -130,7 +130,8 @@ def reasons(targets, kept, prs, folder, team=None):
     table = folder / "data" / "shared-files.json"
     shared = json.loads(table.read_text(encoding="utf-8")) if table.exists() else {}
     for pattern, how in shared.items():
-        if pattern not in (me or {}).get("shared", []) and overlaps(wanted, [pattern]):
+        # files with rules are never part of a package, even if its row names them
+        if (how.startswith("rules") or pattern not in (me or {}).get("shared", [])) and overlaps(wanted, [pattern]):
             found.append(f"{pattern} is a shared file: {how}")
     for number, pr in prs["open"].items():
         if me and pr["branch"] == me["branch"]:

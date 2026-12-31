@@ -4,7 +4,7 @@ assignments.py            writes ASSIGNMENTS.md
 assignments.py --check    only says what is missing (exit 1)
 
 State here is what the coordinator has written down; `resume.py` shows the state on GitHub.
-The full texts of the offers are in the private channel; each row links to its own.
+The full texts of the offers are in the private channel; nothing here quotes or links it.
 """
 
 import json
@@ -30,8 +30,7 @@ def board(rows):
         out += [f"| {r['id']} | {r['title']} | {r['task'] or '-'} | {r['state']} | {r['next']} |" for r in mine] + [""]
     out += ["## Details", ""]
     for r in rows:
-        link = f" ([offer]({r['offer']}))" if r.get("offer") else ""
-        out += [f"### {r['id']}: {r['title']}{link}", "", f"- **Team:** {r['team']}, session `{r['session']}`", f"- **Specification:** {r['specification']}", "- **Accepted when:**"]
+        out += [f"### {r['id']}: {r['title']}", "", f"- **Team:** {r['team']}, session `{r['session']}`", f"- **Specification:** {r['specification']}", "- **Accepted when:**"]
         out += [f"  - {a}" for a in r["acceptance"]]
         out += [f"- **Allowed files:** {', '.join(f'`{f}`' for f in r['files'])}", f"- **Not allowed:** {r['not_allowed']}", f"- **Branch and base:** `{r['branch']}` from `{r['base']}`",
                 f"- **Depends on:** {', '.join(map(str, r['depends'])) or 'nothing'}", f"- **Tests and mutants:** {r['validation']}", f"- **Reviewers outside Codex:** {r['reviewers']}", ""]

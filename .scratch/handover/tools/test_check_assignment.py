@@ -121,3 +121,9 @@ def test_a_shared_file_needs_the_coordinators_word(ask, tmp_path):
     mine = package(files=["a/types.ts"])
     assert "shared file: one at a time" in ask("CX-001-r1", assignments=[mine])[1]
     assert ask("CX-001-r1", assignments=[{**mine, "shared": ["a/types.ts"]}])[0] == 0
+
+
+def test_a_file_with_rules_is_refused_even_when_the_row_names_it(ask, tmp_path):
+    ask()
+    (tmp_path / "data" / "shared-files.json").write_text(json.dumps({"AGENTS.md": "rules: the owner's yes"}))
+    assert ask("CX-001-r1", assignments=[package(files=["AGENTS.md"], shared=["AGENTS.md"])])[0] == 1

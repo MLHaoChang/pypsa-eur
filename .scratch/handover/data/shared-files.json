@@ -20,6 +20,6 @@
  "AGENTS.md": "rules: the owner's yes",
  "docs/agents/**": "rules: the coordinator",
  "scripts/coord/**": "rules: the coordinator",
- ".github/**": "tests in the cloud: the merge lead",
+ ".github/**": "rules: tests in the cloud, only the merge lead",
  ".claude/**": "rules: the coordinator"
 }

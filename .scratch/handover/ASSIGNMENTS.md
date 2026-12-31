@@ -60,7 +60,7 @@ In work: 0. Waiting in the queue: 13.
 
 ## Details
 
-### CX-001-r1: The scenario table, part 1 ([offer](https://github.com/MLHaoChang/gridspine-private/issues/1#issuecomment-8248856656))
+### CX-001-r1: The scenario table, part 1
 
 - **Team:** CODEX-A, session `gridspine-pilot-root`
 - **Specification:** `.scratch/integrated-tool-2026-12-31/issues/105-*.md` (part "PR 1") and `.scratch/integrated-tool-2026-12-31/scenarios-together.md`, both on branch `claude/merge-batches-list`
@@ -78,7 +78,7 @@ In work: 0. Waiting in the queue: 13.
 - **Tests and mutants:** written first; the points above; the mutants "percent applied twice", "delete keeps a child", "a kind-of-unit row wins over the unit's own row". Commands: `VALIDATION.md`.
 - **Reviewers outside Codex:** GK app, second pass. Your own internal review before that.
 
-### CX-002-r1: How many runs at once, part 1 ([offer](https://github.com/MLHaoChang/gridspine-private/issues/1#issuecomment-8248856859))
+### CX-002-r1: How many runs at once, part 1
 
 - **Team:** CODEX-A, session `gridspine-pilot-root`
 - **Specification:** `.scratch/integrated-tool-2026-12-31/issues/106-*.md` (part "PR 1") and section 2 of `.scratch/integrated-tool-2026-12-31/scenarios-together.md`, both on branch `claude/merge-batches-list`
@@ -94,7 +94,7 @@ In work: 0. Waiting in the queue: 13.
 - **Tests and mutants:** written first; each limit alone and the smallest of them; no reading at all; the container case with sample files; the mutants "ignore the reserve", "ignore runs under way", "limit not applied".
 - **Reviewers outside Codex:** GK app, GK A2, second pass. Your own internal review before that.
 
-### CX-003-r1: The three ways to plan years in one place, with a test of every engine ([offer](https://github.com/MLHaoChang/gridspine-private/issues/1#issuecomment-8249064222))
+### CX-003-r1: The three ways to plan years in one place, with a test of every engine
 
 - **Team:** CODEX-A, session `gridspine-pilot-root`
 - **Specification:** `.scratch/integrated-tool-2026-12-31/issues/93-*.md` and `.scratch/integrated-tool-2026-12-31/solve-years.md`, on `claude/merge-batches-list`
@@ -107,7 +107,7 @@ In work: 0. Waiting in the queue: 13.
 - **Tests and mutants:** the matrix; mutants "two ways swapped" and "a refusing row marked as working". Figures only with the pinned solver (VALIDATION.md).
 - **Reviewers outside Codex:** GK A2, second pass (called by the coordinator)
 
-### CX-004-r1: Measure a run's memory; side by side gives the same figures ([offer](https://github.com/MLHaoChang/gridspine-private/issues/1#issuecomment-8249064427))
+### CX-004-r1: Measure a run's memory; side by side gives the same figures
 
 - **Team:** CODEX-A, session `gridspine-pilot-root`
 - **Specification:** `.scratch/integrated-tool-2026-12-31/issues/104-*.md` and section 2 of `scenarios-together.md` beside it, on `claude/merge-batches-list`

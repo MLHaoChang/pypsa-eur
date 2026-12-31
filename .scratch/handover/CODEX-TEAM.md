@@ -97,7 +97,10 @@ So that this works, before Codex stops: push everything to the package's branch 
 5. **A push after a verdict** makes a new head. Verdicts count only for the head they name. Reviewers renew quickly when only the asked fix changed (`REVIEW-AND-MERGE.md`).
 6. **A PR in an open batch gets no push** until the batch has landed or was closed.
 7. **The tests of the task come first,** each with one deliberate fault (a mutant) that turns it red.
-8. The repository is public: no keys, private figures, open weaknesses, personal data or model names in it.
+8. The repository is public: no keys, private figures, open weaknesses, personal data or model names in it. Nothing from the private channel is quoted there or linked, also not in a PR text. No key of a paid service in tests, logs or PR texts; a Codex session needs none.
+   - **Files with rules** (`AGENTS.md`, `docs/agents/`, `scripts/coord/`, `.claude/`, `.github/`) are never part of a package; the check refuses them even if a row names them.
+   - **Security first:** a package that repairs a weakness or touches rights, keys, files a user uploads or downloads, or the import of projects is offered only after the Security reviewer has read its text.
+   - **Verdicts on a Codex PR** count only with the line `Reviewer session: <8 characters>` of a session in `docs/agents/coordinator.md`; the merge lead looks at it by eye.
 9. Codex may review Claude's pull requests when an OFFER asks for it. Such a review is an extra reading, not one of the required verdicts, until ten of them have shown that they find real faults.
 
 ## Limits we know today
