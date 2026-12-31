@@ -820,6 +820,10 @@ def build_lp_chain(network, config, log_queue):
     from services.adequacy import energization
 
     extra_fn = energization.wrap_lp(network, extra_fn)
+    # Planned stops of process units (task 83): a unit with on/off states is off in its stop. No-op without one.
+    from services.adequacy import planned_stops
+
+    extra_fn = planned_stops.wrap_lp(network, extra_fn)
     # Battery wear (REAL-RATE issue 05): the cells' yearly cost at the life their use leaves them, as the
     # finance step replaces them. No-op without priced cells or under a fixed replacement rule.
     extra_fn = _battery_wear.wrap_lp(network, extra_fn, config, log_queue=log_queue)
@@ -1253,11 +1257,19 @@ def run_simulation(
                 # agreement so its cap composes; undone before it.
                 from services.adequacy.energization import apply_energization
 
+                # Planned stops of process units (task 83): out in the hours
+                # of their windows, for this solve; after the schedule, undone
+                # before it.
+                from services.adequacy import planned_stops
+
                 _energization_undo = lambda: None   # noqa: E731
+                _stops_undo = lambda: None   # noqa: E731
                 try:
                     _energization_undo = apply_energization(network)
+                    _stops_undo = planned_stops.apply(network)
                     _real_restore, captured = _apply_modelling_assumptions(network, config, phase, sclopf=use_sclopf)
                 except BaseException:
+                    _stops_undo()
                     _energization_undo()
                     _ic_conn.undo()
                     _unfreeze()
@@ -1269,7 +1281,10 @@ def run_simulation(
                         _assumptions_restore()
                     finally:
                         try:
-                            _energization_undo()
+                            try:
+                                _stops_undo()
+                            finally:
+                                _energization_undo()
                         finally:
                             try:
                                 _ic_conn.undo()

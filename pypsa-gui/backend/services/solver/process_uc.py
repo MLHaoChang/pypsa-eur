@@ -585,11 +585,13 @@ def _solve_window(m, sns, multi, cfg, solver_options, kw) -> tuple[str, str, flo
     # operating cost of the window (capex is a constant, not a decision).
     # The ramp rows are the unit's own, so the check has them as the plan does (E1-32). A link the plan sized holds
     # its connection schedule by a row, not in p_max_pu (E8-12): it needs it here too.
+    # Planned stops (task 83): ``m`` has the plan's masked series; the rows hold its units off in a stop.
+    from services.adequacy import planned_stops
     from services.adequacy.energization import wrap_lp
 
     common = dict(snapshots=sns, solver_name=cfg.solver_name, solver_options=solver_options,
                   transmission_losses=bool(getattr(cfg, "transmission_losses", False)),
-                  include_objective_constant=False, extra_functionality=committable_ramp.wrap_lp(m, wrap_lp(m, None)), **kw)
+                  include_objective_constant=False, extra_functionality=committable_ramp.wrap_lp(m, planned_stops.wrap_lp(m, wrap_lp(m, None))), **kw)
     # Multi-period: one period's snapshots with multi_investment_periods, so PyPSA applies
     # build_year and lifetime (an asset not active in the period has no capacity). No
     # single-period retry: it would make every asset active; a failure is "unverified".
