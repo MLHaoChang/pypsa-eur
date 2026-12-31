@@ -1,16 +1,16 @@
 # Who does what, and when
 
-31 December 2026. The coordinator keeps this file. The tasks are in `issues/` (75, each with what, done when, functions, builder track and reviewers), the open changes in `open-changes.md`, the order in `plan.md`.
+31 December 2026. The coordinator keeps this file. The tasks are in `issues/` (79, each with what, done when, functions, builder track and reviewers), the open changes in `open-changes.md`, the order in `plan.md`.
 
 ## Roles
 
 | Role | Does | Who |
 |---|---|---|
-| Coordinator | Gives out tasks, keeps this file and the board, watches the weekly usage, asks the owner | as today; also page lead until 5 January |
+| Coordinator | Gives out tasks, keeps this file and the board, watches the weekly usage, asks the owner | as today |
 | Planning lead | Orders and plan answers for all A and B tasks | as today |
-| **Page lead (new)** | Orders for all C and D tasks; one owner for the shared page parts; compares `functions.tsv` with master before a page is built | own session from 5 January, when several page tracks run |
+| **Page lead (new)** | Orders for all C and D tasks; one owner for the shared page parts; compares `functions.tsv` with master before a page is built | own session since **31 December** |
 | Merge lead | Landing order inside the waves of `open-changes.md`; batches | as today |
-| Engine, app, grid, finance, security reviewers and second readers | as today; each task names its own | as today |
+| Engine, app, grid, finance, security reviewers and second readers | as today, plus a second engine gatekeeper (GK A3) and a second reader (SP20) since 31 December; each task names its own | as today |
 | **Design check (new)** | Every new page against the approved pictures and `design-rules.md`: look, one place per input, nothing left out, both modes, the assistant's part. Replaces the UX reading for these PRs, so that no PR is read twice for the same thing. The UX reviewer keeps the pages of today | starts with the first page PR |
 | **Proof runner (new)** | After each step of the order: one template from the start page to the report in both modes, and the long case. Writes faults into the owning task, builds nothing | starts with step 3 |
 
@@ -26,6 +26,7 @@ One session per track. It takes the track's tasks in number order and starts the
 | Views | 6, 17, then 18 to 22 | **31 December**, the map session, after its example sites |
 | Open changes: today's builders, and six new sessions for the four waves of `open-changes.md` | 3 | **31 December** |
 | Assistant | 23, 24, 31, 66 to 68 | 2 January if usage allows, else 5 January; needs 14 |
+| Library | 76 to 78 (79 is with the assistant) | review by seven helpers runs since **31 December**; corrections as soon as the findings are checked |
 | Scenarios | 37 | 2 January if usage allows, else 5 January; needs 11 and 12 |
 | Start and projects | 42 to 44 | 5 January; needs 14 |
 | Templates engine | 25 to 28 | 5 January; 26 starts **31 December** with a new session |
