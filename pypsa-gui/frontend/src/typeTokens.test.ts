@@ -69,6 +69,25 @@ describe('index.css design tokens', () => {
     expect(theme).toMatch(/--color-link:\s*var\(--color-text\)/)
     expect(theme).toMatch(/--color-eyebrow:\s*var\(--color-text\)/)
   })
+  // The sizes of the approved design (DESIGN-APPROVED-1). The scale above stays
+  // until its last old page is rebuilt (ui/oldParts.test.ts).
+  const sizes = (selector: string) => {
+    const from = css.indexOf(selector)
+    const block = css.slice(css.indexOf('{', from), css.indexOf('}', from))
+    return Object.fromEntries([...block.matchAll(/--ui-([\w-]+):\s*(\d+)px/g)].map(m => [m[1], +m[2]]))
+  }
+  it('has the Guided and the Expert sizes of the shared parts', () => {
+    const guided = sizes(':root,\n[data-size="guided"]')
+    const expert = { ...guided, ...sizes('\n[data-size="expert"]') }
+    const pick = (s: Record<string, number>) => ['text', 'text-h1', 'text-h2', 'text-row', 'control', 'main', 'radius'].map(k => s[k])
+    expect(pick(guided)).toEqual([15, 36, 22, 17, 44, 52, 8])
+    expect(pick(expert)).toEqual([13, 22, 16, 13, 30, 32, 4])
+    for (const s of [guided, expert]) {
+      for (const [k, v] of Object.entries(s)) if (k.startsWith('text')) expect(v, k).toBeGreaterThanOrEqual(13)
+    }
+    // every size a utility names exists
+    for (const m of css.matchAll(/var\(--ui-([\w-]+)\)/g)) expect(guided, m[1]).toHaveProperty([m[1]])
+  })
   it('keeps the canvas asset labels at 9 px or more', () => {
     const canvas = readFileSync(resolve(here, 'pages/TopologyCanvas.tsx'), 'utf8')
     expect(canvas).not.toMatch(/fontSize:\s*8(\.5)?\b/)
