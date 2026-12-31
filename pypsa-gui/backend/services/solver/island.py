@@ -1389,7 +1389,9 @@ def add_island_rows(n, snapshots, island, *, delta_p_plus=None, emit=None,
         coord = _snapshot_coord(m, sns_p)
         # Sources and critical loads on several buses: a balance per bus instead (E1-60).
         site = None
-        wired = island_site.on_site(n, critical, g_p)   # one on a genset's fuel bus burns fuel: the fuel rows hold it
+        # One on a genset's fuel bus burns fuel: the fuel rows hold it. The gensets of every period say which bus
+        # that is, so a load takes fuel there in the years before its genset is built as well.
+        wired = island_site.on_site(n, critical, gensets)
         if len(island_site.buses_of(n, wired, g_p, rt_p)) > 1:
             site = island_site.add_rows(
                 n, sns_p, coord, tag, period, units=units, critical=wired, gensets=g_p, storages=rt_p,
@@ -1398,18 +1400,30 @@ def add_island_rows(n, snapshots, island, *, delta_p_plus=None, emit=None,
             d = site.cases[0].deficit
         else:
             d = m.add_variables(lower=0.0, coords=[coord], name=f"Island-deficit{tag}")
-            lhs = d.to_linexpr()
-            rhs = l_c + _loss_mw(n, sns_p, req) + k * u_max
-            for g in g_p:
-                comp = genset_comp(g)
-                avail = _dense(n, comp, "p_max_pu", sns_p, [g])[g]
-                if comp == "Link":
-                    avail = avail * float(n.links.at[g, "efficiency"])
-                var, fixed = _nominal(n, comp, g)
-                rhs = rhs - avail * fixed
-                if var is not None:
-                    lhs = lhs + var * xr_series(avail, coord)
-            m.add_constraints(lhs >= xr_series(rhs, coord), name=f"Island-deficit-lower{tag}")
+        # The sum over the site, beside the balances per bus where it has them: ``island_loss_mw`` is what the
+        # whole site loses and the losses on its ways are a part of that, so the storages give the greater of the
+        # two. The first case is enough: no other loses more in the sum.
+        lhs = d.to_linexpr()
+        in_sum = l_c
+        if site is not None:
+            # A load on a bus of another kind (cooling behind a chiller) draws another amount at the sources: its
+            # balance holds it, and the sum counts the electric ones.
+            from services.carrier_kind import electric_buses
+
+            electric = electric_buses(n)
+            in_sum = _dense(n, "Load", "p_set", sns_p,
+                            [x for x in wired if str(n.loads.at[x, "bus"]) in electric]).sum(axis=1)
+        rhs = in_sum + _loss_mw(n, sns_p, req) + k * u_max
+        for g in g_p:
+            comp = genset_comp(g)
+            avail = _dense(n, comp, "p_max_pu", sns_p, [g])[g]
+            if comp == "Link":
+                avail = avail * float(n.links.at[g, "efficiency"])
+            var, fixed = _nominal(n, comp, g)
+            rhs = rhs - avail * fixed
+            if var is not None:
+                lhs = lhs + var * xr_series(avail, coord)
+        m.add_constraints(lhs >= xr_series(rhs, coord), name=f"Island-deficit-lower{tag}")
 
         # (a) power: d(τ) ≤ Σ_{s∈RT} p_nom_s.
         p_lhs, p_fixed = d.to_linexpr(), 0.0
@@ -2679,16 +2693,19 @@ def _fuel(n, m, sns, units, gensets, vals, critical, *, unit_rating=None, k=0,
         buses = sorted(gens_of)
         # The period's own load: a tank that is there in 2030 need not hold the load of 2035.
         on_fuel = {c: b for c in critical if (b := str(n.loads.at[c, "bus"])) in gens_of}
-        need = _dense(n, "Load", "p_set", sns_p, [c for c in critical if c not in on_fuel]).sum(axis=1)
+        # as in the rows of the site: a load on the fuel bus of a genset of any period draws fuel and no power
+        wired = island_site.on_site(n, critical, fed)
+        need = _dense(n, "Load", "p_set", sns_p, wired).sum(axis=1)
         step_h = _step_hours(sns_p)
-        on_site = need + _site_loss_mw(n, sns_p, vals)
-        wired = [c for c in critical if c not in on_fuel]
+        lost = _site_loss_mw(n, sns_p, vals)
         if wired and len(island_site.buses_of(n, wired, fed_p, ())) > 1:
             # Critical loads on other buses than the gensets' (E1-60): the tanks also hold what is lost on the
             # way there, as in the hour of the peak, with the gensets of each fuel bus serving alone.
             served = float(_dense(n, "Load", "p_set", sns_p, wired).sum(axis=1).max())
-            on_site = on_site + max(0.0, max(
+            # ``island_loss_mw`` is what the whole site loses, and the ways are a part of it: the greater of the two
+            lost = max(lost, max(
                 island_site.supply_at_the_gensets(n, sns_p, period, units, wired, gens_of[b]) for b in buses) - served)
+        on_site = need + lost
         load, h, basis = IF.outage_window(on_site, step_h, float(hours))
         burnt = dict.fromkeys(buses, 0.0)              # what the critical loads on the fuel bus itself draw, MWh
         for c, b in on_fuel.items():

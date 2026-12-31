@@ -287,10 +287,23 @@ class _Ways:
         return seen
 
 
-def _refuse(text: str, short: float):
-    from services.solver.island import IslandRefusal
+#: How the refusal of a site that cannot serve a critical load starts (``_refuse``). The sentence is in the user's
+#: words and says a plan fails, not that a setting is wrong.
+SITE_REFUSAL = "in the island, "
 
-    exc = IslandRefusal(text)
+
+def cannot_serve(told: str) -> bool:
+    """``told`` is such a refusal: these sizes cannot serve a critical load over the site's own network."""
+    return told.startswith(SITE_REFUSAL)
+
+
+def _refuse(text: str, short: float):
+    """The sizes of this solve cannot serve a critical load, and it cannot change them: ``CannotHold``, so a run
+    with held reserves solves once more without them and says why."""
+    from services.solver.island import CannotHold
+
+    assert cannot_serve(text)
+    exc = CannotHold(text)
     exc.row, exc.short = text, short  # a plan that fails, not a setting to correct
     exc.says_all = True
     return exc

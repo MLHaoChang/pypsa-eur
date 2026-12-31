@@ -767,3 +767,100 @@ def test_the_report_says_both_the_unchecked_pipeline_fuel_and_the_loss_counted_i
         "ok",
         only_in_the_sum_text(sum_only),
     )
+
+
+def _losses(island, loss):
+    """``island`` with ``loss`` MW entered for the site, or None for the assumed share of the peak load."""
+    values = island["requirements"]["values"]
+    if loss is None:
+        del values["island_loss_mw"]
+    else:
+        values["island_loss_mw"] = loss
+    return island
+
+
+def _seamless(loss):
+    """Opened without warning, so the site holds its own losses."""
+    return _losses(_island(scenarios=("seamless",)), loss)
+
+
+@pytest.mark.parametrize("loss, way_alone", [(2.0, False), (0.1, True), (None, True)])
+def test_a_site_on_several_buses_holds_the_greater_of_its_own_losses_and_those_on_the_way(
+    loss, way_alone
+):
+    """Second pass and gatekeeper on #3408: the losses entered for the site (or the assumed 1 % of the peak
+    load, 0.1 MW here) must not go missing when the load stands behind a feeder. They are what the whole site
+    loses and the feeder's 0.204 MW are a part of that, so the greater of the two is held and never the sum."""
+    one_bus = _p_nom(_solve(_net(), _seamless(loss), delta_p_plus=0.0))
+    way = _p_nom(_solve(_behind(0.98), _seamless(0.0), delta_p_plus=0.0))
+    behind = _p_nom(_solve(_behind(0.98), _seamless(loss), delta_p_plus=0.0))
+    assert way - _p_nom(
+        _solve(_net(), _seamless(0.0), delta_p_plus=0.0)
+    ) == pytest.approx((10 / 0.98 - 10) * 4 / 2, abs=TOL)
+    assert behind == pytest.approx(way if way_alone else one_bus, abs=TOL)
+    assert behind == pytest.approx(max(one_bus, way), abs=TOL)
+
+
+@pytest.mark.parametrize("loss, mw", [(2.0, 12.0), (0.1, 10 / 0.98), (None, 10 / 0.98)])
+def test_the_fuel_holds_the_greater_of_the_two_losses_as_well(loss, mw):
+    island = _island(units={"crit": dict(CRIT), "g": _genset()}, k=0, fuel_h=24.0)
+    n = _solve(_with_a_tank(), _losses(island, loss))
+    assert n.stores.at["tank", "e_nom_opt"] == pytest.approx(mw * 24 / 0.4, abs=1e-3)
+
+
+def test_a_load_on_a_fuel_bus_takes_fuel_in_the_years_before_its_genset_is_built():
+    """Gatekeeper on #3408: a burner on the diesel bus with its own supply, the genset from 2040. In 2030 no way
+    has to reach the burner either."""
+    n = _net(hours=6)
+    n.add("Bus", "diesel", carrier="diesel")
+    n.add("Generator", "supply", bus="diesel", p_nom=100.0, marginal_cost=5.0)
+    n.add("Load", "burner", bus="diesel", p_set=2.0)
+    n.add("Link", "g", bus0="diesel", bus1="site", efficiency=0.4, p_nom=50.0)
+    sns = pd.MultiIndex.from_product(
+        [[2030, 2040], n.snapshots], names=["period", "timestep"]
+    )
+    n.set_snapshots(sns)
+    n.investment_periods = [2030, 2040]
+    n.loads_t.p_set = pd.DataFrame({"crit": 10.0, "burner": 2.0}, index=n.snapshots)
+    n.generators_t.p_max_pu = pd.DataFrame(index=n.snapshots)
+    n.links.loc["g", ["build_year", "lifetime"]] = [2040, 30.0]
+    units = {
+        "bess": dict(_BESS),
+        "crit": dict(CRIT),
+        "burner": dict(CRIT),
+        "g": _genset(),
+    }
+    rows = island_extra_functionality(_island(units=units, k=0))
+    assert island_site.on_site(n, ["crit", "burner"], ["g"]) == ["crit"]
+    status = n.optimize(
+        solver_name="highs", extra_functionality=rows, multi_investment_periods=True
+    )[0]
+    assert status == "ok"
+
+
+@pytest.mark.parametrize(
+    "told",
+    [
+        "in the island, no generator and no ride-through storage can reach the critical load “crit”. Connect it.",
+        "in the island, only generators on “a” can reach the critical load “crit”, and none is left.",
+        "in the island, at most 8 MW can reach bus “hall”, and its critical load “crit” needs 10 MW. Raise it.",
+    ],
+)
+def test_the_design_keeps_the_sentence_of_a_site_that_cannot_serve_a_load(told):
+    from services.integrated_design import contracts as C
+    from services.integrated_design.normal_operation import _not_kept, plain_reason
+
+    assert island_site.cannot_serve(told)
+    assert plain_reason(told) == ("I" + told[1:]).rstrip(".")
+
+    class Found:
+        state, ended = (
+            C.SOLVED if hasattr(C, "SOLVED") else None,
+            f"island_refused: {told}",
+        )
+
+    assert _not_kept(Found) == (
+        plain_reason(told),
+        True,
+    )  # these units cannot keep the rule
+    assert not island_site.cannot_serve("sustained_h (100 h) is not a whole number")
