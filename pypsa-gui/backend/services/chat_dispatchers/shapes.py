@@ -16,11 +16,21 @@ def get_project_shape(shape: str, offset: int = 0, row: str | None = None) -> di
     from services.chat_tools import _route
     from services.study_chain.chat_scope import active_project
 
-    bad = (not isinstance(shape, str) or isinstance(offset, bool) or not isinstance(offset, int) or offset < 0
-           or (row is not None and (not isinstance(row, str) or len(row) > 200)))
+    bad = (
+        not isinstance(shape, str)
+        or isinstance(offset, bool)
+        or not isinstance(offset, int)
+        or offset < 0
+        or (row is not None and (not isinstance(row, str) or len(row) > 200))
+    )
     if bad:
-        raise HTTPException(422, detail={"error_kind": "invalid_tool_args",
-                                         "message": "shape is a text, offset a count from 0, row a name."})
+        raise HTTPException(
+            422,
+            detail={
+                "error_kind": "invalid_tool_args",
+                "message": "shape is a text, offset a count from 0, row a name.",
+            },
+        )
     return _route(_h, kind=shape, offset=offset, only=row, proj=active_project())
 
 

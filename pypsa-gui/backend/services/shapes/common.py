@@ -45,4 +45,3 @@ def sourced(value, kind: str, words: str) -> dict:
     if value is None:
         return {"value": NOT_SET, "source": None}
     return {"value": value, "source": {"kind": kind, "text": text(words)}}
-

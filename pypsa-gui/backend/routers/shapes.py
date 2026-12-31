@@ -25,7 +25,10 @@ _reading_lock = threading.Lock()
 def _one_read(key: str):
     with _reading_lock:
         if key in _reading or len(_reading) >= 2:
-            raise ShapeUnavailable(409, "Another read of this kind is running. Try again when it has ended.")
+            raise ShapeUnavailable(
+                409,
+                "Another read of this kind is running. Try again when it has ended.",
+            )
         _reading.add(key)
     try:
         yield
@@ -43,11 +46,23 @@ def get_project_shape(
 ):
     shape = kinds().get(kind)
     if shape is None:
-        raise HTTPException(404, f"There is no such shape. The shapes are: {', '.join(sorted(kinds()))}.")
+        raise HTTPException(
+            404,
+            f"There is no such shape. The shapes are: {', '.join(sorted(kinds()))}.",
+        )
     try:
-        with _one_read(proj.registry_key), open_or_saved(proj.registry_key, proj.directory) as source:
+        with (
+            _one_read(proj.registry_key),
+            open_or_saved(proj.registry_key, proj.directory) as source,
+        ):
             body = shape.read(source, offset=offset, only=only)
-            return {"shape": kind, "read_from": source.state, "solved": source.solved,
-                    "out_of_date": source.out_of_date, "cannot_be_read": sorted(source.problems), **body}
+            return {
+                "shape": kind,
+                "read_from": source.state,
+                "solved": source.solved,
+                "out_of_date": source.out_of_date,
+                "cannot_be_read": sorted(source.problems),
+                **body,
+            }
     except ShapeUnavailable as exc:
         raise HTTPException(exc.status, str(exc)) from None

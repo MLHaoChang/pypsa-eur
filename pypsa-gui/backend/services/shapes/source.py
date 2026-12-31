@@ -11,7 +11,7 @@ import json
 import logging
 import pkgutil
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -67,7 +67,10 @@ def open_or_saved(registry_key: str, directory: Path):
         yield _saved(Path(directory))
         return
     if not ctx.mutation_lock.acquire(timeout=BUSY_SECONDS):
-        raise ShapeUnavailable(409, "The project is busy with another change or a solve. Try again when it has ended.")
+        raise ShapeUnavailable(
+            409,
+            "The project is busy with another change or a solve. Try again when it has ended.",
+        )
     try:
         with ctx.solver_state_lock:
             config = ctx.solver_state.get("solver_config")
@@ -91,7 +94,9 @@ def _saved(directory: Path) -> Source:
             n.import_from_netcdf(str(path))
             drop_a_plan_with_gaps(n)
     except Exception as exc:  # noqa: BLE001  a damaged file raises many kinds
-        logger.warning("shapes: the saved network cannot be read (%s)", type(exc).__name__)
+        logger.warning(
+            "shapes: the saved network cannot be read (%s)", type(exc).__name__
+        )
         raise ShapeUnavailable(422, "The saved network cannot be read.") from None
     problems: dict = {}
     config = None
@@ -103,7 +108,10 @@ def _saved(directory: Path) -> Source:
                 raise ValueError("not an object")
             config = SimpleNamespace(**{str(k): v for k, v in raw.items()})
         except Exception as exc:  # noqa: BLE001  other bytes than text, not JSON, nested too deep
-            logger.warning("shapes: the saved solver settings cannot be read (%s)", type(exc).__name__)
+            logger.warning(
+                "shapes: the saved solver settings cannot be read (%s)",
+                type(exc).__name__,
+            )
             problems["solver settings"] = True
     return _source(n, config, directory, SAVED, problems)
 
@@ -115,7 +123,9 @@ def _source(n, config, directory: Path, state: str, problems: dict, ctx=None) ->
     try:
         island = project_island(directory)
     except ContractError as exc:
-        logger.warning("shapes: the island settings cannot be read (%s)", type(exc).__name__)
+        logger.warning(
+            "shapes: the island settings cannot be read (%s)", type(exc).__name__
+        )
         problems["island settings"] = True
     solved, out_of_date = False, False
     try:
@@ -123,7 +133,10 @@ def _source(n, config, directory: Path, state: str, problems: dict, ctx=None) ->
         solved = status != "none" and getattr(n, "_objective", None) is not None
         out_of_date = status != "none" and _is_out_of_date(n, status, ctx)
     except Exception as exc:  # noqa: BLE001
-        logger.warning("shapes: whether the project is solved cannot be read (%s)", type(exc).__name__)
+        logger.warning(
+            "shapes: whether the project is solved cannot be read (%s)",
+            type(exc).__name__,
+        )
         problems["results"] = True
     return Source(n, config, island, state, solved, out_of_date, problems)
 
