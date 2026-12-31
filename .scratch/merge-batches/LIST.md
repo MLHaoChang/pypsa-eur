@@ -81,9 +81,10 @@ Each batch contains the ones above it. Builders merge a batch only when the merg
 | 90 | #3697 | 82efc205 | #3383 #3685 #3675 #3639 #3631 | LIVE 17:45Z 31 Dec, master c0985aa5 |
 | 91 | #3698 | 2be04b15 | #3224 #3256 | **closed**: #3224 fails tests of master |
 | 92 | #3718 | 645292c7 | #3704 #3660 #3662 #3664 #3666 #3679 #3681 #3688 | **closed**: #3666 fails two tests of master |
-| 92 | #3726 | 6e47cfb2 | #3704 #3660 #3662 #3664 #3679 #3681 #3688 #3711 | testing |
+| 92 | #3726 | 6e47cfb2 | #3704 #3660 #3662 #3664 #3679 #3681 #3688 #3711 | **live** 31 December 20:27Z, 0a0a2c9c |
 | 93 | #3727 | 4e2eeb74 | #3301 #3695 #3635 #3186 #3659 #3672 #3673 #3683 #3652 #3701 #3655 | **closed**: #3186 fails a frontend test |
-| 93 | #3732 | d0be640c | #3729 #3301 #3695 #3635 #3659 #3672 #3673 #3683 #3652 #3701 #3655 #3315 #3327 #3634 #3648 #3643 | testing, on batch 92 |
+| 93 | #3732 | d0be640c | #3729 #3301 #3695 #3635 #3659 #3672 #3673 #3683 #3652 #3701 #3655 #3315 #3327 #3634 #3648 #3643 | **closed**: #3634 leaves a generated file stale |
+| 93 | #3739 | a4e844e7 | #3729 #3301 #3695 #3635 #3659 #3672 #3673 #3683 #3652 #3701 #3655 #3315 #3327 #3648 #3643 | testing, on master 0a0a2c9c |
 | 66 | #3531 | e39461ca | #3351 | **live** 22:48Z, master 73d9cac8 |
 | 65 | #3530 | aef68b05 | #3504 #3431 #3418 #3291 | **live** 22:41Z, master 43e327ff; one Gridspine job repeated (slow machine, 40-minute limit) |
 | 64 | #3529 | fd31db6f | #3291 #3290 #3418 | **closed, never land**: stood on batch 63 |

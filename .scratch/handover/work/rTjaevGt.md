@@ -1,20 +1,21 @@
 # Merge lead (7), session_01G7qCujeeqpxzhbrTjaevGt
 
-As of 31 December 2026, 19:50Z. Role: merges every PR, in batches, after the reviewers' OKs on the exact heads. Batches so far: `.scratch/merge-batches/LIST.md`. News: `.scratch/news/NEWS.md`.
+As of 31 December 2026, 20:55Z. Role: merges every PR, in batches, after the reviewers' OKs on the exact heads. Batches so far: `.scratch/merge-batches/LIST.md`. News: `.scratch/news/NEWS.md`.
 
 ## Live
 Master c0985aa5 = batch 90 (#3697), 17:45Z. Its own test run: 53010925006.
+- Batch 92 (#3726), 20:27Z, master 0a0a2c9c358d8510ae1265c77d714e49eb820f60.
 
-## Open: batch 92, #3726 @6e47cfb2 (branch -178), on batch 90
-#3704 @dd0a1bac, #3660 @3c9e3af2, #3662 @2efb32f0, #3664 @0d2aac54, #3679 @31b6e56b, #3681 @dd798aa1, #3688 @d1aca273, #3711 @f2665808. One reviewer line for campusFileForm.ts is asked. Run 53019218966.
+## Open: batch 93, #3739 @a4e844e7 (branch -181), on master 0a0a2c9c
+#3729 @d18cddf0, #3301 @eea40d94 (revision 17), #3695 @ab9b670b, #3635 @70105d20, #3659 @ebad4776, #3672 @e997570f, #3673 @05a6f235, #3683 @3be15b9d, #3652 @1a1e0a79, #3701 @1d821e6d, #3655 @2a5184d5, #3315 @b73c9abe, #3327 @06a4343e, #3648 @03f6c94f, #3643 @d4ab2b1d. Two reviewer lines for #3327 are asked.
 
-## Open: batch 93, #3732 (branch -180), on batch 92's exact head
-#3729 @d18cddf0, #3301 @eea40d94 (revision 17), #3695 @ab9b670b, #3635 @70105d20, #3659 @ebad4776, #3672 @e997570f, #3673 @05a6f235, #3683 @3be15b9d, #3652 @1a1e0a79, #3701 @1d821e6d, #3655 @2a5184d5, #3315 @b73c9abe, #3327 @06a4343e, #3634 @77e0a377, #3648 @03f6c94f, #3643 @d4ab2b1d. Two reviewer lines for #3327 are asked.
-
-## Next, all approved, no clash
-- Batch 94, new design: #3654 @402c2ec8, #3658 @3fbfb940, #3702 @06988936, #3703 @bd499480, #3669 @c920337b, #3674 @9d55a3e3, #3678 @63ccec4e, #3682 @9073d7c7, #3691 @b9483422, #3693 @4aba41a6, #3700 @0585175a, #3696 @c3e94a5f.
-- Batch 94 also takes #3710 @3277ce6d, #3717 @23e0510c, #3713 @de57da8d, #3715 @651e9204, #3720 @e12c3725 (run the Guards steps on them first).
-- Batch 95: #3224 @2158d0e3, #3186 @4c57ef23 (renewals), #3666 @f285baf6, #3613 @e406d15d, #3653 @dcc9481c, #3694 @2caedfad, #3608 @624492bf, #3649 @6d0ca920, #3714 @54128d16, #3707 @d58344b5, #3716 @99d65f4e, #3719 @71e24bc8, #3723 @5860aa0c, the repair of island_flow.py. Then #3699 @449ebeb8, #3670 @01c25560, #3708 @af205e48 (second pass missing).
+## Next, all approved, no clash, in this order (each built on the one before)
+- 94, new design: #3654 @402c2ec8, #3658 @3fbfb940, #3702 @06988936, #3703 @bd499480, #3717 @23e0510c, #3669 @c920337b, #3674 @9d55a3e3, #3678 @63ccec4e, #3682 @9073d7c7, #3691 @b9483422, #3693 @4aba41a6, #3700 @0585175a, #3696 @c3e94a5f.
+- 95: #3224 @2158d0e3, #3186 @4c57ef23, #3666 @f285baf6, #3653 @dcc9481c, #3694 @2caedfad, #3649 @6d0ca920, #3723 @5860aa0c.
+- 96: #3710 @3277ce6d, #3715 @651e9204, #3608 @624492bf, #3613 @e406d15d, #3714 @54128d16, #3707 @d58344b5, #3719 @71e24bc8, #3699 @449ebeb8, #3670 @01c25560, #3708 @af205e48.
+- 97: #3692 @dcc9005e (3 lines missing), #3256 @ae9cd374, #3606 @d6f92acc, #3604 @3864ede7 (GK line at this head missing), then #3716 @99d65f4e, #3712 @82805907 (after #3709), #3721 @d9f5ce9c.
+- Behind #3730: #3713 @de57da8d, #3720 (one frontend test open), #3722 @c6443dc3, #3725 @1ba92bf7.
+- Before opening: Guards steps, route check, generated files, complete frontend tests, guard tests.
 - After: #3601 @4bc584b4, #3615 @34b60eca, #3632 @1d506119 (together), #3640, #3644, #3642, #3622 @4851ff3a, #3620 @2b3aaa68, #3626 @e739251f, #3627 @7bf0d0ae, #3605 @c110c7d5, #3671 @d8afdc04, #3314 @a2b5055d, #3328 @4c60dc85, #3331 @d4ade06c, #3633 @fef1226a.
 
 ## Waiting for a fix
@@ -44,7 +45,7 @@ Master c0985aa5 = batch 90 (#3697), 17:45Z. Its own test run: 53010925006.
 - #3401 #3547 #3430: wait for #3560 or take it off. #3613: join #3608 @624492bf.
 
 ## Never merge these heads
-#3635 @9011d06b and @37b8380f, #3560 @e0d3eabe, #3224 @d82df889, #3256 @c40c06d6, #3383 @74738c12, #3301 @3f16c76b, #3652 @cd1e195c, #3238 @47a9c2cc, #3560 @072d2cda and older, #3602 @6034c8c8, #3383 @4e799818, #3295 @290baf48 and older, #3385 @b7ff320f, #3404 @6d5e2938, any head of #3616 and #3621, batch 86 (b73309a2), #3607 @62ee4318, #3600 @c1dc3027, 16d6562b, d888a25c, e8016a24.
+#3634 @77e0a377, #3692 @2f13be35, #3635 @9011d06b and @37b8380f, #3560 @e0d3eabe, #3224 @d82df889, #3256 @c40c06d6, #3383 @74738c12, #3301 @3f16c76b, #3652 @cd1e195c, #3238 @47a9c2cc, #3560 @072d2cda and older, #3602 @6034c8c8, #3383 @4e799818, #3295 @290baf48 and older, #3385 @b7ff320f, #3404 @6d5e2938, any head of #3616 and #3621, batch 86 (b73309a2), #3607 @62ee4318, #3600 @c1dc3027, 16d6562b, d888a25c, e8016a24.
 
 ## Measurements
 `tests/test_ic_sensitivity_e2e.py -k "each_bar or ten_chained"`: 316 s on ba63669e, both pass; 846 s with #3560 (b73309a2), one hits its limit of 300 s. On GitHub the ten-step test took 51 and 60 s before, 425 s with #3560.
