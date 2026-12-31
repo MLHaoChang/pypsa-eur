@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 import client from '../../api/client'
+import type { Fit } from './libraryStore'
 
 export const shelfIds = ['equipment', 'prices', 'series', 'rules'] as const
 export type ShelfId = typeof shelfIds[number]
@@ -49,6 +50,13 @@ export interface Shelves {
 }
 
 interface ShelfPage extends Shelves { left_out: number }
+interface FitPage {
+  fits: Record<string, Fit>
+  why: Record<string, string>
+}
+
+const fitPageSize = 50
+const emptyShelfPage = 'A Library shelf page returned no entries.'
 
 export const libraryKeys = {
   shelves: (scope: string, shelf?: ShelfId) => shelf
@@ -56,6 +64,8 @@ export const libraryKeys = {
     : ['library', scope, 'shelves'] as const,
   search: (scope: string, text: string, project: string | null, fits: boolean) =>
     ['library', scope, 'shelves', 'search', text, project, fits] as const,
+  fit: (scope: string, project: string | null, total: number) =>
+    ['library', scope, 'shelves', 'fit', project, total] as const,
 }
 
 export const shelvesApi = {
@@ -65,16 +75,29 @@ export const shelvesApi = {
       ? { ...config, params: { shelf, page: 1 } }
       : config)).data
     if (!shelf || !first.left_out) return first
+    if (!first.entries.length) throw new Error(emptyShelfPage)
 
     const entries = [...first.entries]
     let leftOut = first.left_out
     for (let page = 2; leftOut > 0; page += 1) {
       signal?.throwIfAborted()
       const next = (await client.get<ShelfPage>('/library/shelves', { ...config, params: { shelf, page } })).data
+      if (!next.entries.length) throw new Error(emptyShelfPage)
       entries.push(...next.entries)
       leftOut = next.left_out
     }
     return { counts: first.counts, unreadable: first.unreadable, entries }
+  },
+  async fit(project: string, total: number, signal?: AbortSignal): Promise<Record<string, Fit>> {
+    const fits: Record<string, Fit> = Object.create(null)
+    const url = `/library/shelves/fit/${encodeURIComponent(project)}`
+    const pages = Math.ceil(total / fitPageSize)
+    for (let page = 1; page <= pages; page += 1) {
+      signal?.throwIfAborted()
+      const response = await client.get<FitPage>(url, { signal, skipErrorToast: true, params: { page } })
+      Object.assign(fits, response.data.fits)
+    }
+    return fits
   },
   search: (text: string, signal?: AbortSignal) =>
     client.get<{ hits: Hit[] }>('/library/shelves/search', {
