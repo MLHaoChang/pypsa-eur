@@ -1,37 +1,45 @@
-# Hand-over: claude/real-starts (PR #3416)
+# claude/real-starts (PR #3416, E1-30 part 2)
 
-## Goal
+Builder until 31 December: `session_01G7qCumW1EjKMH9VUN6b8zK` (UVN6b8zK), closed in the owner's wrap-up. The taker is named in `.scratch/handover/work/UVN6b8zK.md` on `claude/merge-batches-list`.
 
-E1-30, part 2: process units are planned with real starts and stops (on/off whole numbers). The plan falls back to one without them only where none is found; the results say which plan it is, how far it is from the best one, and what that means for the investment case.
+## State
 
-## Done
+- Head 5b86b274 plus this note. Master is not merged in since the branch's base cf449f89; merge master only when the merge lead names the commit.
+- Built since 0823886e: every ask of Finance, of both engine gatekeepers and of the second pass on 0823886e, and the asks of UX, Finance and Security on be05bbc9. The PR text lists them under "After the reviews of 31 December".
+- Asked on 5b86b274: engine gatekeeper (GK A2, one reading with the four asks), second pass (18), Finance (verdict comes with the table), Security, UX. Security's OK and UX's verdict were on be05bbc9 and need the renewal.
+- Checks on the head: the affected test files, tripwires, template names, parity fixture. Prepush: all steps pass or are cut at 600 s without a failure, except `Prices.test.tsx`, which timed out at 5 s while other long runs shared the machine; it passes alone and is not touched here.
+- This head does not hold #3560 (the merge lead asked that nobody joins it). A local attempt that joined it showed one clash of meaning: #3560 refuses to age a network whose solve is marked `stopped_early`, and the concentrator's plan with real starts stops at its time limit. Decide with the engine gatekeeper when #3560 lands; ammonia and the concentrator then need solving again.
 
-- Master cf449f89 merged in on 29 December (twelve files by hand), then the asks of the reviewers on 6de7a992 (head 0823886e).
-- On top of 0823886e, the asks of 31 December:
-  - Finance: a stored gap above 100 % is kept; a plan that fell back without a stored gap has none; a damaged stored gap leaves a ranking open.
-  - Engine gatekeeper: a ring search that ends without a built plan runs again without real starts (`real_starts.first_search`, also in the sizing loop); with held reserves the order is real starts with the reserves, real starts without them, then no real starts; `test_mip_price_readers.py` lists master's `solver/unsolved_hours.py`.
-  - Second pass: `real_starts.reached_gap` reads the gap that was asked of the solve, not a constant; the precision of the NPV counts every year of the case (`starts_flags.flags(n, baseline, years)`, the scaling finance chose; "before tax" in the text; "not known" where several parties share the cost); three tests.
-- Details per ask: `.scratch/real-starts/pr.md`, sections "After the reviews of ...".
+## The eight examples, head be05bbc9 against master cf449f89 (HiGHS 1.16.1, four cores)
 
-## Next step
+Six are the same to the cent on both sides (plan, site as it stands, NPV before and after tax, NPV without end value): `eh_datacenter`, `eh_datacenter_staged`, `eh_h2_hub`, `eh_h2_hub_staged`, `eh_microgrid`, `eh_microgrid_staged`. None has a plan with real starts, so none states a precision.
 
-1. Run every test file that the PR changes or that names `real_starts`, `stopped_solves`, `solve_isolated` or `uc_check` (about 115 files, more than two hours on four cores). The last full run was on 0823886e; the files changed since then pass.
-2. Measure the examples again on this head and on master: `eh_datacenter`, `eh_datacenter_staged`, `eh_h2_hub`, `eh_h2_hub_staged`, `eh_microgrid`, `eh_microgrid_staged`, `eh_ammonia_staged`, `eh_concentrator_staged`; cost, NPV before and after tax, NPV without end value, the two gaps and the times. Put the table into `.scratch/real-starts/pr.md` and `nine-examples.md`. A figure that moves against the approved table goes to the coordinator first. The precision figures grow with the second pass's ask 2.
-3. `python scripts/coord/mutants.py` on `module_stages.py`, `process_plan.py` and `real_starts.py` against their tests (not run yet; it changes the working tree while it runs).
-4. Renewals from the engine gatekeeper, the second pass, security and finance; then `scripts/coord/premerge.sh 3416` and "ready for batch".
+| | master | head |
+| --- | --- | --- |
+| Ammonia, plan cost | 124,500,486 | 126,541,229 |
+| Ammonia, site as it stands | 198,491,108 | 201,949,046 |
+| Ammonia, NPV before / after tax | 58,216,518 / 38,118,194 | 59,315,855 / 38,399,499 |
+| Ammonia, NPV before tax without end value | 41,306,482 | 40,569,488 |
+| Ammonia, stated precision | none | 27,383 |
+| Ammonia, plan solve | 45 s | 183 s |
+| Concentrator, plan cost | 185,374,833 | 186,309,390 |
+| Concentrator, site as it stands | 274,516,395 | 274,798,820 |
+| Concentrator, NPV before / after tax | 68,005,692 / 45,625,178 | 67,500,045 / 45,233,601 |
+| Concentrator, NPV before tax without end value | 50,085,216 | 49,520,019 |
+| Concentrator, LCOE (nominal) | 70.03 | 70.14 |
+| Concentrator, stated precision | none | 418,804 |
+| Concentrator, plan solve | 70 s | 3,638 s, stopped at its time limit |
 
-## Open questions
+Against the table in the PR text (measured on an older master): ammonia's plan is 11,019 lower and its site 7,200 higher, the concentrator's plan 263,642 higher and its site 8,033 lower; all inside the stated precision. The concentrator's run shared the machine with three other long runs, so the solver held a worse plan when its hour was up. Coordinator and Finance know.
 
-- #3560 (ageing of solar and wind, being reworked) refuses the ageing part of a case when a solve of the plan stopped at a limit. A plan with real starts whose first solve stops, and which is then found another way, keeps that mark. Whichever of the two lands second has to decide what such a plan gets; the concentrator example is one.
-- With held reserves, a solve that stops at its time limit is not tried again without the reserves (only a proven "no plan" is). Named in the PR text for the gatekeeper.
+## Next steps
 
-## How to test
+1. Measure the concentrator once more, alone on a quiet machine, and read both reached gaps from the solve records (Finance asks for them, and for "stopped at its limit" per solve). Then renew the tables in the PR text and in `.scratch/real-starts/nine-examples.md`. The script was an untracked test: for each template `H._solve` and `H._h2_case` from `tests/test_eh_staged_hubs.py`, then `run_case`, printing the two objectives and the metrics.
+2. Collect the verdicts, then `scripts/coord/premerge.sh 3416` and "ready for batch" to the merge lead.
+3. Mutants were run on the lines new since 0823886e for `solve_validity.py`, `starts_flags.py` and `real_starts.py`; the PR text says what survived and why. A rerun on this head after the last tests were added was not done. `solver_service.py` and `sizing_loop_runner.py` were not run: their tests are live solves.
+4. UX, can wait: plain words for "infeasible" and "time_limit" in the two progress lines of the solve.
 
-From `pypsa-gui/backend`, with the test environment's Python:
+## Known limits
 
-- `pytest tests/test_real_starts.py tests/test_real_starts_plan.py tests/test_real_starts_stored_values.py tests/test_not_compared.py tests/test_starts_flags.py tests/test_held_reserves.py tests/test_sizing_loop_uc.py tests/test_module_units.py tests/test_one_deadline.py tests/test_mip_price_readers.py`
-- `python smoke/template_parity_fixture.py`, `pytest tests/test_investment_case_tripwires.py tests/test_template_names_in_engines.py`, `python tests/run_qa_drivers.py`
-
-## Half done
-
-Nothing in the code. The tables of the examples in `.scratch/real-starts/pr.md` are those of 6de7a992.
+- A solve with held reserves that stops at its time limit is not tried again without the reserves.
+- On a plan that runs into its time limit, the cost depends on the machine's speed, inside the stated precision.
