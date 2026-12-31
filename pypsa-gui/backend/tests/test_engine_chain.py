@@ -63,7 +63,13 @@ def _new(client, template: str, name: str) -> None:
     _ok(
         client.put(
             f"/api/projects/{name}/site-anchor",
-            json={"anchor": site, "expected_revision": 0},
+            json={
+                "anchor": site,
+                # A template project starts with its example site's location.
+                "expected_revision": _ok(
+                    client.get(f"/api/projects/{name}/site-anchor")
+                )["revision"],
+            },
         )
     )
 

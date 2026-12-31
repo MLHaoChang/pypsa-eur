@@ -1,0 +1,1 @@
+* Refactor(pypsa-gui): Studies that run on one investment period only (linked representative days, contingency dispatch, the island study, applying a point of the cost and reliability curve) now ask one function how many periods a project has. What they accept and refuse is unchanged.

@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): In Settings, Assistant model, the Anthropic preset shows its one address as text and the server refuses another with a plain reason; a stored entry that has one is kept, not used, and listed with the reason. A custom OpenAI-compatible endpoint needs a Base URL. A rejected key names the model and where to check it.

@@ -91,6 +91,19 @@ def write_confirmed(project, body, expected_revision) -> dict:
         except Exception:  # noqa: BLE001 - the anchor is saved; say the buses are not
             logger.exception("placing the buses at the site location failed")
             outcome["buses"] = "failed"
+        if stored.get("source") != anchor.EXAMPLE:
+            try:
+                from services import example_site
+
+                moved = example_site.move(
+                    project.name, project.directory, stored["lat"], stored["lng"], step
+                )
+                if moved:
+                    outcome["example"] = moved
+                    doc = anchor.read_anchor(project.directory)
+            except Exception:  # noqa: BLE001 - the record is kept: confirming again retries
+                logger.exception("moving the example site failed")
+                outcome["example"] = {"state": "failed"}
         try:
             outcome["ambient"], reason = rederive_ambient(
                 project.name,

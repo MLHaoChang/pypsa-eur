@@ -15,6 +15,18 @@ export function toBoxArgs(size: [number, number, number]): [number, number, numb
 
 export interface Bounds { x0: number; x1: number; y0: number; y1: number }
 
+/** The same view moved so that its centre sits `insetPx / 2` right of the screen's
+ *  centre: the middle of what panels `insetPx` wide on the left leave free.
+ *  The camera looks north, so moving it west (−x) moves the picture right. */
+export function shiftPose<T extends { position: [number, number, number]; target: [number, number, number] }>(
+  pose: T, insetPx: number, heightPx: number, fovDeg: number,
+): T {
+  const dist = Math.hypot(...pose.position.map((v, i) => v - pose.target[i]))
+  const dx = (insetPx / 2) * (2 * dist * Math.tan((fovDeg * Math.PI) / 360)) / Math.max(heightPx, 1)
+  const west = ([x, y, z]: [number, number, number]): [number, number, number] => [x - dx, y, z]
+  return { ...pose, position: west(pose.position), target: west(pose.target) }
+}
+
 /**
  * A camera south of the site, tilted down, far enough back that the whole
  * packed bounds fit the viewport at its real aspect ratio. From the south,

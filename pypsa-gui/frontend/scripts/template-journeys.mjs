@@ -69,7 +69,7 @@ const dcForm = async page => { await page.getByTestId('dc-form-create').click() 
 const TEMPLATES = [
   { id: 'eh_datacenter', card: 'Data Center Energy Hub', form: dcForm, goal: true, limit: '3', dc: true },
   { id: 'eh_datacenter_staged', card: 'Data Center Energy Hub (staged growth)', form: dcForm, goal: true, limit: '3', dc: true },
-  { id: 'eh_site', card: 'Set up your own site', form: siteForm, goal: true, limit: '3', short_budget_s: 1500 },
+  { id: 'eh_site', card: 'Set up your own site', form: siteForm, goal: true, limit: '3', noSite: true, short_budget_s: 1500 },
   { id: 'eh_microgrid', card: 'Island Microgrid', goal: true, limit: '3', offgrid: true },
   { id: 'eh_microgrid_staged', card: 'Island Microgrid (staged growth)', goal: true, limit: '3', offgrid: true, short_budget_s: 900 },
   { id: 'eh_h2_hub', card: 'Industrial Hydrogen Hub', goal: true, limit: '', processes: true },
@@ -400,66 +400,82 @@ async function journey(t) {
       await page.getByTestId('field-drawer').waitFor({ timeout: UI_WAIT_MS })
       return page.getByTestId('field-drawer').innerText()
     }
-    await L.step(ctx, 'section 1 reads incomplete without a location, Run is blocked and the readiness line opens the Latitude/Longitude drawer', async () => {
-      await L.goSection(ctx, 'Project & site')
-      assert.equal(await page.getByTestId('section-state-project').getAttribute('data-state'), 'incomplete')
-      await L.goSection(ctx, 'Readiness and run')
-      assert.ok(await page.getByTestId(t.run === false ? 'hub-run-solve' : 'hub-run-start').isDisabled(), 'Run is not blocked')
-      await L.shot(ctx, 'readiness-link')
-      await page.getByTestId('hub-card-readiness').getByRole('button', { name: /location|latitude/i }).first().click({ timeout: UI_WAIT_MS })
-      await L.shot(ctx, 'readiness-link-drawer')
-      const drawer = page.getByTestId('field-drawer')
-      await drawer.waitFor({ timeout: UI_WAIT_MS })
-      await drawer.getByLabel(/Latitude/i).first().waitFor({ timeout: UI_WAIT_MS })
-      await drawer.getByLabel(/Longitude/i).first().waitFor({ timeout: UI_WAIT_MS })
-    })
-    await L.resetOverlays(ctx)
-    // An unlocated project cannot run (template-e2e 50, 55, 62): "Run the solve" in a result's not-run
-    // state is disabled, says why in the location message and links to the Latitude/Longitude field;
-    // nothing is queued (the queue's 422 stays as the server's backstop).
-    await L.step(ctx, 'Results > Operation: Run the solve without a location is disabled with the reason and a link to the coordinates', async () => {
-      // The readiness link left its Back state and drawer behind: start the Results walk from a clean page.
-      await page.reload()
-      await L.chooseMode(ctx, 'Expert')
-      // The sidebar's Results row, not the canvas's "Results · Run a simulation to enable" pill; its section can
-      // start collapsed on a longer template.
-      const group = page.getByTestId('results-group-capacity')
-      // The sidebar settles after the mode switch: open its Results section only while the row is still missing
-      // (a click on an already-open section would close it), and look again after each try.
-      const row = page.getByTestId('sidebar-group-results').getByText('Results', { exact: true })
-      for (let i = 0; i < 20 && !(await group.isVisible()); i++) {
-        if (await row.isVisible()) await row.click({ timeout: UI_WAIT_MS }).catch(() => {})
-        else await page.getByTestId('sidebar-section-results').click({ timeout: UI_WAIT_MS }).catch(() => {})
-        await group.waitFor({ timeout: 1500 }).catch(() => {})
-      }
-      await group.click({ timeout: UI_WAIT_MS })
-      await page.getByText('Operation', { exact: true }).locator('visible=true').first().click({ timeout: UI_WAIT_MS })
-      const run = page.getByRole('button', { name: /^Run the solve/ }).first()
-      await run.waitFor({ timeout: UI_WAIT_MS })
-      // The flow that says why is read after the tab opens: the button greys when it arrives.
-      const disabledBy = Date.now() + UI_WAIT_MS
-      while (!(await run.isDisabled()) && Date.now() < disabledBy) await page.waitForTimeout(250)
-      assert.ok(await run.isDisabled(), 'Run the solve is not disabled on an unlocated project')
-      await page.getByText('The site has no location: set its latitude and longitude before running.').first()
-        .waitFor({ timeout: UI_WAIT_MS })
-      await L.shot(ctx, 'notsolved-disabled')
-      // The reason beside Run must not push the header's last controls out of the window.
-      const lastControl = await page.locator('header[data-no-panel-close] > :last-child > :last-child').boundingBox()
-      assert.ok(lastControl && lastControl.x + lastControl.width <= page.viewportSize().width, 'the account menu is outside the window')
-      await page.getByRole('button', { name: /Set latitude and longitude/ }).first().click({ timeout: UI_WAIT_MS })
-      await page.getByLabel(/Latitude/i).first().waitFor({ timeout: UI_WAIT_MS })
-      await L.shot(ctx, 'notsolved-link-expert-panel')
-      const queue = await (await L.api(ctx, 'GET', '/api/simulation/queue')).json()
-      const jobs = Array.isArray(queue) ? queue : queue.jobs
-      assert.equal(jobs.filter(job => job.project_id === name).length, 0, 'a refused solve left a queue job')
-    })
-    // Once per run: this template is the quickest, and its project still shows why Run is blocked.
-    if (t.id === 'eh_ipp_hybrid') await L.step(ctx, 'the header controls keep their places while the page loads', () => headerKeepsItsPlaces(page))
+    // SITE-EXAMPLE-1: a catalogue template starts with an example site, so only the user's own site has no location.
+    if (t.noSite) {
+      await L.step(ctx, 'section 1 reads incomplete without a location, Run is blocked and the readiness line opens the Latitude/Longitude drawer', async () => {
+        await L.goSection(ctx, 'Project & site')
+        assert.equal(await page.getByTestId('section-state-project').getAttribute('data-state'), 'incomplete')
+        await L.goSection(ctx, 'Readiness and run')
+        assert.ok(await page.getByTestId(t.run === false ? 'hub-run-solve' : 'hub-run-start').isDisabled(), 'Run is not blocked')
+        await L.shot(ctx, 'readiness-link')
+        await page.getByTestId('hub-card-readiness').getByRole('button', { name: /location|latitude/i }).first().click({ timeout: UI_WAIT_MS })
+        await L.shot(ctx, 'readiness-link-drawer')
+        const drawer = page.getByTestId('field-drawer')
+        await drawer.waitFor({ timeout: UI_WAIT_MS })
+        await drawer.getByLabel(/Latitude/i).first().waitFor({ timeout: UI_WAIT_MS })
+        await drawer.getByLabel(/Longitude/i).first().waitFor({ timeout: UI_WAIT_MS })
+      })
+      await L.resetOverlays(ctx)
+      // An unlocated project cannot run (template-e2e 50, 55, 62): "Run the solve" in a result's not-run
+      // state is disabled, says why in the location message and links to the Latitude/Longitude field;
+      // nothing is queued (the queue's 422 stays as the server's backstop).
+      await L.step(ctx, 'Results > Operation: Run the solve without a location is disabled with the reason and a link to the coordinates', async () => {
+        // The readiness link left its Back state and drawer behind: start the Results walk from a clean page.
+        await page.reload()
+        await L.chooseMode(ctx, 'Expert')
+        // The sidebar's Results row, not the canvas's "Results · Run a simulation to enable" pill; its section can
+        // start collapsed on a longer template.
+        const group = page.getByTestId('results-group-capacity')
+        // The sidebar settles after the mode switch: open its Results section only while the row is still missing
+        // (a click on an already-open section would close it), and look again after each try.
+        const row = page.getByTestId('sidebar-group-results').getByText('Results', { exact: true })
+        for (let i = 0; i < 20 && !(await group.isVisible()); i++) {
+          if (await row.isVisible()) await row.click({ timeout: UI_WAIT_MS }).catch(() => {})
+          else await page.getByTestId('sidebar-section-results').click({ timeout: UI_WAIT_MS }).catch(() => {})
+          await group.waitFor({ timeout: 1500 }).catch(() => {})
+        }
+        await group.click({ timeout: UI_WAIT_MS })
+        await page.getByText('Operation', { exact: true }).locator('visible=true').first().click({ timeout: UI_WAIT_MS })
+        const run = page.getByRole('button', { name: /^Run the solve/ }).first()
+        await run.waitFor({ timeout: UI_WAIT_MS })
+        // The flow that says why is read after the tab opens: the button greys when it arrives.
+        const disabledBy = Date.now() + UI_WAIT_MS
+        while (!(await run.isDisabled()) && Date.now() < disabledBy) await page.waitForTimeout(250)
+        assert.ok(await run.isDisabled(), 'Run the solve is not disabled on an unlocated project')
+        await page.getByText('The site has no location: set its latitude and longitude before running.').first()
+          .waitFor({ timeout: UI_WAIT_MS })
+        await L.shot(ctx, 'notsolved-disabled')
+        // The reason beside Run must not push the header's last controls out of the window.
+        const lastControl = await page.locator('header[data-no-panel-close] > :last-child > :last-child').boundingBox()
+        assert.ok(lastControl && lastControl.x + lastControl.width <= page.viewportSize().width, 'the account menu is outside the window')
+        await page.getByRole('button', { name: /Set latitude and longitude/ }).first().click({ timeout: UI_WAIT_MS })
+        await page.getByLabel(/Latitude/i).first().waitFor({ timeout: UI_WAIT_MS })
+        await L.shot(ctx, 'notsolved-link-expert-panel')
+        const queue = await (await L.api(ctx, 'GET', '/api/simulation/queue')).json()
+        const jobs = Array.isArray(queue) ? queue : queue.jobs
+        assert.equal(jobs.filter(job => job.project_id === name).length, 0, 'a refused solve left a queue job')
+      })
+    } else {
+      await L.step(ctx, 'the template starts with an example location, and nothing asks for one', async () => {
+        const project = `/api/projects/${encodeURIComponent(name)}`
+        const anchor = await (await L.api(ctx, 'GET', `${project}/site-anchor`)).json()
+        assert.equal(anchor.anchor?.source, 'example')
+        const flow = await L.api(ctx, 'GET', `${project}/flow`)
+        assert.ok(flow.ok(), `flow: ${flow.status()}`)
+        const body = await flow.text()
+        assert.ok(body.includes('"sections"') && !body.includes('site_location_missing'), 'the flow asks for a location')
+      })
+      await L.resetOverlays(ctx)
+    }
+    // Once per run: this project still shows why Run is blocked (the header places are read with that reason).
+    if (t.noSite) await L.step(ctx, 'the header controls keep their places while the page loads', () => headerKeepsItsPlaces(page))
     await L.resetOverlays(ctx)
     // A missing site location blocks Run (template-e2e 01): confirm the site coordinates, as the drawer does.
     await L.step(ctx, 'confirm the site coordinates so Run is no longer blocked', async () => {
-      const put = await L.api(ctx, 'PUT', `/api/projects/${encodeURIComponent(name)}/site-anchor`,
-        { anchor: { lat: 52.52, lng: 13.4, source: 'manual', confirmed: true }, expected_revision: 0 })
+      const url = `/api/projects/${encodeURIComponent(name)}/site-anchor`
+      const { revision } = await (await L.api(ctx, 'GET', url)).json()
+      const put = await L.api(ctx, 'PUT', url,
+        { anchor: { lat: 52.52, lng: 13.4, source: 'manual', confirmed: true }, expected_revision: revision })
       assert.ok(put.ok(), `site anchor: ${put.status()}`)
       await page.reload()
       await L.chooseMode(ctx, 'Guided')
