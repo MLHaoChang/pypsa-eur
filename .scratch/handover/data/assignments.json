@@ -4375,9 +4375,9 @@
     "pypsa-gui/backend/tests/test_helpers_same_figures.py",
     "doc/release-notes.d/codex-cx-094-shared-helpers.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T16:24Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T16:25:49Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-A: check, then ACK or BLOCKED",
    "team": "CODEX-A",
    "session": "gridspine-pilot-root",
@@ -4392,7 +4392,8 @@
    ],
    "not_allowed": "everything else, in particular `solve_queue.py`, `solver_service.py`, `product_reliability.py`, `gridspine/`. ",
    "validation": "the lists above, red first; four `Crew`s in four threads with `split(9, 4, 8)`, that is (2, 2, 2, 2), core count set to 9 in the test and tasks that only wait: 8 processes in all, never more (32 on master); the product simulation with 1 and 2 helpers given, same result; then `test_process_uc_year_base.py`, `test_process_uc_solve_path.py`, `test_product_workers.py`, `test_product_reliability.py`. Mutants: \"helpers left out of memory\", \"left out of cores\", \"one helper counted as a process\", \"threads and helpers added\", \"inner block raises the number\", \"number not put back\".",
-   "reviewers": "GK app (sharing), GK A2 (figures), second pass. The coordinator calls them."
+   "reviewers": "GK app (sharing), GK A2 (figures), second pass. The coordinator calls them.",
+   "offer": "posted"
   }
  ]
 }
