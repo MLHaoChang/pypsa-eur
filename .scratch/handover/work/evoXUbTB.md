@@ -1,6 +1,6 @@
 # Builder, task 26 (load flow for every stage)
 
-- Role: builder. Session `session_01G7qCunZf3A2sevoXUbTB8R`. Written 2026-12-31 about 08:20Z.
+- Role: builder. Session `session_01G7qCunZf3A2sevoXUbTB8R`. Written 2026-12-31 about 08:50Z.
 - Order: integrated-design issue 43 (`.scratch/integrated-design/issues/43-*.md` on `claude/reliability-network-spec`), STAGED-AC-1. Both PRs land in one batch (issue point 8).
 
 ## Tasks and PRs
@@ -9,6 +9,7 @@
 |---|---|---|---|
 | #3601, first PR (the flow per period) | `claude/ac-pf-per-stage` | `4bc584b40634bf455374c1c64585e117851365a9` | GK OK (GK GridSpine), SECOND PASS OK (comment 8245890593), SECURITY renewal (comment 8245736691), all on this head. Waits for #3615. |
 | #3615, second PR, slice a (readers) | `claude/ac-pf-per-stage-readers` | `c5b48524606803a72ddba60a50588c27ea29282c` | GK, SECOND PASS and SECURITY were NOT OK on `285bdfcc`, SECOND PASS again on `a9300e0c` (one point); all asks are answered in the four commits after `285bdfcc`. New verdicts asked from all three on this head at 08:18Z. Full prepush on it running. |
+| #3632, second PR, slice "outside" (readers outside the results routes) | `claude/ac-pf-per-stage-outside` | `b42bbf2b333823041491be1788b44600c52b58fc` | Sits on #3615. Opened 08:45Z, no review asked yet (prepush running). Same batch as #3601 and #3615 (GK GridSpine's condition). |
 
 ## Done
 
@@ -24,7 +25,7 @@
 
 1. Wait for the prepush on `c5b485246` and for the verdicts of SECOND PASS (SP18 `session_01G7qCuo2Nt1LAKgWndJ6jns`), GK GridSpine (`session_01G7qCujzn3gxLA6b6KvCYQb`) and Security (`session_01G7qCujAQDSLirD9kF13t6G`).
 2. Mutants on `flow_periods.py` (`python scripts/coord/mutants.py <src> <one test file>`; never `git add -A` while it runs). GK's named mutants: an unconverged hour counted, a refused period summed as 0, the record of a flow alone left out, the status order changed, the first period's mask used for all.
-3. Next slice, same batch as #3601 and #3615 (GK GridSpine's condition): readers outside `/api/results` refuse with `flow_periods.refusal(n)` or carry the summary. Found so far: `routers/projects.py` `get_results_bundle` with `source=ac_pf` (unguarded, reads the stored flow); chat tool `get_loadflow_summary` (`services/chat_tools.py`), `services/retained_results.py` to the reports, `harness/navigation.py`, `harness/displayed_adapters.py`, `harness/losses_calculations.py` (these go through the period-aware helpers, but not through the guard). `harness/ac_branch_calculations.py` already refuses investment periods. Workbook, Compare and the MATPOWER / PSS/E / PowerFactory exports read no AC flow table (survey by a helper, only the first two entries checked by me).
+3. #3632: wait for its prepush, then ask GK GridSpine, SECOND PASS and Security. What it does is in its PR text: the refusal sits in `_results_run()` / `_results_ready()` of `routers/results.py` and in `_drop_unopened_staged_flow` of `routers/projects.py`. Not traced: every adequacy module that asks only `n.is_solved`.
 4. Slice b: the N-1 screen and the exports state the period or refuse; plus GK GridSpine's condition (by message, in no file): "A stored flow that is dropped on load must not leave its loading, voltages or losses in the report, the workbook, the maps or the grid readiness card. One test per reader."
 5. Slice c: the Load flow page, only a wrong figure or a false pass (coordinator's decision, option 1): "not in service" and "not calculated" as words, not only a colour. The rest of the UX verdict is in #3615's text as acceptance points for task 56.
 6. When all are approved: `scripts/coord/premerge.sh <pr>` and `ready for batch <full sha>` to the merge lead for the PRs together.
