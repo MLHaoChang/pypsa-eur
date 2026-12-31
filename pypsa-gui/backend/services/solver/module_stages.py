@@ -95,6 +95,9 @@ def carried(n, comp, attr, on, status) -> dict[str, window_state.Carried]:
 
 _later: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
 _beside: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+#: Per model, what no plan of its last solve in stages can cost less than. The solver's own report is of the last
+#: stage alone, which can be a linear solve with every whole number given.
+_bounds: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
 
 
 def later(n, m, comp, limit, sized, **rows) -> None:
@@ -109,6 +112,12 @@ def beside(n, m, write, read=None) -> None:
     _beside.setdefault(m, []).append((weakref.ref(n), write, read))
 
 
+def proven_bound(m) -> float | None:
+    """What no plan can cost less than, where the last solve of ``m`` went in stages and found a plan; else None, and
+    the solver's own report holds."""
+    return _bounds.get(m)
+
+
 def install() -> None:
     plain = linopy.Model.solve
     if getattr(plain, "plans_modules", False):
@@ -117,6 +126,7 @@ def install() -> None:
     @functools.wraps(plain)
     def solve(self, solver_name=None, *args, **kwargs):
         plants, rows = _later.pop(self, None), _beside.pop(self, [])
+        _bounds.pop(self, None)
         run = functools.partial(plain, self, solver_name, *args)
         if not plants or args or kwargs.get("mock_solve") or kwargs.get("remote"):
             status = run(**kwargs)
@@ -177,6 +187,7 @@ class _Stages:
         status = self._with_the_starts_given(whole, counts)
         cost = self._cost(status)
         if self._near(cost, bound):
+            _bounds[self.m] = bound
             return status
         self._say(cost, bound)
         proven = False
@@ -186,8 +197,13 @@ class _Stages:
                 status, cost = searched, self._cost(searched)
             else:
                 status = self._with_the_starts_given(whole, counts)
-        if not proven and self._has_plan(status):
-            self._record(cost, bound)
+        if self._has_plan(status):
+            if proven:
+                # Stage 3 is the plant as it is, solved to the allowed gap.
+                bound = max(bound, cost - self.gap * abs(cost))
+            else:
+                self._record(cost, bound)
+            _bounds[self.m] = min(bound, cost)
         return status
 
     def _with_the_starts_given(self, whole, counts) -> tuple[str, str]:

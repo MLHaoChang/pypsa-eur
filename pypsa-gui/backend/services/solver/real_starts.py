@@ -69,7 +69,14 @@ class FixedStarts:
 
 
 def solved_gap(n) -> Gap | None:
-    """The gap at which the network's MIP stopped, or None where the solver reports none (only HiGHS does)."""
+    """The gap at which the network's MIP stopped, or None where the solver reports none (only HiGHS does). A solve in
+    stages (`module_stages`) ends with another model than the plan's: there the stages' own proven bound counts."""
+    from services.solver import module_stages
+
+    staged = module_stages.proven_bound(n.model)
+    if staged is not None:
+        gap = Gap(float(n.model.objective.value), float(staged))
+        return gap if math.isfinite(gap.cost) and math.isfinite(gap.bound) else None
     try:
         info = n.model.solver_model.getInfo()
         gap = Gap(float(info.objective_function_value), float(info.mip_dual_bound))
