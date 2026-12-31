@@ -1,1 +1,1 @@
-* Fix(pypsa-gui): Refuse ambiguous upload dates and mixed workbook dates and day-or-month-first text. Load files may hold up to 2,000 load columns. Ambiguous readings such as 1.250 now point to the spreadsheet row, counting the heading.
+* Fix(pypsa-gui): Refuse ambiguous upload dates and mixed workbook dates and day-or-month-first text. A load file may hold up to 2,000 columns. Ambiguous readings such as 1.250 now point to the spreadsheet row, counting the heading.
