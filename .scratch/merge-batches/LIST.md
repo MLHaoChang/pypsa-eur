@@ -71,6 +71,7 @@ Each batch contains the ones above it. Builders merge a batch only when the merg
 | 85 | #3599 | ba63669e | #3468 #3352 #3597 | **live 07:06Z 31 Dec, master 20b89ef8** |
 | 86 | #3610 | b73309a2 | #3598 #3560 | closed: #3560 makes the sensitivity analysis several times slower, its test hit the 300 s limit |
 | 87 | #3624 | 16d6562b | #3598 #3306 #3607 #3556 #3603 #3609 #3611 #3612 | on batch 85; full test runs since 07:45Z 31 Dec |
+| 88 | #3641 | d888a25c | #3315 #3327 #3301 #3600 #3608 #3614 #3623 | on batch 87; full test runs since 09:00Z 31 Dec |
 | 66 | #3531 | e39461ca | #3351 | **live** 22:48Z, master 73d9cac8 |
 | 65 | #3530 | aef68b05 | #3504 #3431 #3418 #3291 | **live** 22:41Z, master 43e327ff; one Gridspine job repeated (slow machine, 40-minute limit) |
 | 64 | #3529 | fd31db6f | #3291 #3290 #3418 | **closed, never land**: stood on batch 63 |

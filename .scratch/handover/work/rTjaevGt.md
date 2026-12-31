@@ -1,6 +1,6 @@
 # Merge lead (7), session_01G7qCujeeqpxzhbrTjaevGt
 
-As of 31 December 2026, 08:05Z. Role: merges every PR, in batches, after the reviewers' OKs on the exact heads. Batches so far: `.scratch/merge-batches/LIST.md`. News: `.scratch/news/NEWS.md`.
+As of 31 December 2026, 09:05Z. Role: merges every PR, in batches, after the reviewers' OKs on the exact heads. Batches so far: `.scratch/merge-batches/LIST.md`. News: `.scratch/news/NEWS.md`.
 
 ## Live
 Master 20b89ef8 = batch 85 (#3599). Its own test run: 52920844648.
@@ -11,13 +11,16 @@ Members: #3598 @a657a9cf, #3306 @08db73d8, #3607 @62ee4318, #3556 @45a68b63, #36
 #3603 changes how the shards run: if a shard gets red or slower through it, take out #3603 and #3609.
 To land: every part green, `scripts/coord/premerge.sh 3624` from a new checkout of master, then merge with that sha.
 
-## Prepared: batch 88
-On batch 87's exact head: #3315 @b73c9abe, #3327 @ac702d04, #3301 @3f16c76b, #3600 @c1dc3027, #3608 @624492bf. All OKs are in, 4,287 lines, guards pass, a full trial runs. It opens on branch claude/batch-1228-167 when the trial has passed. Reviewer lines needed for removed lines: #3327 (commercial/gap.py, lp_bindings.py), #3301 (engine_revision.py), #3608 (shapes.py).
+## Open: batch 88, #3641
+Branch claude/batch-1228-167, head d888a25c66d2999d1e80447a0443e178d036dfed, on batch 87's exact head; lands after it.
+Members: #3315 @b73c9abe, #3327 @ac702d04, #3301 @3f16c76b, #3600 @c1dc3027, #3608 @624492bf, #3614 @6f2d5907, #3623 @60c4a92d. Trial: 6,216 tests pass. Reviewer lines asked for removed lines of #3327, #3301, #3608.
 
 ## Planned after that
-- Batch 89: #3383 @74738c12 (UX open), #3606 @d72399c1 (second pass, Security, UX open; after #3383), #3605 @4fa1660c (second pass, FINANCE renewal, CI red), #3604 @4f117016 (second pass), #3614 @6f2d5907 (gate file: does it need the owner's yes?), #3623 (docs; GK merge rules open), #3613 (must join #3608 first), #3602 (one fix).
-- `services/adequacy`, in this order: successor of #3295; #3314 #3328 #3331; #3473; #3497; #3276; #3304. Then #3324, #3317 → #3390 → #3437, #3343 → #3391, #3508, #3170, #3279.
-- #3224 @d82df889 as a batch of its own (after #3383), then #3256, #3272, #3336.
+- Batch 89: #3635 @021f1872 (reviews run; corrects results on master), #3383 @74738c12, #3618 @68822175, #3605 @1010b0a4 (second pass, FINANCE open), #3619 (joins #3612 first).
+- Batch 90: #3224 @d82df889 + #3256 @c40c06d6; the owner's yes to the figures is in.
+- Then: #3606 and #3604 (each joins #3256 @c40c06d6), #3617 (joins #3606), #3602 (one fix), #3613 (joins #3608), #3186 (joins #3600), #3628, #3622 → #3626, #3627, #3601 + #3615 + #3632, #3639.
+- `services/adequacy`, in this order: #3636 @75d02ed1 (replaces #3295); #3314 #3328 #3331; #3473; #3497; #3276; #3304. Then #3324, #3317 → #3390 → #3437, #3343 → #3391, #3508, #3170, #3279.
+- #3272, #3336 after #3256.
 - #3560 comes back with its extra solves reused (coordinator, 07:39Z). #3401, #3447, #3547, #3430, #3269 hold its old head 072d2cda and wait for the new one, or take it off.
 - Then #3416, #3408, #3296, #3617, #3601 with #3615, #3594, #3439, #3448, #3238, #3216, #3243.
 - Out of the queue: #3385, #3404 (a fault, their builder is on it).
