@@ -12,6 +12,7 @@ from services.adequacy import assumed_ranges as _ranges
 from services.adequacy.mc import MAX_DRAWS as _MC_MAX_DRAWS
 from services.adequacy.occurrence import VALID_BASES
 from services.asset_schema.new_unit_defaults import class_default as _new
+from services.asset_schema.new_unit_defaults import storage_unit_defaults as _new_storage_unit
 from services.project_settings import POC_XR_MAX
 
 # Frontend Edit-card UX sends `null` for blanked optional bounds (so the
@@ -529,9 +530,8 @@ class StorageUnitCreate(_AssumedRange):
     p_nom_max: _NoneToPosInf = Field(default=float("inf"))
     # What a new unit gets when nothing is entered is held in one place (`_new`); never a literal here.
     max_hours: Finite = _new("StorageUnit", "max_hours")
-    # The efficiency is the library's, read when the request arrives, never at import.
-    efficiency_store: Finite = Field(default_factory=lambda: _new("StorageUnit", "efficiency_store"))
-    efficiency_dispatch: Finite = Field(default_factory=lambda: _new("StorageUnit", "efficiency_dispatch"))
+    efficiency_store: Finite = _new("StorageUnit", "efficiency_store")
+    efficiency_dispatch: Finite = _new("StorageUnit", "efficiency_dispatch")
     standing_loss: Finite = 0.0
     cyclic_state_of_charge: bool = _new("StorageUnit", "cyclic_state_of_charge")
     state_of_charge_initial: Finite = _new("StorageUnit", "state_of_charge_initial")
@@ -573,6 +573,15 @@ class StorageUnitCreate(_AssumedRange):
     relief_response_s: float | None = None
     relief_failure_on_demand: float | None = None
     relief_source: str | None = None
+
+    @model_validator(mode="after")
+    def _a_new_battery_gets_the_battery_s_values(self):
+        """A battery (by its carrier, `new_unit_defaults.is_battery`) gets 4 h and the library's efficiency for
+        what the request left out, read now. The fields stay unset, so an edit (`exclude_unset`) never sends them."""
+        for column, value in _new_storage_unit(self.carrier).items():
+            if column not in self.model_fields_set:
+                self.__dict__[column] = value
+        return self
 
 
 class StoreCreate(_AssumedRange):

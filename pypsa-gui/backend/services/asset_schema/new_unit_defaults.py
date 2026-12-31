@@ -51,17 +51,25 @@ class FromLibrary:
     one_way: bool = False
 
 
-#: A new storage unit is a battery (owner decision LIBRARY-BATTERY-3): 4 h, the library's price is for 4 h, and the
-#: library's round-trip efficiency, split evenly over charging and discharging as the study packs do.
+#: A new battery (owner decision LIBRARY-BATTERY-3): 4 h, which is what the library's price is for, and the library's
+#: efficiency. The row is the pack's `battery.round_trip_efficiency`: AC side to AC side through the inverter, there
+#: and back, once. A StorageUnit here is the whole battery with its inverter, so nothing is counted twice; the round
+#: trip is split evenly over charging and discharging, as the study packs do.
 _BATTERY_EFFICIENCY = FromLibrary("battery.round_trip_efficiency", one_way=True)
+BATTERY: dict[str, Any] = {
+    "max_hours": 4.0,
+    "efficiency_store": _BATTERY_EFFICIENCY,
+    "efficiency_dispatch": _BATTERY_EFFICIENCY,
+}
 
 CLASS: dict[str, dict[str, Any]] = {
     "Bus": {"unit": "MW"},
     "Line": {"length": 1.0, "x": 0.01, "carrier": "AC"},
     "StorageUnit": {
-        "max_hours": 4.0,
-        "efficiency_store": _BATTERY_EFFICIENCY,
-        "efficiency_dispatch": _BATTERY_EFFICIENCY,
+        # A storage unit that is not a battery (pumped hydro, hydrogen, compressed air): `BATTERY` is not for it.
+        "max_hours": 6.0,
+        "efficiency_store": 0.9,
+        "efficiency_dispatch": 0.9,
         "cyclic_state_of_charge": True,
         "state_of_charge_initial": 0.5,
     },
@@ -108,8 +116,8 @@ FORM: dict[str, dict[str, Any]] = {
         "min_down_time": 8,
     },
     "fuel_cell": {"p_nom": 50.0, "efficiency": 0.55},
-    # A battery is the class's default: no row. The other storage types keep their own duration and efficiency.
-    "psh": {"max_hours": 6.0, **_FORM_STORAGE_EFFICIENCY},
+    # The battery item has no row: it gets `BATTERY` (see `payload`). The other storage types keep their own.
+    "psh": {**_FORM_STORAGE_EFFICIENCY},
     "hydrogen": {"max_hours": 24.0, **_FORM_STORAGE_EFFICIENCY},
     "caes": {"max_hours": 12.0, **_FORM_STORAGE_EFFICIENCY},
     "flywheel": {"max_hours": 0.25, **_FORM_STORAGE_EFFICIENCY},
@@ -169,6 +177,59 @@ def _resolved(
     return {k: library(v) if isinstance(v, FromLibrary) else v for k, v in row.items()}
 
 
+def library_source(ref: FromLibrary) -> str:
+    """Where a value read by `from_library` comes from, for the unit's stamp: the pack, its version and the row."""
+    from services.library.defaults_pack.loader import available_versions
+
+    return f"defaults pack {available_versions()[-1]}, {ref.key}"
+
+
+def electric_carriers() -> list[str]:
+    from services.library.defaults_pack.pricing import ELECTRIC_CARRIERS
+
+    return sorted(ELECTRIC_CARRIERS)
+
+
+def is_battery(carrier: Any) -> bool:
+    """Whether a new StorageUnit with this carrier is a battery: by the app's rule for cells that wear (a battery by
+    its carrier's name, or no carrier at all), or named after its bus's electricity carrier, as the quick add does."""
+    from services.solver.bess_roles import cells_wear
+
+    return (
+        cells_wear("StorageUnit", carrier)
+        or str(carrier).strip() in electric_carriers()
+    )
+
+
+def battery_defaults(
+    library: Callable[[FromLibrary], float] = from_library,
+) -> dict[str, Any]:
+    return _resolved(BATTERY, library)
+
+
+def storage_unit_defaults(carrier: Any) -> dict[str, Any]:
+    """What a new StorageUnit with this carrier gets for the columns `BATTERY` holds: the battery's, else the class's."""
+    return (
+        battery_defaults()
+        if is_battery(carrier)
+        else {k: class_default("StorageUnit", k) for k in BATTERY}
+    )
+
+
+def library_stamps(carrier: Any, values: dict[str, Any]) -> dict[str, str]:
+    """`{column: source}` for the columns of a new StorageUnit whose value is the library's now."""
+    if not is_battery(carrier):
+        return {}
+    now = battery_defaults()
+    return {
+        col: library_source(ref)
+        for col, ref in BATTERY.items()
+        if isinstance(ref, FromLibrary)
+        and col in values
+        and same(values[col], now[col])
+    }
+
+
 def class_default(cls: str, column: str) -> Any:
     """The value a new unit of `cls` gets for `column` when the request leaves it out. KeyError when this file holds
     none: the engine's default applies and the caller must not invent one."""
@@ -207,11 +268,16 @@ def written(way: str, cls: str) -> dict[str, Any]:
         item = way.split(":", 1)[1]
         if FORM_CLASS[item] != cls:
             raise KeyError(f"{item} is not a {cls}")
-        values = FORM.get(item, {})
+        values = _form_row(item, from_library)
         out.update(_line_columns(values) if item == "line" else values)
     elif way != "schema":
         out.update(WAYS[way].get(cls, {}))
     return out
+
+
+def _form_row(item: str, library: Callable[[FromLibrary], float]) -> dict[str, Any]:
+    """A palette item's own starting values; the battery's are `BATTERY`."""
+    return battery_defaults(library) if item == "battery" else dict(FORM.get(item, {}))
 
 
 def ways_of(cls: str) -> list[str]:
@@ -255,9 +321,21 @@ def payload(
     return {
         "defaults": class_defaults(cls, library),
         "form": {
-            item: dict(FORM.get(item, {})) for item, c in FORM_CLASS.items() if c == cls
+            item: _form_row(item, library) for item, c in FORM_CLASS.items() if c == cls
         },
         "ways": {
             way: dict(by_cls[cls]) for way, by_cls in WAYS.items() if cls in by_cls
         },
+        # What the backend writes in place of `defaults` when the new unit is a battery (`is_battery`), and the
+        # carriers a view can tell that by without the rule: the quick add shows these as its hint only then.
+        **(
+            {
+                "battery": {
+                    "carriers": electric_carriers(),
+                    "values": battery_defaults(library),
+                }
+            }
+            if cls == "StorageUnit"
+            else {}
+        ),
     }

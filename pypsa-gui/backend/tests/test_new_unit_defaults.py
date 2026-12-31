@@ -59,9 +59,9 @@ KNOWN_DISAGREEMENTS = {
         },
     ),
     ("StorageUnit", "max_hours"): (
-        4.0,
+        6.0,
         {
-            "form:psh": 6.0,
+            "form:battery": 4.0,
             "form:hydrogen": 24.0,
             "form:caes": 12.0,
             "form:flywheel": 0.25,
@@ -73,21 +73,19 @@ KNOWN_DISAGREEMENTS = {
 }
 
 #: The other storage types of the form keep their own efficiency; a battery's is the library's and is never written
-#: in a test. They are listed as differing for as long as the library's value is not theirs.
+#: in a test. It is listed as differing from a non-battery's for as long as the library's value is not that.
 _OTHER_STORAGE = ("psh", "hydrogen", "caes", "flywheel")
 
 
 def _known_disagreements() -> dict:
     known = dict(KNOWN_DISAGREEMENTS)
     for col in ("efficiency_dispatch", "efficiency_store"):
-        library = N.class_default("StorageUnit", col)
-        differing = {
-            f"form:{i}": N.FORM[i][col]
-            for i in _OTHER_STORAGE
-            if not N.same(N.FORM[i][col], library)
-        }
-        if differing:
-            known[("StorageUnit", col)] = (library, differing)
+        base = N.class_default("StorageUnit", col)
+        differing = {f"form:{i}": N.FORM[i][col] for i in _OTHER_STORAGE}
+        library = N.battery_defaults()[col]
+        if not N.same(library, base):
+            differing["form:battery"] = library
+        known[("StorageUnit", col)] = (base, differing)
     return known
 
 
@@ -180,7 +178,7 @@ def test_a_new_battery_s_efficiency_is_the_library_s_when_the_request_arrives(
     from services.library.defaults_pack.loader import load_defaults_pack
 
     row = load_defaults_pack().value("battery.round_trip_efficiency").value
-    unit = schemas.StorageUnitCreate(name="a", bus="b")
+    unit = schemas.StorageUnitCreate(name="a", bus="b", carrier="battery")
     assert unit.efficiency_store == unit.efficiency_dispatch == pytest.approx(row**0.5)
     assert unit.efficiency_store * unit.efficiency_dispatch == pytest.approx(row)
     assert unit.max_hours == 4.0
@@ -193,9 +191,8 @@ def test_a_new_battery_s_efficiency_is_the_library_s_when_the_request_arrives(
     assert schemas.StorageUnitCreate(
         name="a", bus="b"
     ).efficiency_store == pytest.approx(0.8)
-    assert N.payload("StorageUnit")["defaults"]["efficiency_dispatch"] == pytest.approx(
-        0.8
-    )
+    battery = N.payload("StorageUnit")["battery"]["values"]
+    assert battery["efficiency_dispatch"] == pytest.approx(0.8)
     assert (
         "efficiency_store"
         not in schemas.StorageUnitCreate(name="a", bus="b").model_fields_set
@@ -444,10 +441,95 @@ def test_the_same_new_battery_by_form_assistant_quick_add_and_file(client, sessi
         | set(N.CLASS["StorageUnit"])
     )
     assert len(columns) == 5
-    for col in N.CLASS["StorageUnit"]:
-        assert N.same(rows["assistant"][col], N.class_default("StorageUnit", col)), col
+    want = N.class_defaults("StorageUnit") | N.storage_unit_defaults("battery")
+    assert want["max_hours"] == 4.0
+    for col in columns:
+        assert N.same(rows["assistant"][col], want[col]), col
     differs = {
         way: {c for c in columns if not N.same(rows[way][c], rows["assistant"][c])}
         for way in ("form", "quick add", "file")
     }
     assert differs == BATTERY_KNOWN_DIFFERENCES
+
+
+@pytest.mark.parametrize(
+    "carrier, battery",
+    [
+        ("battery", True),
+        ("", True),
+        ("AC", True),
+        ("DC", True),
+        ("Li-ion", True),
+        ("BESS", True),
+        ("hydro", False),
+        ("H2", False),
+        ("PHS", False),
+        ("air", False),
+        ("flywheel", False),
+        ("heat", False),
+    ],
+)
+def test_only_a_battery_gets_the_battery_s_values(carrier, battery):
+    """A pumped-hydro or hydrogen unit the assistant adds keeps what it got before: 6 h, 0.9 and 0.9."""
+    unit = schemas.StorageUnitCreate(name="a", bus="b", carrier=carrier)
+    got = {c: getattr(unit, c) for c in N.BATTERY}
+    if battery:
+        assert got == N.battery_defaults() and got["max_hours"] == 4.0
+    else:
+        assert got == {
+            "max_hours": 6.0,
+            "efficiency_store": 0.9,
+            "efficiency_dispatch": 0.9,
+        }
+    # What the request typed always stays.
+    typed = schemas.StorageUnitCreate(
+        name="a", bus="b", carrier=carrier, max_hours=2.0, efficiency_store=0.5
+    )
+    assert (typed.max_hours, typed.efficiency_store) == (2.0, 0.5)
+
+
+def test_a_new_battery_says_where_its_efficiency_comes_from_and_an_edit_does_not_rewrite_it(
+    client,
+):
+
+    assert (
+        client.post(
+            "/api/network/buses", json={"name": "B1", "v_nom": 110.0}
+        ).status_code
+        == 201
+    )
+    base = {"bus": "B1", "p_nom": 10.0}
+    for name, carrier in (("bat", "battery"), ("phs", "hydro")):
+        r = client.post(
+            "/api/network/storage_units",
+            json={"name": name, "carrier": carrier, **base},
+        )
+        assert r.status_code == 201, r.text
+    stamps = client.get("/api/network/asset_schema/StorageUnit/provenance/bat").json()[
+        "fields"
+    ]
+    for col in ("efficiency_store", "efficiency_dispatch"):
+        assert stamps[col]["status"] == "default"
+        assert "battery.round_trip_efficiency" in stamps[col]["source"]
+    assert "max_hours" not in stamps
+    other = client.get("/api/network/asset_schema/StorageUnit/provenance/phs").json()[
+        "fields"
+    ]
+    assert "efficiency_store" not in other
+
+    # An edit of another field sends nothing this file would fill: the stored 6 h of the hydro unit stays, and a
+    # battery set to 2 h is not put back to 4 h.
+    r = client.put(
+        "/api/network/storage_units/bat",
+        json={"name": "bat", "bus": "B1", "max_hours": 2.0},
+    )
+    assert r.status_code == 200, r.text
+    for name in ("bat", "phs"):
+        r = client.put(
+            f"/api/network/storage_units/{name}",
+            json={"name": name, "bus": "B1", "p_nom": 12.0},
+        )
+        assert r.status_code == 200, r.text
+    rows = {u["name"]: u for u in client.get("/api/network/storage_units").json()}
+    assert (rows["bat"]["max_hours"], rows["phs"]["max_hours"]) == (2.0, 6.0)
+    assert rows["phs"]["efficiency_store"] == 0.9

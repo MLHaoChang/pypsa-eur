@@ -76,16 +76,19 @@
  },
  "StorageUnit": {
   "defaults": {
-   "max_hours": 4.0,
-   "efficiency_store": 0.5,
-   "efficiency_dispatch": 0.5,
+   "max_hours": 6.0,
+   "efficiency_store": 0.9,
+   "efficiency_dispatch": 0.9,
    "cyclic_state_of_charge": true,
    "state_of_charge_initial": 0.5
   },
   "form": {
-   "battery": {},
+   "battery": {
+    "max_hours": 4.0,
+    "efficiency_store": 0.5,
+    "efficiency_dispatch": 0.5
+   },
    "psh": {
-    "max_hours": 6.0,
     "efficiency_store": 0.95,
     "efficiency_dispatch": 0.95
    },
@@ -105,7 +108,19 @@
     "efficiency_dispatch": 0.95
    }
   },
-  "ways": {}
+  "ways": {},
+  "battery": {
+   "carriers": [
+    "AC",
+    "DC",
+    "electricity"
+   ],
+   "values": {
+    "max_hours": 4.0,
+    "efficiency_store": 0.5,
+    "efficiency_dispatch": 0.5
+   }
+  }
  },
  "Store": {
   "defaults": {},
