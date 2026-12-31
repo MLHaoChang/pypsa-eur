@@ -1,6 +1,6 @@
 # Builder: five small items (A to E)
 
-Role: builder, commissioned by the coordinator. Session: session_01G7qCumeDMXRJNgTZxjhsx4. Written 31 December, 10:30Z.
+Role: builder, commissioned by the coordinator. Session: session_01G7qCumeDMXRJNgTZxjhsx4. Written 31 December, 10:20Z (machine clock; the earlier version's time ran ahead).
 
 ## PRs
 
@@ -10,7 +10,7 @@ Role: builder, commissioned by the coordinator. Session: session_01G7qCumeDMXRJN
 | D macOS gate in shards (issue 07) | #3611 | claude/macos-gate-shards-2 | dc005063d45e639cb703383850d34a89121800f9 | Settled, in the open batch #3624. Push nothing. |
 | A two live workers, journeys lib | #3614 | claude/solve-queue-two-workers | 6f2d5907184372cda40d63fa2fbb92782eea27cf | All reviews and the owner's yes. "ready for batch" sent to the merge lead 08:18Z. Push nothing. |
 | E template figures bind prices | #3618 | claude/template-figures-binding | 68822175f6dc6f7b2097855d8d69fd2fb1c92392 | GK, SECURITY, SECOND PASS OK. "ready for batch" sent 10:00Z. Push nothing. |
-| C assistant address lock | #3619 | claude/assistant-address-lock | f1e66a1b077f72cc8af5cc108a980988888af076 | GK, SECURITY, SECOND PASS, UX OK. "ready for batch" sent 10:00Z. Push nothing. UX left three small text points that can wait (in its PR comment). |
+| C assistant address lock | #3619 | claude/assistant-address-lock | d5bc0c742748bc5edc56ef1e57792b5f2587a339 | GK, SECURITY, SECOND PASS, UX OK. Holds #3612 @49052933 (asked by the merge lead); all four renewed on this head; "ready for batch" sent 10:16Z. Push nothing. UX left three small text points that can wait (in its PR comment). |
 
 Issue 13 of `.scratch/performance-2026-12-22/issues` is #3603 (another session), not mine.
 
@@ -24,14 +24,14 @@ Issue 13 of `.scratch/performance-2026-12-22/issues` is #3603 (another session),
 
 ## Unpublished
 
-Nothing. Every commit is on its branch on GitHub (ALT-02 as an unfinished branch without a PR).
+Nothing. Every commit is on its branch on GitHub .
 
 ## Second package: assistant live tests (issues on `claude/assistant-live-tests`, `.scratch/assistant-live-tests/issues/`)
 
 | Issue | PR | Branch | Head | State |
 |---|---|---|---|---|
-| ALT-01 preview never applied | #3638 | claude/preview-needs-apply | f9b94b2f00f74bb222f09d9d44f2ed6eb1f76e1f | Review asked of GK app, Security, second pass (session_01G7qCujY1EzBBQPj3X8o9ft). The live-test session (session_01G7qCuo9ocqTVCTQhez9caU) repeats `g-mg-prices` on the branch. |
-| ALT-02 denied card asked again | none yet | claude/denied-card-words | pushed with this note | Committed; wider tests and the pre-push check not finished; no PR yet. PR text is drafted. |
+| ALT-01 preview never applied | #3638 | claude/preview-needs-apply | 20caac430608f85dd0fab7c235cb73f18381e58d | GK app's two asks are in (blank line between the two answers; `assurance.history_seed` leaves app notes out). Review asked on this head of GK app, Security, second pass (session_01G7qCujY1EzBBQPj3X8o9ft). The live-test session (session_01G7qCuo9ocqTVCTQhez9caU) repeats `g-mg-prices` on the branch. |
+| ALT-02 denied card asked again | #3657 | claude/denied-card-words | 129b70ad37cff663f00bb5149faa0431e16495fe | Pre-push check passed; review asked of GK app, Security, second pass. |
 | ALT-08 request size | none yet | none yet | | Plan agreed with GK app: GO for slices S1 and S2, S3 with ten conditions. The plan and the conditions are in the section below. |
 
 ALT-01: the preview result says that it shows no card; when an answer would end a turn on a stored preview with no apply call, the loop writes one app note (`history.APP_NOTE_PREFIX`) and runs one more round. ALT-02: the denial result says in words that the user declined (`confirm.USER_DECLINED`), and an identical call in the same turn gets no second card (`guards.no_progress`).
@@ -44,8 +44,8 @@ Conditions for S3: send the core (`CONTROL_TOOLS` + project tools, 63) plus step
 
 ## Next steps, and what I wait for
 
-1. ALT-02: read the test result, pre-push check, push, open the PR (label `lands-in-batch`), ask GK app, Security and the second pass; tell the live-test session.
-2. #3638: verdicts and the live rerun; then premerge and "ready for batch".
+1. #3638 and #3657: verdicts, then premerge and "ready for batch". The live-test session was inactive at 10:17Z (message refused); the coordinator is asked who repeats `g-mg-prices` and `e-mg-site`.
+2. (done: both PRs are open)
 3. ALT-08 S1, then S2, then S3.
 4. After #3611 is on master: start one manual run of `desktop-macos.yaml` on master (the owner said yes to that one run) and report time per Mac and the result to the coordinator. Issue 07 stays open until then.
 5. When #3618 is on master, tell session_01G7qCummeaVkKLjxZdT9vfc, session_01G7qCuo5UfndinHuPvJ9Jvz and session_01G7qCunoWixL2c8KKejDsvN.
