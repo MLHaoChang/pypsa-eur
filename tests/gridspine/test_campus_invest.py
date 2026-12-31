@@ -401,14 +401,17 @@ def test_new_switchgear_is_bought_for_the_whole_load_as_motors_and_a_given_ratin
     out = select_assets(spec, table, sel, lib, WIDE, PROFILE)
     bought = row(out, "switchgear MV2")
     comp_ = out["compliance"].set_index("check")
-    assert "switchgear MV1" not in set(out["investment"]["need"])
+    kept = row(out, "switchgear MV1")
+    assert kept["status"] == "not_costed" and pd.isna(kept["capex_eur"]) and pd.isna(kept["library_id"])
     if total is None:
+        assert "whether that is enough is not judged in every period" in kept["reason"]
         assert "with the stated motors alone 25 kA would do, EUR 9,000 less" in bought["reason"]
         assert "total motor power" in bought["reason"] and bought["library_id"] == "SG31"
         assert comp_.at["switchgear", "status_with_measures"] == "not_decided"
         assert comp_.at["switchgear", "detail_with_measures"].startswith("MV1: not decided: ")
     else:
-        assert bought["library_id"] == "SG25" and bought["reason"] == ""
+        assert "which is enough in every period" in kept["reason"]
+        assert bought["library_id"] == "SG25" and "motor" not in bought["reason"]
         assert comp_.at["switchgear", "status_with_measures"] == "not_rated"   # the PCC has none
     assert not any(u["need"].startswith("switchgear") for u in out["unresolved"])
 
