@@ -1,6 +1,6 @@
 # Island Microgrid example fails its own reliability goal out of the box, and the top recommendation is circular
 
-Status: needs-triage
+Status: done (#3292); merged 2026-12-24, checked against master 2026-12-30
 Severity: major
 Area: microgrid (e2e walkthrough 2026-12-09)
 

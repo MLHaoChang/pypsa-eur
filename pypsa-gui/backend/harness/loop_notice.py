@@ -134,7 +134,7 @@ def send_if_due(path):
                 address, _, link = contact
                 email_service.send_email(
                     to=address,
-                    subject="PyPSA Studio: a harness run needs you",
+                    subject="GridSpine: a harness run needs you",
                     body_text=_body(claimed["task"], claimed["loop"], link),
                     metadata={
                         "kind": "harness_loop_end",

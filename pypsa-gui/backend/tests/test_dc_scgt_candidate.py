@@ -261,7 +261,8 @@ def test_two_segment_heat_rate_follows_both_efficiencies():
     assert g[fuel_curve.SLOPE] == pytest.approx(slope) and g[
         fuel_curve.NO_LOAD
     ] == pytest.approx(no_load)
-    assert g.marginal_cost == pytest.approx(slope * T.ccgt_fuel_price())
+    # The slope's gas plus the pack's variable O&M.
+    assert g.marginal_cost == pytest.approx(slope * T.ccgt_fuel_price() + 6.0111)
     assert g.stand_by_cost == pytest.approx(no_load * 20.0 * T.ccgt_fuel_price())
 
 
@@ -283,12 +284,10 @@ def test_min_load_start_ramp_and_heat_rate_reach_the_lp():
             key = (name, pos["snapshot"] == t)
             terms[key] = terms.get(key, 0.0) + float(k)
     rsu = 1 - 5 / 60
-    assert terms[("Generator-status", True)] == pytest.approx(
-        -rsu * 20.0
-    )  # this hour's start
-    assert terms[("Generator-status", False)] == pytest.approx(
-        -(1.0 - rsu) * 20.0
-    )  # RU·P − RSU·P
+    # RU·P for a unit kept on (E1-32: this hour's status, not the hour before), RSU·P for one started
+    assert terms[("Generator-status", True)] == pytest.approx(-20.0)
+    assert ("Generator-status", False) not in terms
+    assert terms[("Generator-start_up", True)] == pytest.approx((1.0 - rsu) * 20.0)
     lo = m.constraints["Generator-com-mod-p-lower"].sel(snapshot=t, name="scgt_new")
     assert -0.20 * 20.0 in [pytest.approx(float(k)) for k in lo.coeffs.values.ravel()]
     obj = m.objective.expression
@@ -356,7 +355,8 @@ def test_the_staged_plan_builds_and_ramps_the_candidate_across_periods():
 def test_the_heat_rate_is_convex_and_counts_modules_and_module_starts():
     """GK A G5: fuel = no_load·P·s + slope·p with both terms ≥ 0 (two convex segments); at minimum load a
     module burns p_min·P/η_min, at full load P/η_full, and two modules twice that. A start is priced per
-    module started."""
+    module started. A start takes 5 minutes, so a module gives 11/12 of its size at most in the hour it starts:
+    40 MW need the second one an hour earlier, as with two units of their own (E1-32)."""
     import pypsa
 
     no_load, slope = T.scgt_heat_rate()
@@ -385,13 +385,15 @@ def test_the_heat_rate_is_convex_and_counts_modules_and_module_starts():
         include_objective_constant=False,
     )
     p, s = n.generators_t.p["gt"], n.generators_t.status["gt"].round()
-    assert s.tolist() == [1.0, 1.0, 2.0, 1.0] and p.tolist() == pytest.approx(
+    assert s.tolist() == [1.0, 2.0, 2.0, 1.0] and p.tolist() == pytest.approx(
         [4.0, 20.0, 40.0, 4.0]
     )
     fuel = fuel_curve.no_load_fuel_t(n)["gt"] + slope * p
-    assert fuel.tolist() == pytest.approx([4 / 0.35, 20 / 0.41, 40 / 0.41, 4 / 0.35])
+    # 20 MW from two modules: each at 10 MW, 6/16 of the way from its minimum of 4 MW to its 20 MW.
+    half = 4 / 0.35 + 6 / 16 * (20 / 0.41 - 4 / 0.35)
+    assert fuel.tolist() == pytest.approx([4 / 0.35, 2 * half, 40 / 0.41, 4 / 0.35])
     starts = n.generators_t.start_up["gt"].round()
-    assert starts.tolist() == [1.0, 0.0, 1.0, 0.0]  # one module, then the second
+    assert starts.tolist() == [1.0, 1.0, 0.0, 0.0]  # one module, then the second
     assert U.priced_start_cost(
         n, "Generator", "gt", "start_up_cost", starts
     ) == pytest.approx(2 * T._scgt_row("start_cost") * size)

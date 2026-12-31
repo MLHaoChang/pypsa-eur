@@ -3,7 +3,7 @@
 
 # GC-01n DC sensitivities: a line open at one end by a line switch
 
-Status: needs-triage
+Status: needs-triage; partly done (#2291), checked 2026-12-30; left: Outage results for a line already open at one end come out right, but its column in the factor table still holds non-zero factors and the issue's first test is missing.
 Review: GK A
 Blocked by: none
 Type: bug

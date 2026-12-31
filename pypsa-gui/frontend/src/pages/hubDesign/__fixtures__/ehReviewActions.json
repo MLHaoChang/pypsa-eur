@@ -25,14 +25,14 @@
               "assemble"
             ]
           },
-          "effect": "re-plan at ENS 2.5 ‱ (was 10 ‱), then re-certify",
+          "effect": "re-plan at ENS 2.5 ‱ (was 10 ‱), then run the study again",
           "tool": "run_eh_study"
         }
       ],
       "case": "certification_fail_energy_limited",
       "id": "certification_fail",
       "severity": "high",
-      "title": "Not certified: LOLE 8 h/yr exceeds the 3 h/yr target"
+      "title": "Reliability goal not reached: LOLE 8 h/yr exceeds the 3 h/yr target"
     },
     {
       "actions": [
@@ -66,7 +66,7 @@
       "case": "certification_fail_outage_driven",
       "id": "certification_fail",
       "severity": "high",
-      "title": "Not certified: LOLE 8 h/yr exceeds the 3 h/yr target — outage-driven"
+      "title": "Reliability goal not reached: LOLE 8 h/yr exceeds the 3 h/yr target — outage-driven"
     },
     {
       "actions": [
@@ -79,7 +79,6 @@
             ],
             "dtc_attribution": "per_load",
             "mc": {
-              "draws": 1000,
               "seed": 7
             },
             "pack_overrides": {
@@ -92,14 +91,14 @@
               "assemble"
             ]
           },
-          "effect": "re-run the MC with 1000 draws (was 500) to narrow the confidence interval",
+          "effect": "run the study again: it now draws outages until the goal is decided",
           "tool": "run_eh_study"
         }
       ],
       "case": "certification_inconclusive",
       "id": "certification_inconclusive",
       "severity": "medium",
-      "title": "Certification inconclusive: the LOLE interval straddles 3 h/yr"
+      "title": "Reliability goal not decided: the LOLE interval straddles 3 h/yr"
     },
     {
       "actions": [
@@ -126,14 +125,14 @@
               "assemble"
             ]
           },
-          "effect": "certify the plan against 3 h/yr",
+          "effect": "check the plan against 3 h/yr",
           "tool": "run_eh_study"
         }
       ],
       "case": "certification_no_target",
       "id": "certification_no_target",
       "severity": "info",
-      "title": "LOLE 2 h/yr reported but not certified (no target)"
+      "title": "LOLE 2 h/yr reported. No reliability goal set."
     },
     {
       "actions": [

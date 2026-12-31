@@ -14,6 +14,7 @@ of steps, and `mip_max_improving_sols` at the first feasible plan of a MIP.
 """
 
 import time
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -24,6 +25,7 @@ NO_TIME = {"time_limit": 1e-6}
 FEW_STEPS = {"simplex_iteration_limit": 5, "presolve": "off"}
 FIRST_PLAN = {"mip_max_improving_sols": 1, "mip_rel_gap": 0.0, "presolve": "off"}
 STOPS = [(NO_TIME, "time_limit"), (FEW_STEPS, "iteration_limit")]
+BACKEND = Path(__file__).resolve().parent.parent
 
 
 def _network(uc: bool = False) -> pypsa.Network:
@@ -381,11 +383,12 @@ def test_a_really_stopped_lp_fails_on_each_path(reset_backend, path):
 def test_one_stopped_lp_solve_fails_the_run_and_is_named(
     reset_backend, stop_solve, path, which, named
 ):
-    stop_solve(which)
+    stop_solve(which, status="warning")  # no valid plan in hand (E1-56)
     _, status, condition, state, lines = _solve_path(reset_backend, path)
     assert status == "warning" and "time_limit" in condition, (status, condition)
     _nothing_published(state)
-    assert named in condition, (condition, lines)
+    # The condition is the solver's word (E1-56); the log says where.
+    assert any(named in line for line in [condition, *lines]), (condition, lines)
 
 
 @pytest.mark.parametrize("path", ["myopic_sized", "myopic_fixed"])
@@ -410,7 +413,7 @@ def test_an_infeasible_first_window_is_what_the_run_reports(
 def test_a_failed_window_is_not_counted_as_a_stopped_plan(reset_backend, stop_solve):
     from services.solver.operational_gap import GAP_KEY
 
-    stop_solve(3)  # the reference, then the second window, an LP
+    stop_solve(3, status="warning")  # the reference, then the second window
     n, *_ = _solve_path(reset_backend, "operational")
     windows = n.meta[GAP_KEY]["windows"]
     assert windows["failed"] == 1 and "stopped" not in windows, windows
@@ -434,7 +437,7 @@ def test_a_stopped_lp_publishes_no_shedding_and_no_co2_price(
     from tests.test_fixed_sizes import _install, _solve
 
     if stops:
-        stop_solve(1)
+        stop_solve(1, status="warning")  # no valid plan in hand (E1-56)
     status, condition, state, _ = _solve(
         _install(_short()), voll=3000.0, co2_limit_t_per_yr=1.0
     )
@@ -456,11 +459,10 @@ def test_a_stopped_lp_publishes_no_shedding_and_no_co2_price(
 def test_one_stopped_lp_solve_fails_a_single_solve(
     reset_backend, stop_solve, path, method
 ):
-    stop_solve(1, method)
+    stop_solve(1, method, status="warning")  # no valid plan in hand (E1-56)
     _, status, condition, state, lines = _solve_path(reset_backend, path)
     assert (status, condition) == ("warning", "time_limit")
     _nothing_published(state)
-    assert any("Solver stopped (time_limit)" in line for line in lines), lines
 
 
 # "myopic_sized" sizes in its first period and only dispatches in its second:
@@ -550,11 +552,9 @@ def test_the_cost_of_islanding_needs_two_optima(stop_solve, word):
     finished = island.island_study(n, sidecar)["variants"]["baseline"]
     assert finished["status"] == "ok" and finished["objective"] > 0
     stop_solve(1, word=word)
-    assert island.island_study(n, sidecar)["variants"]["baseline"] == {
-        "status": "warning",
-        "condition": word,
-        "objective": None,
-    }
+    stopped_one = island.island_study(n, sidecar)["variants"]["baseline"]
+    assert (stopped_one["status"], stopped_one["objective"]) == ("not_checked", None)
+    assert stopped_one["condition"] == word and stopped_one["reason"]
 
 
 def test_a_stopped_mip_completes_in_the_main_run(client, install_network):
@@ -1063,80 +1063,34 @@ def test_the_words_when_no_solve_gave_a_plan(rows, says):
         assert "limit" not in text
 
 
-# ── LP or MIP, read from the solved model (T3) ──────────────────────────────
-
-
-def _model(objective, *, kind=None):
-    """A solved network's stand-in: a linopy model with one variable of ``kind``."""
-    import types
-
-    import linopy
-
-    m = linopy.Model()
-    m.add_variables(lower=1, upper=5, name="x", **({kind: True} if kind else {}))
-    return types.SimpleNamespace(model=m, objective=objective)
-
-
-@pytest.mark.parametrize(
-    "kind, objective, status",
-    [
-        ("binary", 1.0, "ok"),
-        ("integer", 1.0, "ok"),
-        ("semi_continuous", 1.0, "ok"),
-        (None, 1.0, "warning"),
-        ("integer", float("nan"), "warning"),
-        ("integer", None, "warning"),
-    ],
-)
-@pytest.mark.parametrize(
-    "limit", ["time_limit", "iteration_limit", "terminated_by_limit"]
-)
-def test_only_a_mip_with_a_plan_survives_a_stop(kind, objective, status, limit):
-    from services.solver import stopped
-
-    if kind == "binary":
-        import linopy
-
-        n = _model(objective)
-        n.model = linopy.Model()
-        n.model.add_variables(binary=True, name="x")
-    else:
-        n = _model(objective, kind=kind)
-    assert stopped.judge(n, "ok", limit) == (status, limit)
-    assert stopped.judge(n, "ok", "optimal") == ("ok", "optimal")
-    assert stopped.judge(n, "ok", "suboptimal") == ("ok", "suboptimal")
+# ── the count of PyPSA's own rolling loop ───────────────────────────────────
 
 
 def test_a_failed_status_is_never_rewritten():
     from services.solver import stopped
 
-    assert stopped.judge(_model(None), "error", "time_limit") == ("error", "time_limit")
     assert stopped.optimum_only("error", "infeasible") == ("error", "infeasible")
 
 
-def test_the_window_judge_can_be_copied():
+def test_the_window_count_can_be_copied():
     """Copy and pickle look attributes up before `__init__` has set any."""
     import copy
 
-    from services.solver.stopped import WindowJudge
+    from services.solver.stopped import WindowCount
 
-    assert copy.copy(WindowJudge(None, len)).windows == 0
+    assert copy.copy(WindowCount(len)).windows == 0
 
 
-def test_a_stop_without_a_readable_model_is_a_failure():
-    import types
+def test_the_window_count_tells_a_kept_plan_from_a_stop_without_one():
+    from services.solver.stopped import WindowCount
 
-    from services.solver import stopped
-
-    assert stopped.judge(types.SimpleNamespace(objective=1.0), "ok", "time_limit") == (
-        "warning",
-        "time_limit",
-    )
-    assert (
-        stopped.judge(
-            types.SimpleNamespace(objective=1.0, model=None), "ok", "time_limit"
-        )[0]
-        == "warning"
+    endings = iter([("ok", "optimal"), ("ok", "time_limit"), ("warning", "time_limit")])
+    count = WindowCount(lambda: next(endings))
+    assert [count() for _ in range(3)][1] == ("ok", "time_limit")
+    assert (count.windows, count.kept, count.failed) == (
+        3,
+        [(2, "time_limit")],
+        [(3, "time_limit")],
     )
 
 
@@ -1172,3 +1126,196 @@ def test_each_limit_has_its_own_failure_words(word, category):
     from services.failure_taxonomy import classify_failure
 
     assert classify_failure("warning", word)["category"] == category
+
+
+# ── a real stop in each study (A5) ──────────────────────────────────────────
+# `_many_units` under FIRST_PLAN: HiGHS stops at its first plan, with the same
+# ending on one thread and on several. No figure of that plan is read here.
+
+THREADS = [1, 2, 4]
+
+
+def _first_plan(threads: int, **cfg):
+    from services.solver_service import SolverConfig
+
+    options = {**FIRST_PLAN, "threads": threads}
+    return SolverConfig(voll=3000.0, solver_options=options, **cfg)
+
+
+def _really_refused(row):
+    assert row["status"] == "warning", row
+    assert row["condition"].startswith("terminated_by_limit (gap "), row
+
+
+@pytest.mark.parametrize("threads", THREADS)
+def test_a_real_stop_in_the_sweep_s_solve(reset_backend, threads):
+    import queue
+
+    from services.adequacy import sweep
+    from services.pypsa_service import PyPSAService
+
+    n, sink = _many_units(), {}
+    PyPSAService.set_network(n)
+    lock = PyPSAService.get_lock()
+    sweep._solve_once(_first_plan(threads), n, lock, queue.SimpleQueue(), sink)
+    _really_refused({"status": sink["_status"], "condition": sink["_condition"]})
+    assert [key for key in sink if not key.startswith("_")] == []
+
+
+@pytest.mark.parametrize("threads", THREADS)
+def test_a_real_stop_in_the_redundancy_table(reset_backend, threads):
+    from models.energy_hub import AvailabilityTarget
+    from services.adequacy import redundancy
+
+    table = _call(
+        redundancy.compare_redundancy_scenarios,
+        _many_units(),
+        _first_plan(threads, ens_cap_permyriad=1000.0),
+        scenarios=("base",),
+        availability=AvailabilityTarget(ens_cap_permyriad=1000.0),
+    )
+    row = table["options"][0]
+    _really_refused(row)
+    figures = ("cost_at_target_eur", "achieved_ens_mwh", "meets_target")
+    assert {f: row[f] for f in figures} == dict.fromkeys(figures), row
+
+
+@pytest.mark.parametrize("threads", THREADS)
+def test_a_real_stop_in_the_island_stress_table(reset_backend, threads):
+    from models.energy_hub import DtcConfig
+    from services.adequacy import dtc
+
+    n = _many_units()
+    n.add("Carrier", "AC")
+    n.add("Bus", "grid", carrier="AC")
+    n.add("Generator", "remote", bus="grid", carrier="gas", p_nom=200.0)
+    n.generators.loc["remote", "marginal_cost"] = 300.0
+    n.add("Link", "import_poc", bus0="grid", bus1="b", p_nom=10.0, carrier="AC")
+    n.links["eh_role"] = ""
+    n.links.at["import_poc", "eh_role"] = "grid_import"
+    n.buses["eh_poc"] = n.buses.index == "grid"
+    n.buses["eh_critical"] = n.buses.index == "b"
+    island = DtcConfig(
+        critical_bus_ids=["b"],
+        critical_load_ids=["l"],
+        islanding_contingencies=["import_poc"],
+    )
+    table = _call(dtc.run_dtc_stress, n, _first_plan(threads), dtc=island)
+    row = table["contingencies"][0]
+    _really_refused(row)
+    assert row["critical_unserved_mwh"] is None, row
+    assert table["comparable_solved"] == 0
+
+
+@pytest.mark.parametrize("threads", THREADS)
+def test_a_real_stop_in_the_energy_hub_study(reset_backend, threads):
+    import queue
+    import threading
+
+    from models.energy_hub import AvailabilityTarget, default_strong_grid_pack
+    from services.adequacy import eh_study
+    from services.pypsa_service import PyPSAService
+
+    n = _many_units()
+    pack = default_strong_grid_pack().model_copy(
+        update={"availability": AvailabilityTarget(ens_cap_permyriad=1000.0)}
+    )
+    PyPSAService.set_network(n)
+    report = eh_study.run_eh_study(
+        n,
+        pack,
+        _first_plan(threads, ens_cap_permyriad=1000.0),
+        lock=PyPSAService.get_lock(),
+        stop_event=threading.Event(),
+        log_queue=queue.SimpleQueue(),
+        stages=("apply_pack", "ens_solve", "assemble"),
+    )
+    assert report.completeness["cost"] == "not_established"
+    assert "terminated_by_limit" in str(report.model_dump())
+    assert report.achieved_ens_permyriad is None
+
+
+# ── every solve a study starts (A2) ─────────────────────────────────────────
+
+_SOLVE_CALLS = {
+    "run_simulation",
+    "optimize",
+    "optimize_security_constrained",
+    "optimize_with_rolling_horizon",
+    "_solve_once",
+}
+_REFUSALS = {"refuse_stopped", "optimum_only", "_solve_once"}
+
+#: The functions under ``services`` that start a solve and hand its ending to
+#: the studies' refusal (``sweep._solve_once`` is itself one of them).
+REFUSING = {
+    ("adequacy/coupling_loop_runner.py", "solve_at"),
+    ("adequacy/coupling_loop_runner.py", "start_coupling_loop"),
+    ("adequacy/dtc.py", "run_dtc_planning"),
+    ("adequacy/dtc.py", "run_dtc_stress"),
+    ("adequacy/eh_study.py", "_stage_ens_solve"),
+    ("adequacy/front.py", "_solve_point"),
+    ("adequacy/frontier.py", "run_frontier_sweep"),
+    ("adequacy/levers.py", "compare_lever_scenarios"),
+    ("adequacy/margin_loop_runner.py", "solve_at"),
+    ("adequacy/margin_loop_runner.py", "start_margin_loop"),
+    ("adequacy/redundancy.py", "compare_redundancy_scenarios"),
+    ("adequacy/sizing_loop_runner.py", "solve_once"),
+    ("adequacy/sweep.py", "_solve_once"),
+    ("adequacy/sweep.py", "run_contingency_sweep"),
+    ("integrated_design/normal_operation.py", "_dispatch"),
+    ("solver/island.py", "_default_solve"),
+    ("solver/operational_gap.py", "reference"),
+    ("solver/process_uc.py", "_solve_window"),
+}
+
+#: The ones that do not, each with its reason.
+OTHER_RULE = {
+    # The run itself: a stop with a valid plan is kept and named (E1-56).
+    ("solver_service.py", "run_simulation"): "the run",
+    ("solver_service.py", "_solve_once"): "the run",
+    ("solver/myopic.py", "_run_myopic_foresight"): "the run",
+    ("solver/myopic.py", "secured_solve"): "the run",
+    ("solver/myopic.py", "_solve_once"): "the run",
+    ("solver/operational.py", "run_windows"): "the run",
+    ("solve_queue.py", "_run_solve_job"): "the run",
+    # The closing solve that puts the base plan back: nothing is compared with
+    # it, and `restore_is_clean` reads its ending.
+    ("adequacy/coupling_loop_runner.py", "_restore_closing"): "restore",
+    ("adequacy/margin_loop_runner.py", "_restore_closing"): "restore",
+    ("adequacy/frontier.py", "_restore_base"): "restore",
+    ("adequacy/sweep.py", "_restore_base_guarded"): "restore",
+    # Inside `solve_once`, which judges what it returns.
+    ("adequacy/sizing_loop_runner.py", "solve"): "inner",
+    # Takes only the condition "optimal" as survived (`test_island_survival.py`).
+    ("adequacy/island_survival.py", "_solve"): "reads the condition itself",
+}
+
+
+def _solve_sites() -> dict:
+    import ast
+
+    root = BACKEND / "services"
+    found = {}
+    for path in sorted(root.rglob("*.py")):
+        for fn in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            called = {
+                getattr(c.func, "attr", None) or getattr(c.func, "id", "")
+                for c in ast.walk(fn)
+                if isinstance(c, ast.Call)
+            }
+            if called & _SOLVE_CALLS:
+                key = (path.relative_to(root).as_posix(), fn.name)
+                found[key] = bool(called & _REFUSALS)
+    return found
+
+
+def test_every_solve_of_a_study_goes_through_the_refusal():
+    found = _solve_sites()
+    assert set(found) == REFUSING | set(OTHER_RULE), (
+        "a new place starts a solve: hand its ending to `sweep.refuse_stopped` "
+        "or `stopped.optimum_only`, or give the reason it follows another rule"
+    )
+    assert {site for site, refuses in found.items() if refuses} >= REFUSING

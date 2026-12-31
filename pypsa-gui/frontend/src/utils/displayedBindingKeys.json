@@ -60,6 +60,19 @@
       "version",
       "view"
     ],
+    "electrical_design": [
+      "data_sha256",
+      "equipment_schedule_sha256",
+      "equipment_schedule_state",
+      "input_sha256",
+      "project_id",
+      "project_name",
+      "scope",
+      "state_sha256",
+      "state_state",
+      "version",
+      "view"
+    ],
     "emissions": [
       "data_sha256",
       "input_sha256",

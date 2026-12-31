@@ -173,6 +173,7 @@ GET     /api/network/asset_schema/{component}/units/{name}                      
 GET     /api/network/asset_schema/{component}/table_units                         -> get_table_units_api_network_asset_schema__component__table_units_get
 GET     /api/network/asset_schema/{component}/provenance/{name}                    -> get_asset_provenance_api_network_asset_schema__component__provenance__name__get
 GET     /api/network/asset_schema/{component}/provenance/{name}/why/{field}        -> get_asset_provenance_why_api_network_asset_schema__component__provenance__name__why__field__get
+GET     /api/network/assumed_ranges                                                -> get_assumed_ranges_api_network_assumed_ranges_get
 GET     /api/network/buses                                                         -> get_buses_api_network_buses_get
 POST    /api/network/buses                                                         -> create_bus_api_network_buses_post
 DELETE  /api/network/buses/{name}                                                  -> delete_bus_api_network_buses__name__delete
@@ -290,6 +291,7 @@ GET     /api/projects/{name}/flow/reliability_goal                              
 PUT     /api/projects/{name}/flow/energization                                     -> put_flow_energization_api_projects__name__flow_energization_put
 GET     /api/projects/{name}/flow/scope                                            -> get_flow_scope_api_projects__name__flow_scope_get
 PUT     /api/projects/{name}/flow/scope                                            -> put_flow_scope_api_projects__name__flow_scope_put
+GET     /api/projects/{name}/integrated-design                                     -> get_integrated_design_api_projects__name__integrated_design_get
 GET     /api/projects/{name}/layout                                                -> get_layout_api_projects__name__layout_get
 PUT     /api/projects/{name}/layout                                                -> put_layout_api_projects__name__layout_put
 GET     /api/projects/{name}/map_layout                                            -> get_map_layout_api_projects__name__map_layout_get

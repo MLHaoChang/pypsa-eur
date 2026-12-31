@@ -1,0 +1,3 @@
+{"limitations": [{"method": "GET", "path": "/api/projects/{name}/integrated-design",
+  "reason": "held-by-spec",
+  "issue": ".scratch/integrated-design/issues/01-read-the-design-in-chat.md"}]}

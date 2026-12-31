@@ -1,0 +1,4 @@
+'title': 'Data-centre backup: battery in place of gensets',
+'reason': 'The data-centre backup setting, its outage proof, cost delta and storage reserve revenue are not available from chat yet. Set and assess it in the Backup section of the Grid study tab.',
+'title': 'Data-centre power architecture comparison',
+'reason': 'The data-centre power-architecture comparison (AC, MV UPS, 800 VDC, solid-state transformer) is not available from chat yet. Run it in the Power architecture section of the Grid study tab.',

@@ -11,27 +11,38 @@ and freshness.
 The store is ``metadata.json["study_chain"]``::
 
     {"schema_version": 1, "records": {stage: record}, "attempts": {stage: attempt},
-     "basis": study basis}
+     "basis": study basis, "design": {"schema_version", "records", "attempts", ...}}
 
 The study basis (DC chain 40, ``basis.py``) lives in the same key, so it
 travels with the records. Only ``store_basis`` and ``override_criterion``
 write it, both through ``basis.validate``. An absent basis reads as the
 template's default; a stored one that does not validate is a problem, never
 the default.
+
+The three steps of the integrated design (``record.DESIGN``) have records and
+attempts of their own under ``design``, which ``services.integrated_design.store``
+reads. The eight stages do not see them: a store with nothing beside ``design``
+reads as nothing stored.
 """
 
 from __future__ import annotations
 
+import functools
+import logging
+import time
 from dataclasses import dataclass, field
 from typing import Any
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 
 from services import project_meta
 from services.study_chain import basis as B
 from services.study_chain import record as R
 
+logger = logging.getLogger(__name__)
+
 META_KEY = "study_chain"
 BASIS_KEY = "basis"
+DESIGN_KEY = "design"
 SOLVER_FILE = "solver_config.json"
 
 #: Why the network could not be compared (``NetworkProbe.note``).
@@ -53,6 +64,26 @@ class NetworkProbe:
     fingerprint: str | None = None
     note: str | None = NOT_OPEN
     digests: frozenset = field(default=frozenset(), compare=False)
+    #: The network has investment periods (``record.evaluate``'s ``staged``).
+    staged: bool = field(default=False, compare=False)
+    #: It has one period and a connection schedule (``scheduled`` there).
+    scheduled: bool = field(default=False, compare=False)
+    #: A connection or feeder is limited below its rating (``limited`` there).
+    limited: bool = field(default=False, compare=False)
+    #: Its start-up costs carry a weight (`process_uc.counts_starts`).
+    start_costs: bool = field(default=False, compare=False)
+    #: The network itself, for a stage that pins more of it than its inputs (``study_record.moved``).
+    network: Any = field(default=None, compare=False, repr=False)
+    #: The network while no write is in flight on it, for a cheap fact of the site (``applies``); else None.
+    still: Any = field(default=None, compare=False, repr=False)
+    #: The clock of its snapshots, and whether an optimisation matches it now (only called for a battery it sized).
+    timezone: str | None = field(default=None, compare=False)
+    optimised: Callable[[], bool] = field(default=bool, compare=False)
+    #: The solve rules that reach it today (``solve_rules.touching``).
+    solve_rules: dict = field(default_factory=dict, compare=False)
+    #: The same with the reserve margin that a firm floor adds (``solve_rules.touching_with_a_margin``), worked out
+    #: only when it is asked for: it takes seconds on a large network, and few records need it.
+    floor_rules: Callable[[], Mapping] = field(default=dict, compare=False)
 
     def matching(self, pinned: str) -> str | None:
         return (
@@ -90,6 +121,85 @@ def _quiet(ctx) -> int | None:
     return epoch if ctx.write_epoch.value == epoch else None
 
 
+#: How long one page read waits for the network to hold still, in all (s). A
+#: short read that holds the lock, such as ``GET .../dc-load``, lets go well
+#: within this.
+QUIET_WAIT_S = 1.0
+_QUIET_POLL_S = 0.02
+
+
+class NetworkBusy(Exception):
+    """The network never held still for a page read."""
+
+
+def replacements(ctx) -> int:
+    """The count ``superseded`` compares against; take it with ``ctx``."""
+    return getattr(getattr(ctx, "write_epoch", None), "replacements", 0)
+
+
+def superseded(ctx, since: int) -> bool:
+    """Whether another context has been published in ``ctx``'s place
+    (``set_network``, undo). The new one shares the lock and the write epoch,
+    so ``_quiet`` on the old one cannot tell. The count sees a replacement
+    after ``since``; the registry slot sees one that had already happened when
+    ``since`` was taken (undo re-keys the slot after it publishes)."""
+    from services.pypsa_service import PyPSAService
+
+    if replacements(ctx) != since:
+        return True
+    key = getattr(ctx, "registry_key", None)
+    current = PyPSAService.get_context(key) if key else None
+    return current is not None and current is not ctx
+
+
+def _may_wait(ctx, deadline: float) -> bool:
+    """Whether a page read may sleep for the lock: before ``deadline``, never
+    while this thread holds the lock, never behind a solve on the project's own
+    solver thread (a reliability loop's solve is not seen, so it is waited out)."""
+    from services.commercial.binding import _solve_running
+
+    owned = getattr(getattr(ctx, "mutation_lock", None), "_is_owned", None)
+    if time.monotonic() >= deadline or (owned is not None and owned()):
+        return False
+    return getattr(ctx, "solver_state_lock", None) is None or not _solve_running(ctx)
+
+
+def quiet_read(ctx, read, *, wait: bool = True):
+    """``read()`` while the context's network holds still (``_quiet`` before
+    and after, the same token) and ``ctx`` is still the published context, else
+    ``NetworkBusy``. ``read`` takes every input it pairs with the network, so
+    that none is older than the wait.
+
+    A read holds the mutation lock too, and a page sends its reads together, so
+    one refused try is no write: it is tried again until ``QUIET_WAIT_S`` has
+    passed, and at least twice. An answer is never kept across a wait: a REST
+    edit moves no epoch. What ``read`` raises on a network that held still is
+    its own, raised at once. For a page read only, from a plain ``def`` route:
+    the flow poll and the pins keep ``_quiet``, which never waits. ``wait=False``
+    is for a read that a page polls: two tries, no waiting."""
+    deadline = time.monotonic() + (QUIET_WAIT_S if wait else 0)
+    since = replacements(ctx)
+    tries = 0
+    while True:
+        epoch = _quiet(ctx)
+        if superseded(ctx, since):
+            raise NetworkBusy
+        if epoch is not None:
+            try:
+                out = read()
+            except Exception:
+                if _quiet(ctx) == epoch and not superseded(ctx, since):
+                    raise
+            else:
+                if _quiet(ctx) == epoch and not superseded(ctx, since):
+                    return out
+        tries += 1
+        if _may_wait(ctx, deadline):
+            time.sleep(_QUIET_POLL_S)
+        elif tries >= 2:
+            raise NetworkBusy
+
+
 def network_probe(name: str, registry_key: str) -> NetworkProbe:
     """The current network fingerprint of project ``name``, compared only on
     its own resident context (``ctx.loaded_project == name``). It never waits
@@ -102,17 +212,96 @@ def network_probe(name: str, registry_key: str) -> NetworkProbe:
     return context_probe(_resident(name, registry_key))
 
 
+def stored_probe(project_dir, name: str, registry_key: str) -> NetworkProbe:
+    """``network_probe`` when something stored is of a stage that reads the network. Else nothing is compared with it:
+    no fingerprint and no note, only what is cheap to say of the network (the Guided flow polls this on every solved
+    project, and the compare takes seconds on a large one)."""
+    stored, _problem = project_meta.read_key_checked(project_dir, META_KEY)
+    records, attempts, _problem = _parse(_without_design(stored))
+    # An attempt is what its stage reads as, whatever its record holds.
+    if any(
+        R.pins_network(records[s])
+        for s in R.READS_NETWORK & (records.keys() - attempts.keys())
+    ):
+        return network_probe(name, registry_key)
+    ctx = _resident(name, registry_key)
+    if ctx is None:
+        return NetworkProbe()
+    from services.solver.process_uc import counts_starts
+
+    return NetworkProbe(
+        None,
+        None,
+        **_shape(ctx.network),
+        start_costs=counts_starts(ctx.network),
+        **_now(ctx),
+    )
+
+
+def _now(ctx) -> dict:
+    """What a probe holds beside the network's fingerprint."""
+    return {"still": _still(ctx), **live_facts(ctx)}
+
+
+def live_facts(ctx) -> dict:
+    """What the load stage compares beside the network, for any probe built from an open context."""
+    from services.profile_gen.apply import commercial_timezone
+    from services.workflow_tools import solve_freshness
+
+    return {
+        "timezone": commercial_timezone(ctx),
+        "optimised": lambda: solve_freshness(ctx)["results_current"],
+    }
+
+
+def _still(ctx) -> Any:
+    """The network while nothing is being written to it; a fingerprint can also be the last committed state's."""
+    return ctx.network if _quiet(ctx) is not None else None
+
+
+def _shape(n) -> dict:
+    from services.adequacy.energization import has_flat_schedule
+    from services.adequacy.rbd import has_limited_branch
+    from services.period_utils import is_multi_period
+
+    return {
+        "staged": is_multi_period(n),
+        "scheduled": has_flat_schedule(n),
+        "limited": has_limited_branch(n),
+    }
+
+
 def context_probe(ctx) -> NetworkProbe:
     """``network_probe`` on a context already in hand (a study worker's
     pinned project); ``None`` reads as not open."""
     from services.provenance_graph import runs
+    from services.solver.process_uc import counts_starts
+    from services.solver import solve_rules
 
     if ctx is None:
         return NetworkProbe(None, NOT_OPEN)
     settled, (fp, digests) = runs.settled_digest_set(ctx, lambda: _quiet(ctx))
+    has = _shape(ctx.network)
     if not settled:
-        return NetworkProbe(None, BUSY)
-    return NetworkProbe(fp, None, digests) if fp else NetworkProbe(None, NO_FINGERPRINT)
+        return NetworkProbe(None, BUSY, **has)
+    if not fp:
+        return NetworkProbe(None, NO_FINGERPRINT, **has, **_now(ctx))
+    return NetworkProbe(
+        fp,
+        None,
+        digests,
+        network=ctx.network,
+        **_now(ctx),
+        solve_rules={
+            **solve_rules.touching_in(ctx),
+            **solve_rules.cost_touching_in(ctx),
+        },
+        floor_rules=functools.cache(
+            functools.partial(solve_rules.touching_with_a_margin, ctx)
+        ),
+        **has,
+        start_costs=counts_starts(ctx.network),
+    )
 
 
 def _resident(name: str, registry_key: str):
@@ -194,16 +383,44 @@ def _parse(stored: Any) -> tuple[dict, dict, str | None]:
         return {}, {}, None
     if not isinstance(stored, Mapping):
         return {}, {}, "the stored study chain is not an object"
-    if stored.get("schema_version") != R.SCHEMA_VERSION:
-        return (
-            {},
-            {},
-            f"the stored study chain has schema version {stored.get('schema_version')}",
-        )
+    if (own := stored.get("schema_version")) != R.SCHEMA_VERSION or own is True:
+        # The text goes to the page: a number as it is, and nothing else of the file.
+        known = type(own) is int and abs(own) < 10**6
+        said = f"schema version {own}" if known else "no schema version it knows"
+        return {}, {}, f"the stored study chain has {said}"
     records, attempts = stored.get("records", {}), stored.get("attempts", {})
     if not isinstance(records, Mapping) or not isinstance(attempts, Mapping):
         return {}, {}, "the stored study chain's records or attempts are not objects"
     return dict(records), dict(attempts), None
+
+
+def _part(stored: Any, group: R.StageGroup) -> Any:
+    """The part of a stored value that holds ``group``'s records, as stored."""
+    if group is R.STUDY or not isinstance(stored, Mapping):
+        return stored
+    return stored.get(DESIGN_KEY)
+
+
+def _parse_part(stored: Any, group: R.StageGroup) -> tuple[dict, dict, str | None]:
+    """``_parse`` of ``group``'s part. A store that cannot be read as a whole
+    is a problem for every group."""
+    whole, part = _parse(stored), _part(stored, group)
+    if part is None and DESIGN_KEY in (stored or {}):
+        return {}, {}, "the stored study chain's design is not an object"
+    return whole if whole[2] else _parse(part)
+
+
+def _without_design(stored: Any) -> Any:
+    """What the eight stages see of ``stored``: None for a readable store with
+    nothing beside the integrated design."""
+    if (
+        isinstance(stored, Mapping)
+        and DESIGN_KEY in stored
+        and set(stored) <= {"schema_version", "records", DESIGN_KEY}
+        and _parse(stored) == ({}, {}, None)
+    ):
+        return None
+    return stored
 
 
 def _solver_config(project_dir) -> tuple[dict | None, str | None]:
@@ -258,7 +475,7 @@ def _set_grid_code(project_dir, what: str) -> tuple[dict | None, str | None]:
     if not ce.CAMPUS_AVAILABLE:  # resolve_dir would raise require_engine's 503
         return (
             None,
-            "the grid-code profiles need gridspine, which this build does not have",
+            "the grid-code profiles need the grid study engine, which this build does not have",
         )
     code = grid_code_setting.resolve_dir(project_dir)
     if code["missing"]:
@@ -495,11 +712,11 @@ def study_basis(project_dir) -> dict:
     return _basis_view(project_dir, basis, problem, default, stored)
 
 
-def _valid_records(records: Mapping) -> dict[str, dict]:
+def _valid_records(records: Mapping, group: R.StageGroup = R.STUDY) -> dict[str, dict]:
     out: dict[str, dict] = {}
     for stage, rec in records.items():
         try:
-            valid = R.validate(rec)
+            valid = R.validate(rec, group)
         except R.StageRecordError:
             continue
         if valid["stage"] == stage:
@@ -518,11 +735,29 @@ def stored_state(project_dir) -> str:
     cannot be read, else ``"readable"``: one metadata read, no network
     probe (``chain_state``'s ``started`` and ``readable``)."""
     stored, problem = project_meta.read_key_checked(project_dir, META_KEY)
+    stored = _without_design(stored)
     if stored is None and problem is None:
         return "none"
     if problem is not None or _parse(stored)[2] is not None:
         return "unreadable"
     return "readable"
+
+
+def applies(project_dir, network) -> dict[str, str]:
+    """``record.evaluate``'s ``applies``, the one place that says which stage the site does not need: without a
+    data-centre load there is no load with fast changes to study. ``network``: None when it cannot be read now."""
+    from services import site_facts
+
+    try:
+        has = site_facts.project_has_data_centre(project_dir, network)
+    except Exception:  # noqa: BLE001 - a damaged network, or one changed meanwhile: it is not known
+        logger.warning("the site's loads cannot be read", exc_info=True)
+        has, network = None, None
+    if has:
+        return {}
+    if has is None:
+        return {"load": R.UNREAD if network is None else R.UNDECIDED}
+    return {"load": R.ABSENT}
 
 
 def chain_state(project_dir, probe: NetworkProbe | None = None) -> dict:
@@ -533,8 +768,12 @@ def chain_state(project_dir, probe: NetworkProbe | None = None) -> dict:
     problem, a malformed entry as that stage ``unreadable``, an unreadable
     template marker as a problem with its ledger compares ``unknown``. Never
     writes."""
+    from services.study_chain import load_record, study_record
+
     probe = probe or NetworkProbe()
+    load = load_record.Now(project_dir, probe)
     stored, problem = project_meta.read_key_checked(project_dir, META_KEY)
+    stored = _without_design(stored)
     records, attempts, parse_problem = _parse(stored)
     problem = problem or parse_problem
     ledger, ledger_problem = _ledger(project_dir)
@@ -550,7 +789,19 @@ def chain_state(project_dir, probe: NetworkProbe | None = None) -> dict:
         attempts=attempts,
         store_problem=problem,
         basis=basis,
+        staged=probe.staged,
+        scheduled=probe.scheduled,
+        limited=probe.limited,
+        solve_rules=probe.solve_rules,
+        floor_rules=probe.floor_rules,
+        study=lambda pinned: study_record.moved(project_dir, probe.network, pinned),
+        load=load.moved,
+        lost=study_record.lost_tables(project_dir, records),
+        applies=applies(project_dir, probe.still),
     )
+    for row in stages:
+        if found := _verdict_of(row, load):
+            row["verdict"] = found
     if problem:
         problems = [problem]
     else:
@@ -565,11 +816,27 @@ def chain_state(project_dir, probe: NetworkProbe | None = None) -> dict:
         "started": stored is not None or problem is not None,
         "readable": problem is None,
         "problems": problems,
-        "network": {"compared": probe.fingerprint is not None, "note": probe.note},
+        "network": {
+            "compared": probe.fingerprint is not None,
+            "note": probe.note,
+            **({"staged": True} if probe.staged else {}),
+            **({"scheduled": True} if probe.scheduled else {}),
+            **({"limited": True} if probe.limited else {}),
+            **({"start_costs": True} if probe.start_costs else {}),
+        },
         "ledger": {"compared": ledger is not None, "note": ledger_problem},
         "basis": _basis_view(project_dir, basis, basis_problem, basis_default, stored),
         "stages": stages,
     }
+
+
+def _verdict_of(row: Mapping, load) -> dict | None:
+    """The answer of a done stage on its goal: stored with the reliability study, worked out now for the load."""
+    if row["status"] != R.DONE:
+        return None
+    if row["record"]["inputs"].get(R.LOAD_PINS) is not None:
+        return load.verdict()
+    return row["record"].get("verdict")
 
 
 #: ``ram_exchange``'s state when the project holds no RAM record.
@@ -584,12 +851,14 @@ def ram_exchange(project_dir, probe: NetworkProbe | None = None) -> dict:
     ``state`` is the RAM stage's freshness, ``fresh``, ``stale`` or
     ``unknown``, or ``RAM_NONE`` when it has no record. ``rows`` are the
     stored rows only when fresh; stale or unknown hands on none, and
-    ``because`` says why, so a reader can name what it left out."""
+    ``because`` says why, so a reader can name what it left out. The record of
+    the project's own study counts as none: no planning reads its floor yet
+    (issue 78), and a study that did would change with the order of the runs."""
     row = next(
         s for s in chain_state(project_dir, probe)["stages"] if s["stage"] == "ram"
     )
     record = row.get("record")
-    if record is None:
+    if record is None or R.from_own_study(record):
         return {
             "state": RAM_NONE,
             "because": "no RAM record",
@@ -609,28 +878,38 @@ def ram_exchange(project_dir, probe: NetworkProbe | None = None) -> dict:
     }
 
 
-def _write(project_dir, stage: str, change, also=None) -> Any:
-    if stage not in R.STAGES:
+def _write(
+    project_dir, stage: str, change, also=None, group: R.StageGroup = R.STUDY
+) -> Any:
+    """``group``'s part of the store as written."""
+    if stage not in group.stages:
         raise R.StageRecordError(
-            f"stage must be one of {', '.join(R.STAGES)}, not {stage}"
+            f"stage must be one of {', '.join(group.stages)}, not {stage}"
         )
 
     def write(stored: Any) -> dict:
-        records, attempts, problem = _parse(stored)
+        records, attempts, problem = _parse_part(stored, group)
         if problem:
             raise StudyChainStoreError(f"{problem}; not overwritten")
         change(records, attempts, stored)
         # Keys a later schema adds are kept as stored.
-        out = {**(stored or {}), "schema_version": R.SCHEMA_VERSION, "records": records}
+        out = {
+            **(_part(stored, group) or {}),
+            "schema_version": R.SCHEMA_VERSION,
+            "records": records,
+        }
         if attempts:
             out["attempts"] = attempts
         else:
             out.pop("attempts", None)
         if also is not None:
             out.update(also(stored, out))
-        return out
+        if group is R.STUDY:
+            return out
+        whole = stored or {"schema_version": R.SCHEMA_VERSION, "records": {}}
+        return {**whole, DESIGN_KEY: out}
 
-    return project_meta.update_key(project_dir, META_KEY, write)
+    return _part(project_meta.update_key(project_dir, META_KEY, write), group)
 
 
 def stage_limits(project_dir, stage: str) -> dict[str, dict]:
@@ -677,8 +956,20 @@ def record_stage(
     reason: str | None = None,
     criteria: Iterable[str] = (),
     judged: Mapping[str, Mapping] | None = None,
+    solve_rules: Mapping[str, int] | None = None,
     guard=None,
     also=None,
+    by_period: Mapping | None = None,
+    schedule_counted: bool = False,
+    limits_counted: bool = False,
+    group: R.StageGroup = R.STUDY,
+    files: Mapping[str, str] | None = None,
+    pins: Mapping[str, str] | None = None,
+    all_rows: list | None = None,
+    study: Mapping | None = None,
+    verdict: Mapping | None = None,
+    load: Mapping | None = None,
+    network=None,
 ) -> dict:
     """Write ``stage``'s record on its success (done, or skipped with a
     reason), pinned to the ledger rows, the network and the upstream records
@@ -696,12 +987,30 @@ def record_stage(
     its keys are the criteria pinned (a key outside ``STAGE_CRITERIA[stage]``,
     or a ``criteria`` that names others, is refused), and a criterion whose fingerprint changed since the read is
     refused, so a pin is never taken from a basis the runner did not see
-    (DC 40c). ``guard(stored)``, under the same lock, refuses the write by
+    (DC 40c); with ``study`` the pin is taken from ``judged`` itself. ``solve_rules`` are the rules that reached the solve of a stage
+    that solves (``evaluate``). ``guard(stored)``, under the same lock, refuses the write by
     raising; ``also(stored, out)`` returns top-level keys written in the
     same write, beside the records (DC 32's round log, so a round and its
-    record land together or not at all)."""
+    record land together or not at all). ``by_period`` is a staged network's
+    availability per investment period (``record.validate``);
+    ``schedule_counted`` marks one that counted the connection schedule of a
+    network with one period (``record.SCHEDULE_KEY``), ``limits_counted`` one
+    that counted a limited connection (``record.LIMITS_KEY``). A step of the
+    integrated design (``group``) is written to its own part, with the
+    ``files`` and ``pins`` it read. ``all_rows`` is the whole ledger as a run
+    read it at its start: every row is pinned from it and not from the ledger
+    as it is now, and a stored record that already says the same stays as it
+    is, its time included, so the stages after it stay current. ``study`` is what the
+    project's own reliability study read beside its network (``record.STUDY_PINS``) and
+    ``verdict`` its answer on the goal; ``load`` names the load profile's run (``record.LOAD_PINS``). ``network`` is the one the stage read: an upstream stage that its site does
+    not need is pinned as that (``applies``)."""
+    absent = []
+    if group is R.STUDY and set(R.MAY_NOT_APPLY) & set(group.upstream.get(stage, ())):
+        absent = [k for k, v in applies(project_dir, network).items() if v == R.ABSENT]
     ledger_keys = list(ledger_keys)
-    ledger, ledger_problem = _ledger(project_dir)
+    ledger, ledger_problem = (
+        _ledger(project_dir) if all_rows is None else (all_rows, None)
+    )
     if ledger is None and ledger_keys:
         raise StudyChainStoreError(f"{ledger_problem}; nothing recorded")
     artefacts, assumptions, constraints_out, criteria = (
@@ -711,7 +1020,8 @@ def record_stage(
         list(criteria),
     )
     if judged is not None:
-        extra = sorted(set(judged) - set(B.STAGE_CRITERIA.get(stage, ())))
+        table = B.STAGE_CRITERIA if group is R.STUDY else B.DESIGN_CRITERIA
+        extra = sorted(set(judged) - set(table.get(stage, ())))
         if extra:
             raise StudyChainStoreError(
                 f"the {stage} stage does not judge {', '.join(extra)}; nothing recorded"
@@ -731,13 +1041,20 @@ def record_stage(
             basis, problem, _ = _basis_of(project_dir, stored)
             if basis is None:
                 raise StudyChainStoreError(f"{problem}; nothing recorded")
-            if judged is not None:
+            if (study or load) is not None and judged is not None:
+                # What the study or the load profile read at its start; a goal changed since then leaves the stage out of date.
+                held = {
+                    cid: {k: v for k, v in c.items() if k != "label"}
+                    for cid, c in judged.items()
+                }
+                basis = {**basis, "criteria": {**basis["criteria"], **held}}
+            elif judged is not None:
                 _same_as_read(basis, judged)
-        records[stage] = R.build_record(
+        built = R.build_record(
             stage,
             status=status,
             ledger=ledger,
-            records=_valid_records(records),
+            records=_valid_records(records, group),
             ledger_keys=ledger_keys,
             network_fingerprint=network_fingerprint,
             artefacts=artefacts,
@@ -746,23 +1063,48 @@ def record_stage(
             reason=reason,
             basis=basis,
             criteria=criteria,
+            by_period=by_period,
+            schedule_counted=schedule_counted,
+            limits_counted=limits_counted,
+            solve_rules=solve_rules,
+            group=group,
+            files=files,
+            pins=pins,
+            all_rows=all_rows is not None,
+            study=study,
+            verdict=verdict,
+            load=load,
+            absent=absent,
         )
+        held = _valid_records(records, group).get(stage)
+        if all_rows is None or not R.same_content(held, built):
+            records[stage] = built
         attempts.pop(stage, None)
 
-    return _write(project_dir, stage, change, also)["records"][stage]
+    return _write(project_dir, stage, change, also, group)["records"][stage]
 
 
 def mark_attempt(
-    project_dir, stage: str, status: str, *, reason: str | None = None
+    project_dir,
+    stage: str,
+    status: str,
+    *,
+    reason: str | None = None,
+    group: R.StageGroup = R.STUDY,
+    guard=None,
+    next_runs: list[str] | None = None,
 ) -> dict:
     """Mark ``stage`` running, or failed with a reason. Its last successful
-    record, artefacts included, is kept (STAMP-AT-SUCCESS-1)."""
-    attempt = R.build_attempt(status, reason=reason)
+    record, artefacts included, is kept (STAMP-AT-SUCCESS-1). ``guard`` as in
+    ``record_stage``; ``next_runs`` as in ``record.build_attempt``."""
+    attempt = R.build_attempt(status, reason=reason, next_runs=next_runs)
 
     def change(records: dict, attempts: dict, stored: Any) -> None:
+        if guard is not None:
+            guard(stored)
         attempts[stage] = attempt
 
-    _write(project_dir, stage, change)
+    _write(project_dir, stage, change, group=group)
     return attempt
 
 

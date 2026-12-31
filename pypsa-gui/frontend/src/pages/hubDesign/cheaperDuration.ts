@@ -50,6 +50,8 @@ export function cheaperDuration(
 ): string | null {
   const ev = leversFinding(findings)?.evidence
   if (!ev || ev.kind !== 'storage_duration') return null
+  // A table from before the latest solve is no basis for an offer.
+  if (levers?.stale) return null
   const best = ev.value
   const bestCost = ev.cost_at_target_eur
   if (!isNum(best) || !isNum(bestCost)) return null

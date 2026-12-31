@@ -628,8 +628,14 @@ def test_computing_ac_capacity_answers_every_selected_hour_and_is_kept(ran):
     got = gs.compute_capacity(row, "BUS_16", "load")
     hours = gs.get_capacity(row)["hours"]
     assert sorted(r["hour"] for r in got["rows"]) == hours
-    assert all(r["method"] == "ac" and r["capacity_mw"] is not None for r in got["rows"])
+    assert all(r["method"] == "ac" for r in got["rows"])
+    # an hour with an outage that has no load flow solution is not judged, the others get a figure
+    open_, judged = ([r for r in got["rows"] if (r["binding_kind"] == "not_judged") is x] for x in (True, False))
+    assert open_ and judged
+    assert all(r["capacity_mw"] is None and "found no solution in" in r["not_evaluated"] for r in open_)
+    assert all(r["capacity_mw"] is not None for r in judged)
     kept = [r for r in gs.get_capacity(row)["rows"] if r["bus"] == "BUS_16" and r["kind"] == "load"]
+    assert sorted(r["hour"] for r in kept) == hours
     assert all(r["method"] == "ac" for r in kept)
 
 
@@ -781,3 +787,32 @@ def test_a_copy_then_edit_reads_stale(ran):
     gs.update_config(row, {"screen": False})
     st = gs.get_stage_status(row)
     assert (st["freshness"], st["stale_inputs"]) == ("stale", ["config"])
+
+
+@pytest.mark.parametrize(
+    ("kind", "status", "blocks"),
+    [("solve", "queued", True), ("gridspine", "running", True),
+     ("integrated_design", "queued", False), ("integrated_design", "running", False)],
+)
+def test_only_a_job_that_holds_the_project_blocks_the_settings(monkeypatch, kind, status, blocks):
+    from types import SimpleNamespace
+
+    from services import solve_queue
+
+    jobs = [{"id": "j", "project_id": "A", "status": status, "kind": kind}]
+    monkeypatch.setattr(solve_queue.solve_queue, "list_jobs", lambda: jobs)
+    assert (gs._active_job_for(SimpleNamespace(name="A")) is not None) is blocks
+
+
+def test_the_bundle_of_a_study_out_of_date_says_so(ran, monkeypatch):
+    import zipfile
+
+    from services import out_of_date
+
+    _db, row = ran
+    hour = gs.get_stage_status(row)["selected_hours"][0]
+    note = f"bundle_h{hour}/{out_of_date.NOTE_FILE}"
+    assert note not in zipfile.ZipFile(gs.export_handoff_bundle(row, hour)).namelist()
+    monkeypatch.setattr(gs, "stage_status_for_dir", lambda d: {"freshness": "stale"})
+    said = zipfile.ZipFile(gs.export_handoff_bundle(row, hour)).read(note).decode()
+    assert said == out_of_date.note("dynamics study")

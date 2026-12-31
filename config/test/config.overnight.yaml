@@ -11,6 +11,10 @@ run:
   shared_resources:
     policy: false
 
+data:
+  scigrid_gas:
+    source: archive  # the primary is on zenodo.org, which answers snakemake's downloads with 403
+
 
 scenario:
   clusters:

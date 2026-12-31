@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { Fragment, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid,
@@ -8,12 +8,16 @@ import { Download } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { simulationApi } from '../../api/simulation'
 import { networkApi } from '../../api/network'
+import { financeApi } from '../../api/finance'
 import { displayedResultsApi } from '../../api/displayedResults'
 import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
 import FuelRunHours from './FuelRunHours'
 import OperatingReserve from './OperatingReserve'
-import type { Generator, Line as LineT, Link as LinkT, StorageUnit, Store, Transformer } from '../../api/types'
+import { BatteryCellRows, UnbuiltBatteryNotes } from './investment/cellLife'
+import { getObjectiveDecomposition, type ObjectiveDecomposition } from '../../api/results'
+import { studyStale } from './investment/financeModel'
+import type { Generator, Line as LineT, Link as LinkT, ShortLivedCells, StorageUnit, Store, Transformer } from '../../api/types'
 import { fmtCurrency, fmtPower, fmtEnergy, downloadCSV, KPI, isRenewableCarrier, ChartActions,
   Seg, CHART_GRID, CHART_AXIS, CHART_TOOLTIP, CHART_LEGEND, yAxisLabel,
   COST_UNAVAILABLE, FIGURE_NOT_COMPUTED, ChartFrame, CHART_HEIGHT, carrierColour, chartFigure } from './shared'
@@ -24,9 +28,10 @@ import { canonicaliseCarrier, type ComponentClass } from './carrierAliases'
 import NotSolved from './NotSolved'
 import ResultState from '../../components/ResultState'
 import { retiredSize } from './retired'
-import { totalCostWords } from './headlineWords'
+import { CO2_PRICE_COST, CO2_REMOVAL_CREDIT, UNSERVED_PENALTY, co2UnreadWords, totalCostWords } from './headlineWords'
 import { totalCostBasis } from './costBasis'
 import { withheldCell } from './sectionWords'
+import { NOT_RECORDED_KPI, NotRecordedNote } from './NotRecorded'
 import { failedReadState } from '../../components/ResultState'
 
 // ── Capacity Expansion tab ────────────────────────────────────────────────────
@@ -73,6 +78,17 @@ function buildYear(obj: object): number | '' {
 // prints "—" (shared.tsx's existing "does not apply" marker — wrong word) or
 // silently renders whatever `fmtCurrency`'s own non-finite fallback is.
 type CostMode = 'annual' | 'lifetime'
+
+/** The cost build-up in a sentence: the CO₂ lines only where the solve has them. The credit's bar goes down. */
+const stackWords = (cost: { co2_cost?: number | null; co2_removal_credit?: number | null } | null | undefined, capex: string, plain: string) => {
+  const total = 'the optimised Total annual system cost'
+  const priced = `${capex}, other OPEX and the CO₂ price`
+  if (cost?.co2_removal_credit) {
+    const steps = cost.co2_cost ? priced : `${capex} and other OPEX`
+    return `${steps} stack up; the CO₂ removal credit takes off its part. What is left is ${total}.`
+  }
+  return `${cost?.co2_cost ? priced : plain} stack up to ${total}.`
+}
 
 // The per-unit CAPEX column's heading. In annualised mode the cell is the
 // asset's annual fixed cost (annuitised investment + FOM, `costPerUnit`), a
@@ -147,8 +163,16 @@ export default function CapacityExpansion() {
   // row per (asset, build_year) tuple, so a battery built across 2026 / 2027 /
   // 2028 reports those three rows individually instead of collapsing to the
   // parent's single (pre-expansion) build_year.
+  // The cells' wear comes from the investment case: no note without one that is up to date.
+  const { data: investmentCase } = useQuery({
+    queryKey: nk(currentProject, 'results', 'investment_case'), queryFn: financeApi.getInvestmentCase, enabled: !!currentProject,
+  })
+  const shortCells = studyStale(investmentCase).stale ? undefined : investmentCase?.short_lived_cells
+  const { data: decomposition } = useQuery({
+    queryKey: nk(currentProject, 'results', 'objective_decomposition'), queryFn: getObjectiveDecomposition,
+  })
   const { data: vintageResults } = useQuery({
-    queryKey: nk(currentProject, 'vintage_results'),
+    queryKey: nk(currentProject, 'results', 'vintage_results'),
     queryFn: networkApi.listVintageResults,
   })
   const vintagesFor = (componentClass: string, name: string) => {
@@ -184,6 +208,8 @@ export default function CapacityExpansion() {
   const { data: assetCosts = {} } = useQuery({
     queryKey: nk(currentProject, 'asset_costs'),
     queryFn: simulationApi.getAssetCosts,
+    // Solver Settings' discount rate moves these too: read again whenever the tab opens.
+    staleTime: 0,
   })
   // ── CAPEX display mode ──────────────────────────────────────────────────
   // "Annualised"        — €/MW/yr from PyPSA's periodized cost (LP value).
@@ -790,14 +816,24 @@ export default function CapacityExpansion() {
           { name: 'Existing CAPEX', value: Math.max(capex - expansion, 0), color: 'var(--color-chart-3)' },
           { name: 'New-build CAPEX', value: expansion, color: 'var(--color-chart-key)' },
         ]
+    const co2 = cost.co2_cost ?? 0
+    const removal = cost.co2_removal_credit ?? 0
     const steps = [
       ...capexSteps,
-      { name: 'OPEX', value: opex, color: 'var(--color-chart-2)' },
+      { name: co2 || removal ? 'Other OPEX' : 'OPEX', value: opex - co2 - removal, color: 'var(--color-chart-2)' },
+      { name: 'CO₂ price', value: co2, color: 'var(--color-chart-4)' },
+      { name: CO2_REMOVAL_CREDIT, value: removal, color: 'var(--color-chart-1)' },
     ]
     let cum = 0
     const rows: Row[] = steps
       .filter(s => Math.abs(s.value) > 1e-6)
-      .map(s => { const base = cum; cum += s.value; return { name: s.name, base, value: s.value, abs: s.value, color: s.color } })
+      .map(s => {
+        const from = cum
+        cum += s.value
+        // The credit steps down: its bar hangs from the level before it.
+        const down = s.name === CO2_REMOVAL_CREDIT
+        return { name: s.name, base: down ? cum : from, value: down ? -s.value : s.value, abs: s.value, color: s.color }
+      })
     rows.push({ name: 'Total', base: 0, value: total, abs: total, color: 'var(--color-muted)' })
     return rows
   }, [cost])
@@ -931,15 +967,15 @@ export default function CapacityExpansion() {
   const noCurtailmentCost = generatorsLoaded && cost.curtailment_cost === 0
     && !generators.some(g => (attr<number>(g, 'curtailment_cost') ?? 0) > 0)
 
-  // null when any carrier's charge cost is withheld (an integer solve has no
+  // null when any carrier's figure is withheld (an integer solve has no
   // marginal prices) — never a partial sum read as the whole.
-  const storageChargeCostEur = ((): number | null => {
+  const sumOverCarriers = (field: 'storage_charge_cost_meur' | 'lost_load_cost_meur', period: number | string | null): number | null => {
     const carriers = econByCarrier?.by_carrier
     if (!carriers) return 0
-    const periodKey = filter.selectedPeriod != null ? String(filter.selectedPeriod) : null
+    const periodKey = period != null ? String(period) : null
     let sumMeur = 0
     for (const e of Object.values(carriers)) {
-      const bucket = e.storage_charge_cost_meur
+      const bucket = e[field]
       if (bucket === null) return null
       if (!bucket) continue
       if (periodKey && bucket.by_period && periodKey in bucket.by_period) {
@@ -949,7 +985,15 @@ export default function CapacityExpansion() {
       }
     }
     return sumMeur * 1e6
-  })()
+  }
+  const storageChargeCostEur = sumOverCarriers('storage_charge_cost_meur', filter.selectedPeriod)
+  // In the total's own scope: the horizon unless the KPIs show one period.
+  const co2Unread = cost.co2_cost === null
+  const co2CostEur = (periodEntry ?? cost).co2_cost ?? 0
+  const co2RemovalEur = (periodEntry ?? cost).co2_removal_credit ?? 0
+  const horizonPenaltyEur = sumOverCarriers('lost_load_cost_meur', null) ?? 0
+  const penaltyUnknown = econByCarrier?.lost_load_cost_unknown === true
+  const unservedPenaltyEur = sumOverCarriers('lost_load_cost_meur', periodEntry ? periodEntry.period : null) ?? 0
 
   return (
     <div data-testid="results-view-capex" className="flex flex-col gap-5 p-5 overflow-y-auto h-full results-scroll-clear [&>*]:shrink-0"
@@ -977,6 +1021,10 @@ export default function CapacityExpansion() {
           <span className="font-mono">pypsa-gui.log</span>.
         </div>
       )}
+
+      {(cost.pcs_statcom_notes ?? []).map(note => (
+        <p key={note} data-testid="pcs-statcom-note" className="text-[11px] text-muted">{note.replace(/\.$/, '')}.</p>
+      ))}
 
       {/* ── Cost KPIs ──────────────────────────────────────────── */}
       <section>
@@ -1031,8 +1079,8 @@ export default function CapacityExpansion() {
                 : 'Annualised cost of ALL installed capacity — existing + new, summed across periods (PyPSA n.statistics()).'} />
           <KPI label={periodEntry ? 'OPEX (period)' : 'OPEX (horizon)'} value={fmtCurrency(displayOpex)}
             hint={periodEntry
-              ? `LP variable OPEX in period ${filter.selectedPeriod}: Σ marginal_cost × dispatch (PyPSA n.statistics operational expenditure). Does NOT include storage charge at bus price — see Storage charge cost below. Dispatch "OPEX (total)" = this + storage charge + curtailment + lost-load.`
-              : 'LP variable OPEX over the horizon: Σ marginal_cost × dispatch (PyPSA n.statistics). Does NOT include storage charge at bus price — see Storage charge cost below. Dispatch "OPEX (total)" = this + storage charge + curtailment + lost-load.'} />
+              ? `LP variable OPEX in period ${filter.selectedPeriod}: Σ marginal_cost × dispatch (PyPSA n.statistics operational expenditure), plus the cost of a CO₂ price. Not in it: storage charge at bus price, curtailment and lost load, which Dispatch "OPEX (total)" counts; that figure leaves out the CO₂ price.`
+              : 'LP variable OPEX over the horizon: Σ marginal_cost × dispatch (PyPSA n.statistics), plus the cost of a CO₂ price. Not in it: storage charge at bus price, curtailment and lost load, which Dispatch "OPEX (total)" counts; that figure leaves out the CO₂ price.'} />
           <KPI
             label="Total system cost"
             value={displayTotalCost == null ? COST_UNAVAILABLE : totalCostWords(displayTotalCost).value}
@@ -1040,8 +1088,22 @@ export default function CapacityExpansion() {
             hint={costMode === 'lifetime'
               ? 'PV of upfront investment + LP OPEX. Mixed-horizon by design — toggle to Annualised for an apples-to-apples comparison.'
               : periodEntry
-                ? `Annualised fixed cost (CAPEX + fixed O&M, installed) + LP OPEX for period ${filter.selectedPeriod}. Reconciles with the LP objective.`
-                : 'Annualised fixed cost (CAPEX + fixed O&M, installed) + LP OPEX, summed across periods. Reconciles with the LP objective.'} />
+                ? `Annualised fixed cost (CAPEX + fixed O&M, installed) + LP OPEX with the cost of a CO₂ price, for period ${filter.selectedPeriod}. Leaves out the penalty for unserved energy, which nobody pays.`
+                : 'Annualised fixed cost (CAPEX + fixed O&M, installed) + LP OPEX with the cost of a CO₂ price, summed across periods. Leaves out the penalty for unserved energy, which nobody pays.'} />
+          {co2Unread && <KPI label={CO2_PRICE_COST} value="" state="unavailable" reason={co2UnreadWords(cost.co2_removal_credit)} />}
+          {co2CostEur !== 0 && (
+            <KPI label={CO2_PRICE_COST} value={fmtCurrency(co2CostEur)} sub="in OPEX and in the total"
+              hint="Σ dispatch × t CO₂ per MWh × CO₂ price over the emitting generators, weighted by snapshot and period years." />
+          )}
+          {co2RemovalEur < 0 && (
+            <KPI label={CO2_REMOVAL_CREDIT} value={fmtCurrency(co2RemovalEur)} sub="in OPEX and in the total"
+              hint="Paid for removed CO₂: Σ dispatch × t CO₂ removed per MWh × CO₂ price, weighted by snapshot and period years." />
+          )}
+          {(unservedPenaltyEur > 0 || penaltyUnknown) && (
+            <KPI label={UNSERVED_PENALTY} sub="not in the total"
+              {...(penaltyUnknown ? NOT_RECORDED_KPI : { value: fmtCurrency(unservedPenaltyEur) })}
+              hint="Unserved energy × the value of lost load set for the solve. The solve minimises it with the costs, but nobody pays it." />
+          )}
           {/* Curtailment / storage-charge / storage-investment — market or
               investment slices that are NOT folded into LP OPEX above. */}
           <KPI
@@ -1052,7 +1114,7 @@ export default function CapacityExpansion() {
               : storageChargeCostEur === null
                 ? { state: 'unavailable' as const, reason: withheldCell(econByCarrier?.unavailable_reason) }
               : Math.abs(storageChargeCostEur) > 1e-3 ? {} : { state: 'zero' as const })}
-            hint="Market accounting: bus_price × |storage charge| × weights (same as Dispatch Storage charge cost). Not part of LP variable OPEX — adding it to OPEX (horizon) recovers Dispatch OPEX (total) when gen cost is the only other term." />
+            hint="Market accounting: bus_price × |storage charge| × weights (same as Dispatch Storage charge cost). Not part of LP variable OPEX — adding it to OPEX (horizon) without the CO₂ price recovers Dispatch OPEX (total) when gen cost is the only other term." />
           <KPI
             label="Curtailment cost"
             value={fmtCurrency(cost.curtailment_cost)}
@@ -1072,7 +1134,15 @@ export default function CapacityExpansion() {
                   : displayStorageCapex === 0 ? { state: 'zero' as const } : {})}
             hint="CAPEX-expansion across StorageUnit + Store assets only — the storage slice of total new investment. Multi-vintage assets contribute one term per build year." />
         </div>
+        <NotRecordedNote show={penaltyUnknown} />
       </section>
+
+      {(cost.ring_notes?.length ?? 0) > 0 && (
+        <section data-testid="ring-notes" className="flex flex-col gap-1 text-[11px] text-muted">
+          <h3 className="text-h3 font-semibold text-text">Sizes in rings</h3>
+          {cost.ring_notes!.map(note => <p key={note}>{note}</p>)}
+        </section>
+      )}
 
       <FuelRunHours cost={cost} />
 
@@ -1103,17 +1173,22 @@ export default function CapacityExpansion() {
         >
           <p className="text-[11px] text-muted mb-3">
             {cost?.capex_expansion == null ? (
-              <>CAPEX and OPEX stack up to the optimised Total annual system cost.{' '}
+              <>{stackWords(cost, 'CAPEX', 'CAPEX and OPEX')}{' '}
                 <span data-testid="waterfall-split-unavailable" className="text-warn">
                   The split into existing and new-build CAPEX is unavailable: it could not be computed for this solve, so CAPEX is one step.
                 </span>
               </>
             ) : (
-              <>Existing-capacity CAPEX, new-build CAPEX and OPEX stack up to the optimised
-              Total annual system cost.</>
+              <>{stackWords(cost, 'Existing-capacity CAPEX, new-build CAPEX', 'Existing-capacity CAPEX, new-build CAPEX and OPEX')}</>
             )}{cost && cost.curtailment_cost > 0 && (
               <> A curtailment penalty of <span className="font-medium text-text">{fmtCurrency(cost.curtailment_cost)}</span>{' '}
               is a separate objective term, not part of Total.</>
+            )}{horizonPenaltyEur > 0 && (
+              <> The penalty for unserved energy of <span className="font-medium text-text">{fmtCurrency(horizonPenaltyEur)}</span>{' '}
+              is not part of Total.</>
+            )}{penaltyUnknown && <> The penalty for unserved energy, not recorded by this solve, is not part of Total.</>}{(decomposition?.battery_wear_total_eur ?? 0) > 0 && (
+              <> The solve also charged <span className="font-medium text-text">{fmtCurrency(decomposition?.battery_wear_total_eur)}</span>{' '}
+              for the wear of battery cells. That is not a payment and is not part of Total.</>
             )}
           </p>
           <div ref={waterfallChartRef}>
@@ -1332,6 +1407,7 @@ export default function CapacityExpansion() {
           <CarrierFilter {...bindCarrierFilter(carrierFilter, availableCarriers)} label="Carrier" />
         </div>
 
+        <UnbuiltBatteryNotes wear={decomposition?.battery_wear} />
         {totalSized === 0 ? (
           <div className="border border-border rounded p-4 text-center text-xs text-muted">
             {carrierFilter.isFiltered
@@ -1350,10 +1426,10 @@ export default function CapacityExpansion() {
               <TransformersTable rows={visibleTransformers} />
             )}
             {visibleStorage.length > 0 && (
-              <StorageTable rows={visibleStorage} />
+              <StorageTable rows={visibleStorage} cells={shortCells} wear={decomposition} />
             )}
             {visibleStores.length > 0 && (
-              <StoresTable rows={visibleStores} />
+              <StoresTable rows={visibleStores} cells={shortCells} wear={decomposition} />
             )}
             {visibleLinks.length > 0 && (
               <LinksTable rows={visibleLinks} />
@@ -1606,7 +1682,7 @@ function TransformersTable({ rows }: { rows: SizedRowBase[] }) {
 // StorageUnit's "size" is power (p_nom MW); the energy rating MWh is derived
 // as p_nom × max_hours. Both shown so the user can spot if max_hours was set
 // inconsistently across the storage fleet.
-function StorageTable({ rows }: { rows: SizedStorageRow[] }) {
+function StorageTable({ rows, cells, wear }: { rows: SizedStorageRow[]; cells?: ShortLivedCells[]; wear?: ObjectiveDecomposition | null }) {
   type SKey = 'name' | 'carrier' | 'initial' | 'delta' | 'optimal' | 'max_hours' | 'optimal_energy' | 'build_year' | 'capex'
   const ft = useFilterableTable<SizedStorageRow, SKey>({
     rows,
@@ -1646,7 +1722,8 @@ function StorageTable({ rows }: { rows: SizedStorageRow[] }) {
       </thead>
       <tbody>
         {ft.rows.map((r, i) => (
-          <RowBg i={i} key={`${r.name}@${r.build_year}`}>
+          <Fragment key={`${r.name}@${r.build_year}`}>
+          <RowBg i={i}>
             <Td mono>{r.name}</Td>
             <Td><span className="text-muted">{r.carrier ?? ''}</span></Td>
             <Td align="right" mono>{fmtPower(r.initial, 1)}</Td>
@@ -1657,6 +1734,9 @@ function StorageTable({ rows }: { rows: SizedStorageRow[] }) {
             <Td align="right" mono>{r.build_year || '—'}</Td>
             <Td align="right" mono bold>{fmtCapexCell(r.capex)}</Td>
           </RowBg>
+          <BatteryCellRows name={r.name} cells={cells} wear={wear?.battery_wear} notCharged={wear?.battery_wear_not_charged}
+            outOfRange={wear?.battery_wear_out_of_range} columns={9} />
+          </Fragment>
         ))}
       </tbody>
     </SubTable>
@@ -1666,7 +1746,7 @@ function StorageTable({ rows }: { rows: SizedStorageRow[] }) {
 // ── Stores ─────────────────────────────────────────────────────────────────
 // Store's primary capacity is energy (e_nom MWh) — they have no separate
 // power rating in PyPSA (that's the connected Link's job).
-function StoresTable({ rows }: { rows: SizedRowBase[] }) {
+function StoresTable({ rows, cells, wear }: { rows: SizedRowBase[]; cells?: ShortLivedCells[]; wear?: ObjectiveDecomposition | null }) {
   const exportCSV = () => downloadCSV(
     'results_stores_expansion.csv',
     ['name', 'carrier', 'initial_MWh', 'optimal_MWh', 'delta_MWh',
@@ -1685,7 +1765,8 @@ function StoresTable({ rows }: { rows: SizedRowBase[] }) {
       </thead>
       <tbody>
         {rows.map((r, i) => (
-          <RowBg i={i} key={`${r.name}@${r.build_year}`}>
+          <Fragment key={`${r.name}@${r.build_year}`}>
+          <RowBg i={i}>
             <Td mono>{r.name}</Td>
             <Td><span className="text-muted">{r.carrier ?? ''}</span></Td>
             <Td align="right" mono>{fmtEnergy(r.initial, 1)}</Td>
@@ -1694,6 +1775,8 @@ function StoresTable({ rows }: { rows: SizedRowBase[] }) {
             <Td align="right" mono>{r.build_year || '—'}</Td>
             <Td align="right" mono bold>{fmtCapexCell(r.capex)}</Td>
           </RowBg>
+          <BatteryCellRows name={r.name} cells={cells} wear={wear?.battery_wear} notCharged={wear?.battery_wear_not_charged} columns={7} store />
+          </Fragment>
         ))}
       </tbody>
     </SubTable>

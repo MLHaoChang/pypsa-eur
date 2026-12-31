@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import pathlib
+import threading
 import time
 
 import main
@@ -57,14 +58,27 @@ def create_pack_study(client, path_project: str, base: str, intake=None,
     return r
 
 
-def wait_run(client, base: str, study_id: str, timeout: float = 90.0) -> dict:
-    deadline = time.time() + timeout
-    while time.time() < deadline:
+#: Not a speed limit: only stops a hung worker from holding the CI shard.
+RUN_HANG_GUARD_S = 1200.0
+
+
+def wait_run(client, base: str, study_id: str) -> dict:
+    """The study's run once it is no longer running.
+
+    Waits on the run's worker thread, not on a number of seconds, and fails at
+    once when the worker exits leaving the run `running`.
+    """
+    guard = time.monotonic() + RUN_HANG_GUARD_S
+    name = f"decision-study-{study_id[:8]}"
+    while time.monotonic() < guard:
+        # Listed BEFORE the read: a worker absent here had finished.
+        workers = [t for t in threading.enumerate() if t.name == name]
         r = client.get(f"/api/projects/{base}/studies/{study_id}/run")
         if r.status_code == 200 and r.json().get("status") != "running":
             return r.json()
-        time.sleep(0.1)
-    raise AssertionError("the study run did not finish")
+        assert workers, f"the study worker exited and the run reads {r.status_code} {r.text}"
+        workers[0].join(0.1)
+    raise AssertionError(f"the study run is still going after {RUN_HANG_GUARD_S:.0f}s (hung)")
 
 
 def record_engine_solve(n, commercial):

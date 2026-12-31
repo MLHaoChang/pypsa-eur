@@ -21,6 +21,8 @@ import numpy as np
 
 from models.energy_hub import DtcConfig
 from services.adequacy.sweep import refuse_stopped
+from services.adequacy import critical_load
+from services.adequacy.solve_basis import reason_text
 
 logger = logging.getLogger("pypsa_gui.dtc")
 
@@ -174,36 +176,48 @@ def _window_unserved(n, sink: dict, window: tuple[int, int], crit_loads: set[str
 
 
 def _critical_buses(n, dtc: DtcConfig) -> set[str]:
-    buses = {str(b) for b in dtc.critical_bus_ids}
-    if dtc.critical_load_ids and n.loads is not None and not n.loads.empty:
-        for lid in dtc.critical_load_ids:
-            if lid in n.loads.index and "bus" in n.loads.columns:
-                buses.add(str(n.loads.at[lid, "bus"]))
-    if n.buses is not None and not n.buses.empty and "eh_critical" in n.buses.columns:
-        for b in n.buses.index:
-            val = n.buses.at[b, "eh_critical"]
-            if val is True or str(val).lower() in ("true", "1", "yes"):
-                buses.add(str(b))
-    return buses
+    named = {str(x) for x in dtc.critical_load_ids}
+    at = {str(b) for x, b in n.loads["bus"].items() if str(x) in named}
+    return critical_load.critical_buses(n) | {str(b) for b in dtc.critical_bus_ids} | at
+
+
+def counted_as(n, dtc: DtcConfig) -> str:
+    """The attribution the figures use: per Load as soon as a marked load is on a bus
+    that is not critical, whose other loads would otherwise count as critical too or
+    the marked one not at all."""
+    if critical_load.loads_beside(n, _critical_buses(n, dtc)):
+        return "per_load"
+    return dtc.attribution
+
+
+def _loads_at(n, buses: set[str]) -> list[str]:
+    return [str(i) for i, b in n.loads["bus"].items() if str(b) in buses]
+
+
+def _refuse_all_off(n, loads, error: type[Exception]) -> None:
+    """Every critical load switched off: nothing has to ride the outage."""
+    from services.adequacy.demand import NoLoadInService, refuse_no_load
+
+    try:
+        refuse_no_load(n, sorted(loads), "critical load")
+    except NoLoadInService as exc:
+        raise error(str(exc)) from exc
+
+
+def _name_loads_off(out: dict[str, Any], n) -> None:
+    """The table says which loads are switched off: they are not in its demand."""
+    from services.adequacy.demand import loads_off
+
+    if off := loads_off(n):
+        out["loads_off"] = off
+        out["honesty_notes"].append("switched_off_loads_not_counted")
 
 
 def _critical_loads(n, dtc: DtcConfig) -> set[str]:
-    """``per_load`` critical set: named Loads plus every Load on a critical
+    """``per_load`` critical set: named and marked Loads plus every Load on a critical
     bus (``critical_bus_ids`` / ``eh_critical``). A named Load does NOT
     promote its bus here — that is the whole point of per-Load attribution."""
-    if n.loads is None or n.loads.empty:
-        return set()
-    loads = {str(i) for i in n.loads.index}
-    out = {str(lid) for lid in dtc.critical_load_ids if str(lid) in loads}
-    buses = {str(b) for b in dtc.critical_bus_ids}
-    if n.buses is not None and "eh_critical" in n.buses.columns:
-        for b in n.buses.index:
-            val = n.buses.at[b, "eh_critical"]
-            if val is True or str(val).lower() in ("true", "1", "yes"):
-                buses.add(str(b))
-    if "bus" in n.loads.columns:
-        out |= {str(i) for i, b in n.loads["bus"].items() if str(b) in buses}
-    return out
+    return critical_load.critical_loads(n, dtc.critical_bus_ids, dtc.critical_load_ids)
 
 
 def _load_unserved_by_load(n, load_ids: set[str], *,
@@ -250,18 +264,19 @@ def _priority_caveats(n, cfg, *, exclude: set[str],
     named (the islanded contingencies excepted), and LP line losses make
     the claim inexact outright.
     """
-    from services.adequacy.metrics import electrical_columns
+    from services.carrier_kind import demand_buses
 
     threshold = 1.0 / (1.0 + eps) - 1e-9
     lossy: list[str] = []
     links = getattr(n, "links", None)
     if links is not None and not links.empty:
+        elec = demand_buses(n)
         eff_t = getattr(getattr(n, "links_t", None), "efficiency", None)
         for lid in links.index:
             if str(lid) in exclude:
                 continue
             ends = [str(links.at[lid, "bus0"]), str(links.at[lid, "bus1"])]
-            if len(electrical_columns(n, ends)) < 2:
+            if not elec.issuperset(ends):
                 continue
             eff = float(links.at[lid, "efficiency"]) \
                 if "efficiency" in links.columns else 1.0
@@ -420,11 +435,13 @@ def run_dtc_stress(
     if not isinstance(dtc, DtcConfig):
         dtc = DtcConfig.model_validate(dtc)
     log_queue = log_queue or queue.SimpleQueue()
-    per_load = dtc.attribution == "per_load"
+    counted = counted_as(network, dtc)
+    per_load = counted == "per_load"
     if per_load:
         crit_loads = _critical_loads(network, dtc)
         if not crit_loads:
             raise DtcStressError("no critical Loads resolved from DtC config")
+        _refuse_all_off(network, crit_loads, DtcStressError)
         noncrit_loads = {str(i) for i in network.loads.index} - crit_loads
         load_bus = _load_to_bus(network)
         critical = {load_bus.get(lid, "") for lid in crit_loads} - {""}
@@ -434,6 +451,7 @@ def run_dtc_stress(
         critical = _critical_buses(network, dtc)
         if not critical:
             raise DtcStressError("no critical buses resolved from DtC config")
+        _refuse_all_off(network, _loads_at(network, critical), DtcStressError)
         noncritical = _all_load_buses(network) - critical
         premium = {}
 
@@ -474,6 +492,7 @@ def run_dtc_stress(
                 status, condition = run_simulation(
                     cfg_i, nn, lock, stop_event, log_queue,
                     state_update=lambda **kw: sink.update(kw),
+                    uc_check=False,
                 )
             status, condition = refuse_stopped(nn, status, condition, sink)
             row: dict[str, Any] = {
@@ -544,7 +563,7 @@ def run_dtc_stress(
     solved = [c for c in contingencies if c.get("status") in ("ok", "optimal")]
     out = {
         "mode": "stress_fixed_plan",
-        "attribution": dtc.attribution,
+        "attribution": counted,
         "honesty_notes": list(PER_LOAD_HONESTY_NOTES if per_load
                               else HONESTY_NOTES),
         "voll_premium_eps": CRITICAL_VOLL_PREMIUM_EPS if per_load else None,
@@ -571,6 +590,7 @@ def run_dtc_stress(
         out["priority_caveat_line_losses"] = line_losses
         if not exact:
             out["honesty_notes"].append("priority_may_invert_on_lossy_paths")
+    _name_loads_off(out, network)
     if store is not None:
         store["eh_dtc_stress"] = out
     return out
@@ -590,7 +610,8 @@ def apply_retained_critical_demand(
     """
     if n.loads is None or n.loads.empty:
         raise DtcPlanningError("no loads to apply retained-critical overlay")
-    per_load = dtc.attribution == "per_load"
+    counted = counted_as(n, dtc)
+    per_load = counted == "per_load"
     if per_load:
         keep = _critical_loads(n, dtc)
         if not keep:
@@ -603,6 +624,7 @@ def apply_retained_critical_demand(
             raise DtcPlanningError("no critical buses resolved for retained demand")
         keep = {str(lid) for lid in n.loads.index
                 if "bus" in n.loads.columns and str(n.loads.at[lid, "bus"]) in crit}
+    _refuse_all_off(n, keep, DtcPlanningError)
     snap = n.loads.copy(deep=True)
     zeroed: list[str] = []
     for lid in list(n.loads.index):
@@ -626,7 +648,7 @@ def apply_retained_critical_demand(
 
     return undo, {
         "action": "retain_critical_demand",
-        "attribution": dtc.attribution,
+        "attribution": counted,
         "critical_buses": sorted(crit),
         "critical_loads": sorted(keep),
         "zeroed_load_ids": zeroed,
@@ -696,15 +718,17 @@ def run_dtc_planning(
             status, condition = run_simulation(
                 cfg_i, nn, lock, stop_event, log_queue,
                 state_update=lambda **kw: sink.update(kw),
+                uc_check=False,
             )
             status, condition = refuse_stopped(nn, status, condition, sink)
             solves_attempted += 1
-            cost = None
+            cost = cost_reason = None
             built = None
             ens_mwh = None
             ar = sink.get("adequacy_report")
             if isinstance(ar, dict):
                 cost = (ar.get("cost") or {}).get("total_system_cost_eur")
+                cost_reason = reason_text((ar.get("cost") or {}).get("total_system_cost_reason"))
                 system = (ar.get("target") or {}).get("system") or {}
                 ens_mwh = system.get("achieved_ens_mwh")
             # Built capacity: extendable gens that gained p_nom_opt > p_nom.
@@ -727,6 +751,7 @@ def run_dtc_planning(
                 "status": status,
                 "condition": condition,
                 "cost_at_target_eur": cost,
+                "cost_reason": cost_reason,
                 "achieved_ens_mwh": ens_mwh,
                 "built_p_nom_mw": built,
                 "applied_island": island_mut,
@@ -744,12 +769,13 @@ def run_dtc_planning(
                 logger.exception("island undo failed")
             _detach_solver_model(nn)
 
+    counted = counted_as(network, dtc)
     out = {
         "mode": "planning",
-        "attribution": dtc.attribution,
+        "attribution": counted,
         # No premium in planning: only critical demand remains in the solve.
         "honesty_notes": list(PER_LOAD_PLANNING_HONESTY_NOTES
-                              if dtc.attribution == "per_load"
+                              if counted == "per_load"
                               else PLANNING_HONESTY_NOTES),
         "pack_hash": pack_hash,
         "assumptions_hash": assumptions_hash,
@@ -758,6 +784,7 @@ def run_dtc_planning(
         "aborted": aborted,
         "budget_exhausted": budget_exhausted,
     }
+    _name_loads_off(out, network)
     if store is not None:
         store["eh_dtc_planning"] = out
     return out

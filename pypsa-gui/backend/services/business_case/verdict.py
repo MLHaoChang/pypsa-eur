@@ -23,6 +23,7 @@ FIGURES = (
     "ebitda_margin_net",
     "ebitda_margin_gross",
     "project_npv",
+    "project_npv_without_end_value",  # never the NPV alone (END-VALUE-1)
     "project_irr",
     "equity_npv",
     "equity_irr",

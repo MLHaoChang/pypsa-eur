@@ -73,7 +73,8 @@
       "package": "GC-01",
       "label": "plant model set (detailed and aggregated)",
       "available": false,
-      "state": "pending"
+      "state": "pending",
+      "withheld": null
      }
     ],
     "comments": [],
@@ -120,7 +121,8 @@
       "package": "GC-01",
       "label": "plant model set (detailed and aggregated)",
       "available": false,
-      "state": "pending"
+      "state": "pending",
+      "withheld": null
      }
     ],
     "comments": [],
@@ -176,13 +178,15 @@
       "package": "GC-04",
       "label": "PSS/E study results",
       "available": false,
-      "state": "pending"
+      "state": "pending",
+      "withheld": null
      },
      {
       "package": "GC-06",
       "label": "PSCAD study results",
       "available": false,
-      "state": "pending"
+      "state": "pending",
+      "withheld": null
      }
     ],
     "comments": [],
@@ -238,7 +242,8 @@
       "package": "GC-04",
       "label": "PSS/E study results",
       "available": false,
-      "state": "pending"
+      "state": "pending",
+      "withheld": null
      }
     ],
     "comments": [],
@@ -294,7 +299,8 @@
       "package": "GC-06",
       "label": "PSCAD study results",
       "available": false,
-      "state": "pending"
+      "state": "pending",
+      "withheld": null
      }
     ],
     "comments": [],
@@ -336,13 +342,15 @@
       "package": "GC-04",
       "label": "PSS/E study results",
       "available": false,
-      "state": "pending"
+      "state": "pending",
+      "withheld": null
      },
      {
       "package": "GC-07",
       "label": "judged dynamic results and benchmarks",
       "available": false,
-      "state": "pending"
+      "state": "pending",
+      "withheld": null
      }
     ],
     "comments": [],
@@ -384,13 +392,15 @@
       "package": "GC-06",
       "label": "PSCAD study results",
       "available": false,
-      "state": "pending"
+      "state": "pending",
+      "withheld": null
      },
      {
       "package": "GC-07",
       "label": "judged dynamic results and benchmarks",
       "available": false,
-      "state": "pending"
+      "state": "pending",
+      "withheld": null
      }
     ],
     "comments": [],
@@ -424,7 +434,8 @@
       "package": "GC-07",
       "label": "judged dynamic results and benchmarks",
       "available": false,
-      "state": "pending"
+      "state": "pending",
+      "withheld": null
      }
     ],
     "comments": [],
@@ -458,13 +469,15 @@
       "package": "GC-01",
       "label": "plant model set (detailed and aggregated)",
       "available": false,
-      "state": "pending"
+      "state": "pending",
+      "withheld": null
      },
      {
       "package": "GC-04",
       "label": "PSS/E study results",
       "available": false,
-      "state": "pending"
+      "state": "pending",
+      "withheld": null
      }
     ],
     "comments": [],
@@ -498,13 +511,15 @@
       "package": "GC-01",
       "label": "plant model set (detailed and aggregated)",
       "available": false,
-      "state": "pending"
+      "state": "pending",
+      "withheld": null
      },
      {
       "package": "GC-06",
       "label": "PSCAD study results",
       "available": false,
-      "state": "pending"
+      "state": "pending",
+      "withheld": null
      }
     ],
     "comments": [],
@@ -551,7 +566,8 @@
       "package": "GC-01",
       "label": "plant model set (detailed and aggregated)",
       "available": false,
-      "state": "pending"
+      "state": "pending",
+      "withheld": null
      }
     ],
     "comments": [
@@ -640,7 +656,8 @@
       "package": "GC-02",
       "label": "voltage-control strategy study",
       "available": false,
-      "state": "pending"
+      "state": "pending",
+      "withheld": null
      }
     ],
     "comments": [],
@@ -676,7 +693,8 @@
       "package": "GC-05",
       "label": "PowerFactory study results",
       "available": false,
-      "state": "pending"
+      "state": "pending",
+      "withheld": null
      }
     ],
     "comments": [],
@@ -738,7 +756,8 @@
       "package": "GC-05",
       "label": "PowerFactory study results",
       "available": false,
-      "state": "pending"
+      "state": "pending",
+      "withheld": null
      }
     ],
     "comments": [],
@@ -781,13 +800,15 @@
       "package": "GC-03",
       "label": "planning-criteria and grid-strength screens",
       "available": false,
-      "state": "unavailable"
+      "state": "unavailable",
+      "withheld": null
      },
      {
       "package": "GC-04",
       "label": "PSS/E study results",
       "available": false,
-      "state": "pending"
+      "state": "pending",
+      "withheld": null
      }
     ],
     "comments": [],
@@ -827,7 +848,8 @@
       "package": "GC-04",
       "label": "PSS/E study results",
       "available": false,
-      "state": "pending"
+      "state": "pending",
+      "withheld": null
      }
     ],
     "comments": [],
@@ -867,7 +889,8 @@
       "package": "GC-06",
       "label": "PSCAD study results",
       "available": false,
-      "state": "pending"
+      "state": "pending",
+      "withheld": null
      }
     ],
     "comments": [],
@@ -899,7 +922,8 @@
       "package": "GC-05",
       "label": "PowerFactory study results",
       "available": false,
-      "state": "pending"
+      "state": "pending",
+      "withheld": null
      }
     ],
     "comments": [],
@@ -935,7 +959,8 @@
       "package": "GC-08",
       "label": "sub-synchronous interaction screens",
       "available": false,
-      "state": "pending"
+      "state": "pending",
+      "withheld": null
      }
     ],
     "comments": [],
@@ -975,7 +1000,8 @@
       "package": "GC-08",
       "label": "sub-synchronous interaction screens",
       "available": false,
-      "state": "pending"
+      "state": "pending",
+      "withheld": null
      }
     ],
     "comments": [],
@@ -1007,7 +1033,8 @@
       "package": "GC-06",
       "label": "PSCAD study results",
       "available": false,
-      "state": "pending"
+      "state": "pending",
+      "withheld": null
      }
     ],
     "comments": [],
@@ -1054,7 +1081,8 @@
       "package": "GC-06",
       "label": "PSCAD study results",
       "available": false,
-      "state": "pending"
+      "state": "pending",
+      "withheld": null
      }
     ],
     "comments": [],
@@ -1094,7 +1122,8 @@
       "package": "GC-06",
       "label": "PSCAD study results",
       "available": false,
-      "state": "pending"
+      "state": "pending",
+      "withheld": null
      }
     ],
     "comments": [],
@@ -1143,7 +1172,8 @@
       "package": "GC-07",
       "label": "judged dynamic results and benchmarks",
       "available": false,
-      "state": "pending"
+      "state": "pending",
+      "withheld": null
      }
     ],
     "comments": [],
@@ -1175,7 +1205,8 @@
       "package": "GC-07",
       "label": "judged dynamic results and benchmarks",
       "available": false,
-      "state": "pending"
+      "state": "pending",
+      "withheld": null
      }
     ],
     "comments": [],

@@ -59,7 +59,7 @@ def field_rows(model, native_defaults, asset_fields):
         status = _text(native['status']) if native is not None else None
         derived = bool(asset and asset.derived)
         output = bool(status and status.startswith('Output'))
-        native_input = bool(status and status.startswith('Input') and native['static'])
+        native_input = bool(status and status.strip().startswith('Input') and native['static'])
         editable = not derived and not output and (
             prop is not None or (native_input and request.get('additionalProperties') is True))
         default = prop.get('default') if prop is not None and 'default' in prop else (
