@@ -736,3 +736,55 @@ def test_a_series_a_setting_and_a_file_that_differ_are_named(tmp_path):
     assert got["files_that_differ"] == ["the settings for running without the grid"]
     unread = branch.table(_source(n, problems={"solver settings": True}), child)
     assert "solver settings" in branch.compare(unread, theirs)["not_compared"]
+
+
+@pytest.mark.parametrize("template", sorted(NETWORKS))
+def test_a_save_or_a_solve_alone_is_no_difference(template, tmp_path):
+    import pypsa
+
+    from services.shapes import branch
+
+    n = NETWORKS[template]()
+    n.set_snapshots(n.snapshots[:24])  # a solve of whole years takes too long here
+    open_one = branch.table(_source(n), tmp_path)
+
+    def against(other):
+        got = branch.compare(open_one, branch.table(_source(other), tmp_path))
+        return got["rows"], got["network_wide"], got["settings_that_differ"]
+
+    n.export_to_netcdf(str(tmp_path / "network.nc"))
+    assert against(pypsa.Network(str(tmp_path / "network.nc"))) == ([], [], [])
+    solved = pypsa.Network(str(tmp_path / "network.nc"))
+    status, _ = solved.optimize(solver_name="highs")
+    assert status == "ok"
+    assert against(solved) == ([], [], [])
+
+
+def test_blanks_a_default_series_and_a_typed_line_are_no_difference(tmp_path):
+    from services.shapes import branch
+
+    n = eh_templates.BUILDERS["eh_microgrid"]()
+    before = branch.table(_source(n), tmp_path)
+    n.generators["outage_range"] = ""
+    n.generators["p_max_pu_includes_outages"] = 0.0
+    g = n.generators.index[0]
+    n.generators_t.marginal_cost[g] = float(n.generators.at[g, "marginal_cost"])
+    assert branch.compare(before, branch.table(_source(n), tmp_path))["total"] == 0
+    n.generators.loc[g, "active"] = False
+    got = branch.compare(branch.table(_source(n), tmp_path), before)["rows"]
+    assert got[0]["differs"] == [
+        {"attribute": "active", "branch": False, "parent": True}
+    ]
+
+
+def test_unreadable_settings_list_no_setting_as_different(tmp_path):
+    from services.shapes import branch
+
+    n = eh_templates.BUILDERS["eh_microgrid"]()
+    theirs = branch.table(
+        _source(n, config=SimpleNamespace(discount_rate=0.3)), tmp_path
+    )
+    mine = branch.table(_source(n, problems={"solver settings": True}), tmp_path)
+    got = branch.compare(mine, theirs)
+    assert got["settings_that_differ"] == []
+    assert "solver settings" in got["not_compared"]

@@ -37,16 +37,40 @@ _FILES = {
 }
 
 
-def _value(value):
-    """One cell in a form that is the same before and after a save: None for an empty one."""
+#: Written by PyPSA while it solves, so no input of the user's: the slack role, and a typed branch's figures.
+_WRITTEN_BY_A_SOLVE = ("control",)
+#: The app's own yes/no columns, which PyPSA has no default for: a form adds False, a save brings it back as 0.0.
+_OWN_FLAGS = ("p_max_pu_includes_outages",)
+_FROM_THE_TYPE = {
+    "lines": ("r", "x", "g", "b"),
+    "transformers": ("r", "x", "g", "b", "s_nom", "phase_shift", "tap_ratio"),
+}
+
+
+def _nothing(value) -> bool:
+    """A cell that says nothing: saving a network or using a form fills columns with blanks and False."""
+    value = value.item() if hasattr(value, "item") else value
+    if value is None or value is False:
+        return True
+    return pd.api.types.is_scalar(value) and (pd.isna(value) or value == "")
+
+
+def _value(value, default=None):
+    """One cell in a form that is the same before and after a save; an empty one is the default, and False
+    says nothing only where the default is not True."""
+    value = value.item() if hasattr(value, "item") else value
+    if _nothing(value) and not (value is False and default is True):
+        value = default
+    if value is False and default is True:
+        return False
+    if _nothing(value) or (default is False and value == 0):
+        return None
+    if isinstance(value, bool):
+        return value
     out = number(value)
-    if isinstance(value, (bool,)) or type(value).__name__ == "bool_":
-        return bool(value)
     if out is not None:
         return out
-    if value is None or (pd.api.types.is_scalar(value) and pd.isna(value)):
-        return None
-    return str(value) if not isinstance(value, float) else value  # inf stays
+    return value if isinstance(value, float) else str(value)
 
 
 def _digest(data) -> str:
@@ -58,30 +82,55 @@ def _series(column: pd.Series) -> str:
     return _digest(values.to_numpy().tobytes())
 
 
-def _component(component) -> dict:
-    """``{row: {attribute: value or series digest}}`` of the inputs of one component type."""
-    defaults = component.defaults
-    outputs = set(defaults.index[defaults["status"] == "Output"])
-    static = component.static
-    columns = [a for a in static.columns if a not in outputs]
-    rows = {
-        str(row): {str(a): _value(v) for a, v in zip(columns, values)}
-        for row, *values in static[columns].itertuples(name=None)
-    }
-    for attribute, frame in component.dynamic.items():
-        if attribute in outputs:
-            continue
-        for row in frame.columns:
-            if str(row) in rows:
-                rows[str(row)][f"{attribute} (series)"] = _series(frame[row])
-    return rows
-
-
 def _default(component, attribute: str):
     defaults = component.defaults
     if attribute in defaults.index:
-        return _value(defaults.at[attribute, "default"])
-    return None
+        value = defaults.at[attribute, "default"]
+        return value.item() if hasattr(value, "item") else value
+    return False if attribute in _OWN_FLAGS else None
+
+
+def _says_nothing_new(column: pd.Series, *values) -> bool:
+    """A series that only repeats the row's fixed value or the default: a save leaves it out."""
+    try:
+        data = column.astype("float64")
+    except (TypeError, ValueError):
+        return False
+    data = data[data.notna()]
+    return any(
+        (out := number(v)) is not None and bool((data == out).all()) for v in values
+    )
+
+
+def _component(component) -> dict:
+    """``{row: {attribute: value or series digest}}`` of the inputs of one component type."""
+    listed = component.list_name
+    defaults = component.defaults
+    skipped = set(defaults.index[defaults["status"] == "Output"])
+    skipped |= set(_WRITTEN_BY_A_SOLVE)
+    static = component.static
+    columns = [a for a in static.columns if a not in skipped]
+    fallback = [_default(component, str(a)) for a in columns]
+    rows = {}
+    for row, *values in static[columns].itertuples(name=None):
+        cells = {str(a): _value(v, d) for a, v, d in zip(columns, values, fallback)}
+        if listed in ("lines", "transformers") and cells.get("carrier") is None:
+            cells["carrier"] = "AC"
+        if cells.get("type"):
+            for a in _FROM_THE_TYPE.get(listed, ()):
+                cells.pop(a, None)
+        rows[str(row)] = cells
+    for attribute, frame in component.dynamic.items():
+        if attribute in skipped:
+            continue
+        default = _default(component, str(attribute))
+        for row in frame.columns:
+            if str(row) not in rows:
+                continue
+            fixed = rows[str(row)].get(str(attribute))
+            if not _says_nothing_new(frame[row], fixed, default):
+                rows[str(row)][f"{attribute} (series)"] = _series(frame[row])
+    return rows
 
 
 def _settings(config) -> dict | None:
@@ -110,10 +159,13 @@ def table(source, directory) -> dict:
     n = source.network
     components, defaults, problems = {}, {}, set(source.problems)
     for component in n.components:
+        if component.list_name == "sub_networks":  # PyPSA derives these from the lines
+            continue
         try:
             components[component.list_name] = _component(component)
             defaults[component.list_name] = {
-                str(a): _default(component, a) for a in component.defaults.index
+                str(a): _value(None, _default(component, a))
+                for a in component.defaults.index
             }
         except Exception:  # noqa: BLE001  one damaged table must not hide the others
             problems.add(str(component.list_name))
@@ -219,10 +271,15 @@ def compare(
             page.append(entry)
         total += 1
     unreadable = mine["problems"] | theirs["problems"]
-    settings = sorted(
-        k
-        for k in set(mine["settings"]) | set(theirs["settings"])
-        if mine["settings"].get(k) != theirs["settings"].get(k)
+    # Against the defaults that stand in for unreadable settings, every setting would look like a difference.
+    settings = (
+        []
+        if "solver settings" in unreadable
+        else sorted(
+            k
+            for k in set(mine["settings"]) | set(theirs["settings"])
+            if mine["settings"].get(k) != theirs["settings"].get(k)
+        )
     )
     files = [
         _FILES.get(k, k)
