@@ -33,6 +33,8 @@ Yes. The parts exist, but each has a narrow limit: three scenarios, one kind of 
 
 **What decides how many:** free memory divided by the memory one run needs; cores minus one for the app, divided by the solver's threads per run; at most the number of scenarios. Measured for one small site: the app's peak grows from 656 MB (24 hours) to 1,647 MB (8,760 hours), so about 1 GB for a full-year run and under 0.1 GB for a week (`README.md:127`). A large site in stages with N-1 is **not measured**; estimated 4 to 8 GB a run on the full year. Task 104 measures it with task 85's runs.
 
+**Measured on 31 December for a large case** (staged mining site, full year, start and stop checks on 3 helpers): count 3 GB plus 0.5 GB per helper, so 4.1 GB with three; without helpers 2.6 GB. The run was stopped at 100 minutes, so a later peak is not ruled out. Two such runs with their own helpers need about 8 GB: share the helpers between runs.
+
 | Memory | Full year, small site (1 GB, measured) | Full year, large site in stages (6 GB, estimated) | Sample weeks |
 |---|---|---|---|
 | 16 GB | 12 | 2 | cores decide |
