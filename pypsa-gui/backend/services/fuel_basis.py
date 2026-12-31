@@ -11,6 +11,7 @@ is entered on either basis, stored on the lower one, and both are shown.
 
 The same energy costs more per MWh on the lower value, because the lower value counts fewer MWh in it.
 """
+
 from __future__ import annotations
 
 import math
@@ -27,6 +28,7 @@ Unit = Literal["per_mwh", "per_mmbtu"]
 @dataclass(frozen=True)
 class FuelPrice:
     """One price on both heating values. `per_mwh_lhv` is the stored value."""
+
     per_mwh_lhv: float
     per_mwh_hhv: float
     per_mmbtu_lhv: float
@@ -34,8 +36,13 @@ class FuelPrice:
     lhv_per_hhv: float
 
 
-def fuel_price(value: float, *, unit: Unit, basis: Basis,
-               lhv_per_hhv: float = NATURAL_GAS_LHV_PER_HHV) -> FuelPrice:
+def fuel_price(
+    value: float,
+    *,
+    unit: Unit,
+    basis: Basis,
+    lhv_per_hhv: float = NATURAL_GAS_LHV_PER_HHV,
+) -> FuelPrice:
     """The price `value` (currency per `unit` of fuel energy on `basis`) on both heating values."""
     if unit not in ("per_mwh", "per_mmbtu"):
         raise ValueError(f"unit must be per_mwh or per_mmbtu, got {unit!r}")
@@ -48,13 +55,20 @@ def fuel_price(value: float, *, unit: Unit, basis: Basis,
     per_mwh = value / MWH_PER_MMBTU if unit == "per_mmbtu" else value
     lhv = per_mwh / lhv_per_hhv if basis == "hhv" else per_mwh
     hhv = lhv * lhv_per_hhv
-    return FuelPrice(per_mwh_lhv=lhv, per_mwh_hhv=hhv, per_mmbtu_lhv=lhv * MWH_PER_MMBTU,
-                     per_mmbtu_hhv=hhv * MWH_PER_MMBTU, lhv_per_hhv=lhv_per_hhv)
+    return FuelPrice(
+        per_mwh_lhv=lhv,
+        per_mwh_hhv=hhv,
+        per_mmbtu_lhv=lhv * MWH_PER_MMBTU,
+        per_mmbtu_hhv=hhv * MWH_PER_MMBTU,
+        lhv_per_hhv=lhv_per_hhv,
+    )
 
 
 def both_bases_text(price: FuelPrice, currency: str) -> str:
     """Both values in words, the stored one first."""
-    return (f"{price.per_mwh_lhv:.2f} {currency}/MWh on the lower heating value "
-            f"= {price.per_mwh_hhv:.2f} {currency}/MWh "
-            f"({price.per_mmbtu_hhv:.2f} {currency} per million BTU) on the higher one "
-            f"(lower / higher = {price.lhv_per_hhv:g})")
+    return (
+        f"{price.per_mwh_lhv:.2f} {currency}/MWh on the lower heating value "
+        f"= {price.per_mwh_hhv:.2f} {currency}/MWh "
+        f"({price.per_mmbtu_hhv:.2f} {currency} per million BTU) on the higher one "
+        f"(lower / higher = {price.lhv_per_hhv:g})"
+    )

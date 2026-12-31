@@ -1,4 +1,5 @@
 """A gas price on either heating value (task 92): by hand."""
+
 from __future__ import annotations
 
 import pytest
@@ -15,7 +16,8 @@ def test_five_dollars_per_million_btu_on_the_higher_value_by_hand():
     assert p.per_mmbtu_lhv == pytest.approx(5.0 / 0.90, rel=1e-12)
     assert both_bases_text(p, "USD") == (
         "18.96 USD/MWh on the lower heating value = 17.06 USD/MWh "
-        "(5.00 USD per million BTU) on the higher one (lower / higher = 0.9)")
+        "(5.00 USD per million BTU) on the higher one (lower / higher = 0.9)"
+    )
 
 
 def test_a_price_on_the_lower_value_is_stored_as_entered():
@@ -23,20 +25,30 @@ def test_a_price_on_the_lower_value_is_stored_as_entered():
     assert p.per_mwh_lhv == 30.0 and p.per_mwh_hhv == pytest.approx(27.0)
     q = fuel_price(27.0, unit="per_mwh", basis="hhv")
     assert q.per_mwh_lhv == pytest.approx(30.0)
-    assert fuel_price(30.0 * 0.293071, unit="per_mmbtu", basis="lhv").per_mwh_lhv == pytest.approx(30.0)
+    assert fuel_price(
+        30.0 * 0.293071, unit="per_mmbtu", basis="lhv"
+    ).per_mwh_lhv == pytest.approx(30.0)
 
 
 def test_the_ratio_of_the_gas_at_hand_and_a_negative_price():
-    assert fuel_price(10.0, unit="per_mwh", basis="hhv", lhv_per_hhv=0.8).per_mwh_lhv == pytest.approx(12.5)
-    assert fuel_price(-9.0, unit="per_mwh", basis="hhv").per_mwh_lhv == pytest.approx(-10.0)
+    assert fuel_price(
+        10.0, unit="per_mwh", basis="hhv", lhv_per_hhv=0.8
+    ).per_mwh_lhv == pytest.approx(12.5)
+    assert fuel_price(-9.0, unit="per_mwh", basis="hhv").per_mwh_lhv == pytest.approx(
+        -10.0
+    )
 
 
-@pytest.mark.parametrize("kwargs", [
-    {"unit": "per_therm", "basis": "hhv"}, {"unit": "per_mwh", "basis": "gross"},
-    {"unit": "per_mwh", "basis": "hhv", "lhv_per_hhv": 0.0},
-    {"unit": "per_mwh", "basis": "hhv", "lhv_per_hhv": 1.1},
-    {"unit": "per_mwh", "basis": "hhv", "lhv_per_hhv": float("nan")},
-])
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"unit": "per_therm", "basis": "hhv"},
+        {"unit": "per_mwh", "basis": "gross"},
+        {"unit": "per_mwh", "basis": "hhv", "lhv_per_hhv": 0.0},
+        {"unit": "per_mwh", "basis": "hhv", "lhv_per_hhv": 1.1},
+        {"unit": "per_mwh", "basis": "hhv", "lhv_per_hhv": float("nan")},
+    ],
+)
 def test_refusals(kwargs):
     with pytest.raises(ValueError):
         fuel_price(5.0, **kwargs)

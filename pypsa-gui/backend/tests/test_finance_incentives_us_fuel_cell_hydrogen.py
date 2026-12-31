@@ -9,6 +9,7 @@ Law, opened 31 December 2026:
 - Pub. L. 119-21 §70511: "Section 45V(c)(3)(C) is amended by striking ``January 1, 2033'' and
   inserting ``January 1, 2028''" (a facility "the construction of which begins before").
 """
+
 from __future__ import annotations
 
 from datetime import date
@@ -19,15 +20,24 @@ from models.finance import Incentive
 from services.finance.case import AssetFinance
 from tests.test_finance_incentives import US, _case, _run
 
-BASIS = 1.1e6     # 1,000,000 installed plus 10 % contingency
+BASIS = 1.1e6  # 1,000,000 installed plus 10 % contingency
 
 
 def _one(kind, carrier, *, start, cod=None, pwa=True, rate=None, feoc=False):
     asset = AssetFinance("x", "Link", 1_000_000.0, 40.0, carrier=carrier)
     cod = cod or date(start.year + 1, 6, 1)
-    inc, tl = _run(_case([Incentive(kind=kind, rate=rate, feoc_flag=feoc)], carrier=carrier,
-                         start=start, close=start, cod=cod, pwa=pwa, assets=(asset,),
-                         energy={"x": 1000.0}))
+    inc, tl = _run(
+        _case(
+            [Incentive(kind=kind, rate=rate, feoc_flag=feoc)],
+            carrier=carrier,
+            start=start,
+            close=start,
+            cod=cod,
+            pwa=pwa,
+            assets=(asset,),
+            energy={"x": 1000.0},
+        )
+    )
     return inc, tl
 
 
@@ -38,7 +48,10 @@ def test_a_fuel_cell_takes_30_percent_whatever_the_wage_rules(carrier, pwa):
     assert inc.established(), inc.reasons
     assert inc.itc_amount == pytest.approx(0.30 * BASIS)
     assert inc.itc_assets == ("x",)
-    assert "48E(j)" in inc.sources["fuel_cell_itc"] and "70513(f)" in inc.sources["fuel_cell_itc"]
+    assert (
+        "48E(j)" in inc.sources["fuel_cell_itc"]
+        and "70513(f)" in inc.sources["fuel_cell_itc"]
+    )
     assert "fuel_cell_cap_of_section_48_not_confirmed_not_applied" in inc.flags
     assert "itc_bonus_adders_not_modelled" not in inc.flags
 
@@ -71,12 +84,20 @@ def test_a_fuel_cell_beside_a_battery_keeps_each_rate():
     fc = AssetFinance("x", "Link", 1_000_000.0, 40.0, carrier="fuel cell")
     bess = AssetFinance("bess", "StorageUnit", 2_000_000.0, 40.0, carrier="battery")
     start = date(2026, 3, 1)
-    inc, _ = _run(_case([Incentive(kind="itc", feoc_flag=False)], start=start, close=start,
-                        cod=date(2027, 6, 1), pwa=False, assets=(fc, bess),
-                        energy={"x": 1000.0, "bess": 0.0}))
+    inc, _ = _run(
+        _case(
+            [Incentive(kind="itc", feoc_flag=False)],
+            start=start,
+            close=start,
+            cod=date(2027, 6, 1),
+            pwa=False,
+            assets=(fc, bess),
+            energy={"x": 1000.0, "bess": 0.0},
+        )
+    )
     assert inc.established(), inc.reasons
     assert inc.itc_amount == pytest.approx(0.30 * BASIS + 0.06 * 2 * BASIS)
-    assert inc.lines[0].rate is None                 # two rates in one line: none to show
+    assert inc.lines[0].rate is None  # two rates in one line: none to show
 
 
 # ── clean hydrogen (§45V) ────────────────────────────────────────────────────
@@ -86,11 +107,20 @@ def test_a_fuel_cell_beside_a_battery_keeps_each_rate():
 
 
 @pytest.mark.parametrize("carrier", ["electrolysis", "H2 electrolysis"])
-@pytest.mark.parametrize("start,why", [
-    (date(2027, 12, 31), "incentive_not_valued:0:ptc:hydrogen_credit_per_kg:x"),
-    (date(2028, 1, 1), "incentive_ineligible:0:ptc:hydrogen_construction_begins_before_2028-01-01:x"),
-    (date(2030, 5, 1), "incentive_ineligible:0:ptc:hydrogen_construction_begins_before_2028-01-01:x"),
-])
+@pytest.mark.parametrize(
+    "start,why",
+    [
+        (date(2027, 12, 31), "incentive_not_valued:0:ptc:hydrogen_credit_per_kg:x"),
+        (
+            date(2028, 1, 1),
+            "incentive_ineligible:0:ptc:hydrogen_construction_begins_before_2028-01-01:x",
+        ),
+        (
+            date(2030, 5, 1),
+            "incentive_ineligible:0:ptc:hydrogen_construction_begins_before_2028-01-01:x",
+        ),
+    ],
+)
 @pytest.mark.parametrize("rate", [None, 20.0])
 def test_the_hydrogen_credit_gives_0_and_says_why(carrier, start, why, rate):
     inc, _ = _one("ptc", carrier, start=start, rate=rate)
@@ -106,8 +136,17 @@ def test_solar_beside_an_electrolyser_keeps_its_production_credit():
     start = date(2026, 3, 1)
 
     def run(assets):
-        return _run(_case([Incentive(kind="ptc", feoc_flag=False)], start=start, close=start,
-                          cod=date(2027, 6, 1), assets=assets, energy={"pv": 1000.0}))[0]
+        return _run(
+            _case(
+                [Incentive(kind="ptc", feoc_flag=False)],
+                start=start,
+                close=start,
+                cod=date(2027, 6, 1),
+                assets=assets,
+                energy={"pv": 1000.0},
+            )
+        )[0]
+
     both, alone = run((pv, el)), run((pv,))
     assert both.established() and alone.ptc.sum() > 0
     assert list(both.ptc) == pytest.approx(list(alone.ptc))
@@ -126,8 +165,11 @@ def test_the_pack_rows_carry_the_law():
     assert h2.value["construction_begins_before"] == "2028-01-01"
     assert h2.value["usd_per_kg"] == 0.60 and h2.value["term_years"] == 10
     assert h2.value["applicable_percentage_by_kg_co2e_per_kg"] == [
-        {"from": 2.5, "to": 4.0, "share": 0.20}, {"from": 1.5, "to": 2.5, "share": 0.25},
-        {"from": 0.45, "to": 1.5, "share": 0.334}, {"from": 0.0, "to": 0.45, "share": 1.0}]
+        {"from": 2.5, "to": 4.0, "share": 0.20},
+        {"from": 1.5, "to": 2.5, "share": 0.25},
+        {"from": 0.45, "to": 1.5, "share": 0.334},
+        {"from": 0.0, "to": 0.45, "share": 1.0},
+    ]
     assert "70511" in h2.source and "70513(f)" in fc.source
     tech = US.rule("clean_electricity_technology").value
     assert tech["fuel_cell"] == ["fuel cell", "fuel_cell", "H2 Fuel Cell"]
