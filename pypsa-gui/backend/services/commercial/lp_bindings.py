@@ -306,8 +306,17 @@ def energy_recipe_of(rec: dict | None) -> int:
     return recipe if type(recipe) is int and 1 <= recipe <= LP_RECIPE else 1
 
 
-#: What the pages say of a stored demand record that `demand_record` cannot read.
-DEMAND_RECORD_UNREADABLE = "The demand charge stored with this solve cannot be read. Solve the project again."
+#: What the cost pages say of a stored demand record that `demand_record` cannot read: the cost breakdown keeps its
+#: total, as for a CO2 price that cannot be read, so the sentence says what the total leaves out.
+DEMAND_RECORD_UNREADABLE = (
+    "The demand charge stored with this solve cannot be read, so the operating cost and the total leave it out "
+    "and are too low. Solve the project again."
+)
+#: The same for the bill, which rates the demand charge itself.
+DEMAND_RECORD_UNREADABLE_BILL = (
+    "The demand charge above is the bill's own. The one stored with the solve cannot be read, so the two cannot "
+    "be compared. Solve the project again."
+)
 _MONTH_LABEL = re.compile(r"\d{4}-(0[1-9]|1[0-2])", re.ASCII)
 
 

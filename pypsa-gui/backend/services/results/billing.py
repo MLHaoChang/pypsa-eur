@@ -512,7 +512,7 @@ def compute_billing(n, cfg, *, state: dict | None = None,
     reserve, reserve_flags = reserve_lines(n, cfg, parsed.site_party)
     # Summary first, detail last: a chat reads the head of the payload (F7).
     _peaks, demand_info, demand_readable = _lp.demand_record(n)
-    demand_note = _lp.demand_bill_note(demand_info) if demand_readable else _lp.DEMAND_RECORD_UNREADABLE
+    demand_note = _lp.demand_bill_note(demand_info) if demand_readable else _lp.DEMAND_RECORD_UNREADABLE_BILL
     return _json({
         "summary": {k: (None if v is None else {"total": v["total"],
                                                 "total_supported": v["total_supported"],
