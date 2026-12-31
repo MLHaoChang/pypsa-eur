@@ -17,9 +17,10 @@ On "STOP 97": push, note, end the turn. No new package.
 
 - **#3392** @5e44267e, pushed 21:05Z: stop, one shared search, limit of 400 calculations, six tests the second pass asked for. GK GridSpine and UX OK; Security and second pass 18 open. Then premerge and "ready for batch".
 - **#3740** @1d7ff970 (repair of the unsupplied board), opened 21:05Z, `lands-in-batch`; all of tests/gridspine and prepush passed. GK GridSpine OK; second pass 18 open. Then number and sha to the merge lead (first batch after 93).
-- **#3680** @c7e6045d: joined with master c0985aa5, prepush passed, out of draft, `lands-in-batch`. Reviews asked: GK GridSpine, GK A2, second pass 18, UX, Security (gates.py asks for it).
+- **#3680**: GK GridSpine OK and UX OK @c7e6045d; GK A2 NOT OK there (the reserve time read the worst trip only). Repaired in 14e80a9e2e (`claude/unit-trip-every-source-wip`), prepush running; then push, new text (`b3680.md`), GK A2 (reads the fix only), GK GridSpine, UX, second pass 18, Security. Join rule: #3296 also raises `EVENT_RULE` to -6 and git shows no conflict; whoever lands second takes -7.
+- **#3336**: joined with #3272 @b6cb6a35ff, `claude/standing-boards-wip` @d0fc842620; whole tests/gridspine nearly through. Then page tests, eight templates against #3272, prepush, push, five reviews.
 - **#3692** @dcc9005e: all five OKs, merge lead told. Batch after next; #3560 joins it after that. Push nothing more.
-- Unchanged: #3408, #3296 (wait for #3635's head), #3661 (push nothing), template values, #3336, #3455.
+- Unchanged: #3408, #3296 (wait for #3635's head), #3661 (push nothing), template values, #3455.
 
 ## State 31 December 19:05Z
 
