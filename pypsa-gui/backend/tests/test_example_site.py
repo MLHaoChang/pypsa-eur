@@ -7,6 +7,7 @@ import json
 import pandas.testing as pdt
 import pytest
 
+from project_templates.example_sites import NO_SITE
 from routers import projects as P
 from services import example_site
 
@@ -14,9 +15,7 @@ IDS = sorted(example_site.SITES)
 
 
 def test_every_catalogue_template_has_a_site_or_a_reason():
-    assert set(P._TEMPLATE_DEFAULT_NAMES) == set(example_site.SITES) | set(
-        example_site.NO_SITE
-    )
+    assert set(P._TEMPLATE_DEFAULT_NAMES) == set(example_site.SITES) | set(NO_SITE)
 
 
 def _create(client, tid, name):
