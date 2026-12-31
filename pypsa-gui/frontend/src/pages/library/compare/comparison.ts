@@ -10,7 +10,32 @@ export interface ComparisonRow {
   state: ComparisonState
 }
 
-const lastKey = (figure: Figure) => figure.pack_key?.split('.').pop()
+const packPart = (key?: string | null, technology?: string | null) =>
+  (technology && key?.startsWith(`${technology}.`)
+    ? key.slice(technology.length + 1)
+    : key?.split('.').slice(1).join('.')) || undefined
+
+const packLabels: Record<string, string> = {
+  'investment.lifetime': 'Lifetime',
+  'investment.overnight': 'Overnight cost',
+  'investment.fom_share': 'Fixed operation and maintenance',
+  'investment.vom': 'Variable operation and maintenance',
+  'investment.efficiency': 'Efficiency',
+  'stack.lifetime': 'Stack lifetime',
+  'stack.overnight': 'Stack overnight cost',
+  'bop.lifetime': 'Balance of plant lifetime',
+  'bop.overnight': 'Balance of plant overnight cost',
+  'power.lifetime': 'Power part lifetime',
+  'power.overnight': 'Power part overnight cost',
+  'energy.lifetime': 'Energy part lifetime',
+  'energy.overnight': 'Energy part overnight cost',
+}
+
+export function hasSplitInvestment(entry?: Entry | null) {
+  const parts = new Set(entry?.figures.map(figure => packPart(figure.pack_key, entry.pack_technology))
+    .filter(part => part?.endsWith('.overnight')))
+  return parts.size > 1 || [...parts].some(part => part !== 'investment.overnight')
+}
 const currencies = new Set((Intl as { supportedValuesOf?: (key: 'currency') => string[] })
   .supportedValuesOf?.('currency') ?? ['EUR', 'GBP', 'USD', 'CAD'])
 const isMoneyUnit = (unit: string) => /[€£$]/.test(unit) || currencies.has(unit.split(/[\/\s]/, 1)[0])
@@ -44,16 +69,16 @@ export function compareRows(entries: readonly (Entry | null | undefined)[]): Com
     if (!entry || entry.unreadable) return
     for (const figure of entry.figures) {
       const normal = figure.label.toLowerCase()
-      const part = lastKey(figure)
-      const group = groups.find(candidate => candidate.normal === normal
-        && candidate.figures[index] === null && (!part || !candidate.part || candidate.part === part))
+      const part = packPart(figure.pack_key, entry.pack_technology)
+      const group = groups.find(candidate => candidate.figures[index] === null
+        && (part && candidate.part ? candidate.part === part : candidate.normal === normal))
       if (group) {
         group.part ??= part
         group.figures[index] = figure
       } else {
         const figures: (Figure | null)[] = Array(entries.length).fill(null)
         figures[index] = figure
-        groups.push({ label: figure.label, normal, part, figures })
+        groups.push({ label: (part && packLabels[part]) || figure.label, normal, part, figures })
       }
     }
   })
@@ -85,7 +110,12 @@ function runs(series: YearSeries): Sample[][] {
 }
 
 export function comparableYears(a: YearSeries, b: YearSeries) {
-  return a.quantity === b.quantity && a.unit === b.unit
+  const key = (series: YearSeries) => series.id.startsWith('pack:') && series.id.split('.').length >= 3
+    ? series.id.split('.').slice(-2).join('.') : undefined
+  const aKey = key(a)
+  const bKey = key(b)
+  return (!aKey || !bKey || aKey === bKey)
+    && a.quantity === b.quantity && a.unit === b.unit
     && knownYear(a.money_year) && a.money_year === b.money_year
     && (a.capacity_basis ?? null) === (b.capacity_basis ?? null)
 }

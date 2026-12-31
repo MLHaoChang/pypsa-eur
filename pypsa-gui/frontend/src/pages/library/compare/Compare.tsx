@@ -11,7 +11,7 @@ import type { Entry, Figure } from '../api'
 import { useLibraryStore } from '../libraryStore'
 import { useShelves } from '../shelf/Shelf'
 import { yearsApi, yearsKey, type YearSeries } from '../years/api'
-import { compareRows, comparableYears, crossover } from './comparison'
+import { compareRows, comparableYears, crossover, hasSplitInvestment } from './comparison'
 
 export interface CompareProps {
   scope: string
@@ -37,8 +37,9 @@ const yearsEntry = /^(?:pack|reference|outlook):/
 const costQuantities = ['investment', 'price', 'upkeep'] as const
 
 function FigureValue({ figure, name }: { figure: Figure | null; name: string }) {
-  const value = figure?.value
-  if (!figure || value == null || (typeof value === 'number' && !Number.isFinite(value))) return <span>{w.missing}</span>
+  if (!figure) return <span>{w.notGiven}</span>
+  const value = figure.value
+  if (value == null || (typeof value === 'number' && !Number.isFinite(value))) return <span>{w.missing}</span>
   const source = [figure.source, figure.source_year].filter(part => part != null && part !== '').join(' · ')
   return <div className="space-y-1">
     <div className="flex flex-wrap items-baseline gap-x-2">
@@ -101,8 +102,9 @@ function centralPoints(series: YearSeries) {
 }
 
 function overlayLabel({ column, series }: NamedSeries) {
+  const label = `${column.name} · ${series.label}`
   return series.points.some(point => point.kind === 'assumed')
-    ? `${column.name} · ${SOURCE_WORDS.assumed}` : column.name
+    ? `${label} · ${SOURCE_WORDS.assumed}` : label
 }
 
 function CompareChart({ series }: { series: readonly NamedSeries[] }) {
@@ -112,9 +114,11 @@ function CompareChart({ series }: { series: readonly NamedSeries[] }) {
   const separator = first.series.unit.indexOf('/')
   const divisor = separator === -1 ? '' : first.series.unit.slice(separator + 1)
   return <div className="grid min-w-0 gap-ui-field-x">
-    {cross != null && <Heading text={w.costsLess(cross, others[0].column.name, divisor)} level={2} />}
-    <p className="text-ui-small text-ink-600">{w.moneyYear(first.series.money_year!)}</p>
-    <ValueOverYears label={first.column.name} unit={first.series.unit} points={centralPoints(first.series)}
+    {cross != null && <Heading text={w.costsLess(cross, first.series.quantity, others[0].column.name, first.column.name, divisor)} level={2} />}
+    {cross != null && [first, others[0]].some(item => item.series.points.some(point => point.kind === 'assumed'))
+      && <p>{w.basedOnAssumptions}</p>}
+    <p className="text-ui-small text-ink-600">{w.centralProjection(first.series.unit)} · {w.moneyYear(first.series.money_year!)}</p>
+    <ValueOverYears label={overlayLabel(first)} unit={first.series.unit} points={centralPoints(first.series)}
       others={others.map(item => ({
         id: item.column.id, label: overlayLabel(item), points: centralPoints(item.series).map(({ year, value }) => ({ x: year, y: value })),
       }))}
@@ -156,7 +160,8 @@ export function Compare({ scope, ids, onOpenEntry, onBack, readYears = yearsApi.
     ? data.series.filter(series => centralPoints(series).some(point => point.value != null))
       .map(series => ({ column: supported[i], series }))
     : [])
-  const series = selectSeries(candidates)
+  const split = columns.filter(column => hasSplitInvestment(column.entry))
+  const series = selectSeries(candidates.filter(item => !split.some(column => column.id === item.column.id)))
   const remove = (id: string) => {
     useLibraryStore.getState().select(scope, [id], [])
     setRemoved(state => ({ scope, ids: [...(state.scope === scope ? state.ids : []), id] }))
@@ -171,6 +176,7 @@ export function Compare({ scope, ids, onOpenEntry, onBack, readYears = yearsApi.
         <Button label={w.retry} onClick={() => { void catalogue.refetch() }} />
       </div> : <>
         {remaining.length > 4 && <p>{w.firstFour}</p>}
+        {split.map(column => <p key={column.id}>{w.splitInvestment(column.name)}</p>)}
         {series.length >= 2 ? <CompareChart series={series} />
           : yearQueries.some(query => query.isPending) ? <p role="status">{w.loadYears}</p>
           : yearQueries.some(query => query.isError) ? <p role="status">{w.yearsReadError}</p>

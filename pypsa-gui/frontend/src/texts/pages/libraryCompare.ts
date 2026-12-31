@@ -9,6 +9,7 @@ export const libraryCompareWords = {
   chooseAnother: 'Choose a second entry.',
   firstFour: 'Showing the first four entries.',
   missing: libraryWords.unknown,
+  notGiven: 'Not given for this entry',
   marks: libraryWords.marks,
   unknownEntry: 'Unknown entry',
   unreadable: libraryWords.unavailable,
@@ -31,7 +32,10 @@ export const libraryCompareWords = {
     'not comparable': 'Not comparable',
     incomplete: 'Incomplete',
   },
-  costsLess: (year: number, name: string, divisor: string) =>
-    `From ${year} ${name} costs less${divisor ? ` per ${divisor}` : ''}.`,
+  costsLess: (year: number, quantity: string, cheaper: string, other: string, divisor: string) =>
+    `From ${year} the ${quantity} for “${cheaper}” is lower than for “${other}”${divisor ? `, per ${divisor}` : ''}.`,
+  basedOnAssumptions: 'Based on assumed values.',
+  centralProjection: (unit: string) => `Central projection of each price · ${unit}`,
+  splitInvestment: (name: string) => `${name}: The price of this entry is split into parts, so it is not in the chart.`,
   calculation: 'Which one is better for your site needs a calculation.',
 } as const
