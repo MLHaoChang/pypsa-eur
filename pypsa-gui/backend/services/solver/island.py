@@ -270,6 +270,13 @@ def _settings_of(network) -> dict | None:
     return load_project_island() if held is None else held
 
 
+def _no_engine_to_read(what) -> IslandRefusal:
+    from services.campus_electrical_service import CAMPUS_FILE
+
+    return IslandRefusal(f"{CAMPUS_FILE} states the campus, but the grid study engine is not available in "
+                         f"this build, so {what} cannot be read")
+
+
 def campus_f_hz(project_dir) -> float:
     """The nominal frequency of the project's campus (``campus.f_hz`` in its
     campus file, gridspine's rule: 50 or 60), 50 Hz when it has no campus
@@ -289,9 +296,7 @@ def campus_f_hz(project_dir) -> float:
     except ImportError as exc:
         # The guarded seam (tests/test_packaging_requirements.py): a build
         # without gridspine refuses by name rather than assume 50 Hz.
-        raise IslandRefusal(
-            f"{CAMPUS_FILE} states the campus, but the grid study engine is not available in "
-            f"this build, so its f_hz cannot be read") from exc
+        raise _no_engine_to_read("its f_hz") from exc
     try:
         spec = load_yaml(path.read_bytes())
     except yaml.YAMLError as exc:
@@ -335,7 +340,10 @@ def steady_limits_with_two_values(project_dir, island) -> dict[str, list]:
     path = pathlib.Path(project_dir) / SUBDIR / CAMPUS_FILE
     if island is None or not path.is_file():
         return {}
-    from gridspine.schema.refusal import load_yaml
+    try:
+        from gridspine.schema.refusal import load_yaml
+    except ImportError as exc:
+        raise _no_engine_to_read("its frequency limits") from exc
 
     from services.campus_island_sync import requirements_of_two
 
