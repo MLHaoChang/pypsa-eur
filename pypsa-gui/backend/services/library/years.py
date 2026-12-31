@@ -106,7 +106,12 @@ def _native_point(result, row: PackValue, what):
     if row.range:
         range_kind = "assumed" if row.range.source == "assumed" else "published"
     return _point(
-        row.projection_year, row.value, low=low, high=high, range_kind=range_kind
+        row.projection_year,
+        row.value,
+        "assumed" if row.illustrative else "published",
+        low=low,
+        high=high,
+        range_kind=range_kind,
     )
 
 
