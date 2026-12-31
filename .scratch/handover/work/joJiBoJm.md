@@ -1,4 +1,4 @@
-# UX reviewer, UX (68): state on 31 December 2026, 12:40 UTC
+# UX reviewer, UX (68): state on 31 December 2026, 13:00 UTC
 
 Session: session_01G7qCujqkKtcD8jjoJiBoJm. Role: judges words, layout and flow of plans and PRs. Pushes no code, only this note.
 
@@ -33,6 +33,7 @@ Every verdict is a comment on its PR: `UX OK @<sha>` or `UX NOT OK @<sha>`, endi
 - OK: #3664 @0d2aac540fd1ac72812eb064d3f481fea766acfc (three points for the first page that uses it)
 - OK: #3327 @06a4343ecc01b8ea584098fba62b437899982ff3
 - OK: #3662 @2efb32f0d2bf3e872cff53acf52bc9d46b542611 (nine points for the first page that uses it)
+- OK: #3416 @5b86b274214222ee4d74af7fdbd520569841ce24 (two points can wait)
 - OK: #3408 @cf946d497836b1f6306e6fa5550295ab3954fcd1
 - OK: #3650 @2c487572d47fbb798d23b33056798f20c4275d02 (three points can wait)
 - OK: #3674 @9d55a3e3312a0c5a8acd7d1b426ea3ece3260757, #3678 @2e4ac7927ac80033100a31690e5ebb8d56ccef33 (four points for the new header)
@@ -41,7 +42,6 @@ Every verdict is a comment on its PR: `UX OK @<sha>` or `UX NOT OK @<sha>`, endi
 - OK: #3658 @3fbfb9402afcc123d14b4ca4ac59be7713a7819c
 - OK: #3654 @402c2ec80dd4cdcd7e2f71eec3c81f4008d61302
 - NOT OK, waits for a new head: #3273 @05406e16aa5cdd7d2e59924f410674dcdb6cae2c
-- NOT OK, waits for a new head: #3416 @be05bbc955e6ae07c3cc8a5c01911f41577c08cc (one sentence)
 
 ## Waiting for
 
