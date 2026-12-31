@@ -30,3 +30,5 @@
 **Slices:** (1) `Frame`, `steps.ts`, `StepList`, `AssistantPlace`, with the two moves, about 1,500; (2) `Header`, `useSave`, `SavedState`, `EditLock`, about 1,400; (3) `UndoButton` on task 09's undo, about 600; (4) `Search`, `Shortcuts`, mode and theme switch, about 1,300. Slices 1, 2 and 4 need only task 13's slice 1; slice 3 waits for task 09.
 
 **Open question (sent to the coordinator):** H76 names a density switch; the new rules give the size by mode.
+
+**Where each function goes:** `useSave`, `SavedState`: H09, H10, G69, A84. `UndoButton`: A35, G68. `EditLock`: H12. `Search`: H75. `Shortcuts`: N13. Mode and theme switch: H76. `StepList`: H79.

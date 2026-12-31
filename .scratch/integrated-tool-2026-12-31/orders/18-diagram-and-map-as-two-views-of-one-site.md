@@ -27,3 +27,5 @@
 **Pictures:** each template in Diagram and Map, Guided and Expert, light and dark; today and result with new units; five busbars; each state.
 
 **Slices:** (1) `viewStore`, `ViewSwitch`, `ViewBar`, `YearSlider` around today's canvases, about 1,200; (2) `useSiteUnits`, `Diagram` drawing and selection, about 1,500; (3) `Diagram` editing: add, connect, delete, layout kept; deletes `TopologyCanvas.tsx`, about 1,500; (4) `MapView` with units, site picture, "not placed yet"; deletes `MapCanvas.tsx`, about 1,500; (5) `AddUnit`; deletes `CreationForm.tsx`, about 1,300; (6) `RouteDraw` and the confirmation, results and loadings on both views, about 1,200. Slice 1 needs only task 14; slices 2 to 5 need task 04; slice 6 needs tasks 07 and 12.
+
+**Where each function goes:** `AddUnit`: A14. `Diagram`: A41, H18. `Connect`: A42. `RouteDraw`: A47, N05. Results on both views and at a chosen hour: A43, A63, G09 (slice 6; in 3D with task 19). `YearSlider` and the hour control in "Show": A44.
