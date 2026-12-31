@@ -14,6 +14,7 @@
 // - `ui/`, `frame/` and `texts/` never import from `pages/` or `layout/`.
 // - A missing value is `null` and is shown as "not calculated", never as 0.
 import type { ReactNode } from 'react'
+import type { FlowSectionId } from '../api/flow'
 import type { ReadOnlyReason } from '../utils/lockState'
 
 // ── Shared words ────────────────────────────────────────────────────────────
@@ -678,6 +679,8 @@ export interface Step {
   modes: readonly Mode[]
   /** The panel of today it leads to, until its page is rebuilt. */
   oldPanel?: string
+  /** The sections of today it shows, the one it opens first. */
+  oldSections?: readonly FlowSectionId[]
 }
 
 /** What the server says about a step. */
@@ -699,10 +702,8 @@ export interface OpenProject {
 /** Sets the size attribute, the skip link and the one main landmark. The page brings its h1. */
 export interface FrameProps {
   mode: Mode
-  /** Null on the start page and the project list: the header then shows the logo only. */
-  project: OpenProject | null
   header: ReactNode
-  /** A `StepList`; absent = no list and no gap. */
+  /** A `StepList`; absent = no list and no gap. A folded one stands in the page, above its title. */
   steps?: ReactNode
   /** `Band`s under the header. */
   bands?: ReactNode
@@ -712,9 +713,12 @@ export interface FrameProps {
   statusBar?: ReactNode
   /** An `AssistantPlace`. */
   assistant?: ReactNode
+  /** The page fills the window and scrolls inside itself, as today's pages do. */
+  fill?: boolean
   children: ReactNode
 }
 
+/** The one thing a part counts itself: the rows it was given, for the line on a closed group. */
 export interface StepListProps {
   steps: readonly Step[]
   /** By step id. A step without an entry shows no state; it is not "looked at". */
@@ -728,6 +732,7 @@ export interface StepListProps {
 }
 
 export interface HeaderProps {
+  /** Null on the start page and the project list: the header then shows the logo only. */
   project: OpenProject | null
   onOpenProject: () => void
   onOpenScenarios: () => void
@@ -836,6 +841,7 @@ export interface ShortcutsProps {
 /** A column of its own that never covers a value. */
 export interface AssistantPlaceProps {
   open: boolean
+  /** Put the focus on the button that opens it again; the place itself is gone from view. */
   onClose: () => void
   /** Why it cannot answer; the place says so and the rest of the app works. */
   unavailable?: string
