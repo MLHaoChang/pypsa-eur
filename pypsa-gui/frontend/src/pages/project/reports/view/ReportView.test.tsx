@@ -272,3 +272,28 @@ it('lists only the latest 200 versions while reading and downloading a pinned ol
   await user.click(screen.getByRole('button', { name: 'Download Word' }))
   expect(api.exportReport).toHaveBeenCalledWith(projectId, reportId, { version: 2, format: 'docx' })
 })
+
+it('keeps surrounding Markdown and audit marks when capping a 501-row Markdown table', async () => {
+  const rows = Array.from({ length: 501 }, (_, i) => `| Meter ${i + 1} | 2.0500 MW |`)
+  vi.mocked(api.getReport).mockResolvedValue({
+    ...report,
+    sections: [{
+      ...report.sections[0],
+      blocks: [{
+        type: 'paragraph',
+        md: ['Before the table: 13.75 MW.', '', '| Device | Reading |', '| --- | ---: |',
+          ...rows, '', 'After the table. [Source notes](https://example.invalid/notes)'].join('\n'),
+      }],
+    }],
+  })
+  mount()
+  const table = await screen.findByRole('table', {}, { timeout: 10000 })
+  expect(within(table).getAllByRole('row')).toHaveLength(501)
+  expect(within(table).getByText('Meter 500')).toBeTruthy()
+  expect(within(table).queryByText('Meter 501')).toBeNull()
+  expect(screen.getByText('1 more row.')).toBeTruthy()
+  expect(screen.getByText(/Before the table/)).toBeTruthy()
+  expect(screen.getByText(/After the table/)).toBeTruthy()
+  expect(document.querySelector('mark.report-unverified')?.textContent).toBe('13.75 MW')
+  expect(screen.queryByRole('link', { name: /Source notes/ })).toBeNull()
+})
