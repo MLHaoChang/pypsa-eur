@@ -474,7 +474,9 @@ def test_ready_equipment_mapping_names_its_unresolved_rows():
 
 
 def test_invisible_heading_and_sample_characters_are_visible_replacements():
-    result = first(workbook([["Name", "Rated\u200b power [MW]"], ["Example\u202e unit", 12]]))
+    result = first(
+        workbook([["Name", "Rated\u200b power [MW]"], ["Example\u202e unit", 12]])
+    )
     assert result["columns"][1]["header"] == "Rated� power [MW]"
     assert result["columns"][0]["samples"][0]["value"] == "Example� unit"
 
