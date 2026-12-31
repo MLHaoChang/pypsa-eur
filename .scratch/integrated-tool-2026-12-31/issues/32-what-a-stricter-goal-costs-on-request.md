@@ -1,7 +1,7 @@
 # What a stricter goal costs, on request
 
 Status: ready-for-agent
-Blocked by: 30
+Blocked by: 81
 
 Package B5 b of `../plan.md`, step 4 of its order. Builder track: **Search**. Led by: planning lead. Reviewed by: GK A2, SP18, Design check.
 

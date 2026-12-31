@@ -7,7 +7,7 @@ Package A1 of `../plan.md`, step 2 of its order. Builder track: **Shapes**. Led 
 
 ## What
 
-One function changes the step of every series: keeps the energy and the original, weights each step with its hours. Builds on #3579 and STEP-AVERAGE-1. With one read tool and one proposal card for the assistant.
+One function changes the step of every series: keeps the energy and the original, weights each step with its hours. Builds on #3579 and STEP-AVERAGE-1. With one read tool and one proposal card for the assistant. Reads today's stores only: no new store and no moved field; those come with the package that switches. Before and after for all templates only where an engine reads from it. No proposal card: a read tool is enough. After #3579.
 
 ## Done when
 

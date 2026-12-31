@@ -863,3 +863,13 @@ Every decision the owner has made that sessions act on. The coordinator appends 
 | 2026-12-31 | PROGRESS-1 | Which progress display in Guided? | Owner: side list only, finished groups folded. | coordinator (ume5QucS) |
 | 2026-12-31 | GOAL-CURVE-1 | Curve of cost against the goal? | Owner: on request, after a run; only calculated points. | coordinator (ume5QucS) |
 | 2026-12-31 | LANGUAGE-1 | App language? | Owner: English, ready for more. | coordinator (ume5QucS) |
+| 2026-12-30 | EXISTING-SITE-1 | Can a template start from a site that exists? | Owner: yes, every template, as a single line diagram (grid connection, line, transformer, busbars, generation, battery, diesel); the plan expands, replaces or converts from there. | coordinator (ume5QucS) |
+| 2026-12-30 | IMPORT-1 | Can a workbook or a grid code fill the inputs? | Owner: yes, directly from the file. Every value found is shown with its place and confirmed before use. | coordinator (ume5QucS) |
+| 2026-12-30 | STEP-1 | Which time steps can a series have? | Owner: hourly, daily, weekly, monthly, yearly or a flat curve. | coordinator (ume5QucS) |
+| 2026-12-30 | MODES-CHECK-1 | Where does each function live? | Owner: every function in Guided and in Expert, in the right section. | coordinator (ume5QucS) |
+| 2026-12-30 | REVIEW-FIRST-1 | When is a function given its place? | Owner: first a review of all functions of the code from end to end, as a list; then each gets its step. | coordinator (ume5QucS) |
+| 2026-12-30 | SCENARIO-TREE-1 | How are futures compared? | Owner: as a tree of scenarios; a branch can change any input, for example growth to 80 or to 100. | coordinator (ume5QucS) |
+| 2026-12-31 | START-EARLY-1 | Does the new plan wait for the reset on 4 January? | Owner, at 56 % of the week: give part of the tasks to this week. Changes USAGE-PRIO-1: the tracks that `who.md` marks 31 December start now; from 80 % on only finished work lands. | coordinator (ume5QucS) |
+| 2026-12-31 | FABLE-OK-1 | May Fable be used? | Owner: temporary permission to use Fable as much as possible, mostly at medium or low effort. Suspends FABLE-NEVER-1 until the owner ends it. | coordinator (ume5QucS) |
+| 2026-12-31 | LIBRARY-DATA-1 | How good is the library's data? | Owner: review and research it for accuracy, quality and completeness. Coordinator's rule for it: a value that moves results goes to the owner first (old value, new value, source, effect). | coordinator (ume5QucS) |
+| 2026-12-31 | LIBRARY-DESIGN-1 | How does the library look? | Owner: a new design with suggested improvements, integrated with the chat assistant. | coordinator (ume5QucS) |

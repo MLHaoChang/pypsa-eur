@@ -15,7 +15,8 @@ Post each verdict as a PR comment, with the attribution footer: `UX OK @<full sh
 ## Rebuilt pages
 
 - The pages of the C and D tasks in `.scratch/integrated-tool-2026-12-31/` are read by the Design check (see its `who.md`), against `.scratch/one-template-2026-12-30/design-rules.md` and the approved pictures. This file goes on for today's pages.
-- Where `design-rules.md` and a rule here differ, `design-rules.md` holds on a rebuilt page.
+- The Design check posts `UX OK @<full sha>: …` or `UX NOT OK @<full sha>: …`, in the form above: the merge check reads no other word for a page. On these PRs only the Design check posts them.
+- Every rule of this file holds on a rebuilt page too; only where `design-rules.md` says something different, `design-rules.md` holds.
 
 ## Navigation
 
