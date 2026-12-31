@@ -13,8 +13,7 @@ import { useUIStore, type UiMode } from '../store/uiStore'
 import ShareButton from './ShareButton'
 import { useRunControls } from './RunControls'
 import { UI_MODE_TITLES, uiModeToast } from '../utils/uiMode'
-import { formatApiDetail } from '../api/client'
-import { StoredResultsDialog, storedResultsQuestion, type StoredResultsQuestion } from '../components/StoredResultsDialog'
+import { StoredResultsDialog, type StoredResultsQuestion } from '../components/StoredResultsDialog'
 import { mismatchSentence } from '../utils/projectMismatch'
 import { evaluateMutation, readOnlyMessage, READ_ONLY_MUTATION_MESSAGE } from '../utils/mutationGuard'
 import { useAuthMode } from '../auth/AuthModeProvider'
@@ -22,10 +21,8 @@ import UserMenu from './UserMenu'
 import SettingsButton from './SettingsButton'
 import type { Bus, Generator, Line, Link, Load, StorageUnit } from '../api/types'
 import toast from 'react-hot-toast'
-import { flushPendingEdgeDeletes } from '../utils/pendingEdgeDeletes'
+import { persistProject, raiseOtherProject, readSaveRefusal } from '../utils/saveProject'
 import DecisionRunWatcher from '../pages/decision/DecisionRunWatcher'
-import { flushPendingSitesToServer } from '../site3d/sitesStore'
-import { flushPendingMapLayoutToServer } from '../pages/mapLayoutStore'
 import { componentLabel } from '../utils/componentLabels'
 
 // ── Search types ───────────────────────────────────────────────────────────────
@@ -378,65 +375,12 @@ export default function AppHeader() {
   const [resultsQuestion, setResultsQuestion] = useState<StoredResultsQuestion | null>(null)
   const saveMut = useMutation({
     mutationFn: async ({ name, replaceResults = false }: { name: string; replaceResults?: boolean }) => {
-      // Assert identity when re-saving the ACTIVE project so the backend
-      // refuses (409) if its in-memory network was swapped to a different
-      // project. A "Save As" (name !== currentProject) omits expect so the
-      // write under the new name is allowed. rebind=true because onSuccess
-      // promotes the saved name to the active project (first-save / Save-As) —
-      // the backend must follow so subsequent saves don't 409 on a stale bind.
-      const expect = name === currentProject ? name : undefined
-      // Commit any line/link delete still inside its 5 s undo window first —
-      // otherwise the backend network still holds an edge the canvas already
-      // removed, and the file we write disagrees with what the user sees.
-      const drainedDeletes = await flushPendingEdgeDeletes()
-      if (drainedDeletes.flushed || drainedDeletes.failed) {
-        appLog(drainedDeletes.failed ? 'WARN' : 'INFO',
-          `Committed ${drainedDeletes.flushed} pending edge delete(s) before saving “${name}”` +
-          (drainedDeletes.failed ? ` · ${drainedDeletes.failed} failed` : ''))
-      }
-      const result = await (replaceResults
+      // rebind=true because onSuccess promotes the saved name to the active
+      // project (first save / Save As): the backend must follow, so that later
+      // saves don't 409 on a stale bind.
+      const { result, layoutHint } = await persistProject(name, expect => (replaceResults
         ? projectsApi.save(name, false, true, expect, true, false, true)
-        : projectsApi.save(name, false, true, expect, true))
-      // Flush the diagram layout (node positions + edge waypoints) to
-      // layout.json AFTER the network save. Order matters: the project
-      // directory must exist on disk before PUT /projects/{name}/layout
-      // will accept the write (it 404s on missing projects). With this
-      // flush the next load reseeds saved positions instead of running
-      // the layout algorithm from scratch.
-      // Lazy import sidesteps the cycle (TopologyCanvas → projectsApi).
-      let layoutHint = ''
-      try {
-        const { flushPendingLayoutToServer } = await import('../pages/TopologyCanvas')
-        const r = await flushPendingLayoutToServer(result.saved)
-        if (r.status === 'server') {
-          appLog('INFO', `Layout saved · ${r.nodes} node(s) + ${r.edges} edge(s) → layout.json`)
-          layoutHint = ` · layout: ${r.nodes}n/${r.edges}e`
-        } else if (r.status === 'local') {
-          appLog('WARN', `Layout server write failed — kept ${r.nodes} node(s) + ${r.edges} edge(s) in localStorage`)
-          layoutHint = ` · ⚠ layout to localStorage only`
-        }
-
-      } catch (e) {
-        appLog('WARN', `Layout flush failed for '${result.saved}': ${String((e as Error)?.message ?? e)}`)
-        layoutHint = ` · ⚠ layout flush failed`
-      }
-      // The 3D site sidecar flushes beside the layout, same reasons, same
-      // debounce: a Save-As re-homes the pending document to the new name.
-      try {
-        const sr = await flushPendingSitesToServer(result.saved, { previousProject: currentProject })
-        if (sr.status === 'local') appLog('WARN', 'Sites server write failed — kept the site document in localStorage')
-      } catch (e) {
-        appLog('WARN', `Sites flush failed: ${e instanceof Error ? e.message : String(e)}`)
-      }
-      // The map's sidecar (routes + bubbles) flushes beside the layout, same
-      // reasons, same debounce: a Save-As re-homes the pending document to
-      // the new name.
-      try {
-        const mr = await flushPendingMapLayoutToServer(result.saved, { previousProject: currentProject })
-        if (mr.status === 'local') appLog('WARN', 'Map layout server write failed — kept the routes in localStorage')
-      } catch (e) {
-        appLog('WARN', `Map layout flush failed: ${e instanceof Error ? e.message : String(e)}`)
-      }
+        : projectsApi.save(name, false, true, expect, true)), currentProject)
       // Bundle download happens immediately after the backend write so a
       // hardware/network failure during download still leaves a valid project
       // on the server — the user can re-export from Project → Export later.
@@ -490,30 +434,23 @@ export default function AppHeader() {
       queryClient.invalidateQueries({ queryKey: ['compare-state', result.saved] })
     },
     onError: (e: unknown, { name }) => {
-      const question = storedResultsQuestion(e, name)
-      if (question) {
-        useUIStore.getState().noteSaveHeldForResults(name)
-        setResultsQuestion(question)
+      const refusal = readSaveRefusal(e, name)
+      raiseOtherProject(refusal)
+      if (refusal.kind === 'results') {
+        setResultsQuestion(refusal.question)
         return
       }
-      const status = (e as { response?: { status?: number } })?.response?.status
-      if (status === 409) {
-        // The backend's own sentence where it gave one (a study in flight, or
-        // the network bound to another project); only a bare 409 means empty.
-        const raw = (e as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail
-        const structured = typeof raw === 'object' && raw !== null && !Array.isArray(raw)
-        const detail = structured ? formatApiDetail(raw) : String(raw ?? '')
-        if (/bound to project/i.test(detail)) {
-          const bound = /bound to project '([^']+)', not '([^']+)'/i.exec(detail)
-          if (bound && bound[2] === useUIStore.getState().currentProject) {
-            useUIStore.getState().setProjectMismatch({ tab: bound[2], backend: bound[1] })
-          }
-          toast.error(`Can't save “${bound?.[2] ?? 'the project'}”: the backend is on a different project. Reload it to resync.`)
-        } else if (structured) {
-          toast.error(detail)
-        } else {
-          toast.error('Cannot save: network is empty. Load the project first.')
-        }
+      if (refusal.kind === 'otherProject') {
+        toast.error(`Can't save “${refusal.tab ?? 'the project'}”: the backend is on a different project. Reload it to resync.`)
+        return
+      }
+      if (refusal.kind === 'refused') {
+        // The backend's own sentence (a study in flight, another user's lock).
+        toast.error(refusal.sentence)
+        return
+      }
+      if (refusal.kind === 'empty') {
+        toast.error('Cannot save: network is empty. Load the project first.')
         return
       }
       toast.error('Save failed')
