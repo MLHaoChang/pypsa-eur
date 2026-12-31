@@ -1,12 +1,12 @@
 # hvoffYqe: builder, off-grid frequency and reserves
 
-Session session_01G7qCuivkC63sLKhvoffYqe. State of 31 December 2026, 09:30 UTC.
+Session session_01G7qCuivkC63sLKhvoffYqe. State of 31 December 2026, 09:50 UTC.
 
 ## Tasks
 
 | Task | Branch | Head | PR |
 |---|---|---|---|
-| Issue 49: the off-grid plan keeps the frequency in range after a loss (current) | `claude/island-settled-frequency` | 021f1872b25890483a8220dceb982fdd98557b10 | #3635 |
+| Issue 49: the off-grid plan keeps the frequency in range after a loss (current) | `claude/island-settled-frequency` | 9011d06ba29af61bd8f8583eb5f6de62b5e34121 | #3635 |
 | E8-36 + E4-44: ELCC of small assets | `claude/elcc-small-assets` | 9a4504ce3d0fa89e6f15dddf21187325fe7fdda6 | #3304 |
 | the same, one commit with tests only, kept apart so approvals stay | `claude/elcc-small-assets-wip` | 1e9d0fe51e4b1d7a788de686641acea31a4adee8 | goes into #3304 with its master merge |
 | E9-01 PR 3: static island checks at every hour | `claude/island-static-every-hour` | 24a0fbe78988199d04197d19c3ec056437de3dca | none; waits for #3216 on master |
@@ -21,7 +21,9 @@ Only throwaway measuring scripts.
 
 ## Next steps
 
-**Issue 49, #3635**: open, tests and `scripts/coord/prepush.sh` pass on this head. Reviews asked of GK GridSpine (12), second pass (18), UX (68) and Security (15). `scripts/coord/mutants.py` on `solver/island.py` is still running; its survivors go into the PR text, or get a test. When all approvals are in: `scripts/coord/premerge.sh 3635`, then "ready for batch <sha>" to the Merge lead.
+**Issue 49, #3635**: planned first in batch 89. On 021f1872: GK GridSpine OK, UX OK, Security not OK (a damaged campus file). 9011d06b fixes that; renewal asked of all three, second pass (18) still open. When all are in: `scripts/coord/premerge.sh 3635`, then "ready for batch <sha>" to the Merge lead. Push nothing else to it.
+
+**After it, one follow-up PR**: tests for the surviving mutants (listed in the PR text) and the other half of the mutants run, plus UX's five wording points (comment 8249719401). GK GridSpine suggests issue 54 next, plan first; the coordinator decides.
 
 **#3304**: no master merge until the Merge lead names the batch and the engine revision number (12 in the branch, 13 void, master was at 15). It lands after #3277. Seven conflicts: `copt.py`, `copt_endpoint.py`, `engine_revision.py`, `views_adequacy.py`, `FmeaTab.tsx`, `adequacy.tsx`, `fmea.ts`.
 
@@ -35,7 +37,7 @@ Only throwaway measuring scripts.
 4. A campus run without the record of the plan's rule refuses its cuts and its recommended grid-forming settings. Done.
 5. Gensets of several units in hours already off the grid: an issue of its own. Done, issue 54 on the branch.
 
-No approval of any head exists yet. UX (68) finds the row names fine and wants the head when the PR is open.
+
 
 ## Measurements for issue 49
 

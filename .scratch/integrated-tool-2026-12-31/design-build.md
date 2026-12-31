@@ -1,0 +1,111 @@
+# Building the approved design: waves, owners, files
+
+This file sets who builds which page and in which order (coordinator, 31 December 2026).
+
+31 December 2026. Base: DESIGN-APPROVED-1 (95 pages), `page-orders.md`, `orders/`. This file wins over the orders for steps, builders and folders; the approved page wins for look and words.
+
+## Rules for all
+
+1. **New pages stand in new folders behind one switch that is off.** The orders' rule "replace and delete in the same PR" no longer holds: builders delete nothing. They name the old file and where each guarantee is proven now.
+2. **A page goes live only when** its function list (`functions.tsv` ids, each with its control) is complete, its tests are green, and UX has approved it against its pictures.
+3. **One owner for the joints: the foundation session (Claude).** `ui/contracts`, all index files (`ui/`, `texts/`, `fields`), `index.css`, `frame/`, `routes.tsx`, `App.tsx`, generated types, the switch. A builder hands over a folder; the foundation connects it.
+4. **Words:** each page has its own `texts/pages/<page>.ts`, each part its own `texts/parts/<part>.ts`; the index is the foundation's. `texts/fields.ts` becomes one file per step under `texts/fields/`, owned by that step's builder.
+5. **Routes on the server:** builders write modules; one Claude builder connects them in `main.py` (Security reads).
+6. **Reviews are Claude's, always:** GK app, second pass, UX (Design check). Plus: GK A2 for engine figures and their words, GK GridSpine for grid pages, Finance for money, Security for uploads, exports, routes and rights.
+7. **A Codex PR** has at most about 1,100 lines with tests; an order's slice of 1,500 becomes two packages. "Waits for a shape" is unchanged: reading parts can be built on the typed props first.
+
+## Which orders changed (12 Guided steps instead of 14)
+
+| Approved step | From | Change |
+|---|---|---|
+| 1 Place | 45 slice 1 | unchanged |
+| 2 Years and load | 45 slice 2, 46 | **merged:** years, needs, products and growth on one page; task 45 loses "Years" to 46 |
+| 3 Site and grid connection | 45 slices 3, 4 | with busbars and three ways to set up the network |
+| 4 Hour by hour | 47 | also "what must stay on", time blocks, file recognised |
+| 5, 6 What may be built; Prices | 48 | unchanged; curves over the years in both |
+| 7, 8 Reliability; Outages | 50 | unchanged |
+| 9, 10, 11 Limits, CO2, Money | 51 | unchanged |
+| 12 Check | 52 slices 1 to 3, 102 | one check for all engines; unusual values confirmed once |
+| Calculation settings | 103 | replaces 52 slice 4 and the solver part of 63 |
+| Scenarios | 43 slice 4, 110 | **merged** into one page; Compare (43 slice 5) shows 109's table on it |
+| Expert "Years and load" | 61 | one page instead of Years and Needs |
+| Expert Results > Explorer | 64 | new, picture 68 |
+
+No longer drawn as own pages, but still functions that need a place: project overview (now "More" on the card and the tab Files), activity, "Do I need a battery?", sign-in.
+
+## Waves
+
+Folders under `pypsa-gui/frontend/src/`. "+" names extra reviewers.
+
+### Wave 1: starts now, or when `design-contracts.md` is there
+
+| Task | Builder | Owns | Waits for |
+|---|---|---|---|
+| 13 slices 1, 2; 14; 16 | Claude (foundation) | `ui/` basics, `frame/`, `texts/` index, `index.css` | nothing. Contracts file first |
+| 13 slice 3 | CODEX-B, CX-048 | `ui/table/` | contracts |
+| 13 slice 4 | CODEX-B, CX-049 to 051 | `ui/charts/frame/`, `years/`, `time/` | contracts; 051 also CX-040 |
+| 78 server part | CODEX-C, CX-052 | `services/library/shelves.py` | nothing. +Security |
+| 42 server part | CODEX-C, CX-053 | `services/project_cards.py` | nothing. +GK A2 |
+| 78 slice 1 | CODEX-C, CX-054 | `pages/library/home/`, `shelf/`, `api.ts` | contracts, parts of 13 |
+| 58 list, new report | CODEX-C, CX-055 | `pages/project/reports/list/`, `new/` | contracts, parts of 13 |
+| 42 slice 1 | CODEX-B, CX-056 | `pages/start/projects/` | contracts, parts of 13 |
+| 17 | Claude (Views) | models and pictures | under way |
+| 109 | CODEX-C, CX-014 | `services/compare/many.py` | under way; chart data next |
+
+### Wave 2: when the basic parts and the frame are pushed
+
+| Task | Builder | Owns | Waits for |
+|---|---|---|---|
+| 15 | CODEX-B | `ui/states/` | contracts |
+| 18, 20 | Claude (Views) | `views/`, `views/card/` | 14, 04 |
+| 23 | Claude (Assistant) | `assistant/`, step list in the harness | 14 slice 1. +Security |
+| 42 rest | CODEX-B | `pages/start/new/` | 49's `FoundValues` for imports. +Security |
+| 43 with 110 | CODEX-B | `pages/project/` tabs and its folders, except `reports/` and `operator/` | 11, 12, 105, 107, 109. +Security |
+| 44 | CODEX-C | `pages/settings/`, `pages/signin/` | Security reads each package before it is offered |
+| 45 step 1; 46 (step 2) | CODEX-B | `pages/guided/place/`, `years-load/` | 05, 10; growth 33 |
+| 47 (step 4) | CODEX-B | `series/`, `pages/guided/hours/` | CX-051, 08 |
+| 49 | CODEX-C | `imports/` | 16. +Security |
+| 78 slices 2 to 5 | CODEX-C | `pages/library/entry/`, `years/`, `compare/`, `quality/`, `add/` | CX-050, 76. +Security |
+| 103 | CODEX-A | `pages/settings-calculation/` | 93, 94. +GK A2 |
+
+### Wave 3: Guided complete, results
+
+| Task | Builder | Owns | Waits for |
+|---|---|---|---|
+| 45 step 3 | Claude (Views) | `pages/guided/site/` | 18, 20, 34 |
+| 19, 21, 22 | Claude (Views) | `views/` plan, 3D, space | 18, 06, 09. +Security for own models |
+| 24 | Claude (Assistant) | `assistant/` panel | 23. +Security |
+| 48 (steps 5, 6) | CODEX-C | `pages/guided/build/`, `prices/` | 46, 22, 34. +Finance, Security |
+| 50 (steps 7, 8) | CODEX-B | `pages/guided/reliability/`, `outages/` | 10, 29. +GK A2 |
+| 51 (steps 9 to 11) | Claude | `pages/guided/limits/`, `co2/`, `money/` | 39. +GridSpine, Finance, Security |
+| 52 (step 12) | Claude | `pages/guided/check/`, Calculate | 101, 102, 81. +GK A2 |
+| 53 | Claude | `pages/result/shell/`, `answer/` | 12, 19. +GK A2 |
+| 54 | CODEX-B | `pages/result/energy/` | 53 shell. +GK A2 |
+| 55 | CODEX-A | `pages/result/reliability/` | 53 shell, 29. +GK A2 |
+| 56 | CODEX-A | `pages/result/grid/` | 53 shell, 26. +GridSpine, Security |
+| 57 | CODEX-A | `pages/result/money/` | 53 shell, 39. +Finance |
+| 58 rest | CODEX-C | `pages/project/reports/view/`, `versions/` | 53, 12. +Security |
+
+### Wave 4: Expert, rest, switch-over
+
+| Task | Builder | Owns | Waits for |
+|---|---|---|---|
+| 60 | Claude (Views) | `pages/expert/shell/`, `network/` | 18, 20, CX-048 |
+| 61 | CODEX-B | `pages/expert/inputs/` | 60 and the Guided step of each node |
+| 62 | Claude | `pages/expert/limits/` | 60, 50, 51 |
+| 63 | CODEX-A | `pages/expert/studies/` | 60, 52, 103. +GK A2, GridSpine |
+| 64 | Claude | `pages/expert/results/` and Explorer | 60, 53 to 57 |
+| 65 | CODEX-A | `pages/expert/dynamics/` | 63. +GridSpine, Security |
+| 59 | CODEX-C | `pages/project/operator/` | 56, 43. +GridSpine, Security |
+| 79 | Claude (Assistant) | assistant in the library | 24, 78. +Security |
+| Switch-over | Claude | the switch, removal of old pages and their tests, step by step | every page's list complete, UX yes |
+
+## Count
+
+29 page tasks (42 to 65, 78, 79, 103, 109, 110): CODEX-A 6 (55, 56, 57, 63, 65, 103), CODEX-B 8 (42, 43, 110, 46, 47, 50, 54, 61), CODEX-C 6 (44, 48, 49, 58, 59, 78) plus 109, Claude 7 (51, 52, 53, 60, 62, 64, 79); 45 is shared. So 21 of 29 are with Codex. Of the 12 foundation tasks 13 to 24, Codex has 15 and half of 13.
+
+**The narrow place is review, not building:** at most four Codex packages wait for reviewers at once. If the queue is longer than a day, no new page package starts.
+
+## Next packages
+
+As soon as wave 1's parts are pushed: 15 (B), start page part 2 (B), place (B), project tabs with versions and people (B), library entry (C), `FoundValues` (C), sign-in (C, after Security), calculation settings (A).

@@ -30,3 +30,12 @@ Each of today's warnings is put into one of the last two kinds, in one table in 
 ## Tests
 
 Per start route: unusual value, refused; confirmed, starts; value changed, refused again. Mutant: accept any hash.
+
+## Found while building the rules (CODEX-C, CX-011, 31 December 2026)
+
+Two points for the part that connects the rules (not in CX-011's files):
+
+1. `validation_service.py:1562` writes `p_max_pu` with three decimals and `flow_service.py:947` uses that text as the value: 1.1001 and 1.1002 then share one confirmation, although the input changed. The confirmation needs the full value.
+2. Two findings `capex_budget_asset_not_covered` can share code and an empty name; `flow_service.py:1649` stores only the first. Every confirmed finding must be stored.
+
+Each needs an end-to-end test: change the input after confirming, and confirm two findings of one kind.

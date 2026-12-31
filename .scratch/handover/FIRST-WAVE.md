@@ -1,6 +1,6 @@
 # First packages for Codex
 
-Written by `tools/register.py` on 31 December 2026, 09:40 UTC. Codex is an additional team; Claude stays the coordinator, gives out the work and merges (`CODEX-TEAM.md`).
+Written by `tools/register.py` on 31 December 2026, 10:48 UTC. Codex is an additional team; Claude stays the coordinator, gives out the work and merges (`CODEX-TEAM.md`).
 
 **The first two packages are CX-001-r1 (task 105 part 1) and CX-002-r1 (task 106 part 1).** Both are reserved and start with Codex's ACK. The candidates below come later and only by an OFFER; being on this list is no permission. W1, W7 and W8 stay with Claude.
 
@@ -147,7 +147,7 @@ All of it is Claude's. Also: the branches without a pull request in `TASK-REGIST
 - **02** The five faults that can show a false pass: #3606 (PR_SUBMITTED)
 - **04** Shape: unit: #3607 (AWAITING_CI)
 - **05** Shape: years, growth and judged years: #3608 (AWAITING_MERGE)
-- **11** Shape: branch: #3613 (APPROVED)
+- **11** Shape: branch: #3613 (PR_SUBMITTED)
 - **17** Realistic models and example sites filled: #3600 (AWAITING_MERGE)
 - **26** Load flow for every stage: #3601 (APPROVED), #3615 (PR_SUBMITTED), #3632 (PR_SUBMITTED)
 - **76** Library: wrong and outdated values corrected: #3604 (CHANGES_REQUESTED), #3605 (IN_REVIEW), #3627 (PR_SUBMITTED)
@@ -187,7 +187,6 @@ All of it is Claude's. Also: the branches without a pull request in `TASK-REGIST
 ### Wait for work that is not live yet
 
 - **12** Shape: one result record: 05, 10
-- **15** States as shared parts, small window and phone: 13
 - **16** Every engine input has a screen; texts in one place: 13
 - **18** Diagram and Map as two views of one site: 04, 07, 14, 17
 - **19** Site plan and 3D, move units, change the site area: 18
@@ -207,10 +206,7 @@ All of it is Claude's. Also: the branches without a pull request in `TASK-REGIST
 - **38** Every year is solved for the investment case: 03, 33, 34
 - **39** One money result, lifetime and investor view: 38
 - **41** Site area in the search and in the verdict: 40, 81
-- **43** Project pages: scenarios, versions, calculations, files, people: 14, 37
 - **44** Settings, help, sign-in and desktop app: 14
-- **45** Guided steps 1 to 3: place, years, site today: 20, 25, 34
-- **46** Guided steps 4 and 5: needs, products, growth: 45, 33, 36
 - **48** Guided steps 7 and 8: what may be built, prices: 46, 40, 22
 - **50** Guided steps 9 and 10: goal, outages, maintenance: 14, 29
 - **51** Guided steps 11 to 13: technical limits, CO2, money: 50, 39
@@ -245,7 +241,6 @@ All of it is Claude's. Also: the branches without a pull request in `TASK-REGIST
 - **98** Load flow after a stage-by-stage plan: 26
 - **99** The integrated design plans in each of the three ways: 30, 97
 - **100** The result says how the years were planned, and no figure is missing: 93
-- **103** The page "Calculation settings", directly before Calculate: 14, 16, 93, 94
 - **110** Pages: the scenario table, "also as scenario", calculate all: 14, 43, 105, 107, 109
 - **111** The assistant makes, calculates and compares scenarios: 23, 24, 105, 107, 109
 
