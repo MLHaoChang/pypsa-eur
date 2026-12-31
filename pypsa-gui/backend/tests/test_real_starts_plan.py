@@ -631,6 +631,42 @@ def test_a_search_that_ends_without_a_built_plan_found_none_with_real_starts():
     assert RS.first_search(_no_plan("no size fits"), stopped, lambda: "time_limit")[2] == "time_limit"  # fmt: skip
 
 
+def test_a_search_names_the_first_trial_that_stopped_and_no_trial_that_found_a_plan_or_proved_none():
+    from services.solver import built_rings
+
+    def search(*trials):
+        """A search over line sizes that tries `trials` in turn, (result, why) each, and builds no plan."""
+        whys = []
+
+        def size(trial):
+            for got, why in trials:
+                whys.append(why)
+                trial_solve.got = got
+                trial()
+            raise built_rings.NoPlan("no size fits")
+
+        def trial_solve():
+            return trial_solve.got
+
+        return RS.first_search(size, trial_solve, lambda: whys[-1])[2]
+
+    found, none, stopped = (
+        ("ok", "optimal"),
+        ("warning", "infeasible"),
+        ("warning", "time_limit"),
+    )
+    # A trial that proved there is no plan is not why; the one that stopped is, also when a later one stopped otherwise.
+    assert (
+        search((none, "infeasible"), (stopped, "time_limit"), (none, "infeasible"))
+        == "time_limit"
+    )
+    assert search((stopped, "time_limit"), (stopped, "iteration_limit")) == "time_limit"
+    # A trial that found a plan, stopped or not, is not why the search has none.
+    assert search((found, "time_limit"), (none, "infeasible")) == "infeasible"
+    # No trial stopped: what the last solve said, not the search's own word for its end.
+    assert search((none, "infeasible_or_unbounded")) == "infeasible_or_unbounded"
+
+
 @pytest.mark.parametrize("ended", [("ok", "optimal"), ("ok", "time_limit"), ("aborted", "aborted")])  # fmt: skip
 def test_a_search_that_found_a_plan_or_was_stopped_by_the_user_is_not_run_again(ended):
     assert RS.first_search(lambda solve: solve(), lambda: ended, lambda: "time_limit") == (*ended, None)  # fmt: skip

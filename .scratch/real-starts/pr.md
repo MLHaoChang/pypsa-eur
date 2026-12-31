@@ -124,7 +124,7 @@ The second pass's five asks:
 
 Session: session_01G7qCumW1EjKMH9VUN6b8zK
 
-After the reviews of be05bbc9: a record that can't be read is not a plan known to be exact (the reader of a plan's gap answered "exact" for it); a gap that was asked is read with the same check as a gap that was reached; tests for a plan in periods, a plan whose years can't be counted and an unknown gap with the case's years. Mutants on the lines new since 0823886e (`real_starts.py`, `starts_flags.py`, `solve_validity.py`): see the hand-over note for the run; `solver_service.py` and `sizing_loop_runner.py` were not run through mutants, their tests are live solves.
+After the reviews of be05bbc9: a record that can't be read is not a plan known to be exact (the reader of a plan's gap answered "exact" for it); a gap that was asked is read with the same check as a gap that was reached; tests for a plan in periods, a plan whose years can't be counted and an unknown gap with the case's years. Mutants on the lines new since 0823886e: `solve_validity.py` 3 of 3 caught; `starts_flags.py` and `real_starts.py`: every survivor of the first run got a test (a plan in periods, years that can't be counted, an unknown gap with years, which trial of a search is named as the reason), except three guards in `real_starts.reached_gap` that no readable record can reach (`applied_record_of` already refuses a solver that is no text and options that are no table). `solver_service.py` and `sizing_loop_runner.py` were not run through mutants: their tests are live solves.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 
