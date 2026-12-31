@@ -129,3 +129,11 @@ The same figures for four Claude packages of the same size and weeks stand besid
 
 A package may add a new file named after its branch in a folder that ends in `.d` (`doc/release-notes.d/`, `pypsa-gui/tool-error-kinds.d/`, `pypsa-gui/backend/services/not_via_chat.d/`), with entries only for what the package itself adds. Existing fragments, the lists they feed and every cap stay reserved. Name the file in the handoff, so the reviewer reads it.
 The row that `pypsa-gui/backend/tests/test_not_via_chat.py` expects for such an entry comes with it; its strict comparison stays.
+
+## Merging: what is allowed (31 December)
+
+Forbidden: merging a pull request into master, approving one, rebase, force push. Allowed and normal: bringing master or a named predecessor into your own branch with a merge commit.
+
+## Push local commits every hour
+
+A machine can go offline. Push unfinished commits at least once an hour to your own branch, without a pull request, so another machine can go on.
