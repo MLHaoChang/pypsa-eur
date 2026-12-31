@@ -375,3 +375,36 @@ def test_a_unique_cost_proposal_needs_money_confirmation():
     assert proposal["field"] == "capital_cost" and proposal["money_confirmation"]
     assert "currency and money year" in proposal["why"]
     assert result["ready_for"]["kind"] is None
+
+
+def test_numeric_sheet_without_a_header_still_reports_its_columns():
+    result = first(workbook([[1, 2], [3, 4]]))
+    assert result["kind"] == "other" and result["header_row"] is None
+    assert result["rows"] == result["rows_looked_at"] == 2
+    assert [
+        (col["header"], col["numbers"], col["lowest"], col["highest"])
+        for col in result["columns"]
+    ] == [("", 2, 1, 3), ("", 2, 2, 4)]
+    assert result["columns"][0]["samples"][0] == {"cell": "A1", "value": 1}
+    assert result["ready_for"]["kind"] is None
+
+
+def test_ambiguous_cost_candidates_still_explain_the_money_confirmation():
+    fields = {
+        "Generator": SCHEMA["Generator"]
+        + [
+            {
+                "field": "replacement_cost",
+                "label": "Investment cost",
+                "units": ["EUR/kW"],
+                "currency": "EUR",
+            },
+        ]
+    }
+    result = first(
+        workbook([["Name", "Investment cost [EUR/kW]"], ["Example unit", 2]]),
+        fields=fields,
+    )
+    options = result["columns"][1]["candidates"]
+    assert len(options) == 2
+    assert all("currency and money year" in item["why"] for item in options)

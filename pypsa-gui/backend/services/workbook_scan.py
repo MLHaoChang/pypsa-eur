@@ -489,6 +489,7 @@ def _proposals(columns, keys, index):
         best = max((score for score, _ in options.values()), default=0)
         top = [(score, option) for score, option in options.values() if score == best]
         if not top:
+            column.update(why="No field matches this heading.", candidates=[])
             continue
         choices = [
             {
@@ -502,6 +503,9 @@ def _proposals(columns, keys, index):
             }
             for score, option in top
         ]
+        for choice in choices:
+            if choice["money_confirmation"]:
+                choice["why"] += " The currency and money year still need to be stated."
         accept = [
             choice
             for choice, (_, option) in zip(choices, top, strict=True)
@@ -509,12 +513,7 @@ def _proposals(columns, keys, index):
         ]
         matching.update(choice["field"] for choice in accept)
         if len(choices) == 1 and accept:
-            proposal = accept[0]
-            if proposal["money_confirmation"]:
-                proposal["why"] += (
-                    " The currency and money year still need to be stated."
-                )
-            column["proposal"] = proposal
+            column["proposal"] = accept[0]
         else:
             column["why"] = (
                 "More than one field matches this heading."
@@ -565,6 +564,8 @@ def _unready(why):
 
 def _ready(sheet, columns, title, component, name_index, delimiter, sheet_index):
     header_row = sheet["header_row"]
+    if header_row is None:
+        return _unready("There is no table heading to use.")
     if header_row != 1:
         return _unready(
             f"The headers stand in row {header_row}; the reader needs them in row 1."
@@ -677,18 +678,8 @@ def _sheet(raw, indices, known, sheet_index):
         )
     if sheet["columns_omitted"]:
         sheet["notes"].append(f"Looked at the first {cols} of {extent.right} columns.")
-    if header is None:
-        kind = "gridspine_workbook" if native else "other" if extent.bottom else "empty"
-        return dict(
-            sheet,
-            kind=kind,
-            why="No table heading was found."
-            if extent.bottom
-            else "There are no cells.",
-            ready_for=_unready("There is no table heading to use."),
-        )
-
-    headers = head[header][0]
+    headers = head[header][0] if header is not None else ()
+    first_data = header + 1 if header is not None else 0
     columns = _columns(headers, cols)
     keys = [_header(column["header"])[1] for column in columns]
     found = [set() for _ in columns]
@@ -702,10 +693,10 @@ def _sheet(raw, indices, known, sheet_index):
         for v in headers
     )
     scan_rows = islice(
-        chain(head[header + 1 :], iterator),
-        min(sheet["rows_looked_at"], rows - (header + 1)),
+        chain(head[first_data:], iterator),
+        min(sheet["rows_looked_at"], rows - first_data),
     )
-    for row, (values, flags) in enumerate(scan_rows, header + 2):
+    for row, (values, flags) in enumerate(scan_rows, first_data + 1):
         for c, column in enumerate(columns):
             raw_value = values[c] if c < len(values) else None
             if isinstance(raw_value, str):
@@ -726,7 +717,7 @@ def _sheet(raw, indices, known, sheet_index):
         sheet["notes"].append(
             f"{missing_formulas:,} formula cells have no saved value."
         )
-    sheet["rows_looked_at"] = max(0, min(sheet["rows_looked_at"], rows - (header + 1)))
+    sheet["rows_looked_at"] = max(0, min(sheet["rows_looked_at"], rows - first_data))
     sheet["rows_omitted"] = sheet["rows"] - sheet["rows_looked_at"]
 
     explicit = [i for i, key in enumerate(keys) if key in _NAMES]
@@ -750,6 +741,15 @@ def _sheet(raw, indices, known, sheet_index):
         kind, why = (
             "gridspine_workbook",
             "The workbook contains GridSpine layout sheets.",
+        )
+    elif header is None:
+        has_values = any(
+            c["numbers"] or c["texts"] or c["formula_without_value"] for c in columns
+        )
+        kind, why = (
+            ("other", "No table heading was found.")
+            if has_values
+            else ("empty", "There are no values.")
         )
     elif time_index is not None and len(times) >= 2:
         kind, why = "series", "One column names a time and contains timestamps."
