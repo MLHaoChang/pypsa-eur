@@ -887,3 +887,55 @@ def test_the_sweep_names_a_repair_time_it_could_not_follow():
     assert all(math.isfinite(p["lost_t_per_year"]) for p in period["products"])
     usual = expected_outage_loss(n, "imp", 12.0, 0.001)
     assert not any("repair_time" in f for p in usual["by_period"].values() for f in p["flags"])
+
+
+def _hourly_year(monkeypatch):
+    """`_net` on 8,760 hourly snapshots, the unit making more than its Load takes."""
+    import sys
+
+    monkeypatch.setattr(sys.modules[__name__], "H", 8760)
+    return _supplied(_net(delivery=RATE_MWH * 0.6, min_down=2))
+
+
+def test_all_starts_of_a_year_with_a_repair_of_a_year_are_not_worked_out_one_by_one(monkeypatch):
+    """Each of the 8,760 starts would roll out 40 years: ten minutes on one read of the page. Counted together
+    beforehand (`_Lag.ALL`), every start gets the figure of the outage's own length instead."""
+    import time
+
+    from services.adequacy.process_loss import REPAIR_TOO_LONG
+
+    n = _hourly_year(monkeypatch)
+    began = time.monotonic()
+    got = expected_outage_loss(n, "imp", 8760.0, 0.001)
+    assert time.monotonic() - began < 20.0
+    (period,) = got["by_period"].values()
+    assert REPAIR_TOO_LONG in period["flags"]
+    row = _one(period, "products")
+    # 8,760 h, the restart of 2 h and one step more, at the output; the Load of 0.6 of it caps what is undelivered.
+    assert row["gross_t_per_year"] == pytest.approx(period["occurrence_per_year"] * 8763.0 * RATE_MWH / MWH_PER_T)
+    assert row["lost_t_per_year"] == pytest.approx(0.6 * row["gross_t_per_year"])
+    assert row["lost_t_per_year"] <= 0.6 * 8760.0 * RATE_MWH / MWH_PER_T  # never more than the year's deliveries
+
+
+@pytest.mark.parametrize("mttr", [0.1, 2.0, 24.0, 168.0, 438.0])
+def test_all_starts_of_a_year_with_a_usual_repair_stay_below_the_limit(mttr):
+    from services.adequacy.process_loss import _Lag
+
+    for lag in (_surplus(8760), _Lag([np.full(8760, 5.0)], [2], np.full(8760, 60.0), np.ones(8760))):
+        assert 0.0 < lag.points(mttr) * 8760 <= lag.ALL
+    assert _surplus(672).points(1000.0) * 672 <= _Lag.ALL  # four weeks, a repair of six weeks
+
+
+@pytest.mark.parametrize("mttr", [1e308, 1.7e308])
+def test_a_figure_beyond_the_largest_number_is_left_empty_and_can_be_written(mttr):
+    import json
+
+    from services.adequacy.process_loss import REPAIR_TOO_LONG
+
+    got = expected_outage_loss(_supplied(_net()), "imp", mttr, 0.001)
+    (period,) = got["by_period"].values()
+    row = _one(period, "products")
+    assert REPAIR_TOO_LONG in period["flags"]
+    assert [row[k] for k in ("undelivered_t_per_event", "lost_t_per_year", "lost_t_per_year_at_mean_length",
+                             "gross_t_per_year", "lost_eur_per_year")] == [None] * 5
+    json.dumps(got, allow_nan=False)

@@ -164,6 +164,9 @@ class _Lag:
     #: in; ``limited`` then holds the flag that says why. An hourly year stays below it at any repair time from
     #: minutes to a year.
     MOST = 2_000_000
+    #: The most points all the starts of one outage are worked out on together (`expected_outage_loss` looks at one
+    #: outage for each snapshot): beyond it ``_ceiling`` stands in for every start.
+    ALL = 1_000_000_000
     limited: str | None = None
 
     def __init__(self, output, restart, level, w, taken=None, demand=None):
@@ -239,8 +242,9 @@ class _Lag:
         lost, gross = self._losses(np.array([float(hours)]))
         return float(lost[0]), float(gross[0])
 
-    def mean(self, start: int, mttr: float) -> tuple[float, float]:
-        """The same for outages of ``mttr`` hours on average, with the same chance of a repair in every hour."""
+    def _measure(self, mttr: float) -> tuple[int, int] | str:
+        """(the periods rolled out, the pieces of a step) that `mean` builds for ``mttr``, or the flag that says why
+        nothing is built: counted before any of it is."""
         T, span = len(self.w), float(self.w.sum())
         per_cycle = float((self.net * self.w).sum())
         # Once the tank has fallen as far behind as it can, each further period loses its whole output. Longer than
@@ -252,19 +256,37 @@ class _Lag:
         longest = 40.0 * mttr
         if not math.isfinite(longest) or longest / span > self.MOST:
             if until_empty + 1 > self.MOST:
-                return self._ceiling(mttr, REPAIR_TOO_LONG)
+                return REPAIR_TOO_LONG
             cycles = until_empty + 1
         else:
             cycles = min(until_empty + 1, math.ceil(longest / span))
         if self._too_many(cycles * span):
-            return self._ceiling(mttr, REPAIR_TOO_LONG)
+            return REPAIR_TOO_LONG
         fine = self.PIECES * float(self.w.max()) / mttr
         # The steps inside 40 mean repair times: those with a weight, and those without one in the periods it spans.
         idle = int((self.w <= 0.0).sum()) * (longest / span + 1.0)
         steps = min(float(cycles * T), longest / float(self.w[self.w > 0.0].min()) + 1.0 + idle)
         if not math.isfinite(fine) or math.ceil(fine) * steps > self.MOST:
-            return self._ceiling(mttr, REPAIR_TOO_SHORT)
-        pieces = math.ceil(fine)
+            return REPAIR_TOO_SHORT
+        return cycles, math.ceil(fine)
+
+    def points(self, mttr: float) -> float:
+        """The points one start costs in `mean` and `of` together; 0 where ``_ceiling`` stands in anyway."""
+        plan = self._measure(mttr)
+        if isinstance(plan, str):
+            return 0.0
+        cycles, pieces = plan
+        T, span = len(self.w), float(self.w.sum())
+        steps = min(float(cycles * T), 40.0 * mttr / float(self.w[self.w > 0.0].min()) + 1.0)
+        fixed = 0.0 if self._too_many(mttr) else float(self._cycles(mttr) * T)
+        return self._cycles(cycles * span) * T + pieces * steps + fixed
+
+    def mean(self, start: int, mttr: float) -> tuple[float, float]:
+        """The same for outages of ``mttr`` hours on average, with the same chance of a repair in every hour."""
+        plan = self._measure(mttr)
+        if isinstance(plan, str):
+            return self._ceiling(mttr, plan)
+        (cycles, pieces), T, span = plan, len(self.w), float(self.w.sum())
         self._roll_out(start, self._cycles(cycles * span))
         last = min(cycles * T, int(np.searchsorted(self.edges, 40.0 * mttr)))
         widths = np.repeat(np.diff(self.edges[: last + 1]) / pieces, pieces)
@@ -545,13 +567,22 @@ def expected_outage_loss(n, link: str, mttr_hours: float, q: float, lost_load=No
                 flags.append(TANK_NOT_REPEATING)
             if (n.stores.loc[n.stores.bus.astype(str) == bus, "standing_loss"] > 0).any() and TANK_LOSES not in flags:
                 flags.append(TANK_LOSES)
-            at = [(share[k], lag.mean(k, mttr), lag.of(k, mttr)) for k in range(len(sns)) if share[k] > 0]
+            starts = [k for k in range(len(sns)) if share[k] > 0]
+            if lag.points(mttr) * len(starts) > lag.ALL:
+                # Too much for one read of the page: every start at the figure of the outage's own length.
+                short = lag.PIECES * float(lag.w.max()) / mttr > len(lag.w)
+                bound = lag._ceiling(mttr, REPAIR_TOO_SHORT if short else REPAIR_TOO_LONG)
+                at = [(1.0, bound, bound)]
+            else:
+                at = [(share[k], lag.mean(k, mttr), lag.of(k, mttr)) for k in starts]
+            if lag.limited and lag.limited not in flags:
+                flags.append(lag.limited)
+            if not all(math.isfinite(x) for _, spread, fixed in at for x in (*spread, *fixed)):
+                continue  # beyond the largest number: no figure, the flag says why
             event = float(sum(x * spread[0] for x, spread, _ in at)) * tpu
             row.update(undelivered_t_per_event=event, lost_t_per_year=occ * event,
                        lost_t_per_year_at_mean_length=occ * float(sum(x * fixed[0] for x, _, fixed in at)) * tpu,
                        gross_t_per_year=occ * float(sum(x * spread[1] for x, spread, _ in at)) * tpu)
-            if lag.limited and lag.limited not in flags:
-                flags.append(lag.limited)
             value = _value(n, bus, tpu, lost_load)
             if value is None:
                 row["flag"] = "lost_production_value_missing"
