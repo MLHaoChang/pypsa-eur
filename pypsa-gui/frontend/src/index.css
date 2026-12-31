@@ -235,6 +235,7 @@
   --spacing-ui-input: var(--ui-input);
   --spacing-ui-unit: var(--ui-unit);
   --spacing-ui-source: var(--ui-source);
+  --spacing-ui-card: var(--ui-card);
   --radius-ui: var(--ui-radius);
   --radius-ui-card: var(--ui-radius-card);
 }
@@ -262,6 +263,7 @@
   --ui-unit: 118px;
   --ui-source: 92px;
   --ui-radius: 8px;
+  --ui-card: 18px; /* inner edge of a card */
   --ui-radius-card: 14px;
 }
 
@@ -286,12 +288,21 @@
   --ui-unit: 66px;
   --ui-source: 92px; /* "Yours, undo" stays on one line */
   --ui-radius: 4px;
+  --ui-card: 10px;
   --ui-radius-card: 4px;
 }
 
 /* The keyboard focus of every shared part. */
 @utility ui-focus {
   &:focus-visible {
+    outline: 3px solid var(--color-ring);
+    outline-offset: 2px;
+  }
+}
+
+/* The same ring on a label around a hidden radio button or tick box. */
+@utility ui-focus-inside {
+  &:has(:focus-visible) {
     outline: 3px solid var(--color-ring);
     outline-offset: 2px;
   }

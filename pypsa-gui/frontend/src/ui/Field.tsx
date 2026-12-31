@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 import { useId, useRef, type KeyboardEvent } from 'react'
 import type { FieldProps } from './contracts'
+import { Options } from './Choice'
 import { SourceMark } from './SourceMark'
 import { useWhy } from './Why'
 
@@ -13,14 +14,19 @@ export function Field(props: FieldProps) {
   const { id, label, value, unit, input, source, help, why, fault, needed, readOnly, onChange, onCommit, onReset } = props
   const base = useId()
   const whyParts = useWhy(why && { ...why, of: label })
+  // A choice is stored at once, so that closing the window loses nothing.
+  const choose = (next: string) => {
+    onChange(next)
+    onCommit?.(next)
+  }
   // Commit only what was typed: passing through a field with Tab stores nothing.
   const typed = useRef(false)
   const change = (next: string) => {
     typed.current = true
     onChange(next)
   }
-  const commit = () => {
-    if (typed.current && !readOnly) onCommit?.()
+  const commit = (now: string) => {
+    if (typed.current && !readOnly) onCommit?.(now)
     typed.current = false
   }
   const reset = () => {
@@ -33,11 +39,10 @@ export function Field(props: FieldProps) {
     'aria-describedby': [unit && unitId, help && helpId, fault && faultId, readOnly && readOnlyId].filter(Boolean).join(' ') || undefined,
     'aria-invalid': fault ? true : undefined,
     'aria-required': needed || undefined,
-    onBlur: commit,
   }
   const look = `${INPUT} ${fault ? 'border-failed' : readOnly ? 'border-line bg-panel text-ink-600' : 'border-control'}`
-  const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key === 'Enter') commit()
+  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') commit(e.currentTarget.value)
   }
   const options = input.type === 'select' ? input.options : input.type === 'yesNo' ? YES_NO : null
 
@@ -51,19 +56,15 @@ export function Field(props: FieldProps) {
           {help && <p className="text-ui-small text-ink-600" id={helpId}>{help}</p>}
         </div>
         {options ? (
-          <select {...shared} className={look} disabled={!!readOnly} onChange={e => change(e.target.value)} value={value ?? ''}>
-            {/* An empty or unknown value is shown as what it is, never as the first choice. */}
-            {!options.some(o => o.id === value) && <option disabled value={value ?? ''}>{value ?? 'Choose'}</option>}
-            {options.map(o => {
-              const reason = 'disabled' in o ? o.disabled : undefined
-              return <option disabled={!!reason} key={o.id} value={o.id}>{reason ? `${o.label}: ${reason}` : o.label}</option>
-            })}
+          <select {...shared} className={look} disabled={!!readOnly} onChange={e => choose(e.target.value)} value={value ?? ''}>
+            <Options options={options} value={value} />
           </select>
         ) : (
           <input
             {...shared}
             autoComplete="off"
             className={look}
+            onBlur={e => commit(e.target.value)}
             inputMode={input.type === 'number' ? 'decimal' : undefined}
             onChange={e => change(e.target.value)}
             onKeyDown={onKeyDown}
