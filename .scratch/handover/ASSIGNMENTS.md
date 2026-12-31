@@ -36,7 +36,7 @@ In work: 4. Waiting in the queue: 25.
 | CX-093-r1 | The two reliability loops test the user's own plan first, search both sides and prove "unreachable": #3170 finished | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-089-r1 | The joint optimisation of a campus judges its steps rightly, buys nothing in vain and no longer stops at one missing product | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-090-r1 | A test holds the search loops, the Reliability tab and the study to one answer for a site with inner feeders | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
-| CX-091-r1 | The optimisation of normal and emergency operation lets no supply reach a load against a one-way connection | - | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
+| CX-091-r1 | The optimisation of normal and emergency operation lets no supply reach a load against a one-way connection | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 
 ## CODEX-B (`gridspine-codex-b`)
 

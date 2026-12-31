@@ -1,4 +1,11 @@
 pr	file
+#3690	doc/release-notes.d/imported-files-check.md
+#3690	pypsa-gui/backend/services/campus_electrical_service.py
+#3690	pypsa-gui/backend/services/chat_tools.py
+#3690	pypsa-gui/backend/services/project_contents.py
+#3690	pypsa-gui/backend/services/run_urdb.py
+#3690	pypsa-gui/backend/tests/test_damaged_campus_files.py
+#3690	pypsa-gui/backend/tests/test_project_contents.py
 #3689	doc/release-notes.d/codex-cx-053-project-cards.md
 #3689	pypsa-gui/backend/services/project_cards.py
 #3689	pypsa-gui/backend/tests/test_project_cards.py

@@ -1,6 +1,6 @@
 # Open pull requests
 
-Written by `tools/register.py` on 31 December 2026, 13:20 UTC; don't edit by hand. 122 open, 17 old drafts. PR_SUBMITTED 76, IN_REVIEW 14, CHANGES_REQUESTED 14, AWAITING_CI 7, AWAITING_MERGE 6, APPROVED 4, OWNER_DECISION 1.
+Written by `tools/register.py` on 31 December 2026, 13:20 UTC; don't edit by hand. 123 open, 17 old drafts. PR_SUBMITTED 77, IN_REVIEW 14, CHANGES_REQUESTED 14, AWAITING_CI 7, AWAITING_MERGE 6, APPROVED 4, OWNER_DECISION 1.
 
 In the order they are planned to land. **Reviews**: ok = approved on this version; old ok = approved on an earlier one, look again; - = not read. **Missing** is what the merge check asks for. "own tests skipped" means that the batch's full test counts. **Waits for** = must land first. **Who** = builder now (end of the session's id, note in `work/`). Hand-kept: `data/assignments.json`.
 
@@ -128,6 +128,7 @@ In the order they are planned to land. **Reviews**: ok = approved on this versio
 | [#3687](https://github.com/MLHaoChang/pypsa-eur/pull/3687) | Merge batch 89: a realistic example site per template | `claude/batch-1228-174` @d4767d86f3 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3688](https://github.com/MLHaoChang/pypsa-eur/pull/3688) | Feat(pypsa-gui): Show whether a report is being written for this project (draft) | `codex/cx-084-report-being-written` @d1aca273be | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3689](https://github.com/MLHaoChang/pypsa-eur/pull/3689) | Feat(pypsa-gui): Read project cards from stored results and qualify their status (draft) | `codex/cx-053-project-cards` @20133fd228, base `codex/cx-066-shipped-yaml-once` | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
+| [#3690](https://github.com/MLHaoChang/pypsa-eur/pull/3690) | Fix(pypsa-gui): imported project files are checked before they are used | `claude/imported-files-check` @9aae59b3a6 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 
 ## Old drafts: check, then close
 

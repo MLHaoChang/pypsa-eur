@@ -4336,9 +4336,9 @@
     "pypsa-gui/backend/tests/test_contingency_one_way.py",
     "doc/release-notes.d/codex-cx-091-one-way-connections.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2026-12-31T13:19Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2026-12-31T13:20:42Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-A: check, then ACK or BLOCKED",
    "team": "CODEX-A",
    "session": "gridspine-pilot-root",
@@ -4353,7 +4353,8 @@
    ],
    "not_allowed": "everything else; `services/adequacy/` is read only. ",
    "validation": "red first. The data centre case (14 MW missing, not 11.54; battery full), and the same with the battery in front of the transformer (it then serves both sides). A transformer too small for what must pass; an efficiency of 0.97; a way open only in some hours; two one-way ways in a row; a way that is itself being sized; a way that the emergency takes away. A random comparison with a separate flow calculation written in the test, at least 500 sites with losses and size limits, no difference. One zone: variables, rows and cost as on master. Then all `test_contingency_*` files; an old expectation that changes is named in the PR.",
-   "reviewers": "GK A2, second pass, UX (the zone's name and the scope text). The coordinator calls them."
+   "reviewers": "GK A2, second pass, UX (the zone's name and the scope text). The coordinator calls them.",
+   "offer": "posted"
   }
  ]
 }
