@@ -1,9 +1,10 @@
 # The contracts of the new design's shared parts
 
-State 31 December 2026, 09:52Z.
+State 31 December 2026, 10:24Z.
 
-- Branch: `claude/design-shared-parts`
-- Head to branch from: `3b9ee8098ab45ae3649457a914554073356ca140`
+- Branch: `claude/design-shared-parts-2` (PR #3658, stacked on #3654)
+- Head to branch from: `60657c0e39b9f9ae5920c849ee968aab372ab64d`
+- Next head, soon: only adds the props asked for CX-048, 049, 050 and 057. Nothing is renamed or removed, so work on this head stays valid.
 - File: `pypsa-gui/frontend/src/ui/contracts.ts` (types only; on master 20b89ef806e219aab608e0b5f63d857996340b6e)
 - Owner: the foundation session (`session_01G7qCumSMiqpaxtQz9F9YXk`). Nobody else changes the file; a missing prop is BLOCKED with the change you want.
 
@@ -13,4 +14,4 @@ Rules:
 - Guided and Expert sizes come from one attribute on the frame (`data-size`), never from a prop.
 - Parts compute nothing: values, counts and verdicts come in as props.
 - The foundation also builds: Switch, Chips, Tabs, CheckBox, SelectBox, Why, Dialog, ListRow and the step parts (needed line, Expert values, step end, ask links). Don't build your own.
-- Not there yet: the parts themselves. Type against the contracts and use small stand-ins in your tests only; hand over after the parts are pushed (this file then names the new head).
+- The basic parts exist now in `ui/` (Button, Field, Choice, ChoiceCard, ClosedRow, Dialog, FigureRow, Heading, ListRow, Picture, SourceMark, StatusWord, StepParts, ValueList, Why). Use them; the gallery (`ui/Gallery.tsx`) shows them. Not there yet: the page frame (task 14), tables, charts, states.
