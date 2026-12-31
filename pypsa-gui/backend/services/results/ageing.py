@@ -470,16 +470,19 @@ def _lp_inputs(n) -> str:
 
 
 def _lp_config(cfg) -> dict:
-    """The solver settings the aged LP reads: not the money inputs, not the goal,
+    """The solver settings the aged LP reads: of the money inputs only whether
+    worn cells are replaced (battery wear is charged only then), not the goal,
     and not the price of a PPA that leaves dispatch alone (the case reads it
     from `cfg` itself)."""
     from services.reliability_goal import goal_free_config
+    from services.solver.battery_wear import replaces_worn_cells
 
     try:
         conf = dataclasses.asdict(cfg)
     except TypeError:
         conf = dict(vars(cfg))
     conf.pop("finance", None)
+    conf["replaces_worn_cells"] = replaces_worn_cells(cfg)
     conf = goal_free_config(conf)
     com = conf.get("commercial")
     if com:

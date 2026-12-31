@@ -95,3 +95,9 @@ def _cfg(price, dispatch, wacc=0.07):
 def test_only_a_ppa_that_changes_dispatch_is_keyed_on_its_price():
     assert A._lp_config(_cfg(50, False)) == A._lp_config(_cfg(60, False, wacc=0.1))
     assert A._lp_config(_cfg(50, True)) != A._lp_config(_cfg(60, True))
+
+
+def test_the_replacement_rule_that_prices_battery_wear_solves_again():
+    cells, other = _cfg(50, False), _cfg(50, False)
+    cells.finance["replacement_rule"] = "part_lifetimes"
+    assert A._lp_config(cells) != A._lp_config(other)
