@@ -290,8 +290,10 @@ def run_sizing_loop(solve, forward, *, max_rounds: int = MAX_ROUNDS, freeze_afte
         # The LP cost alone: a filter cost may fall for its own reasons. Rounds with other frozen sizes are other plans.
         if prev is not None and row["frozen"] == prev["frozen"] and row["cost_eur"] < prev["cost_eur"] * (1 - 1e-9) - 1e-9:
             before, after = two_figures(prev["cost_eur"], row["cost_eur"])
-            warnings.append(f"The cost fell from {before} to {after} EUR a year in round {k}, which should not happen: a "
-                            "limit may have been lost. Don't rely on this row.")
+            staged = len(getattr(result.get("network"), "investment_periods", ())) > 1
+            basis = "over all stages" if staged else "a year"
+            warnings.append(f"The cost fell from {before} to {after} EUR {basis} in round {k}, which should not happen: "
+                            "a limit may have been lost. Don't rely on this row.")
         _round_up(library, checks)
         # Freeze the library assets, once, at the end of round `freeze_after`, at their latest rounded-up size.
         if k == freeze_after:

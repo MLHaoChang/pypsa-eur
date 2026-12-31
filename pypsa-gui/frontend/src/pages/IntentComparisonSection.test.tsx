@@ -105,14 +105,19 @@ describe('IntentComparisonSection', () => {
     expect(screen.getByTestId('intent-basis').textContent).toContain('UC/MIP')
   })
 
-  it('labels the total cost over all stages with the costs covered in the tooltip', async () => {
+  it.each([
+    { periods: [2030, 2040], label: 'Total cost over all stages (€)', basis: 'capital and operating costs weighted across all stages' },
+    { periods: [], label: 'Total cost (€ per year)', basis: 'capex plus yearly opex' },
+    { periods: null, label: 'Total cost (€)', basis: 'capital and operating costs' },
+  ])('labels the total cost as $label and explains the cost in the tooltip', async ({ periods, label, basis }) => {
     stored()
-    net.getInvestmentPeriods.mockResolvedValue({ periods: [2030, 2040], weightings: [] })
+    if (periods) net.getInvestmentPeriods.mockResolvedValue({ periods, weightings: [] })
+    else net.getInvestmentPeriods.mockRejectedValue(new Error('Periods unavailable'))
     api.get.mockResolvedValue(job([row('A'), row('B')]))
     renderIt()
-    const heading = await screen.findByText('Total cost over all stages (€)')
-    expect(heading.title).toContain('capital and operating costs weighted across all stages')
-    expect(screen.getByTestId('intent-basis').textContent).not.toContain('yearly opex')
+    const heading = await screen.findByText(label)
+    expect(heading.title).toBe(`LP total: ${basis}, not capex alone`)
+    expect(screen.getByTestId('intent-basis').textContent).toContain(`LP total (${basis})`)
   })
 
   it('disables Compare with a visible reason under two intents', async () => {
