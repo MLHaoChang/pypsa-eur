@@ -181,6 +181,89 @@ def test_the_invested_scorecard_takes_each_period_with_its_branches():
     assert got.on_assumed_with_measures == want.on_assumed_with_measures
 
 
+def _invested(described, bought, check="switchgear", unit="GEN1"):
+    """The scorecard row of the invest step for a period in which ``unit`` does not run."""
+    from gridspine.drivers import campus_study as cs
+
+    hourly = pd.DataFrame({"period": [2030], "status": [0], "unit_id": [unit]})
+    table = _scorecard().assign(check=check, detail="", detail_with_measures="")
+    return cs._mark_invested(hourly, described, bought, table).iloc[0]
+
+
+def test_each_side_of_the_invested_scorecard_has_its_own_condition():
+    described, bought = _from_2040(20.0, "there"), _from_2040(25.0, "there")
+    row = _invested(described, bought)
+    assert row.on_assumed == _invested(described, described).on_assumed
+    assert row.on_assumed_with_measures == _invested(bought, bought).on_assumed
+    assert "holds up to" in row.on_assumed
+    assert row.on_assumed != row.on_assumed_with_measures
+
+
+def test_the_invested_scorecard_counts_a_statcom():
+    """A statcom has no row in the hourly table, and still feeds the fault."""
+    spec = _from_2040(20.0, "there")
+    without = _invested(spec, spec)
+    spec["campus"]["compensation"] = [
+        {"name": "ST1", "bus": "MV1", "kind": "statcom", "q_mvar": t(40.0)}
+    ]
+    want = _declared(build_campus(spec), NONE, "MV1").on_assumed
+    row = _invested(spec, spec)
+    for said in (row.on_assumed, row.on_assumed_with_measures):
+        assert said.startswith(want) and said != without.on_assumed
+
+
+def test_the_invested_scorecard_judges_the_switches(monkeypatch):
+    """The purchase refuses a campus with switches today; its scorecard is ready for one."""
+    from functools import partial
+
+    from gridspine.drivers import campus_study as cs
+    from tests.gridspine.test_switches_study import mill, rated
+
+    reads = partial(build_campus, reader="gridspine.static.switches")
+    monkeypatch.setattr(cs, "build_campus", reads)
+    spec = rated(mill("A"))
+    spec["campus"]["pcc"]["sk_max_mva"]["source"] = "assumed"
+    row = _invested(spec, spec, "switch_fault_level")
+    for said in (row.on_assumed, row.on_assumed_with_measures):
+        assert "assumed" in said and "holds" in said
+
+
+def test_only_the_units_that_run_in_a_period_feed_its_fault():
+    from gridspine.drivers import campus_study as cs
+
+    hourly = pd.DataFrame(
+        {
+            "period": [2030, 2030, 2040, 2040],
+            "status": [1, 0, 0, 0],
+            "unit_id": ["GEN1", "PV1", "GEN1", "PV1"],
+        }
+    )
+    assert cs._installed(hourly) == {2030: {"GEN1"}, 2040: set()}
+
+
+def test_a_rating_that_fails_at_the_assumed_level_itself_gets_no_figure():
+    levels = fla._Levels(_campus(), NONE)
+    with pytest.raises(fla._Unsettled, match=fla.NOT_SETTLED):
+        levels.highest(("bus", "PCC"), 3000.0, lambda ik, ip: False)
+
+
+def test_a_verdict_withheld_for_its_branch_years_gets_no_condition(tmp_path):
+    """A row that is not judged says why, and not up to which level it would hold."""
+    import json
+
+    from gridspine.drivers import campus_study as cs
+    from tests.gridspine.test_switches_study import mill, rated, study
+
+    spec = rated(mill("A"))
+    spec["campus"]["pcc"]["sk_max_mva"]["source"] = "assumed"
+    run, _, rows = study(tmp_path, spec, {0: {}})
+    assert rows.loc["switchgear"].status_as_is == "pass"
+    (run / cs.BRANCH_YEARS_JSON).write_text(json.dumps({"later": {"TR1": [2030]}}))
+    row = cs.size_campus(run)["compliance"].set_index("check").loc["switchgear"]
+    assert row.status_as_is == "unknown" and "Not judged" in row.detail
+    assert "holds" not in row.detail and pd.isna(row.get("on_assumed"))
+
+
 def test_a_copy_of_the_lowest_level_is_named_as_one():
     said = _declared(_campus(sk_max=2000.0)).on_assumed
     assert "assumed to be the same as the lowest (2000 MVA)" in said

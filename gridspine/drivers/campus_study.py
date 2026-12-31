@@ -1891,12 +1891,10 @@ def _mark_invested(hourly, spec, bought_spec, table, should_stop=None) -> pd.Dat
     for campus, columns in ((described, ("status_as_is", "detail", "on_assumed")),
                             (build_campus(bought_spec),
                              ("status_with_measures", "detail_with_measures", "on_assumed_with_measures"))):
-        statcoms = {str(n) for n, c in campus.compensation.iterrows() if c["kind"] == "statcom"}
-        units = {p: u | statcoms for p, u in installed.items()}
-        found = {p: fault_tables(at_period(campus, int(p)), u) for p, u in units.items()}
+        found = {p: fault_tables(at_period(campus, int(p)), u) for p, u in installed.items()}
         buses = pd.concat([b.assign(period=p) for p, (b, *_) in found.items()], ignore_index=True)
         switches = pd.concat([s for _, s, _ in found.values()], ignore_index=True) if campus.switches else None
-        table = mark_compliance(table, *annotate_faults(campus, units, buses, switches, should_stop), *columns,
+        table = mark_compliance(table, *annotate_faults(campus, installed, buses, switches, should_stop), *columns,
                                 assumed=assumption(campus))
     return table
 
