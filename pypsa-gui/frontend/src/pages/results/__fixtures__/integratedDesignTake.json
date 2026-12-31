@@ -43,7 +43,7 @@
   "budget": "",
   "notes": [
    "After this, the project has no units left to size: a new run or optimisation cannot choose others.",
-   "The app saves the project right after this. One undo still takes all of it back, until you save again or close the project."
+   "The app saves the project right after this. One undo takes all of it back until you save again or close the project. The app also keeps one stored undo of it, usable while nothing else has changed."
   ],
   "reached": "Reliability goal reached",
   "seen": "the digest"
@@ -88,7 +88,7 @@
   "budget": "",
   "notes": [
    "After this, the project has no units left to size: a new run or optimisation cannot choose others.",
-   "The app saves the project right after this. One undo still takes all of it back, until you save again or close the project."
+   "The app saves the project right after this. One undo takes all of it back until you save again or close the project. The app also keeps one stored undo of it, usable while nothing else has changed."
   ],
   "reached": "Reliability goal reached",
   "seen": "the digest"

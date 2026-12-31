@@ -46,7 +46,7 @@ def held(ctx) -> dict:
     out["files"] = {
         k: v
         for k, v in out["files"].items()
-        if not k.startswith(taken.FOLDER) and k != "metadata.json"  # its save time
+        if k != "metadata.json"  # its save time
     }
     return out
 

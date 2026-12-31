@@ -47,7 +47,7 @@ def fingerprint(ctx, directory) -> str | None:
     from services.integrated_design import inputs
     from services.profile_gen import weather_prefs
     from services.pypsa_service import PyPSAService
-    from services.shapes import branch
+    from services import network_table
     from services.user_timeseries import (
         _backup_network_ts_to_user_ts,
         _serialize_user_ts,
@@ -59,7 +59,7 @@ def fingerprint(ctx, directory) -> str | None:
         with PyPSAService.get_lock():
             with PyPSAService.get_solver_state_lock():
                 config = ctx.solver_state.get("solver_config")
-            table = branch.table(
+            table = network_table.table(
                 SimpleNamespace(network=ctx.network, config=config, problems=[]),
                 directory,
             )
@@ -72,7 +72,7 @@ def fingerprint(ctx, directory) -> str | None:
             return None
         table.pop("defaults")
         table.pop("problems")
-        table["others"].pop(f"{branch._RECORD}: {take.NOTE}", None)
+        table["others"].pop(f"{network_table._RECORD}: {take.NOTE}", None)
         island = take._island_bytes(directory)
         cutouts = weather_prefs.snapshot_cutouts(directory)
         said = json.dumps(

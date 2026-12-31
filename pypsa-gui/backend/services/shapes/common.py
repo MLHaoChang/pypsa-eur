@@ -2,24 +2,12 @@
 
 from __future__ import annotations
 
-import math
-
 from services.integrated_design.words import _clean
+from services.network_table import number
 
 NOT_SET = "not set"
 CANNOT_BE_READ = "cannot be read"
 NAME_CHARS, TEXT_CHARS, LIST_ITEMS = 100, 600, 50
-
-
-def number(value) -> float | None:
-    """``value`` as a finite number, else None (a text, a flag, NaN, inf, a whole number too large for a float)."""
-    if isinstance(value, (bool, str, bytes)):
-        return None
-    try:
-        out = float(value)
-    except (TypeError, ValueError, OverflowError):
-        return None
-    return out if math.isfinite(out) else None
 
 
 def positive(value) -> float | None:
