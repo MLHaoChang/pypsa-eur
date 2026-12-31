@@ -18,7 +18,8 @@ On "STOP 97": push, note, end the turn. No new package.
 - **#3392**: the pull request has @43721bc5 (UX OK, GK GridSpine OK, **Security NOT OK**: the search for how high a rating holds needs a stop, one shared search and a limit). Fixed with tests at `claude/rating-names-assumed-fault-level-wip` @f2e70822; the module's tests, the switch study and the run pin pass there; backend files, mutants and prepush are running. Then push to `claude/rating-names-assumed-fault-level`, add the result to the text, ask Security (the fix commit only), GK GridSpine, UX and second pass SP18 for this head.
 - **Repair of the unsupplied board**: `claude/island-unsupplied-board-wip` @1d7ff970, mutants 3 of 3 killed; tests/gridspine 80 % through without a failure, prepush follows. Then its pull request (`lands-in-batch`, GK GridSpine and second pass).
 - **#3680**: `claude/unit-trip-every-source-wip` @b3f10a3c; one test of #3383 got a larger engine, since the battery's trip failed every hour of its small plant (assertions unchanged). tests/gridspine and prepush running. Then push, text, out of draft, reviews: GK GridSpine, GK A2, second pass, UX.
-- Unchanged: #3408, #3296 (wait for #3635's head), #3692, #3661 (push nothing), template values, #3336, #3455.
+- **#3692**: new head @dcc9005e (20:05Z), asked by the merge lead: one yearly factor for the losses note, so the hourly audit passes on master. Renewals asked of Finance, GK, second pass, Security, UX. Goes into the batch after next; #3560 joins it after that. Push nothing more.
+- Unchanged: #3408, #3296 (wait for #3635's head), #3661 (push nothing), template values, #3336, #3455.
 
 ## State 31 December 19:05Z
 
