@@ -14,4 +14,5 @@ A tool that reads the size with its source and sets it through the edit card, wh
 
 ## Done when
 
-- The tool covers both routes, so the declarations in `smoke/assistant_route_parity_declarations.d/` can go.
+- The tool covers both routes, so the declarations in `smoke/assistant_route_parity_declarations.d/` can go,
+  and with them item 16 of `.scratch/expert-catalogue/issues/14-exp-cat-04-follow-ups.md`, which holds the routes.

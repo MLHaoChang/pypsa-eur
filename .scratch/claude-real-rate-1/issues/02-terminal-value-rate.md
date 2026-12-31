@@ -1,6 +1,6 @@
 # 02: The terminal value in the finance step uses the nominal rate
 
-Status: needs-info
+Status: ready-for-human
 
 Found with REAL-RATE-1; left out of that PR on purpose (condition A of GK finance). An owner question follows; GK finance checks the options first.
 
@@ -38,3 +38,7 @@ Option 1, with the NPV without end value always beside it.
 - Constant real prices are assumed. A price path per technology, for replacements too, is a later issue.
 
 NPV after tax without an end value, million EUR: hybrid plant 23.40, hydrogen hub -18.39, microgrid 1.62, data centre -21.30, staged microgrid 21.64, staged data centre -8.66, staged hub -35.16, ammonia 29.35, concentrator 32.23.
+
+## Owner, 23 December (END-VALUE-1)
+
+"Remaining years at the real rate, in last-study-year prices; the value without any end value always beside it." Built on `claude/end-value-real-rate`; the nine examples are in `table/end_value.md`.

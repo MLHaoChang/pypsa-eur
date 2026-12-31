@@ -94,7 +94,7 @@ CAVEAT = (
 )
 LOOP_CAVEAT = (
     "this view does not sample the feeders of must-stay-on buses inside the "
-    "hub ({names}); the reliability study's certification does"
+    "hub ({names}); the reliability study's check does"
 )
 
 
@@ -264,11 +264,12 @@ def _on_supply_paths(
     crit: set[str],
 ) -> dict[str, set[str]]:
     """For each no-data Link, the critical buses it lies on a simple path to
-    from a supplied bus (GK R2'). Exact: subdivide the Link with a node z,
-    join a source s* to every supplied bus, the critical bus c to a sink c*,
-    and both to t. The Link is on a simple supplied-to-c path iff z has two
-    node-disjoint paths to t (Menger): t's only neighbours are s* and c*, so
-    one path ends through each, and the paths share no bus."""
+    from a supplied bus (GK R2'). Exact: put a node z on the Link and join a
+    source s* to every supplied bus and to the critical bus c. A simple path
+    from s* to c over z closes to a simple cycle over s*-c, and one exists iff
+    z is in the biconnected component of s*-c."""
+    if not no_data:
+        return {}
     import networkx as nx
 
     from services.adequacy.eh_stages import _branch_edges
@@ -285,20 +286,19 @@ def _on_supply_paths(
         a, b = str(ldf.at[lk, "bus0"]), str(ldf.at[lk, "bus1"])
         g.add_edge(("z", lk), a)
         g.add_edge(("z", lk), b)
-    src, sink, t = ("s*",), ("c*",), ("t",)
+    src = ("s*",)
     g.add_edges_from((src, s) for s in supplied)
-    g.add_edges_from([(src, t), (sink, t)])
     out: dict[str, set[str]] = {lk: set() for lk in no_data}
     for c in sorted(crit):
-        g.add_edge(sink, c)
+        own = c not in supplied
+        if own:
+            g.add_edge(src, c)
+        around = next(b for b in nx.biconnected_components(g) if src in b and c in b)
         for lk in no_data:
-            z = ("z", lk)
-            if (
-                nx.algorithms.connectivity.local_node_connectivity(g, z, t, cutoff=2)
-                >= 2
-            ):
+            if ("z", lk) in around:
                 out[lk].add(c)
-        g.remove_edge(sink, c)
+        if own:
+            g.remove_edge(src, c)
     return out
 
 
@@ -315,11 +315,11 @@ def critical_feeders(
     """The rows described in the module docstring, sorted by Link name;
     for ``pocket_series`` ``{(pocket buses, Link): MW per snapshot}`` and
     ``{pocket buses: Pocket.back}``; and the ``HubNet``."""
+    from services.adequacy import critical_load
     from services.adequacy.activity import period_blocks
     from services.adequacy.eh_stages import (
         _branch_edges,
         _components,
-        _truthy,
         link_attr_series,
     )
     from services.adequacy.occurrence import (
@@ -334,9 +334,10 @@ def critical_feeders(
     # supplying unit the fleet walk already samples, not a feeder.
     electric = demand_buses(n)
     buses = [str(b) for b in hub_buses if str(b) in electric]
-    if not buses or "eh_critical" not in n.buses.columns:
+    if not buses:
         return [], {}, {}, None
-    crit = {b for b in buses if _truthy(n.buses.at[b, "eh_critical"])}
+    # A marked load off the critical bus needs its own path too (E4-54).
+    crit = critical_load.fed_buses(n) & set(buses)
     ldf = getattr(n, "links", None)
     if not crit or ldf is None or ldf.empty:
         return [], {}, {}, None
@@ -1022,7 +1023,12 @@ def compose(res: dict, pockets: list[Pocket], *, weights: np.ndarray, periods) -
     when the MC reports each one (``by_period`` keyed by the period labels),
     the totals then being the sums; on the whole horizon otherwise, a stage it
     did report then saying it leaves the pockets out (``pocket_note``). Bounded
-    pockets are left out (``bounded_verdict``)."""
+    pockets are left out (``bounded_verdict``).
+
+    With several stages the horizon's ``lole_ci`` is the MC's own, both ends
+    moved by what the pockets add to the estimate: the stages' ends added up
+    take every stage at its worst in the same runs. The exact union moves the
+    upper end by less and the lower end by more, so this is never too narrow."""
     pockets = [p for p in pockets if not p.bound and not p.sampled]
     if not pockets:
         return res
@@ -1039,18 +1045,23 @@ def compose(res: dict, pockets: list[Pocket], *, weights: np.ndarray, periods) -
                 "lole_hours": res["lole_hours"],
                 "lole_ci": list(res["lole_ci"]),
                 "eue_mwh": res.get("eue_mwh"),
+                "from_full": res.get("from_full"),
             }
         }
     else:
         by_period_in = by_period
     tot_l = tot_lo = tot_hi = tot_e = tot_p = tot_pe = overlap = 0.0
     new_by: dict = {}
+    starts: list = []
     for lab, sl in blocks:
         cur = by_period_in[lab]
         p, e = pocket_terms(pockets, w, sl)
         h = float(np.sum(w[sl]))
         lole = _union(float(cur["lole_hours"]), p, h)
         lo, hi = (_union(float(x), p, h) for x in cur["lole_ci"])
+        # The hours from full stores (``run_up.over_both_starts``) hold the pocket too.
+        full = (cur.get("from_full") or {}).get("lole_hours")
+        starts.append(None if full is None else _union(float(full), p, h))
         eue = float(cur.get("eue_mwh") or 0.0) + e
         overlap += float(cur.get("eue_mwh") or 0.0) * (p / h if h > 0 else 0.0)
         tot_l += lole
@@ -1066,11 +1077,27 @@ def compose(res: dict, pockets: list[Pocket], *, weights: np.ndarray, periods) -
                 "lole_ci": [lo, hi],
                 "eue_mwh": eue,
             }
+            if cur.get("from_full"):
+                new_by[lab]["from_full"] = {
+                    **cur["from_full"],
+                    "lole_hours": starts[-1],
+                }
             # The interval moves with the value, as the total's does (GK R4).
             if cur.get("eue_ci"):
                 new_by[lab]["eue_ci"] = [float(x) + e for x in cur["eue_ci"]]
+    if len(blocks) > 1:
+        added = tot_l - float(res["lole_hours"])
+        lo, hi = (float(x) + added for x in res["lole_ci"])
+        # min/max with the estimate: rounding alone could put it outside.
+        tot_lo = min(lo, tot_l)
+        tot_hi = max(tot_l, min(hi, float(np.sum(w))))
     out["lole_hours"] = tot_l
     out["lole_ci"] = [tot_lo, tot_hi]
+    if res.get("from_full"):
+        out["from_full"] = {
+            **res["from_full"],
+            "lole_hours": None if None in starts else sum(starts),
+        }
     out["eue_mwh"] = tot_e
     if res.get("eue_ci"):
         out["eue_ci"] = [float(x) + tot_pe for x in res["eue_ci"]]
@@ -1132,8 +1159,9 @@ def bound_undrawn(
     resolved 0: a rare joint outage was simply not drawn. Its closed form
     (``pocket_terms``: the feeders out that leave less than its load)
     is an upper bound its own supply can only lower. Each period's upper end
-    rises by it (Boole: ``min(hi + P, h)``, GK A C1), the total's upper end
-    is the sum of the periods'; the estimate stays the MC's. Its rows name
+    rises by it (Boole: ``min(hi + P, h)``, GK A C1), and so does the
+    horizon's own, by the P of all its hours: the periods' ends added up would
+    be too wide (``compose``). The estimate stays the MC's. Its rows name
     the method and the bound (h/yr, ``lole_ci_h`` [0, bound]); other sampled
     rows name ``"sampled"``. Without the count (an older result) nothing
     changes.
@@ -1210,21 +1238,24 @@ def bound_undrawn(
     blocks = paired_blocks(by_period, periods)
     if blocks is not None:
         new_by = dict(by_period)
-        tot_hi = 0.0
+        added = 0.0
         for k, (lab, sl) in enumerate(blocks):
             cur = by_period[lab]
             lo, hi = (float(x) for x in cur["lole_ci"])
-            add = _without_lines(undrawn, lines or {}, k)
-            up = min(hi + pocket_terms(add, w, sl)[0], float(np.sum(w[sl])))
-            new_by[lab] = {**cur, "lole_ci": [lo, up]}
-            tot_hi += up
+            up = pocket_terms(_without_lines(undrawn, lines or {}, k), w, sl)[0]
+            new_by[lab] = {**cur, "lole_ci": [lo, min(hi + up, float(np.sum(w[sl])))]}
+            added += up
         out["by_period"] = new_by
     else:
-        hi = float(res["lole_ci"][1])
-        tot_hi = min(hi + pocket_terms(undrawn, w)[0], float(np.sum(w)))
+        added = pocket_terms(undrawn, w)[0]
         if by_period:
             out["by_period"] = _noted(by_period, BOUND_NOT_PER_STAGE)
-    out["lole_ci"] = [float(res["lole_ci"][0]), tot_hi]
+    lo, hi = res["lole_ci"]
+    # A missed goal's range has no upper end (E4-32), and nothing raises that.
+    out["lole_ci"] = [
+        float(lo),
+        None if hi is None else min(float(hi) + added, float(np.sum(w))),
+    ]
     return out
 
 
@@ -1435,7 +1466,7 @@ def bounded_verdict(
     if chained:
         parts.append(
             f"{', '.join(chained)} feeds a must-stay-on bus through another "
-            "bus with no supply of its own, which this certification cannot "
+            "bus with no supply of its own, which this reliability check cannot "
             "bound. A feeder straight from a bus with supply would settle it"
         )
     if not parts and not unbounded:

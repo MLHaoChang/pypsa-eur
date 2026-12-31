@@ -6,7 +6,7 @@ import { refusalText } from './BasisEditors'
 import { studyBasisApi, type StudyBasis, type StudyBasisState } from '../../api/studyChain'
 import { useUIStore } from '../../store/uiStore'
 
-vi.mock('../../layout/flowNavigation', () => ({ openStudyBasis: vi.fn(), openReliabilityGoal: vi.fn() }))
+vi.mock('../../layout/flowNavigation', () => ({ openStudyBasis: vi.fn(), openReliabilityGoal: vi.fn(), openCo2Limit: vi.fn(), openCfeTarget: vi.fn() }))
 
 const BASIS: StudyBasis = {
   schema_version: 1,

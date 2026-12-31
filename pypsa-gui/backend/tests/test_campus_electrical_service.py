@@ -193,15 +193,15 @@ def test_drafting_again_never_drops_a_block_beside_the_campus(hub, blocks, named
     assert path.read_text() == text
 
 
-@pytest.mark.parametrize("beside", [False, True])
-def test_a_campus_with_switches_is_not_saved_and_not_run(hub, beside):
+@pytest.mark.parametrize("beside, says", [(False, "unknown bus 'A'"), (True, "switches stand beside “campus”")])
+def test_a_campus_with_wrong_switches_is_not_saved_and_not_run(hub, beside, says):
     path, text = _with_blocks(hub, **({} if beside else {"switches": SWITCHES}))
     if beside:
         path.write_text(text := text + yaml.safe_dump({"switches": SWITCHES}))
     for action in (lambda: ce.save_campus(hub, text), lambda: ce.run(hub, {})):
         with pytest.raises(HTTPException) as exc:
             action()
-        assert exc.value.status_code == 422 and "switches are not supported yet" in str(exc.value.detail)
+        assert exc.value.status_code == 422 and says in str(exc.value.detail)
     assert path.read_text() == text
     assert not (ce.campus_dir(hub) / "run" / ce.cs.CAMPUS_YAML).exists()
     assert ce.get_state(hub)["campus_yaml"] == text
@@ -346,6 +346,39 @@ def test_results_from_before_the_check_for_one_connection_are_stale(hub, monkeyp
     (run / ce.cs.CAMPUS_MANIFEST).write_text(json.dumps({**m, ce.cs.UNSTATED: pair}))
     assert not ce.get_state(hub)["stale"]                     # it says so itself: its passes are already "not judged"
     ce._unstated_in_run.cache_clear()
+
+
+@pytest.mark.parametrize("periods, build_year, life, moved", [
+    ([2030, 2040], 0, 25.0, True),
+    ([2030, 2040], 2030, 25.0, False),
+    ([2030, 2040], 0, float("inf"), False),
+    ([2030], 0, 25.0, True),
+    ([], 0, 25.0, False),
+])
+def test_a_run_that_read_other_years_than_the_solve_is_stale(hub, tmp_path, periods, build_year, life, moved):
+    n = hub_network(priced=True)
+    if periods:
+        n.set_investment_periods(periods)
+    n.generators.loc["pv", ["build_year", "lifetime"]] = [build_year, life]
+    n.export_to_netcdf(str(project_registry.project_dir(hub) / "network.nc"))
+    ce.draft(hub)
+    ce.run(hub, {"k": 1})
+    assert ce.run_changes(hub) == ()
+    path = ce.campus_dir(hub) / "run" / ce.cs.CAMPUS_MANIFEST
+    m = json.loads(path.read_text())
+    assert m.pop("years_rule") == 1
+    path.write_text(json.dumps(m))                            # as a run from before the rule
+    assert ce.run_changes(hub) == ((ce.RUN_OTHER_YEARS,) if moved else ())
+    assert ce.get_state(hub)["stale"] is moved
+    # the project's folder moved, and the file at the old place is gone or another one since
+    stray = tmp_path / "network.nc"
+    stray.write_bytes(b"another")
+    for old in ("/old/place/network.nc", str(stray)):
+        path.write_text(json.dumps({**m, "network_path": old}))
+        assert ce.run_changes(hub) == ((ce.RUN_OTHER_YEARS,) if moved else ())
+    network = project_registry.project_dir(hub) / "network.nc"
+    network.write_bytes(b"saved again")                       # no file as the run read it: the other checks answer
+    assert ce.run_changes(hub) == (ce.RUN_INPUTS_CHANGED,)
 
 
 def _older_run(hub, edit):
@@ -794,15 +827,19 @@ def test_the_pcc_switchgear_is_costed_to_the_campus_unless_the_operator_owns_it(
     ce.draft(hub)
     mine = ce.run(hub, {"k": 1, "pf": 0.95})
     from gridspine.static.campus_invest import ParallelRules
+    hours = {"hours_rule": "every-hour-1", "hours_total": 12, "hours_judged": 12}
     rules = ParallelRules().scope()                   # plan C13: the rules for adding units, written with the run
     def scope(res):                                   # plan C14 adds the horizon, the hub's one period: one year
         assert res["results"]["scope"]["horizon"]["period_years"] == {"2030": 1}
-        return {k: v for k, v in res["results"]["scope"].items() if k != "horizon"}
-    assert scope(mine) == {"pcc_switchgear": "campus", "parallel": rules, "pcc_tap_control": "campus"}
+        assert res["results"]["scope"]["band_distance"] and res["results"]["scope"]["band_hours_outside"] == 0
+        return {k: v for k, v in res["results"]["scope"].items()
+                if k not in ("horizon", "band_distance", "band_hours_outside")}
+    assert scope(mine) == {"pcc_switchgear": "campus", "parallel": rules, "pcc_tap_control": "campus", **hours}
     assert mine["settings"]["pcc_switchgear_by_operator"] is False
     assert [(r["status"], r["units"]) for r in pcc_switchgear_rows(mine["results"])] == [("chosen", 2)]
     theirs = ce.run(hub, {"k": 1, "pf": 0.95, "pcc_switchgear_by_operator": True})
-    assert scope(theirs) == {"pcc_switchgear": "grid_operator", "parallel": rules, "pcc_tap_control": "campus"}
+    assert scope(theirs) == {"pcc_switchgear": "grid_operator", "parallel": rules, "pcc_tap_control": "campus",
+                             **hours}
     assert theirs["settings"]["pcc_switchgear_by_operator"] is True
     # the grid operator pays its own bay, never the site's transformer's
     assert [(r["status"], r["units"]) for r in pcc_switchgear_rows(theirs["results"])] == [("chosen", 1)]
@@ -900,15 +937,22 @@ def test_a_study_that_bought_a_cable_at_its_full_current_is_out_of_date(hub):
     assert not ce._stale(hub, d)
 
 
-def test_the_hours_that_moved_a_tap_are_counted_once_each():
+def test_the_hours_that_moved_a_tap_are_counted_once_each(tmp_path, monkeypatch):
     """Counted by hand: hour 7 moved two units in two cases, hour 19 one,
-    hour 3 none; a run that did not invest has no count."""
+    hour 3 none; a run that did not invest has no count. The rows handed out
+    are the furthest moves, in the table's own order."""
     row = lambda h, case, unit, moved: {"period": 2030, "hour": h, "case": case, "transformer": unit,
                                         "group": "TR1+TR2", "tap_pos": moved, "ratio_pct": 100.0, "moved_by": moved}
     taps = [row(7, "intact", "TR1", -2), row(7, "intact", "TR2", -2), row(7, "N-1:TR1", "TR2", -4),
             row(19, "intact", "TR1", 1), row(3, "intact", "TR1", 0)]
-    assert ce._tap_hours_moved(taps) == 2
-    assert ce._tap_hours_moved([]) == 0 and ce._tap_hours_moved(None) is None
+    table = tmp_path / "taps.csv"
+    assert ce._taps(table) == {"taps": None, "tap_positions": None, "tap_hours_moved": None}
+    pd.DataFrame(taps).to_csv(table, index=False)
+    assert ce._taps(table) == {"taps": taps, "tap_positions": 5, "tap_hours_moved": 2}
+    monkeypatch.setattr(ce, "TAP_ROWS", 2)
+    assert ce._taps(table) == {"taps": [taps[0], taps[2]], "tap_positions": 5, "tap_hours_moved": 2}
+    pd.DataFrame(taps[:0], columns=list(taps[0])).to_csv(table, index=False)
+    assert ce._taps(table) == {"taps": [], "tap_positions": 0, "tap_hours_moved": 0}
 
 
 def test_the_taps_are_read_back_with_the_results_and_the_hours_that_moved_one_are_counted(hub):
@@ -1098,8 +1142,13 @@ def test_the_investment_summary_for_the_copilot_carries_the_caveats_with_the_num
     assert out["compliance_invested"] and out["hub_cost"]["total"] > 0
     assert out["library_is_default"] is True and out["stale"] is False
     from gridspine.static.campus_invest import ParallelRules
-    assert {k: v for k, v in out["scope"].items() if k != "horizon"} == {
-        "pcc_switchgear": "campus", "parallel": ParallelRules().scope(), "pcc_tap_control": "campus"}
+    # the tightest hour against the reactive band, per direction (CAP-RESERVE-1)
+    assert out["scope"]["band_hours_outside"] == 0
+    assert {"direction", "hour", "mvar", "band_mvar"} <= set(out["scope"]["band_distance"][0])
+    assert {k: v for k, v in out["scope"].items()
+            if k not in ("horizon", "band_distance", "band_hours_outside")} == {
+        "pcc_switchgear": "campus", "parallel": ParallelRules().scope(), "pcc_tap_control": "campus",
+        "hours_rule": "every-hour-1", "hours_total": 12, "hours_judged": 12}
     # plan C14: the hub is one period, so the horizon is one year, said with the run
     h = out["scope"]["horizon"]
     assert h["period_years"] == {"2030": 1} and h["source"] == {"2030": "single period: one year"}
@@ -1161,11 +1210,14 @@ def test_a_publish_that_dies_mid_rename_is_put_back(tmp_path):
 def test_the_settings_shown_are_those_of_the_sizing_shown(hub, monkeypatch, end):
     """E8-40: the sizing was published before the purchases and its settings
     after them, so a run that ended between the two showed the new sizing
-    beside the previous margin, and called it up to date."""
+    beside the previous margin, and called it up to date. Since E9-01 both
+    are published at the end: a stop leaves the earlier run, a refusal the new sizing."""
     from gridspine.schema.contracts import ContractError
 
     ce.draft(hub)
     ce.run(hub, {"k": 1, "margin": 0.2})
+    run_dir = ce.campus_dir(hub) / "run"
+    before = {p.relative_to(run_dir).as_posix(): p.read_bytes() for p in run_dir.rglob("*") if p.is_file()}
     seen, sized, size = [], [], ce.cs.size_campus
 
     def spy(run_dir, criteria, **kw):
@@ -1186,8 +1238,11 @@ def test_the_settings_shown_are_those_of_the_sizing_shown(hub, monkeypatch, end)
     with pytest.raises((ce.CampusRunAborted, HTTPException)):
         ce.run(hub, {"k": 1, "margin": 0.6}, **kwargs)
     state = ce.get_state(hub)
+    after = {p.relative_to(run_dir).as_posix(): p.read_bytes() for p in run_dir.rglob("*") if p.is_file()}
     assert sized == [0.6]
-    assert state["settings"]["margin"] == 0.6 and state["stale"] is False
+    assert (after == before) is (end == "stopped before the purchases")
+    shown = 0.6 if end == "purchase refused" else 0.2
+    assert state["settings"]["margin"] == shown and state["stale"] is False
 
 
 @pytest.mark.parametrize("first", [True, False])
@@ -1212,6 +1267,52 @@ def test_settings_that_cannot_be_saved_leave_the_study_as_it_was(tmp_path, monke
         assert (published / "kept.txt").read_text() == "previous"
         assert saved.read_text() == '{"margin": 0.2}'
     assert not (tmp_path / ce._RUN_BACKUP).exists()
+
+
+def test_a_leftover_backup_beside_a_published_study_is_dropped(tmp_path):
+    """A publish that finished its renames and died while deleting ``run.bak``
+    leaves the new study in ``run`` and the old one beside it. The next open
+    must keep the new study. Restoring the backup would throw the sizing away."""
+    published = tmp_path / "run"
+    published.mkdir()
+    (published / "kept.txt").write_text("current")
+    backup = tmp_path / ce._RUN_BACKUP
+    backup.mkdir()
+    (backup / "kept.txt").write_text("stale")
+    ce._recover_run(published)
+    assert (published / "kept.txt").read_text() == "current"
+    assert not backup.exists()
+
+
+def test_a_symlinked_study_is_replaced_without_deleting_its_target(tmp_path):
+    """``run`` and ``run.partial`` can be links planted in the project directory.
+    Removing one unlinks the link. It must not walk into the target and delete
+    whatever that directory holds."""
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "secret.txt").write_text("keep")
+    partial = tmp_path / ce._RUN_PARTIAL
+    partial.symlink_to(outside, target_is_directory=True)
+    ce._remove_tree(partial)
+    assert not partial.exists() and not partial.is_symlink()
+    assert (outside / "secret.txt").read_text() == "keep"
+
+    dangling = tmp_path / "dangling"
+    dangling.symlink_to(tmp_path / "missing-target")
+    ce._remove_tree(dangling)
+    assert not dangling.is_symlink()
+
+    published = tmp_path / "run"
+    published.symlink_to(outside, target_is_directory=True)
+    work = tmp_path / "next-study"
+    work.mkdir()
+    (work / "new.txt").write_text("next")
+    ce._publish_run(work, published, {})
+    assert (published / "new.txt").read_text() == "next"
+    assert not published.is_symlink()
+    assert (outside / "secret.txt").read_text() == "keep"
+    assert not (tmp_path / ce._RUN_BACKUP).exists()
+    assert not work.exists()
 
 
 def test_an_abort_before_sizing_keeps_the_previous_study(hub, monkeypatch):
@@ -1364,7 +1465,18 @@ def test_the_price_year_is_the_projects_when_it_has_finance_inputs(hub):
     basis = ce.run(hub, {"k": 1})["results"]["cost_basis"]
     assert basis["price_year"] == 2024 and basis["price_year_from"] == "project finance inputs"
     assert basis["library_price_year"] == 2025
-    assert basis["price_year_mismatch"] is True                       # flagged; no money is converted
+    assert basis["price_year_mismatch"] is True                       # flagged; the study converts no money
+    # Whether the investment case can convert them is read with the results, never kept with the run.
+    kept = ce.campus_dir(hub) / "run" / ce.COST_BASIS_FILE
+    assert "case_converts" not in json.loads(kept.read_text())
+    assert basis["case_converts"] is False                            # no capex escalation is stated
+    nominal = {**finance_with(2024), "escalation": {"capex": 0.02}}
+    for finance, converts in ((nominal, True), ({**nominal, "price_basis": "real"}, False),
+                              ({**nominal, "currency": "GBP"}, False)):
+        save_solver_config(hub, discount_rate=0.07, finance=finance)
+        state = ce.get_state(hub)
+        assert state["results"]["cost_basis"]["case_converts"] is converts
+        assert state["stale"] is False
 
 
 def test_a_project_in_2026_money_is_a_mismatch_with_the_2025_library(hub):
@@ -1505,7 +1617,7 @@ def fake_investment(project, rows, library_text=None, scope="campus"):
     run_dir = ce.campus_dir(project) / "run"
     run_dir.mkdir(parents=True, exist_ok=True)
     pd.DataFrame(rows, columns=INVEST_COLUMNS).to_csv(run_dir / ce.cs.INVESTMENT_CSV, index=False)
-    (run_dir / ce.cs.INVEST_SCOPE_JSON).write_text(json.dumps({"pcc_switchgear": scope}))
+    (run_dir / ce.cs.INVEST_SCOPE_JSON).write_text(json.dumps({"pcc_switchgear": scope, "hours_rule": "every-hour-1", "hours_total": 12, "hours_judged": 12}))
     (run_dir / ce.USED_LIBRARY_FILE).write_text(library_text or default_library_text())
     return run_dir
 
@@ -1523,7 +1635,8 @@ def purchase_rows():
 
 import hashlib
 
-CONTRACT_FIELDS = ["name", "kind", "basis", "quantity", "parts", "build_year", "source", "source_hash"]
+CONTRACT_FIELDS = ["name", "kind", "basis", "quantity", "parts", "build_year", "source", "source_hash",
+                   "voltage_kv", "only_plant"]
 META_FIELDS = {"need", "library_id", "units", "length_km", "currency", "price_year", "provenance", "illustrative",
                "study_method", "action", "purchase", "lineage", "replaces", "service_to", "commissioned_source",
                "stands_for"}
@@ -1544,6 +1657,7 @@ def test_each_purchased_item_is_one_owner_asset_in_the_ic_shape(hub):
         "name": "campus:TR_132_33_63#1", "kind": "transformer", "basis": "lump", "quantity": 2.0,
         "parts": [{"name": "investment", "upfront_per_unit": 1_652_200.0, "lifetime": 40.0, "fom_share": 0.015}],
         "build_year": 2030, "source": "campus_study", "source_hash": digest,
+        "voltage_kv": None, "only_plant": False,
         "meta": {"need": "transformer GRID_IMPORT", "library_id": "TR_132_33_63", "units": 2, "length_km": None,
                  "currency": "EUR", "price_year": 2025, "provenance": "literature", "illustrative": False,
                  "study_method": "least_cost",
@@ -1551,6 +1665,12 @@ def test_each_purchased_item_is_one_owner_asset_in_the_ic_shape(hub):
                  # nor the purchase columns of plan C14: one first purchase, no lineage
                  "purchase": 1, "lineage": None, "replaces": None, "service_to": None, "commissioned_source": None,
                  "stands_for": []}}                       # a run without its campus file names no element
+
+
+def test_a_cable_names_its_voltage_and_nothing_else_does(hub):
+    fake_investment(hub, purchase_rows())
+    kv = {a["kind"]: a["voltage_kv"] for a in ce.extra_owner_assets(hub)}
+    assert kv.pop("cable") == 33.0 and set(kv.values()) == {None}
 
 
 def test_the_top_level_keys_are_exactly_the_contract_fields_and_meta(hub):
@@ -1892,14 +2012,15 @@ def test_the_source_hash_changes_when_the_run_changes(hub):
 def test_the_response_is_the_assets_the_hash_and_the_stale_flag(hub):
     fake_investment(hub, purchase_rows())
     out = ce.owner_assets_response(hub)
-    assert list(out) == ["assets", "source_hash", "stale", "study_method", "unresolved"]
+    assert list(out) == ["assets", "source_hash", "stale", "study_method", "unresolved", "preliminary"]
+    assert out["preliminary"] is True                 # no joint optimisation confirms the cost (MILP-FRESH-2)
     assert out["assets"] == ce.extra_owner_assets(hub) and out["source_hash"] == ce.campus_study_hash(hub)
     assert out["stale"] is False and out["study_method"] == "least_cost"
 
 
 def test_an_empty_run_answers_no_assets_no_hash_and_not_stale(hub):
     assert ce.owner_assets_response(hub) == {"assets": [], "source_hash": None, "stale": False, "study_method": None,
-                                             "unresolved": []}
+                                             "unresolved": [], "preliminary": None}
 
 
 def test_the_response_is_stale_after_the_discount_rate_changes_and_fresh_after_a_rerun(hub):
@@ -2141,6 +2262,18 @@ def test_a_run_says_which_cases_had_no_solution_and_whether_its_table_does(tmp_p
     assert got("N-1:TR1", True, "worst at MV", first) == {"out": True, "older": False}
     (tmp_path / ce.cs.LF_PCC_CSV).unlink()
     assert ce._unsolved(tmp_path) == {"out": True, "older": False}
+
+
+def test_a_new_run_with_an_hour_cut_off_by_a_switch_does_not_read_as_an_old_one(tmp_path):
+    def got(converged, no_supply):
+        pd.DataFrame({"case": "intact", "converged": converged, "no_supply": no_supply}).to_csv(
+            tmp_path / ce.cs.LF_PCC_CSV, index=False)
+        pd.DataFrame({"check": ["campus_voltage"], "detail": ["worst at MV"]}).to_csv(
+            tmp_path / ce.cs.COMPLIANCE_CSV, index=False)
+        return ce._unsolved(tmp_path)
+
+    assert got([True, False], ["", "DC_LOAD"]) is None
+    assert got([False, False], ["", "DC_LOAD"]) == {"out": False, "older": True}    # one hour has no solution
 
 
 def test_a_pass_after_the_measures_says_that_the_missing_solution_was_before_them():

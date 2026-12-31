@@ -21,9 +21,10 @@ function besideName(b: BatteryResult): string {
   return b.uses.filter(u => u.use !== 'not_counted').length > 1 ? "With the batteries' help" : "With the battery's help"
 }
 
-/** A goal that only one of the results with and without the batteries' help meets, or whose other result is missing. */
-export const batteryUndecidedText = (goal: { settle_reason: string | null; worst_stage?: EhStage | null }): string =>
-  `Not decided${inPeriod(goal.worst_stage)}${goal.settle_reason ? `: ${goal.settle_reason}` : ''}.`
+/** A goal that only one of two results meets (with and without the batteries' help, or with empty and with full storage
+ *  at the start), or whose other result is missing. */
+export const undecidedText = (goal: { settle_reason: string | null; worst_stage?: EhStage | null }): string =>
+  `Reliability goal not decided${inPeriod(goal.worst_stage)}${goal.settle_reason ? `: ${goal.settle_reason}` : ''}.`
 
 /** The batteries of some results that these do not count after a failure, by name; null when they count them all. */
 export function uncountedBatteries(results: (BatteryResult | null | undefined)[]): string[] | null {

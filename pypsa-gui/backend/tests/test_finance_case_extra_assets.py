@@ -330,11 +330,11 @@ def test_replacements_and_the_terminal_value_include_the_extra_parts(solved):
     cap_items = [(x.year, x.part, v) for x, v in r.op.replacement_items if x.asset == "cap"]
     assert cap_items == [(2054, "investment", pytest.approx(90_000.0 * 1.02 ** 24))]
     (term,) = [t for t in r.op.terminal_terms if t.asset == "cap"]
-    rate = case.lp_basis.discount_rate
+    rate = (1 + case.lp_basis.discount_rate) / 1.02 - 1  # real, as the sizing's
     crf = rate / (1 - (1 + rate) ** -25)
     apf = (1 - (1 + rate) ** -20) / rate
-    assert (term.start_year, term.remaining_years, term.asset_rate) == (2055, 20.0, rate)
-    assert term.value == pytest.approx(90_000.0 * 1.02 ** 24 * crf * apf, rel=1e-12)
+    assert (term.start_year, term.remaining_years, term.asset_rate) == (2055, 20.0, pytest.approx(rate))
+    assert term.value == pytest.approx(90_000.0 * 1.02 ** 29 * crf * apf, rel=1e-12)
     rep = assemble_finance_sections(r, case)
     lines = [ln for ln in rep.cashflow_lines if ln.provenance.source_id == "cap:investment"]
     assert [ln.year for ln in lines] == [2054]
@@ -432,8 +432,12 @@ def test_an_extra_asset_tax_class_comes_from_the_inputs(solved):
     pack = load_pack("eu_de", as_of=date(2026, 6, 1))
     common = dict(hebesatz_pct=400.0, acquisition_date=date(2029, 6, 1))
     missing = run_case(_build(n, cfg, _fin(**common, depreciation_class_by_asset={
+        "pv": "afa_20", "bess": "afa_10"}), extras=(_ext(kind="shunt_reactor"),)), pack)
+    assert "tax_input_missing:depreciation_class:trf: the German table has no line for it" in missing.reasons["tax"]
+    # A transformer has a default life in the German pack (CAMPUS-DEPR-1), and the case says so.
+    default = run_case(_build(n, cfg, _fin(**common, depreciation_class_by_asset={
         "pv": "afa_20", "bess": "afa_10"}), extras=(_ext(),)), pack)
-    assert "tax_input_missing:depreciation_class:trf" in missing.reasons["tax"]
+    assert default.tax is not None and "depreciation_class_assumed:trf:20" in default.flags
     stated = run_case(_build(n, cfg, _fin(**common, depreciation_class_by_asset={
         "pv": "afa_20", "bess": "afa_10", "trf": "afa_20"}), extras=(_ext(),)), pack)
     assert not any("depreciation_class:trf" in x for x in stated.reasons.get("tax", []))

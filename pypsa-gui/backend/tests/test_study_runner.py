@@ -801,7 +801,7 @@ def test_the_production_run_bills_on_the_engine_and_seeds_from_the_pack(
         f"guided study rule guided.salvage.annuity_pv_remaining_life; not in pack "
         f"{L.load_defaults().version}")
     assert client.post(f"/api/projects/wp8-run/studies/{sid}/run", json={}).status_code == 202
-    rec = wait_run(client, "wp8-run", sid, timeout=1200.0)
+    rec = wait_run(client, "wp8-run", sid)
     assert rec["status"] == "done", rec
     run = client.get(f"/api/projects/wp8-run/studies/{sid}/run").json()
     # Money-year 01: the pin's seed tariff is WP0's with every money figure x

@@ -3,7 +3,7 @@
 
 # 02 The simulation starts every week with full batteries, even during an outage
 
-Status: needs-triage
+Status: needs-triage; partly done, checked 2026-12-30; left: The app now warns that each modelled week starts with full batteries, but the simulation still does so, even during an outage.
 Type: adequacy engine
 Found by: OUTAGE-DATA-1, GK A condition O2
 

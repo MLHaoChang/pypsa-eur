@@ -3,7 +3,7 @@
 
 # P6: bounded reviewer, approved history and recovery
 
-Status: ready-for-agent; audit 2026-11-19: reviewer and assurance recovery merged; left: general task and effect recovery, A6.6
+Status: ready-for-agent; audit 2026-11-19: reviewer and assurance recovery merged; left: general task and effect recovery, A6.6; partly done, checked 2026-12-30; left: Reviewer and assurance recovery work, but recovery for general tasks and effects and the final status audit are left.
 Progress: harness/reviewer.py and assurance_recovery.py shipped; general task and effect recovery pending
 Type: task
 Blocked by: 03, 06; live-voice issue 09 for durable restarts

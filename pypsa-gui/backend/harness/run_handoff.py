@@ -220,6 +220,11 @@ def _ic_kpi(kpi: dict, facts: dict, gap: str | None = None) -> dict:
         return {**row, "status": "unreadable", "reasons": ["currency_mismatch"]}
     # An IRR that hangs on its early income keeps its note beside it (IRR-NOTE-1).
     note = (fact.get("returns") or fact).get("irr_note") if path[-1] == "irr" else None
+    # Nor does the NPV stand alone when the case counts an end value (END-VALUE-1).
+    if path[-1] == "npv_at_wacc":
+        bare = _number(fact["returns"].get("npv_without_end_value"))
+        if bare is not None:
+            note = f"Without any end value: {bare:,.0f} {kpi['unit']}"
     return {
         **row,
         "value": _number(value),

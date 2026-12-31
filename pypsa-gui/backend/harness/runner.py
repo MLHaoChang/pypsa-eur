@@ -176,19 +176,25 @@ def budget_spent(task):
     return budget["used"]["unmetered"] or budget["used"]["cost_eur"] >= budget["limit"]["cost_eur"]
 
 
-def charge(path, usage, model):
+def charge(path, usage, *models):
     """Meter one provider call on the run's model-cost budget, from the
-    provider's usage only. An unknown model, a missing or invalid usage count
+    provider's usage only. A turn that went on with another model names both:
+    its tokens are counted together, so each kind counts at the dearer price. An unknown model, a missing or invalid usage count
     or an invalid rate table fails closed: the budget counts as spent. A
     spent budget ends the run `needs_user` and nothing more is dispatched."""
+    from harness import run_model
+
     def change(task):
         budget = _budget(task)
         used = budget["used"]
         try:
-            rate = _rate(model)
+            rates = [run_model.rate(task, model) for model in models]
+            rate = {key: max(r[key] for r in rates) for key in USAGE_KEYS}
             counts = {}
             for key in USAGE_KEYS:
                 value = (usage or {}).get(key)
+                if value is None and not any(rate.values()):
+                    value = 0  # a model that costs nothing need not count its tokens
                 if isinstance(value, bool) or not isinstance(value, int) or value < 0:
                     raise ValueError(f"usage {key} is missing or invalid")
                 counts[key] = value
@@ -338,7 +344,7 @@ def _email(path, task, status, data_items=None, gaps=None):
     body = (f"Your harness run {words}.\n\nProject: {_plain(name, 120)}\n"
             f"State: {status}\n{waits}\nOpen it: {link}\n")
     try:
-        email_service.send_email(to=address, subject=f"PyPSA Studio: a harness run {words}", body_text=body,
+        email_service.send_email(to=address, subject=f"GridSpine: a harness run {words}", body_text=body,
                                  metadata={"kind": "harness_run", "task_id": task["task_id"], "state": status})
         return True
     except Exception:  # noqa: BLE001 — the in-app record stands; mail is best effort

@@ -15,6 +15,7 @@ from services.adequacy.run_assumptions import (
     loads_off_rows,
     maintenance_row,
     voll_is_set,
+    supply_reach_rows,
     voll_missing_row,
 )
 from services.adequacy.worksheet import mark_legacy_delta_eue
@@ -134,6 +135,7 @@ def build_copt_payload(
         exact = exact_import_metrics(zonal)
         metrics = exact_headline(metrics, exact)
         statements = with_rounding(statements, exact)
+    said = {text for _kind, text in inputs.reach}  # the assumptions name them
     rows, _ranking = _rank_import_links_once(
         analysis["rows"], {"import_units": _supply_link_of(inputs)})
     split = analysis["split"]
@@ -178,7 +180,8 @@ def build_copt_payload(
             for r in rows
         ],
         # What the screening assumed: VOLL not set (template-e2e 08).
-        "assumptions": ([] if priced else [voll_missing_row()]) + off_rows + _cc_rows(project_dir),
+        "assumptions": ([] if priced else [voll_missing_row()]) + off_rows + _cc_rows(project_dir)
+        + supply_reach_rows(inputs.reach),
         "fleet": {
             "units": len(units),
             "must_take": n_must_take,
@@ -223,6 +226,7 @@ def build_copt_payload(
                     name=u.name,
                     rate_source=u.source or "missing",
                     citation=getattr(u, "library_citation", None) or None,
+                    mttr_source=getattr(u, "mttr_source", None),
                 )
                 for u in units
             ],
@@ -234,7 +238,7 @@ def build_copt_payload(
             "left_out_feeders": left_out,
             "import_model": scope.import_model(),
             "statements": statements,
-            "notes": [*inputs.fleet_notes, *([note] if note else [])],
+            "notes": [*(x for x in inputs.fleet_notes if x not in said), *([note] if note else [])],
         },
         "fidelity_note": analysis["fidelity_note"],
         # Phase 12d: which units the engines masked in which period, by
@@ -257,6 +261,8 @@ def build_fmea_modes_payload(
     study_edited_since: bool | None = None,
     study_out_of_date_note: str | None = None,
     study_maintenance_note: str | None = None,
+    study_rows_missing: str | None = None,
+    sweep_other_solve: bool = False,
     study_batteries: dict | None = None,
     project_dir=None,
 ) -> dict | None:
@@ -281,18 +287,45 @@ def build_fmea_modes_payload(
     project's file, the study's rows the note that study ran with
     (``study_maintenance_note``). No windows, no key.
 
+    ``study_rows_missing`` (dc-expert 08): the sentence of ``study_rows_missing()``,
+    carried by the live rows when they stand in for rows the study did not store.
+
     Raises ``ValueError`` from the nested COPT walk (router maps to 422).
     """
+    from services import study_solve
     from services.adequacy.ram_inputs import maintenance_note, mw_note_field
 
+    set_aside = ({"sweep_set_aside": study_solve.SOLVE_NOTES["fmea_sweep"]["other"]}
+                 if sweep_other_solve else {})
+    if sweep_other_solve:
+        sweep_record = None
     study = _study_fmea_modes(study_fmea_top, study_finished_at, sweep_record,
                               study_edited_since, study_out_of_date_note, study_batteries)
     if study is not None:
-        return {**study, **mw_note_field(study_maintenance_note)}
+        return {**study, **set_aside, **mw_note_field(study_maintenance_note)}
     out = _live_fmea_modes(n, cfg, sweep_record, get_lock, project_dir)
     if out is None:
         return None
-    return {**out, **mw_note_field(maintenance_note(project_dir))}
+    if study_rows_missing is not None:
+        out = {**out, "study_rows_missing": study_rows_missing}
+    return {**out, **set_aside, **mw_note_field(maintenance_note(project_dir))}
+
+
+def study_rows_missing(state: dict) -> str | None:
+    """The disclosure for a state served from a study's solve
+    (``study_solve.fallback``) that holds no failure modes of that study: its
+    report is gone or has none. None while the state has them, when a
+    contingency sweep of the same solve that finished, or was stopped after its
+    first rows, lists the link outages itself, or when the state is not a study's."""
+    from services import study_solve
+
+    if not state.get(study_solve.SERVED_KEY) or study_fmea_args(state).get("study_fmea_top"):
+        return None
+    sweep = state.get("fmea_sweep") or {}
+    listed = sweep.get("status") == "done" or (sweep.get("status") == "aborted" and sweep.get("rows"))
+    if listed and not study_solve.sweep_of_another_solve(state):
+        return None
+    return study_solve.ROWS_MISSING
 
 
 def _live_fmea_modes(n, cfg, sweep_record, get_lock, project_dir=None) -> dict | None:
@@ -396,13 +429,14 @@ def _sweep_out_of_date(sweep: dict | None) -> dict:
 
 
 def _sweep_refused(sweep: dict | None) -> dict:
-    """LG-13c: the Links a finished sweep did not evaluate (a refused outage
-    basis), as ``sweep_basis_refused``; empty when there is none, so the
+    """LG-13c: the Links a finished sweep did not evaluate: a refused outage
+    basis as ``sweep_basis_refused``, no capacity as ``sweep_left_out``;
+    empty when there is none, so the
     payload keeps master's keys (GK A (38))."""
     if not sweep or sweep.get("status") not in ("done", "aborted"):
         return {}
-    refused = sweep.get("basis_refused")
-    return {"sweep_basis_refused": refused} if refused else {}
+    return {f"sweep_{k}": sweep[k] for k in ("basis_refused", "left_out")
+            if sweep.get(k)}
 
 
 def _sweep_fields(sweep: dict | None) -> dict:
@@ -449,8 +483,8 @@ def _study_fmea_modes(
             **_sweep_fields(sweep),
             **helped_everywhere_field(batteries),
             # LG-13c: the Links the study's own class-B sweep did not evaluate.
-            **({"study_basis_refused": payload["basis_refused"]}
-               if payload.get("basis_refused") else {}),
+            **{f"study_{k}": payload[k] for k in ("basis_refused", "left_out")
+               if payload.get(k)},
             # E7-02: what the class-A rows count (a study from before has none).
             **({"scope": counted} if (counted := (payload.get("class_a") or {}).get("scope")) else {}),
             "study_finished_at": finished_at,

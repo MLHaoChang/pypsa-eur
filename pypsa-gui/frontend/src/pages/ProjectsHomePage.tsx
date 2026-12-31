@@ -17,6 +17,7 @@ import DecisionStudiesEntry from './decision/DecisionStudiesEntry'
 import { useUIStore } from '../store/uiStore'
 import { appLog } from '../store/simulationStore'
 import { formatRelativeTime, invalidateNetworkQueries } from '../utils/projectActions'
+import { DETAILS_UNREADABLE } from '../utils/projectDetails'
 import { resolveScenType } from '../utils/scenarioType'
 import { viewerBannerMessage } from '../utils/viewerAccess'
 import { DeleteProjectDialog, InlineRename, ProjectCardMenu } from './projectsHome/ProjectCardMenu'
@@ -184,12 +185,23 @@ function StatChips({ project, scenarios }: { project: ProjectInfo; scenarios: nu
           Files missing
         </span>
       )}
-      <span className="inline-flex items-center rounded-full border border-[var(--brand-line)] bg-[color-mix(in_srgb,var(--brand-ink)_4%,transparent)] px-2.5 py-1">
-        {formatCount(project.bus_count, 'bus', 'buses')}
-      </span>
-      <span className="inline-flex items-center rounded-full border border-[var(--brand-line)] bg-[color-mix(in_srgb,var(--brand-ink)_4%,transparent)] px-2.5 py-1">
-        {formatCount(project.snapshot_count, 'snapshot', 'snapshots')}
-      </span>
+      {project.details_unreadable ? (
+        <span
+          className="inline-flex items-center rounded-full border border-[color-mix(in_srgb,var(--brand-accent)_45%,transparent)] bg-[color-mix(in_srgb,var(--brand-accent)_12%,transparent)] px-2.5 py-1 font-medium text-[var(--brand-accent-soft)]"
+          title="Open it to see what is wrong."
+        >
+          {DETAILS_UNREADABLE}
+        </span>
+      ) : (
+        <>
+          <span className="inline-flex items-center rounded-full border border-[var(--brand-line)] bg-[color-mix(in_srgb,var(--brand-ink)_4%,transparent)] px-2.5 py-1">
+            {formatCount(project.bus_count, 'bus', 'buses')}
+          </span>
+          <span className="inline-flex items-center rounded-full border border-[var(--brand-line)] bg-[color-mix(in_srgb,var(--brand-ink)_4%,transparent)] px-2.5 py-1">
+            {formatCount(project.snapshot_count, 'snapshot', 'snapshots')}
+          </span>
+        </>
+      )}
       {scenarioLabel && (
         <span className="inline-flex items-center rounded-full border border-[var(--brand-line)] bg-[color-mix(in_srgb,var(--brand-ink)_4%,transparent)] px-2.5 py-1">
           {scenarioLabel}
@@ -425,11 +437,11 @@ export default function ProjectsHomePage() {
               aria-hidden="true"
               className="grid h-9 w-9 shrink-0 place-items-center rounded-[11px] bg-[linear-gradient(140deg,var(--brand-accent),var(--brand-accent-deeper)_70%)] text-sm font-black text-[var(--brand-on-accent)] shadow-[0_8px_28px_color-mix(in_srgb,var(--brand-accent)_35%,transparent)]"
             >
-              P
+              G
             </span>
             <div className="min-w-0 leading-tight">
               <div className="text-[15px] font-bold tracking-[-0.01em]">
-                <span className="text-[var(--brand-accent)]">PyPSA</span> Studio
+                <span className="text-[var(--brand-accent)]">Grid</span>Spine
               </div>
               <div className="truncate text-xs text-[var(--brand-ink-dim)]">
                 {user?.email ?? 'Local session'}

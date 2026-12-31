@@ -61,7 +61,7 @@
       "field": "target_lole_h",
       "item": "lole_goal",
       "label": "Reliability goal (LOLE)",
-      "note": "assumed: the recommended pack's target_lole_h (3 h/yr); the reliability study certifies the site against it",
+      "note": "assumed: the recommended pack's target_lole_h (3 h/yr); the reliability study checks the site against it",
       "panel": "simparams",
       "section": "scenarios",
       "source": "assumed",
@@ -102,7 +102,7 @@
     },
     {
       "item": "gas price",
-      "note": "Not a published price: it follows from the 165 EUR/MWh of electricity that these templates assumed before, at 41 % efficiency. To use your own contract price, divide it by the efficiency, add the upkeep and enter the result as each genset's marginal cost. If your bill is per MWh on the higher heating value, multiply the price by 1.11 first. The running cost here is this price at the 48 % efficiency of a new gas engine (defaults pack 2026-12-25), assumed for the existing gensets too, plus 8.01 EUR/MWh of variable upkeep. An offered gas turbine or combined cycle does not carry its upkeep yet, so the gensets look 5 to 6 EUR/MWh too expensive beside it.",
+      "note": "Not a published price: it follows from the 165 EUR/MWh of electricity that these templates assumed before, at 41 % efficiency. To use your own contract price, divide it by the efficiency, add the upkeep and enter the result as each genset's marginal cost. If your bill is per MWh on the higher heating value, multiply the price by 1.11 first. The running cost here is this price at the 48 % efficiency of a new gas engine (defaults pack 2026-12-25), assumed for the existing gensets too, plus 8.01 EUR/MWh of variable upkeep.",
       "source": "assumed",
       "value": "67.65 EUR/MWh of gas (lower heating value); the gensets run at 149 EUR/MWh of electricity"
     },
@@ -218,7 +218,7 @@
   },
   "stages": null,
   "study_notes": [
-    "IT load is critical (it_bus); cooling and offices are not.",
+    "The IT load and the cooling it needs are critical; the offices are not.",
     "The grid import carries its own outage data, so the MC can credit it as a firm unit (decision 6).",
     "Try the energy import budget (Pack settings \u2192 Import energy) to see a capped-import plan."
   ]

@@ -131,6 +131,8 @@ export interface PendingConfirmationCard {
   change_set?: unknown
   /** `save_project` only: the project the server has open, null when none (harness/confirm.py). */
   open_project?: string | null
+  /** `save_project` only: the kinds of stored results the save removes (harness/confirm.py). */
+  results_dropped?: string[]
   /** Issue 19: set when the tool comes from an admin's MCP server (harness/confirm.py). */
   external?: { server: string }
   /** Study harness 08: a run's card, answered on the run's own session (`run:<task_id>`). */

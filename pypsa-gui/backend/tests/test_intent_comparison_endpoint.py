@@ -303,7 +303,7 @@ def test_the_smoothing_run_is_read_once_with_the_saved_configs_timezone(
         return "stale", None, "inputs_changed"
 
     monkeypatch.setattr(load_smoothing_view, "current_manifest", read)
-    monkeypatch.setattr(load_smoothing_store, "read_bands", lambda d: ([{}], None))
+    monkeypatch.setattr(load_smoothing_store, "read_judged", lambda d: ([{}], None))
     monkeypatch.setattr(
         "services.adequacy.sizing_loop_runner.run_sizing", lambda *a, **k: _result()
     )

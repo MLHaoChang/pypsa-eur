@@ -20,6 +20,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from services.adequacy.rare_outages import quoted
+
 #: The spawn key the controls' streams sit under, far past any child ``spawn`` gives, like ``mc._POCKET_STREAM_KEY``.
 _CONTROL_STREAM_KEY = 0x0BA77E1
 
@@ -56,6 +58,37 @@ class Split:
     mixed: np.ndarray  # (draws,) bool
 
 
+class BatteryOrderUnknown(ValueError):
+    """E4-60: the hours short would depend on which battery happens to be the fullest. Every reader shows this as
+    "not decided" with the text, never as an error, 0 h or a missed goal."""
+
+    def __init__(self, names):
+        names = list(names)
+        one = len(names) == 1
+        #: Without the way out, for a note that has little room.
+        self.short = (
+            f"Reliability goal not decided: this site has more than one battery, and at least one ({quoted(names)}) reacts to a failure "
+            "by itself. The app can't yet tell which of them covers the planned use, so it states no hours without "
+            "supply."
+        )
+        super().__init__(
+            f"{self.short} To get a result, clear “Automatic overload control” on "
+            f"{'that battery' if one else 'these batteries'}. All batteries then count for planned use only, which is "
+            "on the safe side."
+        )
+
+
+def refuse_unknown_order(inputs) -> None:
+    """Raise ``BatteryOrderUnknown`` where ``Split``'s two passes may go to different batteries. All with a control is
+    no way out: one of them may fail to start, or watch another connection."""
+    if inputs.connection_unknown or not (inputs.import_idx or inputs.import_firm):
+        return
+    built = [s for s in inputs.storage if s.p_nom_mw > 0.0]
+    controlled = [s.name for s in built if s.control is not None]
+    if len(built) > 1 and controlled:
+        raise BatteryOrderUnknown(controlled)
+
+
 class Relief:
     """The batteries' treatment along one simulation call.
 
@@ -88,11 +121,12 @@ class Relief:
         )
         # One number per step, draw and battery, drawn whether or not it is needed (B6): another design or an ELCC
         # run keeps the same starts.
+        # The steps of a run-up (E4-35) have a stream of their own, so its length does not move the counted ones.
         self.rng = {
-            name: np.random.default_rng(np.random.SeedSequence(
+            (name, counted): np.random.default_rng(np.random.SeedSequence(
                 entropy=base.entropy,
-                spawn_key=(*base.spawn_key, _CONTROL_STREAM_KEY, zlib.crc32(str(name).encode()))))
-            for name in self.controls
+                spawn_key=(*base.spawn_key, _CONTROL_STREAM_KEY, zlib.crc32(str(name).encode()), *own)))
+            for name in self.controls for counted, own in ((True, ()), (False, (1,)))
         }  # fmt: skip
         self.watched = {name: np.array([c in control.protects for c in self.names], dtype=bool)
                         for name, control in self.controls.items()}  # fmt: skip
@@ -100,14 +134,15 @@ class Relief:
         self.matters = False
 
     def start_block(self, names) -> None:
-        """A period starts new. ``names``: the batteries of this block, in the dispatch's row order."""
+        """A period, and in it each sampled day or week, starts new. ``names``: the batteries of this block, in the dispatch's row order."""
         self.rows = tuple(names)
         self.overload = np.zeros(self.draws, dtype=bool)
         self.failed = {name: np.zeros(self.draws, dtype=bool) for name in self.controls}
 
-    def step(self, deficit, planned, up, soc, p_nom) -> Split | None:
+    def step(self, deficit, planned, up, soc, p_nom, *, counted=True) -> Split | None:
         """How the batteries may serve ``deficit`` ``(draws,)`` in this step; None: as ever, in every draw.
-        ``planned``: what would be missing without a failure. ``up`` ``(connections, draws)``: which are in service."""
+        ``planned``: what would be missing without a failure. ``up`` ``(connections, draws)``: which are in service.
+        ``counted``: not a step of a run-up."""
         from services.adequacy.mc import SHORTFALL_TOL
 
         planned = np.maximum(planned, 0.0)
@@ -116,9 +151,12 @@ class Relief:
         starts = over & ~self.overload
         self.overload = over
         for name, control in self.controls.items():
-            fails = self.rng[name].random(self.draws) < control.failure_on_demand
+            fails = (
+                self.rng[name, bool(counted)].random(self.draws)
+                < control.failure_on_demand
+            )
             self.failed[name] = np.where(starts, fails, self.failed[name])
-        if not over.any():
+        if not self.rows or not over.any():  # no rows: a stage without a battery
             return None
         if not self.matters:
             able = ((soc > 0.0) & (np.reshape(p_nom, (len(self.rows), -1)) > 0.0)).any(

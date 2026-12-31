@@ -61,10 +61,11 @@ from gridspine.producers.pypsa_nodal import (
     to_loads_table,
     to_pypsa,
 )
+from gridspine.producers.service_years import YEARS_RULE
 from gridspine.ranking.metrics import snapshot_metrics
 from gridspine.ranking.severity import SEVERITY_LEDGER, n1_severity_dc
 from gridspine.ranking.select import select_snapshots, validate_selection
-from gridspine.schema.contracts import ContractError
+from gridspine.schema.contracts import ContractError, SourceChanged
 from gridspine.schema.dc import save_dc_sensitivities
 from gridspine.schema.dispatch import validate_dispatch, validate_loads
 from gridspine.schema.errors import StageError
@@ -411,7 +412,7 @@ def resume_from_dispatch(
     )
 
 
-def dispatch_from_network(src, outdir, *, progress=NULL_PROGRESS):
+def dispatch_from_network(src, outdir, *, progress=NULL_PROGRESS, network_sha256=None):
     """Increment 5, D3: stages ingest and dispatch from a SOLVED PyPSA network
     — a project the GUI solved and saved — instead of solving here.
 
@@ -421,6 +422,9 @@ def dispatch_from_network(src, outdir, *, progress=NULL_PROGRESS):
     (net, registry, dispatch, loads, dispatch_source): the manifest record
     names the file, its sha256, its hours and how commitment was obtained, so
     a bundle made from it is traceable to the solve it came from.
+
+    With `network_sha256`, the file the caller judged, a network saved since
+    then is refused (`SourceChanged`) before any table is written.
     """
     src = Path(src)
     outdir = Path(outdir)
@@ -437,6 +441,9 @@ def dispatch_from_network(src, outdir, *, progress=NULL_PROGRESS):
         with netcdf_lock():  # one block: the sha256 names the file that was read
             digest = _sha256(src)
             n = load_solved_network(src)
+            read = (digest, _sha256(src))
+        if network_sha256 is not None and read != (network_sha256, network_sha256):
+            raise SourceChanged("the source project was saved while the study was reading it; try again")
         dispatch, loads, record = tables_from_network(n, net, registry)
         _write_stage_tables(outdir, loads, dispatch)
         dispatch_source = {
@@ -446,7 +453,7 @@ def dispatch_from_network(src, outdir, *, progress=NULL_PROGRESS):
             "commitment": record["commitment"],
             **_write_balance(
                 outdir, record["balance"], record["notes"], record["unchecked"],
-                {"network_sha256": digest},
+                {"network_sha256": digest, "years_rule": YEARS_RULE},
             ),
         }
         progress.tick("dispatch", 1, 1)

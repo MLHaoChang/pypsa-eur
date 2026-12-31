@@ -89,14 +89,14 @@ def test_reached_has_to_survive_the_bad_end():
     _m, goal, said = _check((low + high) / 2, inputs)
     assert goal["verdict"] == "not_confident"
     assert said["text"] == (
-        "Not decided. It depends on how often several units of “plant” fail at the same time: in the good case the goal "
-        "is reached, in the bad case it is missed. Plan spare supply on the site to settle it."
+        "Reliability goal not decided. It depends on how often several units of “plant” fail at the same time: in the good case the goal "
+        "is reached, in the bad case it is not reached. Plan spare supply on the site to settle it."
     )
     assert said["units"] == []
     metrics, goal, said = _check(high * 1.2, inputs)
     assert goal["verdict"] == "pass"
     assert said["text"] == (
-        "Reached even in the bad case. This rests on an assumption on how often several units of “plant” fail at the "
+        "Reliability goal reached even in the bad case. This rests on an assumption on how often several units of “plant” fail at the "
         "same time."
     )
     assert metrics["lole_ci"][0] < low + 20 and metrics["lole_ci"][1] > high - 20
@@ -306,6 +306,32 @@ def test_behind_a_store_the_loop_takes_the_end_that_is_worse_there():
     assert fleet.units[0].joint == "low"
     hours["low"] = 5.0
     assert joint_ends.worse_end(stored, run)[0] is stored
+
+
+@pytest.mark.parametrize(
+    "bad, other, taken",
+    [
+        # Fewer hours at a miss or an open goal than at a "reached" by chance of the draws.
+        ((2.9, "pass"), (2.8, "not_confident"), "low"),
+        ((3.1, "miss"), (3.2, "not_confident"), "high"),
+        ((2.0, "pass"), (2.1, "pass"), "low"),
+        ((4.1, "miss"), (4.0, "miss"), "high"),
+    ],
+)
+def test_a_plan_reaches_its_goal_only_at_both_ends(bad, other, taken):
+    """Each end is drawn until it is decided, so their hours alone do not tell which one holds the plan back."""
+    stored = dataclasses.replace(
+        joint_ends.at_bad_ends(_inputs(30.0)), storage=("a store",)
+    )
+    found = {"high": bad, "low": other}
+
+    def run(x):
+        hours, verdict = found[x.units[0].joint]
+        return {"lole_hours": hours, "goal": {"verdict": verdict}}
+
+    fleet, got = joint_ends.worse_end(stored, run)
+    assert fleet.units[0].joint == taken
+    assert (got["lole_hours"], got["goal"]["verdict"]) == found[taken]
 
 
 def test_without_a_plant_of_several_units_one_run_is_enough():

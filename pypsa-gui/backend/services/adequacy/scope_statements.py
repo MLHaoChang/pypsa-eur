@@ -88,6 +88,8 @@ def _import_link(m, alone: bool) -> dict | None:
         why = (
             "can only send power away from the site"
             if m.reason == SENDS_AWAY
+            else f"brings nothing: {m.reason}"
+            if m.reason
             else "has no capacity in any hour"
         )
         return _statement(
@@ -202,6 +204,18 @@ def _listed(parts: list[str]) -> str:
     return " and ".join(p for p in (", ".join(parts[:-1]), parts[-1]) if p)
 
 
+#: Longest name a sentence shows. An uploaded file can hold one of any length.
+_NAME_LENGTH = 80
+
+
+def shown_name(name) -> str:
+    """``name`` as a sentence can hold it: shortened, and without the characters
+    that no answer can carry (half a surrogate pair) or that would break a line."""
+    text = str(name)[: _NAME_LENGTH + 1]
+    text = "".join(c if c.isprintable() else "?" for c in text)
+    return text if len(text) <= _NAME_LENGTH else text[: _NAME_LENGTH - 1] + "…"
+
+
 def quoted(names) -> str:
     """“a”, “b” and “c”; past ``_LINKS_NAMED`` names, how many more there are."""
     parts = [f"“{x}”" for x in names[:_LINKS_NAMED]]
@@ -221,7 +235,7 @@ def _study(known: set[str]) -> str:
     """What the hub study does with feeders whose hours are ``known`` this way."""
     if "no" in known:
         hours = "they" if known == {"no"} else "some of these hours"
-        return f" does not certify the goal while {hours} are not known"
+        return f" cannot show the goal reached while {hours} are not known"
     return (
         " counts them" if known == {"exact"} else "'s verdict takes them into account"
     )

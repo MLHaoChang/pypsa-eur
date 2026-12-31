@@ -304,8 +304,12 @@ def baseline_key(inputs, *, draws, seed, cov_target, max_draws, batch,
         # Phase 12d: the sampler reads the capacity series too (plan v1
         # review, finding 4).
         h.update(b"" if cs is None else np.asarray(cs, dtype=np.float64).tobytes())
+        if getattr(u, "aside", None) is not None and getattr(inputs, "aside", ()):
+            h.update(b"\x13" + np.asarray(u.aside, dtype=np.float64).tobytes())
         h.update(b"\x1e")
         h.update(plant_key(u))
+    for a in getattr(inputs, "aside", ()):
+        h.update(b"\x12" + a.key())
     h.update(b"\x1d")
     for st in inputs.storage:
         cs = getattr(st, "capacity_series", None)
@@ -315,11 +319,19 @@ def baseline_key(inputs, *, draws, seed, cov_target, max_draws, batch,
         h.update(b"" if cs is None else np.asarray(cs, dtype=np.float64).tobytes())
         es = getattr(st, "energy_series", None)
         h.update(b"" if es is None else b"\x1f" + np.asarray(es, dtype=np.float64).tobytes())
+        if getattr(st, "connected", None) is not None:  # only then, so every other key stays as it was
+            h.update(b"\x1c" + np.asarray(st.connected, dtype=bool).tobytes())
+        if getattr(st, "chargeable", None) is not None:
+            h.update(b"\x1b" + np.asarray(st.chargeable, dtype=bool).tobytes())
+        for group, most in getattr(st, "limits", ()):
+            h.update(b"\x1a" + group.encode() + np.asarray(most, dtype=float).tobytes())
         h.update(b"\x1e")
     h.update(b"\x1d")
     h.update(np.ascontiguousarray(inputs.residual, dtype=np.float64).tobytes())
     h.update(np.ascontiguousarray(inputs.weights, dtype=np.float64).tobytes())
     h.update(repr(tuple(inputs.periods)).encode())
+    if starts := getattr(inputs, "stretches", ()):  # E4-35, only when there are any
+        h.update(f"\x17{tuple(int(x) for x in starts)}".encode())
     # DC chain 72: the common-cause events, only when there are any, so a key
     # without groups is the key it always was; two groupings with the same β
     # differ by their members, rates and repair times.
@@ -656,7 +668,8 @@ def _resolve(inputs, kind: str, name: str):
         # when the profile attains 1.0 somewhere in the horizon (it does for
         # any real wind/solar trace) and is otherwise conservative — a
         # narrower bracket, never a wider one.
-        return (replace(inputs, residual=inputs.residual + profile),
+        aside = tuple(a.without(name) for a in inputs.aside)
+        return (replace(inputs, residual=inputs.residual + profile, aside=aside),
                 frozenset(), frozenset(), float(profile.max(initial=0.0)))
 
     raise ValueError(f"unknown ELCC asset kind {kind!r} (expected one of "

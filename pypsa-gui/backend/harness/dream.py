@@ -865,8 +865,8 @@ def _default_provider(db, user: User):
     try:
         profile = llm_config.resolve_role("memory_analyzer")
     except llm_config.ProfileNotConfiguredError:
-        # The marked profile is on disk but does not load: a named failure,
-        # never a silent switch to the active profile (GK B T7).
+        # The marked profile was deleted or does not load, or none is chosen: a
+        # named failure, never a silent switch to the active profile (GK B T7).
         return None, "", ERR_ANALYZER, None
     provider, err = wiring._provider_for_profile(profile)
     return (
