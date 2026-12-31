@@ -405,11 +405,13 @@ _JSON_TEXT = _re.compile(rb'"(?:[^"\\]|\\.)*"?|\\', _re.DOTALL)
 
 
 def _nested(zf: _zipfile.ZipFile, info: _zipfile.ZipInfo) -> int:
-    """How many levels the JSON member ``info`` has, counted without parsing it."""
+    """How many levels the JSON member ``info`` has, counted without parsing it; the most of a line for JSON lines."""
+    lines = info.filename.lower().endswith("l")
+    skipped = _NOT_NESTING.replace(b"\n", b"") if lines else _NOT_NESTING
     try:
         with zf.open(info) as part:
             marks = b"".join(
-                chunk.translate(None, _NOT_NESTING)
+                chunk.translate(None, skipped)
                 for chunk in iter(lambda: part.read(1 << 20), b"")
             )
     except (
@@ -420,8 +422,22 @@ def _nested(zf: _zipfile.ZipFile, info: _zipfile.ZipInfo) -> int:
         RuntimeError,
     ):
         return 0  # whoever unpacks it says what is wrong with the archive
-    marks = _JSON_TEXT.sub(b"", marks)
-    return max(_accumulate(map(_BRACKETS.__getitem__, marks)), default=0)
+    return max(
+        (
+            level
+            for line in marks.split(b"\n")
+            for level in _accumulate(
+                map(_BRACKETS.__getitem__, _JSON_TEXT.sub(b"", line))
+            )
+        ),
+        default=0,
+    )
+
+
+def _shown(name: str) -> str:
+    """A bundle's file name as a sentence can hold it."""
+    name = "".join(c if c.isprintable() else "?" for c in name)
+    return name if len(name) <= 100 else name[:99] + "…"
 
 
 def screen_members(
@@ -452,14 +468,14 @@ def screen_members(
             raise BundleRefused(
                 {
                     "error_kind": "bundle_unsafe_path",
-                    "message": f"The bundle holds '{name}', a path outside the project. Nothing was imported.",
+                    "message": f"The bundle holds '{_shown(name)}', a path outside the project. Nothing was imported.",
                 }
             )
         if _stat.S_ISLNK(info.external_attr >> 16):
             raise BundleRefused(
                 {
                     "error_kind": "bundle_unsafe_path",
-                    "message": f"The bundle holds '{name}' as a link. Nothing was imported.",
+                    "message": f"The bundle holds '{_shown(name)}' as a link. Nothing was imported.",
                 }
             )
         folded = _folded(name)
@@ -467,7 +483,7 @@ def screen_members(
             raise BundleRefused(
                 {
                     "error_kind": "bundle_name_clash",
-                    "message": f"The bundle holds both '{seen[folded]}' and '{name}', which are one file "
+                    "message": f"The bundle holds both '{_shown(seen[folded])}' and '{_shown(name)}', which are one file "
                     "on Windows and macOS. Nothing was imported.",
                 }
             )
@@ -488,15 +504,15 @@ def screen_members(
             raise BundleRefused(
                 {
                     "error_kind": "bundle_too_large",
-                    "message": f"The bundle's file '{name}' is larger than {MAX_YAML_BYTES // 10**6} MB. "
+                    "message": f"The bundle's file '{_shown(name)}' is larger than {MAX_YAML_BYTES // 10**6} MB. "
                     "Nothing was imported.",
                 }
             )
-        if folded.endswith(".json") and _nested(zf, info) > MAX_JSON_DEPTH:
+        if folded.endswith((".json", ".jsonl")) and _nested(zf, info) > MAX_JSON_DEPTH:
             raise BundleRefused(
                 {
                     "error_kind": "bundle_corrupt",
-                    "message": f"The bundle's file '{name}' cannot be read. Nothing was imported.",
+                    "message": f"The bundle's file '{_shown(name)}' cannot be read. Nothing was imported.",
                 }
             )
         if name != MANIFEST:
@@ -509,7 +525,7 @@ def screen_members(
                 raise BundleRefused(
                     {
                         "error_kind": "bundle_unsafe_path",
-                        "message": f"The bundle holds '{seen[parent]}' as a file and '{name}' inside it. "
+                        "message": f"The bundle holds '{_shown(seen[parent])}' as a file and '{_shown(name)}' inside it. "
                         "Nothing was imported.",
                     }
                 )

@@ -2281,7 +2281,7 @@ def _urdb_request(file_id: str, name: str, cyclic_year: bool = False,
     blob = upload_service.get_upload_path(project, file_id)
     try:
         data = json.loads(blob.read_text(encoding="utf-8-sig"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
         raise HTTPException(status_code=422, detail={
             "error_kind": "urdb_upload_unreadable",
             "message": f"upload {file_id!r} is not a JSON file: {type(exc).__name__}"}) from exc

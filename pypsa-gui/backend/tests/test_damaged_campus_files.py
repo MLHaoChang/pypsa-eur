@@ -382,3 +382,28 @@ def test_a_bundle_file_with_too_many_levels_is_not_imported(name):
             pc.screen_members(bundle(content))
         assert said.value.detail["error_kind"] == "bundle_corrupt"
         assert name in said.value.detail["message"]
+
+
+def test_json_lines_are_counted_line_by_line():
+    def nested(name, content):
+        data = io.BytesIO()
+        with zipfile.ZipFile(data, "w") as zf:
+            zf.writestr(name, content)
+        with zipfile.ZipFile(data) as zf:
+            return pc._nested(zf, zf.getinfo(name))
+
+    torn = '{"a": [\n' * 200
+    assert nested("a.jsonl", torn) == 2
+    assert nested("a.json", torn) == 400
+    assert nested("a.jsonl", "{}\n" + _nested(7) + "\n{}") == 7
+
+
+@pytest.mark.parametrize("name", ["uploads/" + "n" * 300, "uploads/a\x1b[31m\n\u202eb"])
+def test_a_refusal_shows_the_files_name_as_a_sentence_can_hold_it(name):
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w") as zf:
+        zf.writestr(name + ".json", _nested(pc.MAX_JSON_DEPTH + 1))
+    with pytest.raises(pc.BundleRefused) as said:
+        pc.screen_members(zipfile.ZipFile(data))
+    message = said.value.detail["message"]
+    assert message.isprintable() and "uploads/" in message and len(message) < 180
