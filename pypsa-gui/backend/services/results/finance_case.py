@@ -870,6 +870,15 @@ def _gen_frame(n, result_df) -> pd.DataFrame | None:
     return p
 
 
+def _template_factor(hours: float, majority: int, annualise: bool) -> float | None:
+    """What a period's lines are multiplied by to be a year (C3): 1 where its hours are the year's, the scale to one
+    with `annualise`, None where it is not a year and may not be scaled."""
+    target = 8784.0 if calendar.isleap(majority) else 8760.0
+    if abs(hours - target) <= ANNUAL_TOL * target:
+        return 1.0
+    return 8760.0 / hours if annualise and hours > 0 else None
+
+
 def _annualised(mwh: dict[str, float | None], f: float) -> dict[str, float | None]:
     return {u: None if e is None else e * f for u, e in mwh.items()}
 
@@ -1912,9 +1921,9 @@ def _counterfactual(n, cfg, parsed, sides, inputs, vf, ledger_accs: dict[str, di
 
     if ways:
         for p in _periods(n):
-            year, hours, _majority = _period_year_and_hours(n, p)
+            year, hours, majority = _period_year_and_hours(n, p)
             m = _mask(n, p)
-            per_year = 8760.0 / hours if getattr(fin, "annualise", False) and hours > 0 else 1.0
+            per_year = _template_factor(hours, majority, getattr(fin, "annualise", False)) or 1.0
             lost = float((w_all[m] * (metered - served)[m]).sum()) * per_year
             if float(_num(lost)):   # nothing is lost where the whole load is shed
                 flags.append(f"counterfactual_includes_losses:{year}:{_num(lost)}")
@@ -3564,14 +3573,13 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
     factors: dict[str, float] = {}
     for p in periods:
         year, hours, majority = _period_year_and_hours(n, p)
-        target = 8784.0 if calendar.isleap(majority) else 8760.0
         k = _key(p)
         info[k] = (year, hours)
-        if abs(hours - target) <= ANNUAL_TOL * target:
-            factors[k] = 1.0
-        elif fin.annualise and hours > 0:
-            factors[k] = 8760.0 / hours
-            flags.append(f"template_annualised:{_num(factors[k])}")
+        factor = _template_factor(hours, majority, fin.annualise)
+        if factor is not None:
+            factors[k] = factor
+            if factor != 1.0:
+                flags.append(f"template_annualised:{_num(factor)}")
         else:
             raise FinanceRefused(f"template_not_annual:{_num(hours)}",
                                  f"period {k} represents {hours:g} h, not a year: set "

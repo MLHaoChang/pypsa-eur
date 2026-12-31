@@ -656,6 +656,20 @@ def test_the_losses_named_for_a_week_are_a_years_when_the_case_is(reset_backend)
 
 
 @pytest.mark.live_solve
+def test_the_losses_named_take_the_factor_of_the_cases_own_lines(reset_backend):
+    """364 days count as a year (within 0.5 %): the lines are not scaled, so neither is the loss beside them."""
+    n = _lossy_f6(0.98)
+    n.set_snapshots(n.snapshots[:8736])
+    n, cfg = _solve(n, _f6_com())
+    case = _case(n, cfg, _fin(cod_by_asset={"pv": COD}, annualise=True))
+    assert not any(f.startswith("template_annualised") for f in case.flags)
+    (cf,) = case.counterfactual
+    assert _lines(cf)["asset:opex:Generator:grid_supply"].amount == pytest.approx(-50.0 * 26 * 364 / 0.98, abs=0.01)
+    assert _flag_num(case.flags, "counterfactual_includes_losses:2030:") == pytest.approx(
+        26 * 364 * (1 / 0.98 - 1), abs=0.01)
+
+
+@pytest.mark.live_solve
 @pytest.mark.parametrize("price,named", [(50.0, True), (0.0, False)])
 def test_a_site_that_buys_nothing_says_the_energy_of_the_comparison_has_no_line(reset_backend, price, named):
     """The PV covers every hour: the plan has no commodity line to set the comparison's against."""
