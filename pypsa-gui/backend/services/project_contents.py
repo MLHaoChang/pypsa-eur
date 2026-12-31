@@ -20,6 +20,8 @@ copy would hold duplicate or dangling plans (`test_bundle_provenance` pins it).
 
 from __future__ import annotations
 
+import codecs as _codecs
+import json as _json
 import os as _os
 import re as _re
 import stat as _stat
@@ -27,8 +29,9 @@ import unicodedata as _unicodedata
 import zipfile as _zipfile
 import zlib as _zlib
 from dataclasses import dataclass, field
-from itertools import accumulate as _accumulate
 from pathlib import PurePosixPath as _Posix
+
+import numpy as _np
 
 #: The operations a project's contents travel through.
 BUNDLE = "bundle"  # export to .pypsaproj.zip and import from it
@@ -399,21 +402,56 @@ def _folded(member: str) -> str:
 
 #: How many levels a JSON file of a project may have; none of the app's own comes near it.
 MAX_JSON_DEPTH = 100
-_BRACKETS = {ord("["): 1, ord("{"): 1, ord("]"): -1, ord("}"): -1}
-_NOT_NESTING = bytes(set(range(256)) - set(b'[]{}"\\'))
-_JSON_TEXT = _re.compile(rb'"(?:[^"\\]|\\.)*"?|\\', _re.DOTALL)
+#: For each byte, the levels it adds.
+_LEVELS = _np.zeros(256, _np.int64)
+_LEVELS[[*b"[{"]], _LEVELS[[*b"]}"]] = 1, -1
+_NOT_NESTING = bytes(set(range(256)) - set(b'[]{}"\n'))
+_ESCAPED = _re.compile(rb"\\[^\n]")
+_CHUNK = 1 << 18
 
 
 def _nested(zf: _zipfile.ZipFile, info: _zipfile.ZipInfo) -> int:
-    """How many levels the JSON member ``info`` has, counted without parsing it; the most of a line for JSON lines."""
+    """How many levels the JSON member ``info`` has, counted without parsing it; the most of a line for JSON lines.
+    It is read in pieces and counted only until it has more than ``MAX_JSON_DEPTH``."""
     lines = info.filename.lower().endswith("l")
-    skipped = _NOT_NESTING.replace(b"\n", b"") if lines else _NOT_NESTING
+    most = level = in_text = 0
+    rest, decode = b"", bytes
     try:
         with zf.open(info) as part:
-            marks = b"".join(
-                chunk.translate(None, skipped)
-                for chunk in iter(lambda: part.read(1 << 20), b"")
-            )
+            code = _json.detect_encoding(part.peek(4)[:4])
+            if not code.startswith("utf-8"):
+                decode = _codecs.getincrementaldecoder(code)("replace").decode
+            for piece in iter(lambda: part.read(_CHUNK), b""):
+                if decode is not bytes:
+                    piece = decode(piece).encode("utf-8", "replace")
+                piece = rest + piece
+                if lines:
+                    piece = piece.replace(b"\r", b"\n")
+                piece = _ESCAPED.sub(b"", piece)
+                # The other half of a last backslash is in the next piece.
+                rest = piece[-1:] if piece.endswith(b"\\") else b""
+                marks = _np.frombuffer(
+                    piece.translate(
+                        None, _NOT_NESTING if lines else _NOT_NESTING + b"\n"
+                    ),
+                    _np.uint8,
+                )
+                if not marks.size:
+                    continue
+                # The last line end up to each mark: a text and the levels end with their line.
+                at = _np.arange(marks.size)
+                line = _np.maximum.accumulate(_np.where(marks == ord("\n"), at, -1))
+                quotes = _np.cumsum(marks == ord('"'))
+                texts = quotes - _np.where(line >= 0, quotes[line], -in_text)
+                steps = _np.cumsum(_np.where(texts % 2, 0, _LEVELS[marks]))
+                levels = steps - _np.where(line >= 0, steps[line], -level)
+                most, level, in_text = (
+                    max(most, int(levels.max())),
+                    int(levels[-1]),
+                    int(texts[-1] % 2),
+                )
+                if most > MAX_JSON_DEPTH:
+                    break
     except (
         _zipfile.BadZipFile,
         _zlib.error,
@@ -422,16 +460,7 @@ def _nested(zf: _zipfile.ZipFile, info: _zipfile.ZipInfo) -> int:
         RuntimeError,
     ):
         return 0  # whoever unpacks it says what is wrong with the archive
-    return max(
-        (
-            level
-            for line in marks.split(b"\n")
-            for level in _accumulate(
-                map(_BRACKETS.__getitem__, _JSON_TEXT.sub(b"", line))
-            )
-        ),
-        default=0,
-    )
+    return most
 
 
 def _shown(name: str) -> str:

@@ -3,6 +3,8 @@
 import copy
 import io
 import json
+import random
+import tracemalloc
 import zipfile
 
 import pandas as pd
@@ -377,6 +379,7 @@ def test_a_bundle_file_with_too_many_levels_is_not_imported(name):
         '"open \\',
         "",
         "x" * (1 << 20) + _nested(3),
+        json.dumps({"a": "line\n" + "[" * 500, "b": "\n" * 500}),
     ]
     for content in fine:
         assert pc.screen_members(bundle(content)) == ([name], [])
@@ -385,6 +388,8 @@ def test_a_bundle_file_with_too_many_levels_is_not_imported(name):
         _nested(100_000),
         '{"a":' * 5_000,
         json.dumps({"a": "]" * 500}) + _nested(most + 1),
+        '{"a": "line\\n", "b": ' + _nested(most) + "}",
+        ('{"a": "\\"\u2230", "b": ' + _nested(most) + "}").encode("utf-16"),
         _nested(most + 1).encode("utf-16"),
     ):
         with pytest.raises(pc.BundleRefused) as said:
@@ -405,6 +410,67 @@ def test_json_lines_are_counted_line_by_line():
     assert nested("a.jsonl", torn) == 2
     assert nested("a.json", torn) == 400
     assert nested("a.jsonl", "{}\n" + _nested(7) + "\n{}") == 7
+
+
+def _marks_as_parsed(content):
+    """The levels ``json`` meets in ``content``, which it can read."""
+    value = json.loads(content)
+    deepest, now = 0, [(value, 1)]
+    while now:
+        value, level = now.pop()
+        if isinstance(value, (dict, list)):
+            deepest = max(deepest, level)
+            now += [
+                (v, level + 1)
+                for v in (value.values() if isinstance(value, dict) else value)
+            ]
+    return deepest
+
+
+@pytest.mark.parametrize("piece", [1, 2, 7, 1 << 20])
+def test_the_levels_are_the_ones_of_the_file_however_it_is_split(monkeypatch, piece):
+    monkeypatch.setattr(pc, "_CHUNK", piece)
+    draw = random.Random(piece)
+
+    def value(left):
+        kind = draw.randrange(4) if left else 3
+        if kind == 0:
+            return [value(left - 1) for _ in range(draw.randrange(4))]
+        if kind == 1:
+            return {text(): value(left - 1) for _ in range(draw.randrange(4))}
+        return text() if kind == 2 else 5
+
+    def text():
+        return "".join(
+            draw.choice('[]{}"\\\n\r\u2230\u5b22a') for _ in range(draw.randrange(9))
+        )
+
+    for _ in range(100):
+        ascii_only = draw.random() < 0.5
+        content = json.dumps(value(6), ensure_ascii=ascii_only)
+        for code in ("utf-8", "utf-16", "utf-16-be", "utf-32"):
+            data = io.BytesIO()
+            with zipfile.ZipFile(data, "w") as zf:
+                zf.writestr("a.json", content.encode(code))
+                zf.writestr("a.jsonl", content.encode(code))
+            for name in ("a.json", "a.jsonl"):
+                assert pc._nested(
+                    zf := zipfile.ZipFile(data), zf.getinfo(name)
+                ) == _marks_as_parsed(content)
+
+
+@pytest.mark.parametrize("inside", ["[", '\\"', '","', "[]", "\n"])
+def test_a_large_file_is_counted_in_little_memory(inside):
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w", zipfile.ZIP_DEFLATED) as zf:
+        content = inside * (20_000_000 // len(inside))
+        zf.writestr("uploads/a.jsonl", content if inside == "[]" else '"' + content)
+    tracemalloc.start()
+    try:
+        assert pc.screen_members(zipfile.ZipFile(data)) == (["uploads/a.jsonl"], [])
+        assert tracemalloc.get_traced_memory()[1] < 150e6
+    finally:
+        tracemalloc.stop()
 
 
 @pytest.mark.parametrize("name", ["uploads/" + "n" * 300, "uploads/a\x1b[31m\n\u202eb"])
