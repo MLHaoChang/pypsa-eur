@@ -71,6 +71,11 @@ BATTERY_CUT_OFF = (
     "reaches need less than it can give. How often that interrupts the load in an "
     "outage too rare for the simulated years is not in the upper end."
 )
+GRID_LINK_CHANGES = (
+    "A connection to the grid area changes by the hour or has planned maintenance, and "
+    "the grid may supply less than it can carry. The upper end leaves out some of the "
+    "interruptions this can cause in outages too rare for the simulated years."
+)
 #: After ``surplus.Hidden.note``. More hours short can also join two interruptions.
 EITHER_WAY = "So the number of interruptions can be higher or lower than the one shown."
 NO_CRITICAL = "No load is marked as critical."
@@ -313,6 +318,7 @@ def interruptions(
     from services.adequacy.run_up import repeated
     from services.adequacy.unseen_outage import (
         battery_cut_off,
+        grid_link_changes,
         most_by_one_outage,
         too_many_sets,
     )
@@ -345,6 +351,7 @@ def interruptions(
         *(FEEDERS_LEFT_OUT.format(names=x) for x in left_out),
         *([NOT_EVERY_SET] if too_many_sets(inputs, areas) else []),
         *([BATTERY_CUT_OFF] if battery_cut_off(inputs, areas) else []),
+        *([GRID_LINK_CHANGES] if grid_link_changes(inputs, areas) else []),
     ]
     apart = [
         x.hidden
