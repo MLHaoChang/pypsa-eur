@@ -8,6 +8,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { networkApi } from '../../../api/network'
 import { projectsApi } from '../../../api/projects'
 import type { ProjectInfo } from '../../../api/types'
+import NewProjectWizard from '../../../layout/NewProjectWizard'
 import { useUIStore } from '../../../store/uiStore'
 import { ProjectsPage } from './ProjectsPage'
 
@@ -22,7 +23,10 @@ const other: ProjectInfo = {
   ...source, id: 'example-other-id', owner_email: 'example-b@invalid.test', my_access: 'view',
 }
 
-afterEach(() => useUIStore.setState({ currentProject: null, lastProjectId: null, readOnly: false }))
+afterEach(() => {
+  vi.resetAllMocks()
+  useUIStore.setState({ currentProject: null, lastProjectId: null, readOnly: false })
+})
 
 it('retains unsaved edits when copying the selected active row by ID despite a duplicate display name', async () => {
   useUIStore.setState({ currentProject: source.name, lastProjectId: source.id, readOnly: false })
@@ -47,4 +51,26 @@ it('retains unsaved edits when copying the selected active row by ID despite a d
   await waitFor(() => expect(calls).toEqual([
     'save Example shared name', 'load example-source-id', 'save Example shared name_copy',
   ]))
+})
+
+it('keeps the existing source picker and name-based duplicate flow without a fixed source', async () => {
+  vi.mocked(projectsApi.list).mockResolvedValue([source])
+  vi.mocked(networkApi.undoInfo).mockResolvedValue({ depth: 0, unsaved: false })
+  vi.mocked(projectsApi.load).mockResolvedValue({} as never)
+  vi.mocked(projectsApi.save).mockImplementation(async name => ({ saved: name }) as never)
+  const user = userEvent.setup()
+  render(<MemoryRouter><QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <NewProjectWizard existingProjects={[source]} initialTab="clone" isPending={false}
+      onClose={() => {}} onConfirm={() => {}} />
+  </QueryClientProvider></MemoryRouter>)
+  expect(screen.getByRole('dialog', { name: 'New project' })).toBeTruthy()
+  const field = screen.getByRole('textbox', { name: 'New name' }) as HTMLInputElement
+  expect(field.disabled).toBe(true)
+  await user.click(await screen.findByRole('button', { name: /Example shared name/ }))
+  expect(field.value).toBe('Example shared name_copy')
+  await user.click(screen.getByRole('button', { name: 'Duplicate project' }))
+  await waitFor(() => expect(projectsApi.save).toHaveBeenCalledWith(
+    'Example shared name_copy', false, true, undefined, true,
+  ))
+  expect(projectsApi.load).toHaveBeenCalledExactlyOnceWith('Example shared name')
 })
