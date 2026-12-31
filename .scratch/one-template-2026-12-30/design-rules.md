@@ -1,6 +1,6 @@
 # Design rules (ONE-STYLE-1, SIMPLE-UI-1, EXPERT-WORKBENCH-1, NOTHING-LEFT-OUT-1, TIME-SERIES-1, END-TO-END-1, GUIDED-PATH-1)
 
-For every page of GridSpine: start, parameters, calculation, results, reports, assistant, sign-in, in Guided and in Expert. The clickable prototype's source is in `prototype/` (`flow.py`, `ext.py`, `ext.js`; test `fchk.sh`); the owner holds the page itself. `feature-map.md` gives every function of today's app its place. These rules replace DENSITY-1 (dense 9 to 11 px text).
+For every page of GridSpine: start, parameters, calculation, results, reports, assistant, sign-in, in Guided and in Expert. The clickable prototype's source is in `prototype/` (`flow.py`, `ext.py`, `ext.js`; test `fchk.sh`); the owner holds the page itself. `functions.tsv` gives every function its place (binding; `feature-map.md` is an old draft). These rules replace DENSITY-1 (dense 9 to 11 px text).
 
 ## Nothing that influences the result is left out (both modes)
 
@@ -8,7 +8,7 @@ Every input the engines read has a place on screen, in Guided too: in view, or i
 
 ## End to end
 
-The design covers sign-in, projects, scenarios, versions, inputs, calculation, results, reports, assistant, library and settings, not only the path through a template. `feature-map.md` is binding: no function disappears without the owner's yes.
+The design covers sign-in, projects, scenarios, versions, inputs, calculation, results, reports, assistant, library and settings, not only the path through a template. `functions.tsv` is binding: no function disappears without the owner's yes.
 
 - **Header on every page:** project and open scenario (opens the project pages), saved state (opens the versions), steps, assistant, Guided or Expert.
 - **Project pages:** overview, scenario tree (branch, rename, delete, compare, calculate all), versions, calculations, reports, files, people, settings.
@@ -25,10 +25,10 @@ One editor in both modes, for every need and product, vehicles, wind, solar, tem
 ## Guided: simple first
 
 1. **One screen, one question.** The heading asks it or answers it ("How reliable must it be?", "This design keeps the port running"). Anything that doesn't help with that question is closed or somewhere else.
-2. **Closed rows for details.** A row has a title, a short summary of its state on the right ("6 to confirm", "5 of 5 passed") and a plus. The user can tell from the summary whether to open it.
+2. **Closed rows for details.** A row has a title, a short summary of its state on the right ("6 to confirm", "5 of 5 passed") and a plus. The user can tell from the summary whether to open it: it names the main value and how many values are assumed, never only "nothing changed".
 3. **Few words.** No explaining paragraphs. A label, a number with its unit, a picture or a chart. One line of help only where people would otherwise go wrong.
-4. **At most three figures** at the top of a result; one chart per screen in view.
-5. **One red button per screen**, the next step. Nothing else is red: not selection, tabs, headers, lines or chips.
+4. **At most three figures** at the top of a result, the picture of the site beside the answer; one chart per screen in view.
+5. **One red button per screen**, the next step. Nothing else is red: not selection, tabs, headers, lines or chips. Selected: dark blue outline with a white edge. Fault: red-brown, with a word. Lines: neutral or by voltage.
 6. **Never hidden:** a missed goal, a wrong or missing input, an outdated result, a failed check, and how many values are assumed. These stand beside the answer in plain words, and open the matching row.
 
 ## Expert: an engineering workbench
@@ -69,3 +69,19 @@ One project, one set of data, the same steps, words, colours and pictures. Switc
 - IMPORT-1: a workbook or a grid code (PDF or template) fills the inputs directly; every value found is shown with its place in the file and confirmed before use.
 - STEP-1: every time series can be entered hourly, daily, weekly, monthly, yearly or flat, with or without keeping the hourly shape.
 - MODES-CHECK-1: every function is in Guided and in Expert, in the right section, from the same stored value.
+
+## After the five reviews of 31 December 2026
+
+- **New elements only if they make the whole design better**: more beautiful, easier to understand or more appealing (DESIGN-ADD-1). The proposal names what it replaces if a screen gets full.
+- **Site step:** one row above a large picture (view, year, add, undo). A unit's values only on its card. Busbars and "old and new" closed. Tools for lines and corners only while editing.
+- **Years on the picture:** one slider from today to the last year, in all four views and on the result; new units appear, retired ones go. It replaces the row of year buttons and the stage cards. Still version for people who switched motion off.
+- **Result:** the answer and the realistic site stand side by side, new units marked; below it the bar against the goal. The headline names the worst year and need ("2.7 h, worst in 2034, cranes"). Three figures: investment, carbon-free share, grid checks. Below: one picture of the energy flow over the year. Equipment by year is one table, closed. "As first sized" is reworded in plain words.
+- **Expert:** one row of controls above the picture; no card while the properties are open; the assistant has its own reserved place and never covers values; Calculate is always there; the tree in five groups (Network, Inputs, Limits, Studies, Results); lines drawn as lines, their loading on the diagram.
+- **Diagram:** one style and one set of symbols everywhere, names never crossed by lines; only electrical things hang on an electrical busbar; tested with five busbars.
+- **Card and properties have the same groups:** General, Technical, Failures, Cost, Years, Space, Time series.
+- **Small pictures of units** from our own 3D models in "What may be built", in "Add a unit" and on the card.
+- **The assistant shows what it means:** it marks the unit, value or bar it speaks of; a proposed change appears as old and new value with Apply or No.
+- **One way to more values** per page. **Long forms** show the four or five values that matter.
+- **Charts:** figures name their period; no line for a thing without a value; axes at least 13 px. Controls in Guided at least 44 px high, also in the views.
+- **Figures come from one source:** the count of assumed values is the same everywhere; a step with assumed values shows "3 assumed", not only a tick.
+- **Changing an input from the result** asks once: here or in a new scenario; the old figures stay beside the new ones.

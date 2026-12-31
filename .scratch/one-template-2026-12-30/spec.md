@@ -130,13 +130,13 @@ Built after the merge, as data on the shared calculation, in this order. That ma
 `functions.tsv` is the binding list: 481 functions of today's app (doubles merged), each with its Guided step, Expert section, what each of the nine templates shows (A always, M under "More", H hidden but can be added) and whether it may differ per scenario. Evidence paths are from master 87926ac985.
 
 1. One path for every template: place, years, site today, needs and products, growth, hour by hour, what may be built, prices and contracts, reliability, outages and maintenance, technical limits, CO2, money, check, result. Expert has the same functions in its project tree.
-2. Each goal is set once, in its own step. Every engine reads it from there.
+2. Each goal, and each other input, is set once, in its own step; elsewhere it is shown with a link. Load size today: step 4; its growth: step 5; its shape: step 6; the data centre's load (C08): step 4, its cooling plant: step 7; years: step 2 only; size of the grid connection today: step 3, larger: step 7; grid outages and time without the grid: step 10, the wish how long the site must last: step 9; area for new equipment and margin: step 7. Every engine reads it from there.
 3. Everything that changes the result is in both modes. Rare inputs are under "More".
 4. A scenario branch stores only what is different and follows its parent for the rest, also when the parent changes later. "Three futures" becomes ready-made branches for every template. More than two branches can be compared.
 5. "Do I need a battery?" is a quick start into the same path and the same calculation.
 6. One money result with both views (project; owner after loans and tax).
 7. Functions without a screen that change the result get a field. The others stay with the assistant.
-8. The planning-to-dynamics study stays Expert only for now.
+8. The planning-to-dynamics study stays Expert only for now (F60 to F65, F68, F69: the one exception to MODES-CHECK-1).
 9. The cost of energy not supplied is asked in the reliability step, with a sourced suggestion (today it defaults to 0).
 
 ### Existing equipment and the grid connection (LEGACY-1)
@@ -152,7 +152,7 @@ Built after the merge, as data on the shared calculation, in this order. That ma
 
 - "Site today" starts from the template, from an uploaded single line diagram, or empty. Guided can add, change and remove every kind of unit, load and busbar, today's or planned.
 - Diagram: how units are connected and how energy flows from generation to demand. It needs no coordinates.
-- Map: real place. Units, the site boundary and the points of a line can be dragged. Units away from the site have coordinates. Line lengths follow the drawing and go into the calculation.
+- Map: real place. Units, the site boundary and the points of a line can be dragged. Units away from the site have coordinates. Line lengths follow the drawing. They go into the calculation after one confirmation ("Drawn 880 m, calculation uses 700 m: use the drawn length"), then impedance, cost and failures all follow.
 - 3D: the campus with its boundary; units can be dragged; "With surroundings" also shows units away from the site.
 - All views show one model. A change in one is a change in all.
 
@@ -173,7 +173,7 @@ Built after the merge, as data on the shared calculation, in this order. That ma
 
 ### Result page (RESULT-REDESIGN-1)
 
-- Order: goal reached or missed; hours without supply before and after against the goal; four key figures; the site with stages and views; what is added per stage; what to build; details folded; "All results" holds every table.
+- Order: goal reached or missed; hours without supply before and after against the goal; three key figures; the worst year and need named in the headline; the site with stages and views; what is added per stage; what to build; details folded; "All results" holds every table.
 - A goal that is reached only with assumed values says so beside the verdict.
 - Expert shows the same figures as panels.
 

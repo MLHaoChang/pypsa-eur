@@ -54,7 +54,7 @@ Blender: "Export for Blender" is live and needs no Blender. The .blend worker ex
 
 **Order after 4 January 17:00Z, replaces MAP-PARTS-1:** (1) realistic models, (2) the user's own model for a unit, uploaded as GLB, for example made in Blender, (3) clear view, (4) site plan with cables, (5) results in the picture. An uploaded file is untrusted input: size limits, embedded data only, no outside links, Security reviews it. It changes the look only, never a value.
 
-**A click shows and changes the unit's values** (`sample-realistic`): a short card first, then "Change values" with the groups General, Technical, Failures, Cost. Each value shows where it comes from; a changed one reads "Yours, undo". A typed size sets "fixed" instead of "calculated", the drawn number of units follows, and results read "Changed since the calculation". The app shows the same fields and rules as the Expert properties, never a second set.
+**A click shows and changes the unit's values** (`sample-realistic`): a short card first, then "Change values" with the groups General, Technical, Failures, Cost, Years, Space, Time series. Each value shows where it comes from; a changed one reads "Yours, undo". A typed size sets "fixed" instead of "calculated", the drawn number of units follows, and results read "Changed since the calculation". The app shows the same fields and rules as the Expert properties, never a second set.
 
 **Site plan** = the same models straight from above, same moves, same undo. **Map** = the wide view with units away from the site; the site appears there with its site-plan picture instead of plain rectangles.
 
@@ -80,7 +80,7 @@ Owner: the views show the realistic size of each asset, how much of the campus i
 
 **Then**
 
-1. **Data per kind of unit:** capacity of one unit; its width, length and height; free space around it (access, fire distance); for fields and halls area per MW or MWh. Each with a source; without one it reads "Assumed". Kept once, in the library, read by every view and by the calculation.
+1. **Data per kind of unit:** its width, length and height; free space around it (access, fire distance); for fields and halls area per MW or MWh. Each with a source; without one it reads "Assumed". Kept once, in the library, read by every view and by the calculation.
 2. **Space needed** = number of units × (unit + free space), arranged in rows. Number of units = capacity ÷ capacity of one unit, rounded up. It follows the size of each year, so the views show how the site fills up.
 3. **Space set aside:** as needed (default), or the user's own figure or drawn area, for example for a later stage. If less than needed: a clear note with both figures.
 4. **Changing it:** a group "Space" in the unit's values: unit width, length, height, capacity of one unit, free space, space set aside. Each can go back to its default. The model is drawn from these figures and scales with the number of units. A total typed in an existing project stays as the space set aside.
@@ -91,13 +91,13 @@ Owner: the views show the realistic size of each asset, how much of the campus i
 
 Owner: when the campus is short of space, the area is a constraint of the optimisation. The user sets which part of the campus may be used for expansion. The limit has a margin: going over it never makes the calculation infeasible, the result says by how much it is exceeded.
 
-1. **Inputs:** campus area (always measured from the boundary; typed only while no boundary is drawn, see AREA-FOLLOWS-1); area for new equipment (typed in hectares or percent, or drawn; several areas possible); margin in percent (default 10 %, marked assumed, changeable). Active as soon as an area for new equipment is set; without one the space is shown only and no figure changes.
+1. **Inputs** (the boundary in step 3; the area for new equipment and the margin in step 7, Expert "Network: limits"; other steps only show them): campus area (always measured from the boundary; typed only while no boundary is drawn, see AREA-FOLLOWS-1); area for new equipment (typed in hectares or percent, or drawn; several areas possible); margin in percent (default 10 %, marked assumed, changeable). Active as soon as an area for new equipment is set; without one the space is shown only and no figure changes.
 2. **What counts:** new units on the site, each with unit + free space per MW, MWh or unit, from the same table as the views. Units away from the site do not count, so the calculation can choose a place outside where the user allows one. Roof solar counts against the roof, not the ground. A retired unit gives its space back from that year on, if the user lets it be used again. The limit holds in every year.
 3. **Soft limit, three results:**
    - inside the area: "Fits, 82 % used";
    - over it, within the margin: "Area exceeded by 7 %, within your margin of 10 %";
    - over the margin: "Does not fit: 24 % more area needed", with the units that take most, and what would help (more area, a place outside, a denser unit).
-   The calculation always finishes. A design over the margin is never called fitting and never "Validated".
+   The calculation always finishes. A design over the margin is never called fitting and never "Validated". The search ranks: fits, within the margin, above it, then cost.
 4. **How:** one row per year: sum of (space per capacity × new capacity) ≤ area + part within the margin + part above it. The two extra parts are ≥ 0; the first ends at the margin. Each has a price in the target function, high enough that space is exceeded only when nothing else reaches the goal and the limits; the part above the margin costs far more than the part within. These prices only steer the choice: they are not in any reported cost, and the result shows them as set. A user who prefers to buy land enters a land price instead; that one is a real cost and is reported.
 5. **Whole units:** where units are whole, the row uses whole units. Otherwise the space is counted again after rounding up, and the verdict uses that figure.
 6. **The search that adds units for reliability and the grid checks keep the same limit** and count with the same function. It may not add a unit "for free" after the sizing.
@@ -131,3 +131,5 @@ The card of a unit, need, product, price or grid connection lists its time serie
 - Same stored data everywhere; no copy for the views. Long series are thinned for the small chart, keeping the highest and lowest values.
 
 Acceptance: upload a load profile, open the load in each view, read the same values; change it in the editor and see it in all views and the result marked out of date; a unit without a series leads to the right input and back.
+
+Capacity of one unit is stored once, with the unit (the engines use the same figure); the space table holds dimensions only.
