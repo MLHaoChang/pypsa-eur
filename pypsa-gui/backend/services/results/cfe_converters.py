@@ -173,6 +173,33 @@ def converters(n, c, site_buses) -> Converters:
     return out
 
 
+def converters_per_period(n, c, sites: dict) -> Converters:
+    """`converters` where a branch is built or retired between the periods: ``sites`` is {period: the buses behind the
+    meter in it}, and a Link draws and gives back only in the periods in which it does so behind the meter."""
+    if len({frozenset(site) for site in sites.values()}) == 1:
+        return converters(n, c, next(iter(sites.values())))
+    out = Converters()
+    level = n.snapshots.get_level_values(0)
+    for period, site in sites.items():
+        part = converters(n, c, site)
+        there = np.asarray(level == period)
+        for whole, own in (
+            (out.electric, part.electric),
+            (out.returned, part.returned),
+        ):
+            for link, values in own.items():
+                whole[link] = np.where(there, values, whole.get(link, 0.0))
+        for whole, own in (
+            (out.reversible, part.reversible),
+            (out.mixed, part.mixed),
+            (out.unfollowed, part.unfollowed),
+        ):
+            whole += [link for link in own if link not in whole]
+        for bus, cost in part.product.items():
+            out.product[bus] = max(cost, out.product.get(bus, 0.0))
+    return out
+
+
 def drawn(p: np.ndarray, e: np.ndarray) -> np.ndarray:
     """MW a converter takes off the electric buses at the dispatch ``p``."""
     return np.maximum(p * e, 0.0)

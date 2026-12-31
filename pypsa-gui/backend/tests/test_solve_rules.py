@@ -156,6 +156,7 @@ def test_no_merge_drops_a_rule():
         "electric_by_bus",
         "converter_period_weights",
         "build_years",
+        "site_boundary",
         "earlier_results_stay_whole",
         "unit_loss_cover",
         "reserve_buses",

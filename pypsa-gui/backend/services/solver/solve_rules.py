@@ -34,7 +34,7 @@ from services.solver import (
     whole_numbers,
     window_state,
 )
-from services.solver.cfe_constraint import converters_reach
+from services.solver.cfe_constraint import boundary_moved, converters_reach
 
 logger = logging.getLogger(__name__)
 
@@ -332,6 +332,8 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "electric_by_bus": (1, _electric_by_bus),
     "converter_period_weights": (1, _converter_period_weights),
     "build_years": (1, _build_years),
+    # The hourly carbon-free target walked through branches that are not in service, and counted loads that are off.
+    "site_boundary": (1, boundary_moved),
     # A failed run in parts left a mix of its own results and earlier ones (E1-62).
     earlier_results.RULE: (earlier_results.VERSION, earlier_results.touches),
     # E1-52: only the loss of the largest unit and battery was covered, also where it stayed off.

@@ -412,12 +412,10 @@ def _small(imports, export, charge, discharge, *, limits=(10.0, 10.0), price=5.0
 
 
 def _alone(n, cfg):
-    from services.commercial import participants
     from services.results import battery_fade as B
+    from services.results.finance_case import _stages
 
-    got = B.without(
-        n, cfg, participants.classify_buses(n, cfg), [("StorageUnit", "bess")], B.live
-    )
+    got = B.without(n, cfg, _stages(n, cfg), [("StorageUnit", "bess")], B.live)
     if isinstance(got, str):
         return got
     p0 = got.frames["links_t", "p0"]
@@ -462,15 +460,15 @@ def test_what_the_connection_cannot_replace_stays_with_its_share_of_the_charge()
 
 
 def test_two_batteries_share_by_what_each_gave():
-    from services.commercial import participants
     from services.results import battery_fade as B
+    from services.results.finance_case import _stages
 
     n, cfg = _small([2, 0, 0], [0, 0, 0], [0, 0, 8], [3, 3, 0], limits=(4, 10))
     n.add("StorageUnit", "small", bus="site", p_nom=5.0, max_hours=2.0)
     for attr, one in (("p_store", 0.0), ("p_dispatch", 1.0), ("p", 1.0)):
         n.storage_units_t[attr]["small"] = [one, one, 0.0]
     both = [("StorageUnit", "bess"), ("StorageUnit", "small")]
-    got = B.without(n, cfg, participants.classify_buses(n, cfg), both, B.live)
+    got = B.without(n, cfg, _stages(n, cfg), both, B.live)
     assert got.share["_"] == {"bess": 0.75, "small": 0.25}
     # The connection has room for 2 in the first hour and for all 4 in the second: 2 of the 8 stay.
     assert got.stays["_"] == pytest.approx({"bess": 1.5, "small": 0.5})
