@@ -213,3 +213,25 @@ def test_a_switch_closed_across_a_series_capacitor_leaves_that_position_unjudged
     assert "1 of 2 switch positions are not scanned" in study.notes
     assert "clear" not in set(study.resonance["verdict"])
     assert hs.NOT_SCANNED in set(study.resonance["verdict"])
+
+
+# --------------------------------------------------------------------------
+# the driver of a run
+
+
+def test_the_scan_of_a_run_with_switches_writes_every_position(tmp_path, monkeypatch):
+    import pandas as pd
+    import pypsa
+
+    from gridspine.drivers import campus_study as cs
+    from tests.gridspine.test_switches_study import run_dir
+
+    run = run_dir(tmp_path, with_bank(two_bars()), {0: {}})
+    # the project network is asked for the harmonic sources only
+    monkeypatch.setattr(cs, "_unchanged_project", lambda run_dir: pypsa.Network())
+    study = cs.harmonic_scan_campus(run)
+    for name, frame in ((cs.HARMONIC_SCAN_CSV, study.scan), (cs.HARMONIC_RESONANCE_CSV, study.resonance)):
+        stored = pd.read_csv(run / name)
+        assert list(stored.columns)[0] == hs.POSITION and len(stored) == len(frame)
+        assert set(stored[hs.POSITION]) == {hs.NORMAL, CLOSED}
+    assert hs.POSITION not in pd.read_csv(run / cs.HARMONIC_ENVELOPE_CSV)

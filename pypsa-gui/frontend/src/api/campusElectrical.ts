@@ -683,6 +683,10 @@ export interface MilpResults {
 export interface HarmonicResonance {
   /** `parallel`: a |Z| peak; `series`: a |Z| minimum (a series capacitor in the PCC's network), its value in `z_peak_ohm`. */
   kind: 'parallel' | 'series'
+  /** Only on a campus with switches: the switch position the row was scanned in, `normal` or in words.
+   *  `not scanned` is the one row that stands for positions the scan left out: it has a verdict and a
+   *  note and no figures (`h_r` is null). */
+  position?: string
   case: string
   cap_state: string
   h_r: number

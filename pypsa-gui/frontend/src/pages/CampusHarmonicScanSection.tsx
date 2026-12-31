@@ -56,12 +56,28 @@ const dotColour = (r: HarmonicResonance): string => r.verdict === 'flag' ? 'var(
 /** Only "clear" passes: any verdict this build does not know is not a pass. */
 const chipOf = (v: HarmonicResonance['verdict']) => v === 'flag' ? 'warn' : v === 'clear' ? 'pass' : 'unknown'
 
+/** A row with figures; the row that stands for switch positions not scanned has none. */
+const hasFigures = (r: HarmonicResonance) => r.h_r != null
+
 function ResonanceRow({ r }: { r: HarmonicResonance }) {
   const caps = capStateText(r.cap_state)
+  if (!hasFigures(r)) {
+    return (
+      <tr data-testid="scan-unscanned" className="border-t border-border">
+        <td colSpan={4} className="py-1 pr-3 align-top">{r.note ?? 'Switch positions that were not scanned'}</td>
+        <td className="align-top"><VerdictChip verdict="unknown" word="Not judged" /></td>
+      </tr>
+    )
+  }
   return (
     <tr data-testid="scan-resonance" className="border-t border-border">
       <td className="py-1 pr-3 align-top whitespace-nowrap">
         {CASE_LABEL[r.case] ?? r.case}
+        {r.position && (
+          <span data-testid="scan-position" className="block text-muted whitespace-normal max-w-[28ch]">
+            {r.position === 'normal' ? 'Normal switch position' : `Switch position ${r.position}`}
+          </span>
+        )}
         {caps && <span className="block text-muted">{caps}</span>}
       </td>
       <td className="pr-3 align-top whitespace-nowrap tabular-nums">
@@ -133,6 +149,7 @@ export default function CampusHarmonicScanSection(
   }
   const hMax = scan.envelope.length ? scan.envelope[scan.envelope.length - 1].h : 50
   const orders = characteristicOrders(hMax)
+  const found = scan.resonance.filter(hasFigures)
   const inside = scan.resonance.filter(r => r.verdict === 'flag').length
   // The chosen set's envelope drawn over the scan's: only a chosen set has one (an indicative best has none).
   const withFilter = filter && chosenRow(filter) && filter.envelope.length > 0 ? filter.envelope : null
@@ -144,7 +161,7 @@ export default function CampusHarmonicScanSection(
   return (
     <PageSection title={title}
       hint={scan.resonance.length
-        ? `${scan.resonance.length} ${scan.resonance.length === 1 ? 'resonance' : 'resonances'} · ${inside} inside the clearance${open ? ` · ${open} not judged` : ''}`
+        ? `${found.length} ${found.length === 1 ? 'resonance' : 'resonances'} · ${inside} inside the clearance${open ? ` · ${open} not judged` : ''}`
         : 'no resonance found'}>
       <div className="px-4 py-3 flex flex-col gap-2">
         <div data-testid="scan-legend" className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted">
@@ -177,7 +194,7 @@ export default function CampusHarmonicScanSection(
                 <Line type="monotone" dataKey="z_with_ohm" dot={false} isAnimationActive={false} connectNulls
                   stroke="var(--color-text)" strokeWidth={2} />
               )}
-              {scan.resonance.map((r, i) => (
+              {found.map((r, i) => (
                 <ReferenceDot key={i} x={r.h_r} y={r.z_peak_ohm} r={3.5}
                   fill={isSeries(r) ? 'none' : dotColour(r)}
                   stroke={isSeries(r) ? dotColour(r) : 'none'} strokeWidth={1.5} />

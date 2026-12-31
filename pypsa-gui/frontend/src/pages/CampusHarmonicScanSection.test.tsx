@@ -52,6 +52,28 @@ describe('CampusHarmonicScanSection', () => {
     expect(screen.getByText('4 resonances · 1 inside the clearance · 2 not judged')).toBeTruthy()
   })
 
+  it('names the switch position of each row, and shows positions that were not scanned as a row without figures', () => {
+    const why = '1 of 2 switch positions are not scanned'
+    render(<CampusHarmonicScanSection scan={scan({ resonance: [
+      resonance({ position: 'normal', verdict: 'clear' }),
+      resonance({ position: 'with “BC” closed' }),
+      { position: 'not scanned', verdict: 'not evaluated', note: why } as unknown as HarmonicResonance,
+    ] })} />)
+    const rows = screen.getAllByTestId('scan-resonance')
+    expect(rows.map(r => within(r).getByTestId('scan-position').textContent)).toEqual(
+      ['Normal switch position', 'Switch position with “BC” closed'])
+    const open = screen.getByTestId('scan-unscanned')
+    expect(open.textContent).toContain(why)
+    expect(open.textContent).not.toMatch(/NaN|null|undefined|Ω|Hz/)
+    expect(within(open).getByTestId('gr-verdict').textContent!.trim()).toBe('Not judged')
+    expect(screen.getByText('2 resonances · 1 inside the clearance · 1 not judged')).toBeTruthy()
+  })
+
+  it('shows no position on a campus without switches', () => {
+    render(<CampusHarmonicScanSection scan={scan()} />)
+    expect(screen.queryByTestId('scan-position')).toBeNull()
+  })
+
   it('writes the capacitor state in words, never as "MV_CAP=1/2"', () => {
     render(<CampusHarmonicScanSection scan={scan()} />)
     expect(screen.getByTestId('scan-resonance').textContent).toContain('Capacitor bank MV_CAP: 1 of 2 steps')
