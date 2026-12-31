@@ -71,6 +71,7 @@ from gridspine.static import series_caps as SC
 from gridspine.static.cable_r import line_r20
 from gridspine.static.harmonics import H_MAX
 from gridspine.static.island_sc_seq import c_factor
+from gridspine.static.switches import joined
 
 DH = 0.1
 #: Short-circuit cases in the order they are scanned.
@@ -257,16 +258,49 @@ def grid_c(vn_kv: float, case: str) -> float:
 
 def poc_component(net, poc_bus: int, series, caps) -> tuple[dict, list, list]:
     """``(pos, series, caps)``: ``{bus: row}`` for each in-service bus the PoC reaches over ``series``
-    (``branches``'s) and ``caps`` (``series_caps.series_branches``'s), and those two lists kept to the
-    elements between in-service buses."""
+    (``branches``'s), ``caps`` (``series_caps.series_branches``'s) and closed bus-bus switches, and
+    those two lists kept to the elements between in-service buses. The buses a closed switch joins
+    are one node and have the same row; an open switch is no connection."""
     buses = list(_in_service(net.bus).index)
     at = {b: i for i, b in enumerate(buses)}
     if poc_bus not in at:
         raise ContractError(f"harmonic scan: PoC bus {poc_bus} is not an in-service bus")
     series = [s for s in series if s[0] in at and s[1] in at]
     caps = [c for c in caps if c[0] in at and c[1] in at]
-    part = _component(len(buses), [(at[a], at[b]) for a, b, *_ in series + caps], at[poc_bus])
-    return {buses[k]: i for i, k in enumerate(part)}, series, caps
+    node = joined(net)
+    shut = [(at[b], at[n]) for b, n in node.items() if n != b and b in at and n in at]
+    part = _component(len(buses), [(at[a], at[b]) for a, b, *_ in series + caps] + shut, at[poc_bus])
+    if not shut:
+        return {buses[k]: i for i, k in enumerate(part)}, series, caps
+    row = {n: i for i, n in enumerate(sorted({node[buses[k]] for k in part}))}
+    return {buses[k]: row[node[buses[k]]] for k in part}, series, caps
+
+
+def shorted(net, series) -> list:
+    """The names of the in-service cables and transformers whose two ends a closed switch joins:
+    no current takes their impedance, so the scan leaves it out. ``series`` is ``branches``'s."""
+    node = joined(net)
+    names = [str(x["name"]) for t in ("line", "trafo") for _, x in _in_service(net[t]).iterrows()]
+    return [n for n, (a, b, *_) in zip(names, series) if node[a] == node[b]]
+
+
+def unreached(net, poc_bus: int, series, caps, filters=None) -> tuple[set, list]:
+    """``(buses, notes)``: the in-service buses without a connection to the PoC, and one note for
+    each shunt and filter (``z_poc``'s) on one of them: it is not in the scan."""
+    pos = poc_component(net, poc_bus, series, caps)[0]
+    away = set(_in_service(net.bus).index) - set(pos)
+    here = " in this switch position" if (net.switch["et"] == "b").any() else ""
+
+    def said(what, name, bus):
+        return (f"{what} {name} at bus {net.bus.at[bus, 'name']} has no connection to the PoC{here} "
+                "and is not in the scan")
+
+    sh = _in_service(net.shunt)
+    notes = [said("capacitor bank" if float(x["q_mvar"]) < 0 else "shunt reactor", x["name"], int(x["bus"]))
+             for _, x in sh[sh["bus"].isin(away)].iterrows()]
+    notes += [said("harmonic filter", k + 1, int(bus)) for k, (bus, _) in enumerate(filters or ())
+              if int(bus) in away]
+    return away, notes
 
 
 def z_poc(net, poc_bus: int, s_sc_mva: float, rx: float, state: dict, shunts: pd.DataFrame,
@@ -283,7 +317,7 @@ def z_poc(net, poc_bus: int, s_sc_mva: float, rx: float, state: dict, shunts: pd
     if caps is None:
         caps = SC.series_branches(net)
     pos, series, caps = poc_component(net, poc_bus, series, caps)
-    m, sbase = len(pos), float(net.sn_mva)
+    m, sbase = len(set(pos.values())), float(net.sn_mva)
     hs = np.asarray(hs, dtype=float)
     sq = np.sqrt(hs)
     y = np.zeros((len(hs), m, m), dtype=complex)
@@ -296,15 +330,21 @@ def z_poc(net, poc_bus: int, s_sc_mva: float, rx: float, state: dict, shunts: pd
         if a not in pos:
             continue
         i, j = pos[a], pos[b]
+        y[:, i, i] += 0.5j * hs * bsh
+        y[:, j, j] += 0.5j * hs * bsh
+        if i == j:          # a closed switch joins its two ends (``shorted``): its capacitance stays
+            continue
         ys = 1.0 / (r * sq + 1j * hs * x)
-        y[:, i, i] += ys + 0.5j * hs * bsh
-        y[:, j, j] += ys + 0.5j * hs * bsh
+        y[:, i, i] += ys
+        y[:, j, j] += ys
         y[:, i, j] -= ys
         y[:, j, i] -= ys
     for a, b, r, x, _ in caps:
         if a not in pos:
             continue
         i, j = pos[a], pos[b]
+        if i == j:
+            continue
         ys = 1.0 / (r + 1j * x / hs)                               # x = -Xc: -j Xc / h
         y[:, i, i] += ys
         y[:, j, j] += ys
@@ -407,10 +447,16 @@ def impedance_scan(net, poc_bus: int, cases: dict, *, spectrum_orders=(), spectr
     caps = SC.series_branches(net)
     f0 = float(net.f_hz)
     hs = orders(h_max, dh)
-    shunts = switched_shunts(net)
-    states, state_notes = cap_states(shunts)
     series, line_notes = branches(net, f0, h_max)
-    notes = [*notes, *state_notes, *line_notes]
+    away, away_notes = unreached(net, poc_bus, series, caps, filters)
+    shunts = switched_shunts(net)
+    shunts = shunts[~shunts["bus"].isin(away)]          # without a path it is no state of this scan
+    states, state_notes = cap_states(shunts)
+    short = shorted(net, series)
+    if short:
+        line_notes = [*line_notes, f"a closed switch joins the two ends of {', '.join(short)}: "
+                                   "its impedance is left out, a cable's capacitance stays"]
+    notes = [*notes, *state_notes, *line_notes, *away_notes]
     note = "; ".join(notes)
     limit = DEFAULT_CLEARANCE_H if limit_h is None else float(limit_h)
     assumed = limit_h is None or limit_assumed
