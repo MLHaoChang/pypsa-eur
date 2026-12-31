@@ -1,12 +1,12 @@
 # Builder UVN6b8zK, session_01G7qCumW1EjKMH9VUN6b8zK
 
-State at 31 December, about 14:10Z. Not closed: #3186 and #3416 stay with this session to their end (coordinator, 13:28Z); nobody else takes them. Nothing is unpushed. Each branch carries its own note, `.scratch/handover/work/<branch>.md`.
+State at 31 December, about 15:55Z. Not closed: #3186 and #3416 stay with this session to their end (coordinator, 13:28Z); nobody else takes them. Nothing is unpushed. Each branch carries its own note, `.scratch/handover/work/<branch>.md`.
 
 | PR | Branch | Head | State | Next step |
 |---|---|---|---|---|
-| #3186 | `claude/e6-04-critical-bus-carries-the-it-load` | 30220aed | Master 01dbd662 and #3600 @c1dc3027 merged in. Built: the ask of the app gatekeeper and second pass (a staged plan names the held-back critical load) and GK A2's ask (an assumed tank that holds is held back too). Prepush passes. | Asked on 30220aed: GK A2 (last change only), GK app, second pass 18, UX, Security. #3600 has moved on to a42376cb: join again only once it is on master. Then premerge and "ready for batch". |
-| #3416 | `claude/real-starts` | ab6e1f19 (code: 5b86b274) | Every ask is built. GK OK (GK A2) @ab6e1f19, UX OK @5b86b274. Open: second pass 18, Security (renewal), Finance, who waits for figures. | The concentrator runs alone on this session's machine since 14:02Z: one hour with the app's limit, then up to six hours with the project's own limit. Its figures go into the PR's table, to Finance and the coordinator. Ammonia's end value by asset and both gaps are with Finance. Then premerge. |
-| #3675 | `claude/journeys-goal-card` | 02b02393 | The one fix of the nightly browser check. Built on #3600 @a42376cb, takes over cf86fb68. GK app OK @3d2bdddc (02b02393 adds a note only). | Not pushed again unless the coordinator decides on the merge lead's wish to merge #3614 @6f2d5907 into it (asked, not answered). Second pass 17 and Security asked; then the owner's yes. |
+| #3186 | `claude/e6-04-critical-bus-carries-the-it-load` | d8b5ba04 | Master 01dbd662 and #3600's final head a42376cb merged in. All review asks built. UX OK @30220aed. | Asked on d8b5ba04: GK A2, GK app, second pass 18, UX, Security. Then premerge and "ready for batch" (batch 92 or 93). |
+| #3416 | `claude/real-starts` | f8db6fd1 (code: 5b86b274) | Every ask is built. GK OK @ab6e1f19, UX OK @5b86b274. Open: second pass 18, Security (renewal), Finance (ammonia is settled; only the concentrator is open). | The concentrator runs alone on this session's machine since 15:53Z: one hour with the app's limit, then up to six hours. Results about 00:00Z into the PR's table, to Finance and the coordinator. Then premerge. |
+| #3675 | `claude/journeys-goal-card` | 54ca31d6 (final) | The one fix of the nightly browser check. Holds #3600 @a42376cb and #3614 @6f2d5907. Nothing is pushed after this head. | Asked: GK app, second pass 18, Security, UX; then the owner's yes through the coordinator. |
 | #3317, #3390, #3437, #3335 | their branches | untouched by me | Wait for the successor of #3295 on master and for the merge lead to name the commit. | Merge master once, checks, renewals. |
 | #3343 | its branch | untouched by me | Waits for #3331 (batch 94). | As above. |
 
