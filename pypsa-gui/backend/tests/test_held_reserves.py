@@ -116,6 +116,35 @@ def test_a_tank_that_is_too_small_is_not_called_held(solved):
     assert "but not the fuel" not in solved(n, island=island)[3]
 
 
+@pytest.mark.parametrize(
+    "mwh, words",
+    [
+        (60.0, "Not decided: a tank of 60 MWh"),
+        (6000.0, "Reached, if the tank holds 6,000 MWh"),
+    ],
+)
+def test_the_log_never_passes_over_a_tank_that_is_only_assumed(solved, mwh, words):
+    """A diesel of 25 MW at 40 % for 24 h without the grid needs 600 MWh, and the tank's size is assumed (FUEL-TANK-1)."""
+    n = site()
+    n.add("Generator", "g", bus="site", carrier="diesel", p_nom=25.0, efficiency=0.4, marginal_cost=1000.0)  # fmt: skip
+    island = _island(
+        units={
+            "g": _genset(10.0),
+            "bess": _BESS,
+            "crit": {"kind": "load", "critical": True},
+        },
+        k=0,
+        fuel_h=24.0,
+    )
+    island["requirements"]["values"]["fuel_tank_mwh"] = mwh
+    island["requirements"]["sources"]["fuel_tank_mwh"] = "assumed"
+    said = solved(n, island=island)[3]
+    assert (
+        "The plan keeps the reserves for running without the grid. Fuel: " + words
+        in said
+    ), said
+
+
 def test_a_tank_that_normal_operation_needs_is_named(solved):
     """Six hours without the grid take 60 MWh. The battery gives 40; the fuel the tank can spare and what comes in
     give 17.6."""

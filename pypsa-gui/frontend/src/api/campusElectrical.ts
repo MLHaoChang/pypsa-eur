@@ -1227,6 +1227,8 @@ export interface IslandState {
   study_refusal?: { error_kind: string; message: string; years: number[] } | null
   /** That the stored settings hold nothing the app can read; `config` is then null. */
   config_unreadable?: string | null
+  /** Which gensets the site's fuel tank serves, in words, where that is not all of them; null otherwise. */
+  fuel_tank_use?: string | null
   /** The sidecar's revision, sent back as `base` on a PATCH; null without one. */
   revision?: string | null
 }
