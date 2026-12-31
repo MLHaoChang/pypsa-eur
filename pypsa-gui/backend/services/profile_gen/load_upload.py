@@ -69,7 +69,11 @@ _CANONICAL = {u.lower(): u for u in (*_POWER, *_ENERGY)}
 _UNIT_IN_HEADER = re.compile(r"^(.*?)\s*[\[(]\s*([A-Za-z]+)\s*[\])]\s*$")
 _OFFSET = re.compile(r"(?:[+-]\d{2}:?\d{2}|Z)$")
 _HYPHEN_DATE_ONLY = re.compile(r"\d{1,2}\s*-\s*\d{1,2}\s*-\s*\d{4}")
-_AMBIGUOUS_DOT = re.compile(r"[+-]?[1-9]\d*\.\d{3}")
+_AMBIGUOUS_DOT = re.compile(r"[+-]?[1-9]\d{0,2}\.\d{3}")
+_CLEAR_DOT = re.compile(
+    r"[+-]?(?:[0-9]+\.(?:[0-9]{1,2}|[0-9]{4,})|(?:0|[1-9][0-9]{3,})\.[0-9]{3})"
+)
+_MAX_LOAD_COLUMNS = 2_000
 _GROUPED_COMMA = re.compile(r"[+-]?\d{1,3}(?:(?:\.\d{3})+,\d+|(?:\.\d{3}){2,})")
 
 
@@ -103,31 +107,43 @@ class MeasuredLoad:
     unmatched: list[str] = field(default_factory=list)
 
 
+def _check_load_columns(columns: pd.Index) -> None:
+    if len(columns) > _MAX_LOAD_COLUMNS:
+        raise UploadFormatError("A load file may hold up to 2,000 columns.")
+
+
 def _read_table(
     blob: bytes, filename: str
 ) -> tuple[pd.DataFrame, Literal["workbook", "semicolon", "comma"]]:
     name = (filename or "").lower()
     try:
         if name.endswith((".xlsx", ".xls")):
-            # Keep workbook text distinct from native numeric cells.
-            return pd.read_excel(io.BytesIO(blob), index_col=0, dtype=object), "workbook"
+            with pd.ExcelFile(io.BytesIO(blob)) as workbook:
+                _check_load_columns(workbook.parse(index_col=0, nrows=0).columns)
+                # Keep workbook text distinct from native numeric cells.
+                return workbook.parse(index_col=0, dtype=object), "workbook"
         head = blob[:4096].decode("utf-8-sig", errors="replace").splitlines()[:1]
         first = head[0] if head else ""
         european = first.count(";") > first.count(",")
-        if european:
-            # Keep the spelling so a decimal point and a thousands point can be distinguished.
-            return pd.read_csv(io.BytesIO(blob), index_col=0, sep=";", dtype=str), "semicolon"
-        return pd.read_csv(io.BytesIO(blob), index_col=0), "comma"
+        separator = ";" if european else ","
+        source = io.BytesIO(blob)
+        _check_load_columns(pd.read_csv(source, index_col=0, sep=separator, nrows=0).columns)
+        source.seek(0)
+        # Keep semicolon-file spelling to distinguish decimal from thousands points.
+        table = pd.read_csv(source, index_col=0, sep=separator, dtype=str if european else None)
+        return table, "semicolon" if european else "comma"
+    except UploadFormatError:
+        raise
     except Exception as exc:  # noqa: BLE001 — every parser error is a refusal
         raise UploadFormatError(f"could not read {filename!r}: {exc}") from None
 
 
 def _read_number_text(table: pd.DataFrame, *, decimal_comma: bool) -> None:
     first = None
-    for column in table.columns:
+    for column in table.select_dtypes(include=["object", "string"]).columns:
         cells = table[column].map(lambda value: value.strip() if isinstance(value, str) else None)
         ambiguous = cells.str.fullmatch(_AMBIGUOUS_DOT, na=False)
-        if ambiguous.any():
+        if ambiguous.any() and not cells.str.fullmatch(_CLEAR_DOT, na=False).any():
             row = int(ambiguous.to_numpy(dtype=bool).argmax())
             if first is None or row < first[0]:
                 first = row, column, cells.iloc[row]
@@ -143,7 +159,7 @@ def _read_number_text(table: pd.DataFrame, *, decimal_comma: bool) -> None:
             else "Type the value as a number in the workbook."
         )
         raise UploadFormatError(
-            f"row {row + 1}, column {column}: {value} can be a decimal or use a "
+            f"row {row + 2}, column {column}: {value} can be a decimal or use a "
             f"thousands separator. {instruction}"
         )
 
@@ -160,7 +176,7 @@ def _utc_index(raw: pd.Index, timezone: str | None, default_timezone: str | None
                 "some timestamps carry a UTC offset and some do not; export "
                 "them all with offsets, or all on one wall clock")
         try:
-            idx = read_times(as_text, utc=True)
+            idx = read_times(raw, utc=True)
         except (TypeError, ValueError) as exc:
             raise UploadFormatError(f"unreadable timestamps ({exc})") from None
         notes = ["timezone_ignored_file_has_offsets"] if timezone else []
@@ -305,6 +321,8 @@ def read_load_upload(blob: bytes, filename: str, *, unit: str | None,
     table = table[[k[0] for k in keep]]
     if file_kind == "semicolon":
         table = table.copy()
+    if file_kind == "workbook":
+        table = table.infer_objects()
     if file_kind != "comma":
         _read_number_text(table, decimal_comma=file_kind == "semicolon")
     table.columns = [k[1] for k in keep]
@@ -325,13 +343,16 @@ def read_load_upload(blob: bytes, filename: str, *, unit: str | None,
             f"the file's step is {median_min:g} min; a load profile needs hourly "
             "or finer readings (a coarser mean loses the shape)")
 
+    numeric = table.apply(pd.to_numeric, errors="coerce")
+    bad = ~np.isfinite(numeric) & table.notna()
+    if bad.to_numpy().any():
+        column = bad.any().idxmax()
+        value = table[column][bad[column]].iloc[0]
+        raise UploadFormatError(f"column {column!r}: {value!r} is not a number")
+
     cols: dict[str, pd.Series] = {}
-    for col, name, u in zip(table.columns, table.columns, (k[2] for k in keep)):
-        raw = pd.to_numeric(table[col], errors="coerce")
-        bad = raw.isna() & table[col].notna()
-        if bad.any():
-            raise UploadFormatError(
-                f"column {name!r}: {table[col][bad].iloc[0]!r} is not a number")
+    for name, u in zip(table.columns, (k[2] for k in keep)):
+        raw = numeric[name]
         if (raw < 0).any():
             raise UploadFormatError(
                 f"column {name!r} has a negative reading at {raw[raw < 0].index[0]}; "

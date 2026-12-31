@@ -64,14 +64,18 @@ def test_german_year_matches_iso_at_every_hour(reader, kind):
     assert actual.loc["2025-01"].mean() == 116
 
 
-@pytest.mark.parametrize("reader", [_measured, _user])
-def test_real_and_mixed_excel_dates_keep_the_same_load_hours(reader):
-    text = _YEAR.strftime("%d.%m.%y %H:%M")
-    mixed = [date if i % 2 else text[i] for i, date in enumerate(_YEAR)]
+@pytest.mark.parametrize(
+    "reader,error", [(_measured, UploadFormatError), (_user, HTTPException)]
+)
+def test_real_excel_dates_keep_load_hours_and_mixed_year_last_is_refused(reader, error):
     expected = reader(_file(_YEAR, kind="xlsx"), "xlsx")
-    actual = reader(_file(mixed, kind="xlsx"), "xlsx")
-    pd.testing.assert_series_equal(actual, expected)
-    np.testing.assert_array_equal(actual.to_numpy(), _VALUES)
+    np.testing.assert_array_equal(expected.to_numpy(), _VALUES)
+    mixed = list(_YEAR)
+    mixed[750] = _YEAR[750].strftime("%d.%m.%Y %H:%M")
+    with pytest.raises(error) as caught:
+        reader(_file(mixed, kind="xlsx"), "xlsx")
+    reason = caught.value.detail if reader is _user else str(caught.value)
+    assert "mixes workbook dates" in reason
 
 
 @pytest.mark.parametrize("reader", [_measured, _study, _user])
@@ -120,9 +124,9 @@ def test_shared_parser_uses_whole_file_and_reports_where_order_breaks():
     assert pd.isna(european[2])
     legacy_year = pd.to_datetime("01/01/75", format="mixed").year
     assert read_times(["01.02.75"])[0] == pd.Timestamp(legacy_year, 2, 1)
-    with pytest.raises(TextTimeError, match="row 3"):
+    with pytest.raises(TextTimeError, match="row 4"):
         read_times(["01/02/2025", "15/02/2025", "02-26-2025"])
-    with pytest.raises(TextTimeError, match="row 2"):
+    with pytest.raises(TextTimeError, match="row 3"):
         read_times(["2025-01-01", "31/04/2025"])
 
 
@@ -148,5 +152,35 @@ def test_explicit_day_first_dates_are_evidence_for_the_whole_file():
 
     mixed = read_times(["01/03/2025", "15.02.2025"])
     assert mixed[0] == pd.Timestamp("2025-03-01")
-    with pytest.raises(TextTimeError, match="row 2"):
+    with pytest.raises(TextTimeError, match="row 3"):
         read_times(["15.02.2025", "02/26/2025"])
+
+
+@pytest.mark.parametrize(
+    "timestamp",
+    [
+        "Sat, 01.02.2025 12:00",
+        "Sat 01.02.2025 12:00",
+        "12:00 01.02.2025",
+        "12:00 01/02/2025",
+        "01.02.2025-12:00",
+        "01.02.2025. 12:00",
+        "'01.02.2025 12:00",
+        "01 02 2025 12:00",
+        "010225 12:00",
+    ],
+)
+def test_unsupported_numeric_shapes_are_refused_after_the_first_row(timestamp):
+    from services.text_times import TextTimeError, read_times
+
+    with pytest.raises(TextTimeError, match="dates can be read in two ways"):
+        read_times(["2025-02-01 11:00", timestamp])
+
+
+def test_month_name_and_year_first_keep_their_calendar_dates():
+    from services.text_times import read_times
+
+    assert read_times(["1 February 2025", "2025-02-01"]).tolist() == [
+        pd.Timestamp("2025-02-01"),
+        pd.Timestamp("2025-02-01"),
+    ]
