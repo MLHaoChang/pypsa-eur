@@ -1,0 +1,21 @@
+# Record of research and reviews
+
+Rule ORCHESTRATE-ONLY-1 (owner, 31 December 2026): researchers and reviewers read the sources; the coordinator hands out the work, reads their short reports, and puts each result into its place in the plan. One row per question. A row is closed only when its result stands in a task, a decision or a design rule. Data under a restricted licence is named here, never copied here.
+
+How it works:
+1. The coordinator writes the question, the reader and the place where the answer will go.
+2. The researcher writes the full result to files and reports in under 250 words.
+3. A second reader checks the values against their sources.
+4. The coordinator writes the outcome into the task named below and closes the row. An uploaded file goes to a researcher unopened, unless one look is needed to route it.
+
+| # | Question | Who | State | Goes to |
+|---|---|---|---|---|
+| R1 | Are today's library values right (six groups)? | six researchers, one checker | done, checked | decisions.md of the library review, tasks 76 and 77 |
+| R2 | IEA model documentation 2026 and three IEA data files, by library section | researcher src-iea | running | tasks 76 and 77; data files are check values only (non-commercial licence) |
+| R3 | TYNDP and other EU datasets: costs, demand, weather, plant failures | researcher src-tyndp | running | tasks 76 and 77 |
+| R4 | Cost and price outlooks of agencies, consultancies, papers | researcher src-outlooks | running | tasks 76 to 79 |
+| R5 | Load curves, split of a site's load, failures, what must stay on | researcher src-loads | running | example curves and load split (LOAD-CURVE-1, LOAD-SPLIT-1), failure values |
+| R6 | CO2 of grid power by country and year; the data centre template assumes 0.35 / 0.30 / 0.22 t/MWh without a source | in R2 | running | task 77, before and after table to the owner |
+| R7 | Independent check of R2 to R6 | library checker | waits for R2 to R5 | then one overview to the owner |
+| R8 | New design against the owner's remarks and both personas | Guided reader, Expert reader | waits for the redraw | review-2026-12-31/checklist.md, then the design rules and the page orders |
+| R9 | Five open parts of the switch model | the builder who wrote it | asked | new tasks beside GUIDED-NETWORK-1 |
