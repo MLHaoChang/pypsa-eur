@@ -81,7 +81,7 @@ import { ReportJobStrip } from './ReportJobStrip'
 import { RoundTripPanel } from './RoundTripPanel'
 import { SectionCard } from './SectionCard'
 import { TemplateOutlineSummary, TemplatePicker, useReportTemplates } from './TemplatePicker'
-import { VersionDiffView } from './VersionDiffView'
+import { recentReportVersions, REPORT_VERSION_LIMIT_NOTICE, VersionDiffView } from './VersionDiffView'
 import { REPORT_DOC_PREFIX, REPORT_TEMPLATE_KEY, REPORTS_LIST_KEY, useReportJob } from './useReportJob'
 
 /** `GET …/reports/capabilities` — one query per Project (WP14). */
@@ -270,8 +270,7 @@ export function ReportViewer({
   })
 
   const exporting = exportDocx.isPending || exportPdf.isPending
-  const versionLimit = 200
-  const versions = Array.from({ length: Math.min(meta.latest_version, versionLimit) }, (_, i) => meta.latest_version - i)
+  const versions = recentReportVersions(meta.latest_version)
   const selectedVersion = version ?? meta.latest_version
   const selectedInList = versions.includes(selectedVersion)
 
@@ -322,7 +321,7 @@ export function ReportViewer({
                     ))}
                   </select>
                 </label>
-                {meta.latest_version > versionLimit && <span>Showing the latest 200 versions.</span>}
+                {meta.latest_version > versions.length && <span>{REPORT_VERSION_LIMIT_NOTICE}</span>}
               </div>
             )}
             {meta.latest_version > 1 && (
