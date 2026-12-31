@@ -567,7 +567,7 @@ def _year_hours(local: pd.DatetimeIndex, timezone: str | None, year: int,
                                     ).tz_convert("UTC").tz_localize(None)
         except Exception:  # noqa: BLE001 — as in `_Clock`
             raise InvalidArchetypeParamsError(
-                f"timezone {timezone!r} is not an IANA zone") from None
+                f"timezone {timezone!r:.40} is not an IANA zone") from None
     else:
         utc = local
     hours = (utc - pd.Timestamp(f"{year}-01-01")) / pd.Timedelta(hours=1)
@@ -861,7 +861,7 @@ def count_peaks(kind: str, params: Mapping[str, Any], year: int,
     stored series' present ``scale_mw`` both follow a growth or a scaling."""
     if kind not in COUNT_KINDS:
         raise UnknownArchetypeError(
-            f"{kind!r} is not a need made from counts; these are: "
+            f"{str(kind)[:40]} is not a need made from counts; these are: "
             f"{', '.join(COUNT_KINDS)}")
     _, idx, out, _ = _count_series(kind, params, year)
     factor = 1.0 if scale_mw is None else float(scale_mw) / float(out.hourly_mwh.mean())
