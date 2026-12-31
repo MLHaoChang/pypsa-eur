@@ -680,8 +680,8 @@
    "status": "RESERVED_CODEX",
    "platform": "codex",
    "codex": "RESERVED",
-   "why": "CX-112-r1 (Dates with the day first are read right, or refused) reserved for CODEX-C",
-   "last_update": "2026-12-31T18:08Z",
+   "why": "CX-113-r1 (All Excel readers share one check of the file's size) reserved for CODEX-C",
+   "last_update": "2026-12-31T18:18Z",
    "remaining": "the rest stays with Claude and waits for what the issue names",
    "if_handed_on": "-"
   },
@@ -5024,6 +5024,43 @@
    "validation": "the table above through each of the three readers. Use readings that differ from day to day; a constant load hides a mix-up. Faults: \"month first for points\", \"both orders fit and it guesses\", \"1.250 becomes 1.25\".",
    "reviewers": "GK app, second pass, Security (file from outside).",
    "offer": "posted"
+  },
+  {
+   "id": "CX-113-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 49,
+   "part": "one check for all Excel readers",
+   "title": "All Excel readers share one check of the file's size",
+   "branch": "codex/cx-113-one-excel-check",
+   "files": [
+    "gridspine/ingest/xlsx_safe.py",
+    "gridspine/ingest/excel_import.py",
+    "gridspine/tests/test_xlsx_safe_limits.py",
+    "pypsa-gui/backend/services/equipment_table.py",
+    "pypsa-gui/backend/services/library/series_io.py",
+    "pypsa-gui/backend/services/profile_gen/load_upload.py",
+    "pypsa-gui/backend/services/user_timeseries.py",
+    "pypsa-gui/backend/tests/test_excel_readers_share_one_check.py",
+    "doc/release-notes.d/codex-cx-113-one-excel-check.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2026-12-31T18:18Z",
+   "start": "queue",
+   "next": "CODEX-C: check, then ACK or BLOCKED",
+   "team": "CODEX-C",
+   "session": "gridspine-codex-c",
+   "base": "c0985aa59a13c614ed1c2207dd3ffd4695943fe7",
+   "specification": "private repository `MLHaoChang/gridspine-private`, `findings/OPEN.md`, entry XL1. Read it first and quote nothing of it in public.",
+   "acceptance": [
+    "The limits are the same in every reader, and are checked before the file is opened.",
+    "Every workbook of our tests, templates and exports still opens, with the same values.",
+    "The check of an ordinary file takes less than a tenth of the reading time."
+   ],
+   "not_allowed": "everything else; shared files stay closed.",
+   "validation": "each limit once, at the limit and above it; each reader once with a refused file. Faults: \"a reader without the check\", \"the check after the opening\". Name in the HANDOFF, don't change: the other places that open an Excel file (`services/chat_tools.py`, `services/assistant_tools.py`, `services/assurance_artifacts.py`, `services/study_chain/data_request.py`, `routers/io.py`, `harness/`), with the one line each would need. Public words, everywhere: \"All Excel readers share one check of the file's size.\" No numbers of time or memory in the PR.",
+   "reviewers": "Security, GK app, GridSpine, second pass."
   }
  ]
 }
