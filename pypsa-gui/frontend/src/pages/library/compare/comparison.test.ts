@@ -1,0 +1,117 @@
+import { describe, expect, it } from 'vitest'
+import type { Entry, Figure } from '../api'
+import type { YearSeries } from '../years/api'
+import { compareRows, crossover } from './comparison'
+
+const fig = (label: string, value: Figure['value'], rest: Partial<Figure> = {}): Figure => ({
+  label, value, unit: 'EUR/MW', money_year: 2025, source: 'Example catalogue', source_year: 2024, ...rest,
+})
+const entry = (id: string, figures: readonly Figure[]): Entry => ({
+  id, name: id, kind: 'Transformer', shelf: 'equipment', figures, mark: 'sourced',
+  size: null, voltages_kv: [], source: null, source_year: null, missing: [],
+  origin_version: null, assumed_because: [], country: null, pack_technology: null, unreadable: false,
+})
+
+describe('compareRows', () => {
+  it('requires the native label and, when present on both, the pack-key suffix', () => {
+    const rows = compareRows([
+      entry('a', [fig('Overnight cost', 3, { pack_key: 'one.power.overnight' }),
+        fig('Fixed upkeep', 4, { pack_key: 'one.power.fom_share' })]),
+      entry('b', [fig('overnight cost', 3, { pack_key: 'two.investment.overnight' }),
+        fig('fixed upkeep', 4, { pack_key: 'two.investment.vom' }),
+        fig('Investment cost', 3, { pack_key: 'two.investment.overnight' })]),
+    ])
+    expect(rows.map(({ label, state }) => [label, state])).toEqual([
+      ['Overnight cost', 'same'], ['Fixed upkeep', 'incomplete'],
+      ['fixed upkeep', 'incomplete'], ['Investment cost', 'incomplete'],
+    ])
+    expect(rows[0].figures.map(figure => figure?.pack_key)).toEqual([
+      'one.power.overnight', 'two.investment.overnight',
+    ])
+  })
+
+  it('does not use an unkeyed figure to bridge two differently keyed rows', () => {
+    const rows = compareRows([
+      entry('a', [fig('Cost', 1)]),
+      entry('b', [fig('Cost', 1, { pack_key: 'b.overnight' })]),
+      entry('c', [fig('Cost', 1, { pack_key: 'c.fom_share' })]),
+    ])
+    expect(rows.map(row => row.state)).toEqual(['incomplete', 'incomplete'])
+    expect(rows[0].figures[2]).toBeNull()
+  })
+
+  it('keeps missing distinct from zero and preserves native currency and money year', () => {
+    const rows = compareRows([
+      entry('a', [
+        fig('Missing', null), fig('Known zero', 0), fig('Other currency', 3),
+        fig('Other year', 3), fig('Unknown money basis', 3, { money_year: null }),
+        fig('Text', 'Type A', { unit: '', money_year: null }),
+        fig('Technical', 0, { unit: 'years', money_year: null }),
+      ]),
+      entry('b', [
+        fig('Missing', 0), fig('Known zero', 0), fig('Other currency', 3, { unit: 'USD/MW' }),
+        fig('Other year', 3, { money_year: 2024 }), fig('Unknown money basis', 3, { money_year: null }),
+        fig('Text', 'Type B', { unit: '', money_year: null }),
+        fig('Technical', 1, { unit: 'years', money_year: null }),
+      ]),
+    ])
+    expect(rows.map(row => row.state)).toEqual([
+      'incomplete', 'same', 'not comparable', 'not comparable', 'not comparable', 'different', 'different',
+    ])
+    expect(rows[0].figures[1]?.value).toBe(0)
+    expect(rows[2].figures.map(figure => figure?.unit)).toEqual(['EUR/MW', 'USD/MW'])
+  })
+
+  it('uses relative tolerance over the pairwise spread, with no absolute zero floor', () => {
+    const values = (id: string, tiny: number, wide: number) => entry(id, [
+      fig('Tiny', tiny), fig('Wide', wide),
+    ])
+    expect(compareRows([values('a', 0, 1), values('b', 1e-12, 1 + 0.9e-9),
+      values('c', 1e-12, 1 - 0.9e-9)]).map(row => row.state)).toEqual(['different', 'different'])
+  })
+})
+
+export const series = (id: string, values: readonly (readonly [number, number | null])[], changes: Partial<YearSeries> = {}): YearSeries => ({
+  id, label: id, quantity: 'price', unit: 'EUR/MWh', money_year: 2025,
+  source: 'Example outlook', source_year: 2024, country: null, group: 'studies', licence: null, notes: [],
+  points: values.map(([year, value]) => ({ year, value, kind: 'published', range_kind: null })),
+  ...changes,
+})
+
+describe('crossover', () => {
+  it('reports the first whole year strictly after the checked fractional crossing', () => {
+    const a = series('a', [[2030, 0.21], [2040, 0.16]])
+    const b = series('b', [[2030, 0.235], [2040, 0.145]])
+    expect(crossover(a, b)).toBe(2037)
+    expect(crossover(a, { ...b, money_year: 2024 })).toBeNull()
+    expect(crossover({ ...a, money_year: null }, { ...b, money_year: null })).toBeNull()
+    expect(crossover(a, { ...b, unit: 'USD/MWh' })).toBeNull()
+    expect(crossover(a, { ...b, quantity: 'investment' })).toBeNull()
+  })
+
+  it('does not report a crossover for parallel or merely touching lines', () => {
+    const a = series('a', [[2030, 10], [2040, 10]])
+    expect(crossover(a, series('parallel', [[2030, 8], [2040, 8]]))).toBeNull()
+    expect(crossover(a, series('touch', [[2030, 12], [2035, 10], [2040, 13]]))).toBeNull()
+  })
+
+  it('uses the sustained crossing and waits past a tie exactly on a whole year', () => {
+    const a = series('a', [[2030, 10], [2050, 10]])
+    const b = series('b', [[2030, 12], [2035, 8], [2040, 13], [2046, 7], [2050, 6]])
+    expect(crossover(a, b)).toBe(2044)
+  })
+
+  it('recognises a cheaper interval after the later of two crossings', () => {
+    const a = series('a', [[2030, 10], [2045, 10]])
+    const b = series('b', [[2030, 8], [2035, 12], [2040, 8], [2045, 8]])
+    expect(crossover(a, b)).toBe(2038)
+  })
+
+  it('never fabricates an overlap or crosses a missing observation', () => {
+    const a = series('a', [[2030, 9], [2040, 8]])
+    expect(crossover(a, series('b', [[2037, 12], [2050, 4]]))).toBeNull()
+    expect(crossover(a, series('gap', [[2030, 11], [2034, null], [2037, 7], [2040, 6]]))).toBeNull()
+    expect(crossover(a, series('last tie', [[2030, 11], [2040, 8]]))).toBeNull()
+    expect(crossover(a, series('too late', [[2030, 11], [2039, 8.11], [2040, 8.01], [2055, 2]]))).toBeNull()
+  })
+})
