@@ -93,7 +93,7 @@ def test_a_falling_cost_is_flagged_since_cuts_only_shrink_the_feasible_set():
 
 
 def test_a_falling_staged_cost_is_reported_over_all_stages():
-    network = SimpleNamespace(investment_periods=[2030, 2040])
+    network = SimpleNamespace(investment_periods=[2030, 2040], _multi_invest=1)
     script = Script([{**_ok(cost), "network": network} for cost in (100, 99)],
                     [[_check("pst", False, cut={"pst_rhs_mva": 5.0})], [_check("pst", True)]])
     out = run_sizing_loop(script.solve, script.forward)
@@ -107,6 +107,25 @@ def test_unknown_cost_basis_does_not_break_a_falling_cost_warning(periods):
                     [[_check("pst", False, cut={"pst_rhs_mva": 5.0})], [_check("pst", True)]])
     out = run_sizing_loop(script.solve, script.forward)
     assert "The cost fell" in out["warnings"][0]
+
+
+@pytest.mark.parametrize("periods, multi, weight, expected", [
+    ([2030, 2040], 0, 1.0, None),
+    ([2030], 1, 5.0, None),
+    ([2030], 1, 1.0, "annual"),
+    ([], 0, 1.0, "annual"),
+])
+def test_cost_basis_and_warning_follow_the_solved_objective(periods, multi, weight, expected):
+    import pandas as pd
+
+    weights = pd.DataFrame({"objective": weight}, index=periods)
+    network = SimpleNamespace(investment_periods=periods, investment_period_weightings=weights, _multi_invest=multi)
+    script = Script([{**_ok(cost), "network": network} for cost in (100, 99)],
+                    [[_check("pst", False, cut={"pst_rhs_mva": 5.0})], [_check("pst", True)]])
+    out = run_sizing_loop(script.solve, script.forward)
+    assert out["final"].get("cost_basis") == expected
+    unit = "EUR a year" if expected == "annual" else "EUR"
+    assert f"100 to 99 {unit} in round 2" in out["warnings"][0]
 
 
 # ── the revised stopping rule ───────────────────────────────────────────────

@@ -166,12 +166,17 @@ def compare_intents(
         basis = None
         try:
             network, config, inputs = prepare(spec)
-            basis = cost_basis(network)
+            multi = getattr(config, "multi_investment_periods", None)
+            # A runner without solved metadata cannot confirm transient promotions or discount weights.
+            if not multi or not (getattr(config, "investment_periods", None)
+                                or getattr(config, "auto_discount_periods", False)):
+                basis = cost_basis(network, multi=multi)
             link = getattr(inputs, "link", None)
             result = runner(network, config, inputs, stop_event=stop_event)
         except Exception as exc:  # one intent's refusal must not hide the others
             result = {"status": "failed", "verdict": f"failed: {exc}", "final": None}
         row = build_row(spec, result, critical_mw, profile, link)
+        basis = (result.get("final") or {}).get("cost_basis", basis)
         if row["cost_eur"] is not None and basis is not None:
             row["cost_basis"] = basis
         rows.append(row)

@@ -4,6 +4,7 @@ from types import SimpleNamespace
 import pytest
 
 from models.design_intent import DesignIntentSpec
+from services.adequacy.sizing_loop import run_sizing_loop
 from services.compare import intent_table as it
 
 
@@ -45,7 +46,7 @@ def test_cost_basis_uses_each_prepared_network_even_for_zero_cost():
         if spec.intent == "B":
             raise ValueError("invalid scenario")
         periods = {"A": [2030, 2040], "C": [], "D": None, "E": 2030}[spec.intent]
-        return SimpleNamespace(investment_periods=periods), None, None
+        return SimpleNamespace(investment_periods=periods), SimpleNamespace(multi_investment_periods=spec.intent == "A"), None
 
     def run(network, config, inputs, stop_event=None):
         network.investment_periods = []
@@ -56,6 +57,34 @@ def test_cost_basis_uses_each_prepared_network_even_for_zero_cost():
     assert [r["cost_eur"] for r in rows] == [0, None, 0, 0, 0]
     assert rows[1]["status"] == "failed"
     assert [r.get("cost_basis") for r in rows] == ["staged", None, "annual", None, None]
+
+
+def _prepare_modes(spec):
+    periods = [] if spec.intent == "A" else [2030, 2040]
+    config = SimpleNamespace(multi_investment_periods=spec.intent == "A", investment_periods=[2030, 2040])
+    return SimpleNamespace(investment_periods=periods), config, None
+
+
+def test_cost_basis_uses_the_final_solved_network_before_transient_periods_are_restored():
+    def run(network, config, inputs, stop_event=None):
+        solved = SimpleNamespace(investment_periods=config.investment_periods.copy(),
+                                 _multi_invest=int(config.multi_investment_periods))
+        result = {"status": "ok", "condition": "optimal", "cost_eur": 0}
+        out = run_sizing_loop(lambda _: result, lambda *_: [], final_solve=lambda _: {**result, "network": solved})
+        solved.investment_periods.clear()
+        return out
+
+    specs = [DesignIntentSpec(intent=i) for i in "AB"]
+    rows = it.compare_intents(_prepare_modes, specs, critical_mw=80.0, profile={}, runner=run)["rows"]
+    assert [r["cost_eur"] for r in rows] == [0, 0]
+    assert [r.get("cost_basis") for r in rows] == ["staged", None]
+
+
+def test_cost_basis_is_neutral_when_the_prepared_horizon_may_change():
+    specs = [DesignIntentSpec(intent=i) for i in "AB"]
+    rows = it.compare_intents(_prepare_modes, specs, critical_mw=80.0, profile={}, runner=lambda *a, **kw: _result())["rows"]
+    assert [r["cost_eur"] for r in rows] == [1.0e6, 1.0e6]
+    assert all("cost_basis" not in r for r in rows)
 
 
 def test_requires_two_distinct_intents():
