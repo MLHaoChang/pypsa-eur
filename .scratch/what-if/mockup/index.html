@@ -164,7 +164,7 @@ const parameters = Object.freeze({
   gas: {label:'Gas price', unit:'€/MWh', base:50, min:0, max:300, examples:[35,65,90], group:'Fuel', plural:'gas prices'}
 });
 const keys = Object.keys(parameters);
-const limits = {cases:24, slots:2};
+const limits = Object.freeze({cases:24, slots:2});
 const metrics = {
   cost:{label:'Annual cost', unit:'k€/year', base:480, effect:[22,1.8]},
   size:{label:'Battery size', unit:'MWh', base:8, effect:[2,0]},
@@ -174,7 +174,7 @@ const metrics = {
 const statuses = {waiting:'Waiting',running:'Running',complete:'Complete',failed:'Failed',
   stopped:'Stopped',outdated:'Out of date',undecided:'Undecided'};
 const state = {page:'inputs',mode:'guided',theme:'light',draft:[],schedule:'ordered',
-  editor:null,error:'',message:'', run:null,last:null,metric:'hours', assistant:false, prompt:'',proposal:null,assistantError:''};
+  editor:null,editorKind:'list',fields:{},message:'',run:null,last:null,metric:'hours',chart:'cases',assistant:false,prompt:'',proposal:null,assistantError:''};
 const content = document.querySelector('#content');
 const panel = document.querySelector('#assistant');
 const assistantContent = document.querySelector('#assistant-content');
@@ -190,9 +190,13 @@ const scenarioName = changes => keys.filter(key => Object.hasOwn(changes,key))
   .map(key => `${parameters[key].label} · ${amount(changes[key],parameters[key].unit)}`).join(' + ');
 const caseID = changes => JSON.stringify(keys.map(key => changes[key] ?? null));
 const exampleRows = changes => ({id:caseID(changes),name:scenarioName(changes),changes});
-const base = {id:'base',name:'Base case',changes:Object.freeze({})};
+const base = Object.freeze({id:'base',name:'Base case',changes:Object.freeze({})});
 const baseText = keys.map(key => amount(parameters[key].base,parameters[key].unit)).join(' · ');
-const estimates = row => row.changes.battery != null && row.changes.gas != null ? 8 : row.changes.battery > 4 ? 6 : 4;
+function estimates(row) {
+  const changed = Object.keys(row.changes).length;
+  if (changed > 1) return 8;
+  return changed ? 6 : 4;
+}
 const whatIfLabel = () => state.mode === 'expert' ? 'Scenarios' : 'What if?';
 
 function hero(title,detail) {
@@ -208,10 +212,10 @@ function go(page) {
   content.querySelector('h1').focus();
 }
 function renderSteps() {
-  const steps = [['inputs','Values'],['review',whatIfLabel()],['run','Calculate'],['result','Results']];
+  const steps = [['inputs','Values'],['review',whatIfLabel()],['run','Calculate'],['result','Results'],...(state.last ? [['last','Last comparison']] : [])];
   document.querySelector('#steps').innerHTML = `<p>${state.mode === 'expert' ? 'Project' : 'Study steps'}</p>`+
     steps.map(([page,label]) => `<button type="button" data-action="go" data-page="${page}"
-      ${state.page === page ? 'aria-current="page"' : ''} ${(page === 'run' || page === 'result') && !state.run ? 'disabled' : ''}>${label}</button>`).join('');
+      ${(state.page === page || state.page === 'approval' && page === 'review') ? 'aria-current="page"' : ''} ${(page === 'run' || page === 'result') && !state.run ? 'disabled' : ''}>${label}</button>`).join('');
 }
 function inputPage() {
   return hero('What do you want to vary?', 'Try other values for the study. The base case stays at '+baseText+'.')+
@@ -231,28 +235,97 @@ function inputPage() {
 function valueField(key,id = 'values') {
   const field = parameters[key];
   return `<label class="field" for="${id}"><span>Other ${field.plural} (${field.unit})</span>
-    <input id="${id}" name="${id}" inputmode="decimal" placeholder="${field.examples.join(', ')}" aria-describedby="${id}-hint">
+    <input id="${id}" name="${id}" inputmode="decimal" placeholder="${field.examples.join(', ')}" value="${safe(state.fields[id] ?? '')}" aria-describedby="${id}-hint">
     <small id="${id}-hint" class="muted">Separate values with commas. Allowed ${amount(field.min,field.unit)} to ${amount(field.max,field.unit)}.</small></label>`;
 }
 function editor() {
   const key = state.editor;
-  return `<form id="edit-values" class="editor stack" data-key="${key}" novalidate>
-    <h2>Also try ${parameters[key].label.toLowerCase()}</h2>${valueField(key)}
+  const {unit,label} = parameters[key];
+  const expert = state.mode === 'expert';
+  const kind = expert ? state.editorKind : 'list';
+  const fields = {
+    list:()=>valueField(key),
+    range:()=>`<div class="form-grid">${['From','To','Step'].map(name => `<label class="field">
+      <span>${name} (${unit})</span><input name="${name.toLowerCase()}" inputmode="decimal"
+      value="${safe(state.fields[name.toLowerCase()] ?? '')}"></label>`).join('')}</div>`,
+    combine:()=>keys.map(name => valueField(name,name)).join('')
+  };
+  return `<form id="edit-values" class="editor stack" data-key="${key}" data-kind="${kind}" novalidate>
+    <h2>${kind === 'combine' ? 'Combine two values' : 'Also try '+label.toLowerCase()}</h2>
+    ${expert ? `<div class="segment" role="group" aria-label="How to enter values">
+      ${[['list','List'],['range','Range'],['combine','Combine two values']].map(([value,text]) =>
+        `<button type="button" data-action="edit-kind" data-kind="${value}" aria-pressed="${kind === value}">${text}</button>`).join('')}
+    </div>` : ''}${fields[kind]()}
+    ${kind === 'list' ? '' : '<p id="preview-count" class="small muted" aria-live="polite"></p>'}
     <p class="error" id="edit-error" role="alert" hidden></p>
     <div class="row"><button type="submit" class="button primary">Add scenarios</button>${button('Cancel','cancel-edit','quiet')}</div>
   </form>`;
+}
+function numeric(text) {
+  if (!/^[-+]?(?:\d+(?:\.\d{1,2})?|\.\d{1,2})$/.test(text.trim())) {
+    throw Error('Enter numbers with up to two decimal places.');
+  }
+  const value = Number(text);
+  if (!Number.isFinite(value)) throw Error('Enter a finite value.');
+  return value;
+}
+function inBounds(value,key) {
+  const {unit,min,max} = parameters[key];
+  if (value < min || value > max) throw Error(`${amount(value,unit)} is outside the allowed range (${number.format(min)} to ${amount(max,unit)}).`);
+  return value;
+}
+function editorChanges(form) {
+  const fields = form.elements;
+  const {key,kind} = form.dataset;
+  if (kind === 'list') return readValues(fields.values.value,key).map(value => ({[key]:value}));
+  if (kind === 'combine') {
+    const [a,b] = keys;
+    const one = readValues(fields[a].value,a), two = readValues(fields[b].value,b);
+    return {count:one.length*two.length, make:()=>one.flatMap(left => two.map(right => ({[a]:left,[b]:right})))};
+  }
+  const hundredths = value => Math.round(value*100);
+  const from = hundredths(inBounds(numeric(fields.from.value),key));
+  const to = hundredths(inBounds(numeric(fields.to.value),key));
+  const step = hundredths(numeric(fields.step.value));
+  if (to < from || step <= 0) throw Error('Set To at or above From and use a positive step.');
+  const baseValue = hundredths(parameters[key].base);
+  const count = Math.floor((to-from)/step)+1;
+  const includesBase = from <= baseValue && baseValue <= to && (baseValue-from)%step === 0;
+  return {count:count-Number(includesBase), make:()=>Array.from({length:count},(_,index)=>from+step*index)
+    .filter(value => value !== baseValue).map(value => ({[key]:value/100}))};
+}
+function freshScenarios(changes) {
+  const already = new Set(state.draft.map(row => row.id));
+  return changes.map(exampleRows).filter(row => !already.has(row.id));
+}
+function scenarioCount(count) {
+  return count+' '+(count === 1 ? 'scenario' : 'scenarios');
+}
+function capError(count) {
+  return scenarioCount(count)+' exceeds the limit of '+limits.cases+' scenarios per calculation.';
+}
+function preview(form) {
+  const count = form.querySelector('#preview-count');
+  if (!count) return;
+  let valid = false;
+  try {
+    const planned = editorChanges(form);
+    if (planned.count > limits.cases) throw Error(capError(planned.count));
+    const fresh = freshScenarios(planned.make()).length;
+    if (!fresh) throw Error('There are no new scenarios. The base and existing cases are kept.');
+    if (state.draft.length+fresh > limits.cases) throw Error(capError(state.draft.length+fresh));
+    count.textContent = fresh+' new '+(fresh === 1 ? 'scenario' : 'scenarios')+' · '+(state.draft.length+fresh)+' of '+limits.cases+' after adding.';
+    valid = true;
+  } catch (error) {
+    count.textContent = error.message;
+  }
+  form.querySelector('[type="submit"]').disabled = !valid;
 }
 function readValues(text,key) {
   const field = parameters[key];
   if (!text.trim()) throw Error('Enter at least one value.');
   const values = text.split(',').map(piece => {
-    const value = Number(piece.trim());
-    if (!/^[-+]?(?:\d+(?:\.\d{1,2})?|\.\d{1,2})$/.test(piece.trim())) {
-      throw Error('Enter numbers with up to two decimal places, separated by commas.');
-    }
-    if (value < field.min || value > field.max) {
-      throw Error(`${amount(value,field.unit)} is outside the allowed range (${number.format(field.min)} to ${amount(field.max,field.unit)}).`);
-    }
+    const value = inBounds(numeric(piece),key);
     if (value === field.base) throw Error(amount(value,field.unit)+' is already the base value.');
     return value;
   });
@@ -260,14 +333,13 @@ function readValues(text,key) {
   return values;
 }
 function addScenarios(changes) {
-  const additions = changes.map(exampleRows);
-  const already = new Set(state.draft.map(row => row.id));
-  const fresh = additions.filter(row => !already.has(row.id));
-  if (state.draft.length+fresh.length > limits.cases) throw Error('This example allows up to '+limits.cases+' scenarios.');
+  const fresh = freshScenarios(changes);
+  if (state.draft.length+fresh.length > limits.cases) throw Error(capError(state.draft.length+fresh.length));
   if (!fresh.length) throw Error('These scenarios are already in the list.');
   state.draft.push(...fresh);
   state.message = fresh.length+' '+(fresh.length === 1 ? 'scenario' : 'scenarios')+' added.';
   state.editor = null;
+  state.fields = {};
   go('inputs');
 }
 function orderButtons(row,index,last,context) {
@@ -277,30 +349,78 @@ function orderButtons(row,index,last,context) {
   </div>`;
 }
 function reviewPage() {
-  return hero('What if?', 'Set the priority and how to calculate. The first row is the fixed base case.')+
+  const proposed = state.page === 'approval';
+  const context = proposed ? 'proposal' : 'draft';
+  const rows = proposed ? state.proposal.rows : state.draft;
+  const schedule = proposed ? state.proposal.schedule : state.schedule;
+  const heading = proposed ? 'Approve what-if scenarios' : 'What if?';
+  const mainAction = proposed ? button('Approve and calculate','approve','primary',busy() || !rows.length ? 'disabled' : '') :
+    rows.length ? button('Calculate all','start','primary',busy() ? 'disabled' : '') :
+    button('Calculate base case','skip','primary',busy() ? 'disabled' : '');
+  return hero(heading, 'The base case stays at '+baseText+'. Set the calculation priority below.')+
     `<div class="table-wrap"><table id="scenarios"><caption>Example cases and estimated times</caption><thead><tr>
     <th scope="col">Case</th><th scope="col">Time</th><th scope="col">Priority</th></tr></thead>
     <tbody><tr class="base-row"><th scope="row">Base case</th><td>About 4 min</td><td>Fixed · ${baseText}</td></tr>
-    ${state.draft.map((row,index) => `<tr draggable="true" data-index="${index}" data-context="draft">
+    ${rows.map((row,index) => `<tr draggable="true" data-index="${index}" data-context="${context}">
       <th scope="row"><span class="handle" aria-hidden="true">⠿</span>${row.name}</th><td>About ${estimates(row)} min</td>
-      <td>${orderButtons(row,index,state.draft.length-1,'draft')}</td></tr>`).join('')}</tbody></table></div>`+
+      <td><div class="row">${orderButtons(row,index,rows.length-1,context)}
+      ${button('Remove','remove','quiet',`data-context="${context}" data-index="${index}" aria-label="Remove ${row.name}"`)}
+      </div></td></tr>`).join('')}</tbody></table></div>`+
     `<fieldset><legend>How to calculate</legend>
-      <label class="radio"><input type="radio" name="schedule" value="ordered" ${state.schedule === 'ordered' ? 'checked' : ''}> One after another</label>
-      <label class="radio"><input type="radio" name="schedule" value="parallel" ${state.schedule === 'parallel' ? 'checked' : ''}> Side by side</label>
+      <label class="radio"><input type="radio" name="schedule" value="ordered" ${schedule === 'ordered' ? 'checked' : ''}> One after another</label>
+      <label class="radio"><input type="radio" name="schedule" value="parallel" ${schedule === 'parallel' ? 'checked' : ''}> Side by side</label>
       <p class="small muted">This example machine can hold 2 cases at once. Waiting cases start in priority order.</p>
     </fieldset>
-    <div class="row">${state.draft.length ? button('Calculate all','start','primary',busy() ? 'disabled' : '') : button('Calculate base case','skip','primary',busy() ? 'disabled' : '')}
-      ${button('Back to values','values','quiet')}${state.draft.length ? button('Skip and calculate base case','skip','quiet',busy() ? 'disabled' : '') : ''}</div>`+
-    (busy() ? '<p class="muted">Finish or stop the current calculation before starting another.</p>' : '');
+    <div class="row">${mainAction}
+      ${button(proposed ? 'Back to assistant' : 'Back to values',proposed ? 'discard-proposal' : 'values','quiet')}
+      ${!proposed && rows.length ? button('Skip and calculate base case','skip','quiet',busy() ? 'disabled' : '') : ''}</div>`+
+    (busy() ? '<p class="muted">Finish or stop the current calculation before starting another.</p>' : '')+
+    (proposed && !rows.length ? '<p class="muted">Add a value in the assistant to approve a scenario.</p>' : '')+
+    (!proposed && state.mode === 'expert' ? `<details><summary>Add values</summary><div class="row">
+      ${keys.map(key => button(parameters[key].label,'add-from-table','',`data-key="${key}"`)).join('')}</div></details>` : '');
+}
+function assistantPanel() {
+  if (state.page === 'approval') {
+    return `<div class="stack"><p><strong>Proposed scenarios</strong></p><p>${safe(state.prompt)}</p>
+      <p class="small muted">Approve once to calculate the cases shown. The base case stays at ${baseText}.</p></div>`;
+  }
+  return `<form id="ask" class="stack">
+    <label class="field"><span>What would you like to try?</span><textarea id="request" name="request" rows="3"
+      aria-describedby="assistant-error" ${state.assistantError ? 'aria-invalid="true"' : ''}>${safe(state.prompt)}</textarea></label>
+    <p class="error" role="alert" id="assistant-error" ${state.assistantError ? '' : 'hidden'}>${safe(state.assistantError)}</p>
+    <button class="button primary" type="submit">Review scenarios</button>
+    ${button('Try the battery with 2, 6 and 8 hours','suggest','', 'data-key="battery"')}
+    ${button('Try the gas price at 35, 65 and 90 €/MWh','suggest','', 'data-key="gas"')}
+  </form>`;
+}
+function propose() {
+  try {
+    const match = state.prompt.trim().match(/^try (?:the )?(battery(?: duration)?|gas price) (?:with|at) (.+?)\.?$/i);
+    if (!match) throw Error('Name the battery duration or the gas price and list the values to try.');
+    const key = match[1].toLowerCase().startsWith('battery') ? 'battery' : 'gas';
+    const unit = key === 'battery' ? /\s+(?:hours?|h)$/i : /\s+€\/mwh$/i;
+    const values = readValues(match[2].replace(unit,'').replace(/,?\s+and\s+/gi,','),key);
+    if (values.length > limits.cases) throw Error(capError(values.length));
+    state.proposal = {rows:values.map(value => exampleRows({[key]:value})),schedule:'ordered',from:state.page};
+    state.assistantError = '';
+    go('approval');
+  } catch (error) {
+    state.assistantError = error.message;
+    render();
+    assistantContent.querySelector('#request').focus();
+  }
 }
 let timer;
-const interval = 6500;
+const exampleMinute = 1100;
 const done = run => run.rows.every(row => row.status !== 'waiting' && row.status !== 'running');
 const busy = () => state.run && !done(state.run);
 
 function start(rows,schedule) {
   if (busy()) return;
-  state.run = {schedule,rows:[base,...rows].map(row => ({...row,changes:{...row.changes},status:'waiting'}))};
+  state.run = {schedule,controlID:rows[0]?.id,controlsOpen:false,
+    rows:[base,...rows].map(row => ({...row,changes:{...row.changes},status:'waiting'}))};
+  state.assistant = false;
+  state.proposal = null;
   fillSlots();
   go('run');
 }
@@ -311,17 +431,20 @@ function fillSlots() {
   const active = rows.filter(row => row.status === 'running').length;
   rows.filter(row => row.status === 'waiting').slice(0,capacity-active).forEach(row => {
     row.status = 'running';
-    row.deadline = Date.now()+interval;
+    row.deadline = Date.now()+exampleMinute*estimates(row);
   });
   if (done(state.run)) {
     state.last = state.run;
     announce('The example calculation has finished.');
     return;
   }
-  const next = Math.min(...rows.filter(row => row.status === 'running').map(row => row.deadline));
+  const next = nextDeadline();
   timer = setTimeout(() => {
     finishRows(rows.filter(row => row.status === 'running' && row.deadline <= Date.now()));
   },Math.max(0,next-Date.now()));
+}
+function nextDeadline() {
+  return Math.min(...state.run.rows.filter(row => row.status === 'running').map(row => row.deadline));
 }
 function finishRows(rows) {
   rows.forEach(row => { row.status = 'complete'; });
@@ -332,26 +455,75 @@ function updateRun() {
   const focus = document.activeElement;
   const action = focus?.dataset.action;
   const id = focus?.dataset.id;
-  if (!['run','result'].includes(state.page)) return;
-  render();
-  if (action) {
+  if (!['run','result'].includes(state.page)) {
+    renderSteps();
+    return;
+  }
+  if (state.page === 'run' && focus?.closest('#example-controls') && !action) {
+    renderContent();
+    content.querySelector('#example-controls select')?.focus();
+    return;
+  }
+  renderContent();
+  if (action && focus?.closest('#content')) {
     const replacement = Array.from(content.querySelectorAll('[data-action]')).find(control =>
       control.dataset.action === action && control.dataset.id === id && !control.disabled);
     (replacement || content.querySelector('h1')).focus();
   }
 }
+const waitingRows = () => state.run.rows.filter(row => row.status === 'waiting');
+const statusText = row => `<span class="status ${row.status}">${statuses[row.status]}</span>`+
+  (row.reason ? `<small class="status-note">${row.reason}</small>` : '');
+function exampleControls(rows) {
+  const row = rows.find(item => item.id === state.run.controlID);
+  const pending = row && ['waiting','running'].includes(row.status);
+  return `<details id="example-controls" ${state.run.controlsOpen ? 'open' : ''}><summary>Example controls</summary>
+    <div class="stack"><p class="small muted">Advance the example or inspect how an exception appears in the comparison.</p>
+    ${rows.length > 1 ? `<label class="field"><span>Example scenario</span><select id="example-scenario">
+      ${rows.slice(1).map(item => `<option value="${safe(item.id)}" ${item === row ? 'selected' : ''}>${item.name}</option>`).join('')}
+    </select></label>` : ''}
+    <div class="row">${button('Advance to next update','advance','',busy() ? '' : 'disabled')}
+      ${button('Fail scenario','exception','',`data-status="failed" ${pending ? '' : 'disabled'}`)}
+      ${button('Leave undecided','exception','',`data-status="undecided" ${pending ? '' : 'disabled'}`)}
+      ${button('Mark out of date','exception','',`data-status="outdated" ${row?.status === 'complete' ? '' : 'disabled'}`)}</div></div></details>`;
+}
 function runPage() {
   const {rows,schedule} = state.run;
+  const waiting = waitingRows();
   const finished = rows.filter(row => !['waiting','running'].includes(row.status)).length;
   const active = rows.filter(row => row.status === 'running').length;
   return hero(done(state.run) ? 'The example calculation has finished' : 'The cases are being calculated',
     `${finished} of ${rows.length} finished · ${active} active · ${schedule === 'parallel' ? 'Side by side' : 'One after another'}`)+
     `<progress max="${rows.length}" value="${finished}" aria-label="Cases finished"></progress>
-    <div class="table-wrap"><table><caption>Example calculation queue</caption><thead><tr>
-    <th scope="col">Case</th><th scope="col">Estimated time</th><th scope="col">State</th></tr></thead><tbody>${rows.map(row =>
-    `<tr class="${row.id === 'base' ? 'base-row' : ''}"><th scope="row">${row.name}</th><td>About ${estimates(row)} min</td>
-    <td><span class="status ${row.status}">${statuses[row.status]}</span></td></tr>`).join('')}</tbody></table></div>
-    <div class="row">${primary('View comparison','compare')}</div>`;
+    <div class="table-wrap"><table id="queue"><caption>Example calculation queue</caption><thead><tr>
+    <th scope="col">Case</th><th scope="col">Estimated time</th><th scope="col">State</th><th scope="col">Controls</th></tr></thead><tbody>${rows.map((row,index) => {
+      const pending = ['waiting','running'].includes(row.status);
+      const priority = waiting.indexOf(row);
+      return `<tr class="${row.id === 'base' ? 'base-row' : ''}"><th scope="row">${row.name}</th><td>About ${estimates(row)} min</td>
+        <td>${statusText(row)}</td><td><div class="row">
+        ${priority > 0 ? button('↑','move','order',`data-context="queue" data-index="${priority}" data-direction="-1" aria-label="Move ${row.name} earlier"`) : ''}
+        ${pending ? button('Stop','stop','',`data-id="${index}" aria-label="Stop ${row.name}"`) : ''}
+        </div></td></tr>`;
+    }).join('')}</tbody></table></div>
+    <div class="row">${primary('View comparison','compare')}${busy() ? button('Stop all','stop-all') : ''}</div>
+    <p class="small muted">Example estimates are accelerated. Every case starts a fresh calculation.</p>${exampleControls(rows)}`;
+}
+function stop(indices) {
+  const rows = state.run.rows;
+  indices.forEach(index => { if (['waiting','running'].includes(rows[index].status)) rows[index].status = 'stopped'; });
+  fillSlots();
+  updateRun();
+}
+const reasons = {failed:'Example input could not be read.',undecided:'The example stopped before it could decide.',
+  outdated:'The example input changed after calculation.'};
+function exception(status) {
+  const row = state.run.rows.find(item => item.id === state.run.controlID && item.id !== 'base');
+  if (!row || !Object.hasOwn(reasons,status)) return;
+  if (status === 'outdated' ? row.status !== 'complete' : !['waiting','running'].includes(row.status)) return;
+  row.status = status;
+  row.reason = reasons[status];
+  fillSlots();
+  updateRun();
 }
 function metricValue(row,metric) {
   const item = metrics[metric];
@@ -364,40 +536,96 @@ function bars(items,unit) {
     <div class="bar ${item.base ? 'base' : ''}" aria-hidden="true" style="--width:${item.value/maximum*100}%"></div>
     <span class="bar-number">${amount(item.value,unit)}</span></div>`).join('');
 }
+function rank(rows,key) {
+  const baseRow = rows.find(row => row.id === 'base');
+  if (!baseRow) return [];
+  const impacts = new Map();
+  rows.filter(row => row !== baseRow).forEach(row => {
+    const label = keys.filter(name => Object.hasOwn(row.changes,name)).map(name => parameters[name].label).join(' + ');
+    const effect = Math.abs(metricValue(row,key)-metricValue(baseRow,key));
+    impacts.set(label,Math.max(impacts.get(label) ?? 0,effect));
+  });
+  return Array.from(impacts,([label,value])=>({label,value})).sort((a,b)=>b.value-a.value || a.label.localeCompare(b.label));
+}
 function resultPage() {
-  const {rows} = state.run;
+  const {rows} = state.page === 'last' ? state.last : state.run;
   const metric = metrics[state.metric];
   const valid = rows.filter(row => row.status === 'complete');
+  const byCase = state.chart === 'cases';
+  const results = byCase ? valid.map(row => ({label:row.name,base:row.id === 'base',value:metricValue(row,state.metric)}))
+    : rank(valid,state.metric);
   return hero('Compare with the base case','The base case stays at '+baseText+'. All figures are examples.')+
-    `<figure class="chart" aria-label="${metric.label} comparison">
-      <figcaption><strong>${metric.label} by case</strong> · Example figures</figcaption>
-      ${bars(valid.map(row => ({label:row.name,base:row.id === 'base',value:metricValue(row,state.metric)})),metric.unit) || '<p class="muted">No completed cases yet.</p>'}
+    `<div class="row">
+      <div class="segment" role="group" aria-label="Comparison view">
+        <button type="button" data-action="chart" data-chart="cases" aria-pressed="${byCase}">By case</button>
+        <button type="button" data-action="chart" data-chart="rank" aria-pressed="${!byCase}">What matters most</button>
+      </div>
+      <label class="row small"><strong>Metric</strong><select name="metric" style="width:auto">
+        ${Object.entries(metrics).map(([key,item])=>`<option value="${key}" ${key === state.metric ? 'selected' : ''}>${item.label}</option>`).join('')}
+      </select></label>
+    </div>
+    <figure class="chart" id="${byCase ? 'case-chart' : 'rank-chart'}" aria-label="${metric.label} ${byCase ? 'comparison' : 'ranking'}">
+      <figcaption><strong>${byCase ? metric.label+' by case' : 'Largest change in '+metric.label.toLowerCase()}</strong> · Example figures</figcaption>
+      ${bars(results,metric.unit) || `<p class="muted">${byCase ? 'No completed cases yet.' : 'The base case and a current completed scenario are needed to rank effects.'}</p>`}
+      ${byCase ? '' : '<p class="small muted">Shows each largest absolute change from the base. Combined values count as one group.</p>'}
     </figure>
-    <div class="table-wrap"><table id="comparison"><caption>Example comparison</caption><thead><tr><th scope="col">Case</th>
+    <div class="table-wrap"><table id="comparison"><caption>Example comparison · Base case at ${baseText}</caption><thead><tr><th scope="col">Case</th>
       <th scope="col">State</th>${Object.values(metrics).map(item => `<th scope="col" class="amount">${item.label}<br>${item.unit}</th>`).join('')}</tr></thead>
     <tbody>${rows.map(row => `<tr class="${row.id === 'base' ? 'base-row' : ''}"><th scope="row">${row.name}</th>
-      <td class="status ${row.status}">${statuses[row.status]}</td>${Object.keys(metrics).map(key =>
+      <td>${statusText(row)}</td>${Object.keys(metrics).map(key =>
       `<td class="amount">${row.status === 'complete' ? number.format(metricValue(row,key)) : '—'}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
-    <div class="row">${primary('Back to values','values')}${button('See calculation','queue','quiet')}</div>`;
+    <div class="row">${primary('Back to values','values')}${button(state.page === 'last' && state.last !== state.run ? 'Current calculation' : 'See calculation','queue','quiet')}</div>`;
+}
+function renderTheme() {
+  document.documentElement.dataset.theme = state.theme;
+  document.querySelector('[data-action="theme"]').setAttribute('aria-pressed',state.theme === 'dark');
 }
 function render() {
-  document.documentElement.dataset.theme = state.theme;
+  renderTheme();
   document.documentElement.dataset.mode = state.mode;
-  document.querySelector('[data-action="theme"]').setAttribute('aria-pressed',state.theme === 'dark');
   for (const mode of ['guided','expert']) {
-    document.querySelector(`[data-mode="${mode}"]`).setAttribute('aria-pressed',state.mode === mode);
+    document.querySelector(`button[data-mode="${mode}"]`).setAttribute('aria-pressed',state.mode === mode);
   }
-  renderSteps();
-  content.innerHTML = ({inputs:inputPage,review:reviewPage,run:runPage,result:resultPage})[state.page]();
+  renderContent();
+  panel.hidden = !state.assistant;
+  document.querySelector('[data-action="assistant"]').setAttribute('aria-expanded',String(state.assistant));
+  assistantContent.innerHTML = state.assistant ? assistantPanel() : '';
 }
+function renderContent() {
+  renderSteps();
+  content.innerHTML = ({inputs:inputPage,review:reviewPage,approval:reviewPage,run:runPage,result:resultPage,last:resultPage})[state.page]();
+  if (state.assistant && state.page !== 'approval') content.querySelector('.primary')?.classList.remove('primary');
+  const form = content.querySelector('#edit-values');
+  if (form) preview(form);
+}
+const draftRows = context => context === 'proposal' ? state.proposal.rows : state.draft;
 function move(context,from,to,direction) {
-  if (from === to || to < 0 || to >= state.draft.length) return;
-  const [row] = state.draft.splice(from,1);
-  state.draft.splice(to,0,row);
+  const list = context === 'queue' ? waitingRows() : draftRows(context);
+  if (from === to || from < 0 || from >= list.length || to < 0 || to >= list.length) return;
+  const [row] = list.splice(from,1);
+  list.splice(to,0,row);
+  if (context === 'queue') {
+    let next = 0;
+    state.run.rows = state.run.rows.map(item => item.status === 'waiting' ? list[next++] : item);
+  }
   render();
-  const moved = Array.from(content.querySelectorAll(`[data-action="move"][data-index="${to}"]:enabled`));
-  (moved.find(control => Number(control.dataset.direction) === direction) || moved[0])?.focus();
+  const moved = Array.from(content.querySelectorAll(`[data-action="move"][data-context="${context}"][data-index="${to}"]:enabled`));
+  (moved.find(control => Number(control.dataset.direction) === direction) || moved[0] ||
+    (context === 'queue' ? content.querySelector(`[data-action="stop"][data-id="${state.run.rows.indexOf(row)}"]`) : null))?.focus();
   announce(row.name+' moved to priority '+(to+1)+'.');
+}
+function edit(key,kind = 'list') {
+  state.editor = key;
+  state.editorKind = kind;
+  render();
+  content.querySelector('#edit-values input')?.focus();
+}
+function navigate(page) {
+  if (state.page === 'approval') {
+    state.proposal = null;
+    state.assistant = false;
+  }
+  go(page);
 }
 document.addEventListener('click', event => {
   const control = event.target.closest('button');
@@ -406,34 +634,98 @@ document.addEventListener('click', event => {
     state.mode = control.dataset.mode;
     return render();
   }
-  const {action,key,page,index,direction,context} = control.dataset;
+  const {action,key,page,index,direction,context,id,kind,status,chart} = control.dataset;
   const actions = {
-    theme:()=>{state.theme = state.theme === 'light' ? 'dark' : 'light'; render();},
-    go:()=>go(page), values:()=>go('inputs'), review:()=>go('review'), queue:()=>go('run'),
-    edit:()=>{state.editor = key; render(); content.querySelector('#values').focus();},
-    'cancel-edit':()=>{const field = state.editor; state.editor = null; render(); content.querySelector(`[data-key="${field}"]`).focus();},
+    theme:()=>{state.theme = state.theme === 'light' ? 'dark' : 'light'; renderTheme();},
+    go:()=>navigate(page), values:()=>go('inputs'), review:()=>go('review'), queue:()=>go('run'),
+    edit:()=>{state.fields = {}; edit(key);},
+    'edit-kind':()=>edit(state.editor,kind),
+    'add-from-table':()=>{state.page = 'inputs'; state.fields = {}; edit(key);},
+    remove:()=>{
+      const rows = draftRows(context);
+      const [row] = rows.splice(Number(index),1);
+      renderContent();
+      (content.querySelector(`[data-action="remove"][data-index="${Math.min(Number(index),rows.length-1)}"]`) ||
+        content.querySelector('h1')).focus();
+      announce(row.name+' removed.');
+    },
+    'cancel-edit':()=>{const field = state.editor; state.editor = null; state.fields = {}; render(); content.querySelector(`[data-key="${field}"]`).focus();},
     move:()=>move(context,Number(index),Number(index)+Number(direction),Number(direction)),
-    start:()=>start(state.draft,state.schedule), skip:()=>start([],'ordered'), compare:()=>go('result')
+    start:()=>start(state.draft,state.schedule), skip:()=>start([],'ordered'), compare:()=>go('result'),
+    advance:()=>finishRows(state.run.rows.filter(row => row.status === 'running' && row.deadline === nextDeadline())),
+    stop:()=>stop([Number(id)]), 'stop-all':()=>stop(state.run.rows.map((_,position)=>position)),
+    exception:()=>exception(status),
+    chart:()=>{state.chart = chart; render(); content.querySelector(`[data-chart="${chart}"]`).focus();},
+    assistant:()=>{
+      if (state.page === 'approval') {
+        state.assistant = false;
+        return navigate(state.proposal.from);
+      }
+      state.assistant = !state.assistant;
+      render();
+      if (state.assistant) assistantContent.querySelector('#request').focus();
+    },
+    suggest:()=>{
+      state.prompt = control.textContent;
+      assistantContent.querySelector('#request').value = state.prompt;
+      assistantContent.querySelector('#request').focus();
+    },
+    approve:()=>{if (state.proposal.rows.length) start(state.proposal.rows,state.proposal.schedule);},
+    'discard-proposal':()=>{
+      const from = state.proposal.from;
+      state.proposal = null;
+      go(from);
+      assistantContent.querySelector('#request')?.focus();
+    }
   };
   actions[action]?.();
 });
 document.addEventListener('change', event => {
-  if (event.target.name === 'schedule') state.schedule = event.target.value;
+  const field = event.target;
+  if (field.name === 'schedule') {
+    if (state.page === 'approval') state.proposal.schedule = field.value;
+    else state.schedule = field.value;
+  }
+  if (field.name === 'metric') {
+    state.metric = field.value;
+    render();
+    content.querySelector('[name="metric"]').focus();
+  }
+  if (field.id === 'example-scenario') {
+    state.run.controlID = field.value;
+    render();
+    content.querySelector('#example-scenario').focus();
+  }
+});
+document.addEventListener('toggle', event => {
+  if (event.target.id === 'example-controls' && event.target.isConnected) state.run.controlsOpen = event.target.open;
+},true);
+document.addEventListener('input', event => {
+  const field = event.target;
+  if (field.id === 'request') state.prompt = field.value;
+  if (field.form?.id === 'edit-values') {
+    state.fields[field.name] = field.value;
+    field.removeAttribute('aria-invalid');
+    field.form.querySelector('#edit-error').hidden = true;
+    preview(field.form);
+  }
 });
 document.addEventListener('submit', event => {
-  if (event.target.id !== 'edit-values') return;
-  event.preventDefault();
   const form = event.target;
-  const {key} = form.dataset;
-  const field = form.elements.values;
+  if (!['ask','edit-values'].includes(form.id)) return;
+  event.preventDefault();
+  if (form.id === 'ask') return propose();
   try {
-    addScenarios(readValues(field.value,key).map(value => ({[key]:value})));
+    const changes = editorChanges(form);
+    if (!Array.isArray(changes) && changes.count > limits.cases) throw Error(capError(changes.count));
+    addScenarios(Array.isArray(changes) ? changes : changes.make());
   } catch (error) {
     const message = form.querySelector('#edit-error');
     message.hidden = false;
     message.textContent = error.message;
+    const field = form.querySelector('input');
     field.setAttribute('aria-invalid','true');
-    field.setAttribute('aria-describedby','values-hint edit-error');
+    field.setAttribute('aria-describedby',field.name === 'values' ? 'values-hint edit-error' : 'edit-error');
     field.focus();
   }
 });
@@ -466,6 +758,209 @@ document.addEventListener('dragend', () => {
   dragged = null;
 });
 render();
+</script>
+<script type="text/plain" id="browser-regression">
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
+const { join } = require('node:path');
+const url = process.argv[2];
+const battery = value => 'Battery duration · '+value+' h';
+
+async function capture(page, theme, state) {
+  if (!process.env.SHOTS) return;
+  const screenshot = await page.screenshot({animations:'disabled'});
+  const target = join(process.env.SHOTS,state+'-'+theme+'.small.png');
+  const resize = 'import io, sys\nfrom PIL import Image\nim=Image.open(io.BytesIO(sys.stdin.buffer.read()))\nim.thumbnail((800,800),Image.Resampling.LANCZOS)\nim.convert("RGB").quantize(colors=255,dither=Image.Dither.NONE).save(sys.argv[1],optimize=True)';
+  const result = spawnSync('python', ['-c', resize, target], {input:screenshot});
+  assert.equal(result.status,0,String(result.stderr));
+}
+
+async function check(browser, theme) {
+  const context = await browser.newContext({viewport:{width:1280,height:960}});
+  const page = await context.newPage();
+  page.setDefaultTimeout(3600);
+  if (process.env.MUTANT) {
+    const faults = {
+      base: ['changes:{...row.changes},status:', 'changes:{...(row.id === "base" ? {battery:2} : row.changes)},status:'],
+      approval: ['start(state.proposal.rows,state.proposal.schedule)', 'start([...state.proposal.rows,exampleRows({battery:12})],state.proposal.schedule)']
+    };
+    const [before,after] = faults[process.env.MUTANT];
+    const response = await fetch(url);
+    assert.equal(response.status,200);
+    const body = await response.text();
+    assert.ok(body.includes(before),'mutant anchor');
+    await page.route(url, route => route.fulfill({contentType:'text/html',body:body.replace(before,after)}));
+  }
+  const requests = [], errors = [];
+  page.on('request', request => requests.push(request.url()));
+  page.on('pageerror', error => errors.push(error.message));
+  const button = name => page.getByRole('button',{name,exact:true});
+  const click = name => button(name).click();
+  const has = async (locator,text) => assert.ok((await locator.innerText()).includes(text),text);
+  const labels = async selector => page.locator(selector+' tbody tr th').evaluateAll(nodes => nodes.map(node => node.innerText.replace(/^⠿\s*/,'')));
+  const setup = async () => {
+    const response = await page.goto(url);
+    assert.equal(response.status(),200,'standalone What-if entry point');
+    await page.clock.install({time:new Date('2027-01-01T00:00:00Z')});
+    await page.clock.pauseAt(new Date('2027-01-01T00:00:01Z'));
+    if (theme === 'dark') await click('Dark theme');
+  };
+  const screen = async name => {
+    assert.equal(await page.locator('.primary:visible').count(),1,name+' main action');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth),1280,name+' overflow');
+    assert.ok(await page.locator('h1').isVisible(),name+' heading');
+    await has(page.locator('header'),'4 h battery · Example');
+    await capture(page,theme,name);
+  };
+  const draft = async (field,input) => {
+    await click('Also try '+field);
+    await page.locator('#values').fill(input);
+    await click('Add scenarios');
+  };
+  const stateOf = name => page.getByRole('row').filter({has:page.getByRole('rowheader',{name,exact:true})});
+
+  try {
+    await setup();
+    await screen('values');
+    await draft('Battery duration','-1');
+    await has(page.locator('#edit-error'),'outside the allowed range');
+    await page.locator('#values').fill('4');
+    await click('Add scenarios');
+    await has(page.locator('#edit-error'),'already the base value');
+    await page.locator('#values').fill('2, 6, 8');
+    await click('Add scenarios');
+    await click('Review what-if scenarios');
+    assert.deepEqual(await labels('#scenarios'),['Base case',...[2,6,8].map(battery)]);
+    await button('Move '+battery(8)+' earlier').focus();
+    await page.keyboard.press('Enter');
+    assert.deepEqual(await labels('#scenarios'),['Base case',...[2,8,6].map(battery)]);
+    await stateOf(battery(6)).dragTo(stateOf(battery(8)));
+    assert.deepEqual(await labels('#scenarios'),['Base case',...[2,6,8].map(battery)]);
+    await page.getByLabel('Side by side').check();
+    await screen('approval');
+    await click('Calculate all');
+    assert.equal(await page.locator('#queue .running').count(),2);
+    assert.equal(await page.locator('#queue .waiting').count(),2);
+    await click('Move '+battery(8)+' earlier');
+    await has(page.locator('main'),'Side by side');
+    await screen('running');
+    if ((await page.locator('#example-controls').getAttribute('open')) === null) await page.getByText('Example controls',{exact:true}).click();
+    await page.getByLabel('Example scenario').selectOption({label:battery(2)});
+    await click('Fail scenario');
+    await has(stateOf(battery(2)),'Example input could not be read');
+    await has(stateOf(battery(8)),'Running');
+    await page.getByLabel('Example scenario').selectOption({label:battery(6)});
+    await click('Leave undecided');
+    await has(stateOf(battery(6)),'Undecided');
+    await screen('failure');
+    await page.clock.runFor(40000);
+    await click('View comparison');
+    assert.deepEqual(await labels('#comparison'),['Base case',...[2,8,6].map(battery)]);
+    assert.equal(await page.locator('#case-chart .bar-row').count(),2);
+    assert.deepEqual(await stateOf('Base case').getByRole('cell').allTextContents(),['Complete','480','8','12','420']);
+    await screen('comparison');
+    await click('What matters most');
+    await has(page.locator('#rank-chart'),'Battery duration');
+    await screen('ranking');
+    await click('See calculation');
+    if ((await page.locator('#example-controls').getAttribute('open')) === null) await page.getByText('Example controls',{exact:true}).click();
+    await page.getByLabel('Example scenario').selectOption({label:battery(8)});
+    await click('Mark out of date');
+    await click('View comparison');
+    assert.equal(await page.locator('#rank-chart .bar-row').count(),0);
+    await click('By case');
+    await has(stateOf(battery(8)),'Out of date');
+    await screen('outdated');
+    await click('Back to values');
+    await click('Assistant');
+    await page.locator('#request').fill('Try the battery with 2, 6, 8 and 25 hours');
+    await click('Review scenarios');
+    await has(page.locator('#assistant-error'),'outside the allowed range');
+    await page.locator('#request').fill('Try the battery with 2, 6 and 8 hours');
+    await click('Review scenarios');
+    assert.deepEqual(await labels('#scenarios'),['Base case',...[2,6,8].map(battery)]);
+    await screen('assistant-approval');
+    await click('Back to assistant');
+    await click('Last comparison');
+    assert.deepEqual(await labels('#comparison'),['Base case',...[2,8,6].map(battery)]);
+    await click('Back to values');
+    if (!(await page.locator('#request').isVisible())) await click('Assistant');
+    await page.locator('#request').fill('Try the gas price at 35, 65 and 90 €/MWh');
+    await click('Review scenarios');
+    await click('Approve and calculate');
+    assert.deepEqual(await labels('#queue'),['Base case',...[35,65,90].map(value=>'Gas price · '+value+' €/MWh')]);
+    await click('Stop Gas price · 35 €/MWh');
+    await has(stateOf('Gas price · 35 €/MWh'),'Stopped');
+    await click('Stop all');
+    assert.equal(await page.locator('#queue .stopped').count(),4);
+    await screen('stopped');
+
+    await setup();
+    await click('Expert');
+    assert.equal(await button('Expert').getAttribute('aria-pressed'),'true');
+    assert.equal(await button('Guided').getAttribute('aria-pressed'),'false');
+    await click('Guided');
+    assert.equal(await button('Guided').getAttribute('aria-pressed'),'true');
+    assert.equal(await button('Expert').getAttribute('aria-pressed'),'false');
+    await click('Expert');
+    await click('Battery duration options');
+    await click('Range');
+    await page.getByLabel('From (h)').fill('2');
+    await page.getByLabel('To (h)').fill('8');
+    await page.getByLabel('Step (h)').fill('2');
+    await has(page.locator('#preview-count'),'3 new scenarios');
+    await screen('expert-range');
+    await click('Add scenarios');
+    await click('Review what-if scenarios');
+    await page.getByText('Add values',{exact:true}).click();
+    await click('Gas price');
+    await click('Combine two values');
+    await page.getByLabel('Other battery durations (h)').fill('1, 2, 3, 5, 6');
+    await page.getByLabel('Other gas prices (€/MWh)').fill('10, 20, 30, 40, 60');
+    await has(page.locator('#preview-count'),'25');
+    assert.equal(await button('Add scenarios').isEnabled(),false);
+    await screen('expert-limit');
+    await page.getByLabel('Other battery durations (h)').fill('2, 8');
+    await page.getByLabel('Other gas prices (€/MWh)').fill('35, 90');
+    await has(page.locator('#preview-count'),'4 new scenarios');
+    await click('Add scenarios');
+    await click('Review what-if scenarios');
+    assert.equal((await labels('#scenarios')).length,8);
+    await click('Calculate all');
+    await page.clock.runFor(95000);
+    await click('View comparison');
+    assert.equal(await page.locator('#comparison .complete').count(),8);
+    await screen('expert-comparison');
+    await click('What matters most');
+    const impacts = await page.locator('#rank-chart .bar-row').count();
+    assert.equal(impacts,2);
+    for (const metric of ['Annual cost','Battery size','CO₂ emissions','Hours without supply']) {
+      await page.getByLabel('Metric').selectOption({label:metric});
+      const widths = await page.locator('#rank-chart .bar').evaluateAll(bars =>
+        bars.map(bar => Number.parseFloat(bar.style.getPropertyValue('--width'))));
+      assert.deepEqual(widths,[...widths].sort((a,b)=>b-a),metric+' rank');
+    }
+    await screen('expert-ranking');
+
+    await setup();
+    await draft('Gas price','35, 65, 90');
+    await click('Skip and calculate base case');
+    assert.deepEqual(await labels('#queue'),['Base case']);
+    await screen('skip');
+    assert.deepEqual(errors,[]);
+    assert.ok(requests.length >= 3 && requests.every(request => request === url),JSON.stringify(requests));
+    console.log('PASS',theme,'Guided, Expert, assistant, invalid values, keyboard/drag, queue, failures and ranking');
+  } finally { await context.close(); }
+}
+
+(async () => {
+  const browser = await chromium.launch({executablePath:process.env.CHROMIUM_EXECUTABLE || '/usr/bin/chromium',
+    args:['--no-sandbox','--disable-dev-shm-usage']});
+  try {
+    for (const theme of process.env.THEME ? [process.env.THEME] : ['light','dark']) await check(browser,theme);
+  } finally { await browser.close(); }
+})().catch(error => {console.error(error);process.exitCode=1;});
 </script>
 </body>
 </html>
