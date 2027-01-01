@@ -47,7 +47,7 @@ In work: 1. Waiting in the queue: 18.
 
 ## CODEX-B: Codex (`gridspine-codex-b`)
 
-In work: 0. Waiting in the queue: 25.
+In work: 0. Waiting in the queue: 26.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -91,6 +91,7 @@ In work: 0. Waiting in the queue: 25.
 | CX-116-r1 | A copied text stays a text | 31 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-121-r1 | One shared reader for typed numbers | - | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-161-r1 | The chat in the browser with a real model | - | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-169-r1 | A clickable mock-up: how the assistant works as an agent, in Guided and in Expert | 114 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
 
 ## CODEX-C: Codex (`gridspine-codex-c`)
 
@@ -2596,3 +2597,20 @@ In work: 0. Waiting in the queue: 22.
 - **Depends on:** nothing
 - **Tests and mutants:** the new file, the tests of the readiness page and of the tool catalogue; each new rule red without it; Guards
 - **Reviewers outside Codex:** GK A2, second pass
+
+### CX-169-r1: A clickable mock-up: how the assistant works as an agent, in Guided and in Expert
+
+- **Team:** CODEX-B, session `gridspine-codex-b`
+- **Specification:** on claude/merge-batches-list, `.scratch/design-approved-2026-12-31/` (README.md, pictures, pages/Assistant.dc.html, Calculating.dc.html, DcResult.dc.html, ExpertScenarios.dc.html, ExpertScenariosRunning.dc.html, Failed.dc.html) and `.scratch/handover/work/design-contracts.md`; the plan #3806 with its three reviews; s268 and s271 on the channel
+- **Accepted when:**
+  - Every state above can be reached by clicking, and by a small list of all states at the edge for the reviewers.
+  - Each screen has one main action. Nothing is called reached without the word checked beside it; "not decided" never looks like a success.
+  - Keyboard works, contrast holds in light and dark, nothing overflows at 1280 pixels; no error in the console.
+  - No words such as receipt, digest, revision, candidate, baseline, token.
+  - notes.md, at most one page: each choice that isn't in the approved design, with its reason, and what the app lacks today for it.
+- **Allowed files:** `.scratch/design-agent/mockup/index.html`, `.scratch/design-agent/mockup/notes.md`, `.scratch/design-agent/mockup/shots/**`
+- **Not allowed:** everything else. No app code: nothing is built before the owner approves the plan and this mock-up.
+- **Branch and base:** `codex/cx-169-agent-mockup` from `2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f`
+- **Depends on:** nothing
+- **Tests and mutants:** a pass through all states in Chromium, light and dark, with one picture each
+- **Reviewers outside Codex:** GK app with UX (a Guided reader, an Expert reader, a first-click reader); then the owner sees it as a private page
