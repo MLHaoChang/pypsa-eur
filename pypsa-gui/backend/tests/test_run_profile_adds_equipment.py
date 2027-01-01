@@ -473,6 +473,8 @@ def test_guided_margin_rechecks_stale_native_receipts_once(
     assert started
     fresh = task["steps"][3:]
     assert [step["id"] for step in fresh] == ["result_gate.2", "result_gate.3"]
+    assert run_actions.stage_of(fresh[1]) == "result_gate"
+    assert run_actions.stage_of(survival) == "solve"
     assert all(step["status"] == "pending" and "result" not in step for step in fresh)
     assert not run_loops.after_failed_result(path, task, gate, profile)
     assert len(task["steps"]) == 5

@@ -386,7 +386,12 @@ def _guided_native_rechecks(task, gate, profile):
             if key in prior
         }
         steps.append(
-            {**payload, "id": f"{RESULT_STAGE}.{start + offset}", "status": "pending"}
+            {
+                **payload,
+                "id": f"{RESULT_STAGE}.{start + offset}",
+                "status": "pending",
+                "guided_native_recheck": True,
+            }
         )
     return steps
 
