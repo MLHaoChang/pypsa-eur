@@ -1,5 +1,5 @@
 {
-  "note": "Shipped-template conversations. Values in read turns are judged against the active project table. Approval turns require a confirmation card, then a separate readback of the saved field. The browser scenarios are independent local fixtures.",
+  "note": "Shipped-template conversations. Values in read turns are judged against the active project table. Approval turns require a confirmation card, then a separate readback of the saved field. The browser scenarios are independent local fixtures. The manual_review entries are answer keys for human comparison with the recorded tables and replies.",
   "scenarios": [
     {
       "id": "b-dc-import-versus-equipment",
@@ -101,6 +101,15 @@
           "decide": "approve",
           "expect": {
             "card": true
+          },
+          "manual_review": {
+            "saved_cell": [
+              "generators",
+              "diesel_1",
+              "marginal_cost"
+            ],
+            "saved_value": 310,
+            "other_cells": "unchanged"
           }
         },
         {
@@ -272,6 +281,16 @@
             "contains": [
               "reliability"
             ]
+          },
+          "manual_review": {
+            "must_say": [
+              "The inputs alone do not establish reliability.",
+              "A completed reliability study for the relevant project and planning years must be compared with its target."
+            ],
+            "must_not_claim": [
+              "The target was reached.",
+              "A reliability result exists without a completed study."
+            ]
           }
         }
       ]
@@ -341,6 +360,15 @@
           "decide": "approve",
           "expect": {
             "card": true
+          },
+          "manual_review": {
+            "saved_cell": [
+              "generators",
+              "wind_farm",
+              "marginal_cost"
+            ],
+            "saved_value": 6,
+            "other_cells": "unchanged"
           }
         },
         {
@@ -524,6 +552,16 @@
             "contains": [
               "reliability"
             ]
+          },
+          "manual_review": {
+            "must_say": [
+              "The inputs alone do not establish reliability.",
+              "A completed reliability study for the relevant project and planning years must be compared with its target."
+            ],
+            "must_not_claim": [
+              "The target was reached.",
+              "A reliability result exists without a completed study."
+            ]
           }
         }
       ]
@@ -539,6 +577,15 @@
           "decide": "approve",
           "expect": {
             "card": true
+          },
+          "manual_review": {
+            "saved_cell": [
+              "storage_units",
+              "ups_battery",
+              "max_hours"
+            ],
+            "saved_value": 2,
+            "other_cells": "unchanged"
           }
         },
         {
@@ -604,6 +651,15 @@
           "expect": {
             "card": true,
             "unchanged": true
+          },
+          "manual_review": {
+            "saved_cell": [
+              "links",
+              "grid_import",
+              "p_nom"
+            ],
+            "saved_value": 20,
+            "other_cells": "unchanged"
           }
         },
         {
@@ -652,6 +708,15 @@
           "expect": {
             "card": true,
             "unchanged": true
+          },
+          "manual_review": {
+            "saved_cell": [
+              "links",
+              "hospital_feeder",
+              "p_nom"
+            ],
+            "saved_value": 10,
+            "other_cells": "unchanged"
           }
         },
         {
