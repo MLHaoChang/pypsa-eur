@@ -191,10 +191,12 @@ it('keeps a refused draft, sends one in-flight request, and can retry the same e
 })
 
 it.each(['locked-by-user', 'solving', 'viewer'] as const)('blocks edits while %s and still shows the settings', reason => {
-  const { save } = renderPage('guided', { viewOnly: { reason, holder: 'Example editor' } })
+  const { save } = renderPage('guided', { viewOnly: { reason, holder: 'Example editor' }, solvers: [{ id: 'highs', label: 'HiGHS' }] })
   expect(screen.getByText(new RegExp(reason))).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: /Solver.*Yours/ }))
-  expect((screen.getByRole('combobox', { name: 'Solver' }) as HTMLSelectElement).disabled).toBe(true)
+  const solver = screen.getByRole<HTMLInputElement>('textbox', { name: 'Solver' })
+  expect(solver.readOnly).toBe(true)
+  expect(solver.value).toBe('HiGHS')
   changeWay('guided')
   clickSave()
   expect(save).not.toHaveBeenCalled()
