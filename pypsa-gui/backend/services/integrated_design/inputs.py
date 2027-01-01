@@ -205,6 +205,7 @@ RULE_HELPERS = {
     "services.adequacy.eh_readiness": ("_NOT_EQUIPMENT_KW",),
     "services.adequacy.scr_gate": ("_solved",),
     "services.process_products": ("is_product_bus", "_cell"),
+    "services.profile_gen.families": ("is_weather_carrier", "_WEATHER"),
     "services.solver.adequacy": ("_grid_imports",),
     "services.solver.envelope_floors": ("_flagged",),
     "services.solver.held_reserves": ("time_unchecked",),
