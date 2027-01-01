@@ -43,7 +43,7 @@ export function valueFault(id: string, value: string | null, numeric: boolean): 
   }
 }
 
-export function readOnlyMoney(interest: string | null, inflation: string | null) {
+export function financingExamples(interest: string | null, inflation: string | null) {
   const r = interest === null || valueFault('interest', interest, true) ? null : decimal(interest) / 100
   const i = inflation === null || valueFault('inflation', inflation, true) ? null : decimal(inflation) / 100
   return {

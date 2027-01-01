@@ -11,10 +11,10 @@ import { AskLinks, ExpertValues, NeededLine, StepEnd } from '../../../ui/StepPar
 import { ValueList } from '../../../ui/ValueList'
 import { guidedMoney as words } from '../../../texts/pages/guidedMoney'
 import { SYMBOL, unitPrice } from '../../../utils/money'
-import { givenLimit, limitInCurrency, limitInMillions, limitSummary, readOnlyMoney, valueFault } from './figures'
+import { givenLimit, limitInCurrency, limitInMillions, limitSummary, financingExamples, valueFault } from './figures'
 import type { GuidedMoneyProps, Value } from './shape'
 
-function MoneyField({ setting, unit, readOnly, needed, onSave }: {
+function CostSettingField({ setting, unit, readOnly, needed, onSave }: {
   setting: Value
   unit?: string
   readOnly?: string
@@ -51,7 +51,7 @@ function MoneyField({ setting, unit, readOnly, needed, onSave }: {
   />
 }
 
-export function GuidedMoney({
+function GuidedCostStep({
   data, onKeepLow, onChange, onInvestmentLimit, onUseDefaults, onBack, onNext, onAsk,
 }: GuidedMoneyProps) {
   const [limitsOpen, setLimitsOpen] = useState(false)
@@ -65,7 +65,7 @@ export function GuidedMoney({
   const extras = more.flatMap(group => group.values)
   const defaults = viewOnly ? undefined : onUseDefaults
   const needed = data.needed.map(id => [...main, ...extras].find(item => item.id === id)?.label ?? id)
-  const { real, annual } = readOnlyMoney(
+  const { real, annual } = financingExamples(
     main.find(item => item.id === 'interest')?.value ?? null,
     main.find(item => item.id === 'inflation')?.value ?? null,
   )
@@ -73,12 +73,12 @@ export function GuidedMoney({
   function unitOf(item: Value) {
     const monetarySetting = item.id === 'grants' || item.id === 'yearlyCostLimit'
     const unit = item.unit ?? (monetarySetting ? magnitude : undefined)
-    const isMoney = unit && (monetarySetting || unit.includes(currency) || (symbol !== currency && unit.includes(symbol)))
-    return isMoney ? `${unit} · ${priceBasis}` : unit
+    const hasCurrencyUnit = unit && (monetarySetting || unit.includes(currency) || (symbol !== currency && unit.includes(symbol)))
+    return hasCurrencyUnit ? `${unit} · ${priceBasis}` : unit
   }
 
   function field(setting: Value) {
-    return <MoneyField
+    return <CostSettingField
       key={setting.id}
       setting={setting}
       unit={unitOf(setting)}
@@ -112,7 +112,7 @@ export function GuidedMoney({
           open={limitsOpen} onToggle={() => setLimitsOpen(open => !open)}>
           {years.map(year => {
             const limit = givenLimit(data, year)
-            return <MoneyField
+            return <CostSettingField
               key={year}
               setting={{ id: 'investmentLimit', label: String(year), value: limit === null ? null : limitInMillions(limit), input: { type: 'number' }, source: 'source' }}
               readOnly={viewOnly}
@@ -160,3 +160,5 @@ export function GuidedMoney({
     </section>
   )
 }
+
+export { GuidedCostStep as GuidedMoney }
