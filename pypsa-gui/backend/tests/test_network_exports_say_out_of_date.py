@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import dataclasses
 import io
 import json
 import pathlib
@@ -16,6 +15,7 @@ import pytest
 from routers.io import OUT_OF_DATE_KEY, OUT_OF_DATE_TEXT, RULES_OUT_OF_DATE_TEXT
 from tests.test_pg13_edit_keeps_run import _solved_site
 from tests.test_project_flow import site  # noqa: F401
+from tests.test_study_chain_every_site import site as staged_site  # noqa: F401
 
 
 def _edit(client, cost):
@@ -143,22 +143,31 @@ def test_a_file_that_came_with_the_sentence_loses_it_once_it_is_not_true(
     assert _said(client, tmp_path, "netcdf") is None
 
 
+@pytest.fixture
+def island_case(staged_site):  # noqa: F811
+    from tests.test_study_chain_run_record import Case
+
+    case = Case(
+        staged_site["client"],
+        staged_site["name"],
+        staged_site["folder"],
+        lambda: staged_site["ctx"],
+    )
+    _settings(case.client, island_constraints=True)
+    case.run("direct")
+    return case
+
+
+@pytest.mark.parametrize("staged_site", ["eh_microgrid_staged"], indirect=True)
 def test_a_run_from_before_the_island_record_gives_that_reason_everywhere(
-    client,
-    site,  # noqa: F811
-    session_ctx,
-    tmp_path,
+    island_case, tmp_path
 ):
     """Such a run is not shown as current, and no page says that the user changed something."""
     from services import workflow_tools
     from services.provenance_graph import runs
     from tests.test_pg13_edit_keeps_run import _flow
 
-    project = _solved_site(client, site, "exports_old_island_run")
-    ctx = session_ctx(client)
-    ctx.solver_state["solver_config"] = dataclasses.replace(
-        ctx.solver_state["solver_config"], island_constraints=True
-    )
+    client, project, ctx = island_case.client, island_case.name, island_case.ctx()
     old = workflow_tools._walk_digests(ctx, (False, True), island=False)
     ctx.network.meta[runs._SOLVED] = old[False]
     ctx.network.meta[runs._SOLVED_EXACT] = old[True]
@@ -189,27 +198,14 @@ def test_a_run_from_before_the_island_record_gives_that_reason_everywhere(
         ("campus_electrical/campus_input.yaml", "campus: {f_hz: 60.0}"),
     ],
 )
+@pytest.mark.parametrize("staged_site", ["eh_microgrid_staged"], indirect=True)
 def test_page_and_file_see_an_edit_of_each_island_input(
-    client,
-    site,  # noqa: F811
-    session_ctx,
-    tmp_path,
-    name,
-    text,
+    island_case, tmp_path, name, text
 ):
     """The page polls a cached fingerprint, so each file the island rows read must move its key."""
-    from services import workflow_tools
-    from services.provenance_graph import runs
     from tests.test_pg13_edit_keeps_run import _flow
 
-    project = _solved_site(client, site, "exports_island_edit")
-    ctx = session_ctx(client)
-    ctx.solver_state["solver_config"] = dataclasses.replace(
-        ctx.solver_state["solver_config"], island_constraints=True
-    )
-    solved = workflow_tools._walk_digests(ctx, (False, True))
-    ctx.network.meta[runs._SOLVED] = solved[False]
-    ctx.network.meta[runs._SOLVED_EXACT] = solved[True]
+    client, project, ctx = island_case.client, island_case.name, island_case.ctx()
 
     def seen():
         results = next(
