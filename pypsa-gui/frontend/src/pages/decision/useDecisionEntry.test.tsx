@@ -83,11 +83,10 @@ describe('decision-study entry', () => {
     expectCannotStart(result.current)
   })
 
-  // DecisionEntry promises a disabled reason, but the pending check leaves both callers without one.
-  it.fails('explains why the start is disabled while still checking availability', () => {
+  it('explains why the start is disabled while still checking availability', () => {
     vi.spyOn(decisionStudiesApi, 'availability').mockImplementation(() => new Promise(() => {}))
     const { result } = renderEntry()
-    expect(result.current.reason ?? '').toMatch(/check|ask|wait/i)
+    expect(result.current.reason).toBe('Checking whether a study can start.')
   })
 
   it('creates one draft and opens the decision intake when the server says it is ready', async () => {
