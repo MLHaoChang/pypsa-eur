@@ -304,6 +304,9 @@ class MeteredClient:
         self.messages = _Messages(self)
         self.reported: list[dict] = []
         self.offered: list[list[str]] = []
+        # The app harness renders provider exceptions as error frames. Runner
+        # callers inspect this typed refusal to stop the scripted run.
+        self.blocked: CapReached | None = None
 
     def _count_with_api(self, kwargs) -> int:
         keep = {
@@ -314,14 +317,18 @@ class MeteredClient:
         return int(self._client.messages.count_tokens(**keep).input_tokens * 1.05) + 512
 
     def _reserve(self, kwargs) -> str:
-        changed = [k for k in PRICE_CHANGING if kwargs.get(k) is not None]
-        if changed or "extra_body" in kwargs or "extra_headers" in kwargs:
-            raise CapReached(
-                f"request field changes the price list: {changed or 'extra_*'}"
+        try:
+            changed = [k for k in PRICE_CHANGING if kwargs.get(k) is not None]
+            if changed or "extra_body" in kwargs or "extra_headers" in kwargs:
+                raise CapReached(
+                    f"request field changes the price list: {changed or 'extra_*'}"
+                )
+            reservation = self.ledger.reserve(
+                kwargs["model"], self._count(kwargs), int(kwargs["max_tokens"]), self.case
             )
-        reservation = self.ledger.reserve(
-            kwargs["model"], self._count(kwargs), int(kwargs["max_tokens"]), self.case
-        )
+        except CapReached as exc:
+            self.blocked = exc
+            raise
         self.offered.append([tool["name"] for tool in kwargs.get("tools") or ()])
         return reservation
 

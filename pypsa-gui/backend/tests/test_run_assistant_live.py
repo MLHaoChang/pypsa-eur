@@ -4,7 +4,7 @@ import os
 
 import pytest
 
-from tools.live_spend import CapReached, Ledger
+from tools.live_spend import CapReached, Ledger, MeteredClient
 
 
 MODEL = "claude-sonnet-5"
@@ -274,3 +274,17 @@ def test_paid_cli_stops_before_building_a_provider_during_the_hold(monkeypatch, 
         run_assistant_live.main()
     assert refused.value.code == 2
     assert "Paid assistant runs are on hold" in capsys.readouterr().err
+
+
+def test_runner_re_raises_cap_swallowed_by_harness_error_frame(tmp_path):
+    """A rendered provider error must still stop the scripted runner."""
+    from tools.run_assistant_live import _raise_if_blocked
+
+    ledger = Ledger(1.0, tmp_path / "spend.json")
+    client = MeteredClient(object(), ledger, case="offline", count=lambda _: 10)
+    with pytest.raises(CapReached, match="confirmed"):
+        client.messages.create(
+            model="unpriced", max_tokens=10, messages=[]
+        )
+    with pytest.raises(CapReached, match="confirmed"):
+        _raise_if_blocked(client)
