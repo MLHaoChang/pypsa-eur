@@ -5487,7 +5487,7 @@
     "doc/release-notes.d/codex-cx-125-false-test-failures.md"
    ],
    "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T03:03Z",
+   "last_update": "2027-01-01T03:04Z",
    "start": "queue",
    "next": "CODEX-D: check, then ACK or BLOCKED",
    "team": "CODEX-D",
