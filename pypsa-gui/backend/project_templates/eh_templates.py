@@ -1312,10 +1312,8 @@ def _staged_datacenter(n: pypsa.Network, plan: _DcPlan, load_spec=None) -> pypsa
     n.remove("StorageUnit", "bess_new")
     n.storage_units.at["bess_smoothing_new", "build_year"] = years[0]
     n.links.at["grid_import", "p_nom"] = _DC_POC_MW
-    # The investment case's counterfactual bill is the served load at the
-    # meter (`finance_case._lossy_poc`): with a lossy PoC chain it is not the
-    # metered import, and the case is refused. Losses are not modelled in the
-    # staged plan (the ledger says so); the single-year template keeps them.
+    # Losses are not modelled in the staged plan (the ledger says so); the
+    # single-year template keeps them.
     n.links.loc[["grid_import", "site_transformer"], "efficiency"] = 1.0
     # The existing campus is in service at the first period: a typed
     # overnight cost of 0 is an established 0 (no capex, never a cost
