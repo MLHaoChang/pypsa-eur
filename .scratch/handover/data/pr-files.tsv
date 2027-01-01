@@ -1,4 +1,7 @@
 pr	file
+#3810	.scratch/assistant-live-tests/browser.md
+#3810	pypsa-gui/backend/tools/assistant_live/codex-b.json
+#3810	pypsa-gui/frontend/scripts/assistant-live.mjs
 #3809	.scratch/integrated-tool-2026-12-31/research/one-model-for-several-futures.md
 #3809	pypsa-gui/backend/smoke/one_model_futures.py
 #3808	.github/workflows/quick-checks.yaml
@@ -970,6 +973,7 @@ pr	file
 #3794	pypsa-gui/backend/routers/projects.py
 #3794	pypsa-gui/backend/tests/test_project_create_only.py
 #3794	pypsa-gui/backend/tests/test_project_delete_shown.py
+#3794	pypsa-gui/tool-error-kinds.d/codex-cx-122-create-only-and-shown-delete.json
 #3793	.scratch/cx-051/expert-dark.small.png
 #3793	.scratch/cx-051/expert-light.small.png
 #3793	.scratch/cx-051/guided-dark.small.png

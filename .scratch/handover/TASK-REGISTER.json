@@ -1,5 +1,5 @@
 {
- "written": "01 January 2027, 12:59 UTC",
+ "written": "01 January 2027, 13:05 UTC",
  "master": "2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f",
  "driver": "Claude coordinates; Codex is an additional team (owner, HYBRID-TEAM-1)",
  "status_meaning": {
@@ -5599,6 +5599,36 @@
    "validation": "a pass through all states in Chromium, light and dark, with one picture each",
    "reviewers": "GK app with UX (a Guided reader, an Expert reader, a first-click reader); then the owner sees it as a private page",
    "offer": "posted"
+  },
+  {
+   "id": "CX-170-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 0,
+   "part": "small fix",
+   "title": "Hourly values of two loads can be read together when only one of them differs by year",
+   "branch": "codex/cx-170-series-with-and-without-years",
+   "files": [
+    "pypsa-gui/backend/routers/network_time_axis.py",
+    "pypsa-gui/backend/tests/test_timeseries_mixed_years.py"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T13:04Z",
+   "start": "queue",
+   "next": "CODEX-A: check, then ACK or BLOCKED",
+   "team": "CODEX-A",
+   "session": "gridspine-pilot-root",
+   "base": "2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f",
+   "specification": "this offer",
+   "acceptance": [
+    "Both loads come back together, in either order of the columns, each with its own values in every year; the values equal those of the two single requests.",
+    "The project's stored data don't change by reading.",
+    "A project without years, and one where all series have years, answer exactly as before, including limits on rows and the way times are written."
+   ],
+   "not_allowed": "everything else",
+   "validation": "the new file, through the route, with one deliberate fault that turns it red; the existing tests of the route; listtests.sh once",
+   "reviewers": "GK A2, second pass"
   }
  ],
  "task_counts": {
@@ -10515,6 +10545,32 @@
  ],
  "pull_requests": [
   {
+   "id": "#3810",
+   "kind": "open-change",
+   "title": "Exercise the assistant in Chromium with an offline model",
+   "tasks": [],
+   "status": "PR_SUBMITTED",
+   "platform": "codex",
+   "assignment_id": "CX-161-r1",
+   "last_update": "2027-01-01T13:04:22Z",
+   "assigned_to": "",
+   "branch": "codex/cx-161-assistant-in-browser",
+   "sha": "715f474eedf1bf32ca2364db16133d00ed7c37be",
+   "base": "master",
+   "draft": true,
+   "batch": "",
+   "verdicts": {},
+   "missing": "reviews of this version not read yet",
+   "waits_for": "",
+   "next_step": "see what is missing",
+   "overlap": "",
+   "landing_place": 1000,
+   "files_changed": 3,
+   "codex": "CONTINUE",
+   "codex_why": "Codex's own assignment",
+   "if_handed_on": "continue from its branch, never write it again"
+  },
+  {
    "id": "#3809",
    "kind": "open-change",
    "title": "Measure one common design across several futures",
@@ -10522,7 +10578,7 @@
    "status": "PR_SUBMITTED",
    "platform": "codex",
    "assignment_id": "CX-154-r1",
-   "last_update": "2027-01-01T12:17:34Z",
+   "last_update": "2027-01-01T13:03:49Z",
    "assigned_to": "",
    "branch": "codex/cx-154-one-model-futures",
    "sha": "dcaa936b3683c202f26d54474041048b8e5b575c",
@@ -10782,7 +10838,7 @@
    "status": "PR_SUBMITTED",
    "platform": "codex",
    "assignment_id": "CX-060-r1",
-   "last_update": "2027-01-01T12:43:57Z",
+   "last_update": "2027-01-01T13:03:48Z",
    "assigned_to": "",
    "branch": "codex/cx-060-guided-years",
    "sha": "01a8205c05148670a348d172d73d4951f20a510e",
@@ -10860,10 +10916,10 @@
    "status": "PR_SUBMITTED",
    "platform": "codex",
    "assignment_id": "CX-122-r1",
-   "last_update": "2027-01-01T10:37:02Z",
+   "last_update": "2027-01-01T13:04:03Z",
    "assigned_to": "",
    "branch": "codex/cx-122-create-only-and-shown-delete",
-   "sha": "706d148244d556c78c43e8acc7d126e661de54fb",
+   "sha": "62a2b509691d560549af9e28188ae3274c2ad54f",
    "base": "master",
    "draft": false,
    "batch": "",
@@ -10873,7 +10929,7 @@
    "next_step": "see what is missing",
    "overlap": "",
    "landing_place": 1000,
-   "files_changed": 4,
+   "files_changed": 5,
    "codex": "CONTINUE",
    "codex_why": "Codex's own assignment",
    "if_handed_on": "continue from its branch, never write it again"

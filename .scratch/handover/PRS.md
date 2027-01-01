@@ -1,6 +1,6 @@
 # Open pull requests
 
-Written by `tools/register.py` on 01 January 2027, 12:59 UTC; don't edit by hand. 113 open, 17 old drafts. PR_SUBMITTED 83, IN_REVIEW 11, CHANGES_REQUESTED 11, AWAITING_CI 5, APPROVED 3.
+Written by `tools/register.py` on 01 January 2027, 13:05 UTC; don't edit by hand. 114 open, 17 old drafts. PR_SUBMITTED 84, IN_REVIEW 11, CHANGES_REQUESTED 11, AWAITING_CI 5, APPROVED 3.
 
 In the order they are planned to land. **Reviews**: ok = approved on this version; old ok = approved on an earlier one, look again; - = not read. **Missing** is what the merge check asks for. "own tests skipped" means that the batch's full test counts. **Waits for** = must land first. **Who** = builder now (end of the session's id, note in `work/`). Hand-kept: `data/assignments.json`.
 
@@ -105,7 +105,7 @@ In the order they are planned to land. **Reviews**: ok = approved on this versio
 | [#3791](https://github.com/MLHaoChang/pypsa-eur/pull/3791) | Prove converter control strategy tests with planted faults | `codex/cx-142-control-strategy-tests` @3e52c34fb6 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3792](https://github.com/MLHaoChang/pypsa-eur/pull/3792) | Read draw.io diagrams into bounded grid proposals (draft) | `codex/cx-036-diagram-file` @2c00ffe094 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3793](https://github.com/MLHaoChang/pypsa-eur/pull/3793) | Add time-series views with weighted figures and preserved peaks | `codex/cx-051-series-over-time` @a479b36064 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
-| [#3794](https://github.com/MLHaoChang/pypsa-eur/pull/3794) | Add opt-in create-only saves and reviewed cascade deletion | `codex/cx-122-create-only-and-shown-delete` @706d148244 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
+| [#3794](https://github.com/MLHaoChang/pypsa-eur/pull/3794) | Add opt-in create-only saves and reviewed cascade deletion | `codex/cx-122-create-only-and-shown-delete` @62a2b50969 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3796](https://github.com/MLHaoChang/pypsa-eur/pull/3796) | Treat 380 and 400 kV as one Library fit level | `codex/cx-138-380-and-400-kv-one-level` @4d54c0baf4 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3797](https://github.com/MLHaoChang/pypsa-eur/pull/3797) | Harden completion observer and UTC weather fixtures | `codex/cx-125-test-fixtures-followup` @1a816a4b2a | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3799](https://github.com/MLHaoChang/pypsa-eur/pull/3799) | Add the Guided Years planner and load chart (draft) | `codex/cx-060-guided-years` @01a8205c05, base `codex/cx-059-guided-place` | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
@@ -119,6 +119,7 @@ In the order they are planned to land. **Reviews**: ok = approved on this versio
 | [#3807](https://github.com/MLHaoChang/pypsa-eur/pull/3807) | Merge batch 100: comparison site losses, staged sizing, library by year and region, quick checks on every PR | `claude/batch-1228-196` @e5a3d572d0 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3808](https://github.com/MLHaoChang/pypsa-eur/pull/3808) | Merge batch 101: project list, new battery defaults, report versions, copied cells stay text | `claude/batch-1228-197` @eab550d4c1 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3809](https://github.com/MLHaoChang/pypsa-eur/pull/3809) | Measure one common design across several futures (draft) | `codex/cx-154-one-model-futures` @dcaa936b36 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
+| [#3810](https://github.com/MLHaoChang/pypsa-eur/pull/3810) | Exercise the assistant in Chromium with an offline model (draft) | `codex/cx-161-assistant-in-browser` @715f474eed | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 
 ## Old drafts: check, then close
 

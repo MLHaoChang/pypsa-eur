@@ -4,7 +4,7 @@ Written by `tools/assignments.py` from `data/assignments.json`. Don't edit by ha
 
 ## CODEX-A: Codex (`gridspine-pilot-root`)
 
-In work: 1. Waiting in the queue: 18.
+In work: 1. Waiting in the queue: 19.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -44,6 +44,7 @@ In work: 1. Waiting in the queue: 18.
 | CX-158-r1 | A failed tool server keeps its first reason | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-160-r1 | The Expert conversations on OpenAI | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-164-r1 | Four export tests with the new island rule of #3408 | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-170-r1 | Hourly values of two loads can be read together when only one of them differs by year | - | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
 
 ## CODEX-B: Codex (`gridspine-codex-b`)
 
@@ -2614,3 +2615,18 @@ In work: 0. Waiting in the queue: 22.
 - **Depends on:** nothing
 - **Tests and mutants:** a pass through all states in Chromium, light and dark, with one picture each
 - **Reviewers outside Codex:** GK app with UX (a Guided reader, an Expert reader, a first-click reader); then the owner sees it as a private page
+
+### CX-170-r1: Hourly values of two loads can be read together when only one of them differs by year
+
+- **Team:** CODEX-A, session `gridspine-pilot-root`
+- **Specification:** this offer
+- **Accepted when:**
+  - Both loads come back together, in either order of the columns, each with its own values in every year; the values equal those of the two single requests.
+  - The project's stored data don't change by reading.
+  - A project without years, and one where all series have years, answer exactly as before, including limits on rows and the way times are written.
+- **Allowed files:** `pypsa-gui/backend/routers/network_time_axis.py`, `pypsa-gui/backend/tests/test_timeseries_mixed_years.py`
+- **Not allowed:** everything else
+- **Branch and base:** `codex/cx-170-series-with-and-without-years` from `2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f`
+- **Depends on:** nothing
+- **Tests and mutants:** the new file, through the route, with one deliberate fault that turns it red; the existing tests of the route; listtests.sh once
+- **Reviewers outside Codex:** GK A2, second pass

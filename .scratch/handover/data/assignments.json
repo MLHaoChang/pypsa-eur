@@ -7008,6 +7008,36 @@
    "validation": "a pass through all states in Chromium, light and dark, with one picture each",
    "reviewers": "GK app with UX (a Guided reader, an Expert reader, a first-click reader); then the owner sees it as a private page",
    "offer": "posted"
+  },
+  {
+   "id": "CX-170-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 0,
+   "part": "small fix",
+   "title": "Hourly values of two loads can be read together when only one of them differs by year",
+   "branch": "codex/cx-170-series-with-and-without-years",
+   "files": [
+    "pypsa-gui/backend/routers/network_time_axis.py",
+    "pypsa-gui/backend/tests/test_timeseries_mixed_years.py"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T13:04Z",
+   "start": "queue",
+   "next": "CODEX-A: check, then ACK or BLOCKED",
+   "team": "CODEX-A",
+   "session": "gridspine-pilot-root",
+   "base": "2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f",
+   "specification": "this offer",
+   "acceptance": [
+    "Both loads come back together, in either order of the columns, each with its own values in every year; the values equal those of the two single requests.",
+    "The project's stored data don't change by reading.",
+    "A project without years, and one where all series have years, answer exactly as before, including limits on rows and the way times are written."
+   ],
+   "not_allowed": "everything else",
+   "validation": "the new file, through the route, with one deliberate fault that turns it red; the existing tests of the route; listtests.sh once",
+   "reviewers": "GK A2, second pass"
   }
  ]
 }

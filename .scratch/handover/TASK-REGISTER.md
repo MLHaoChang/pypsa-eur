@@ -1,8 +1,8 @@
 # Task register
 
-Written by `tools/register.py` on 01 January 2027, 12:59 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `2d2dd9cac88a`.
+Written by `tools/register.py` on 01 January 2027, 13:05 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `2d2dd9cac88a`.
 
-**112 tasks**, and 104 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
+**112 tasks**, and 105 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
 **Ready does not mean free.** Only UNASSIGNED_READY is free. "Who" is the end of the session's id; its note is `work/<id>.md`. No reservation ends by itself: silence frees nothing.
 
@@ -166,6 +166,7 @@ Written by `tools/register.py` on 01 January 2027, 12:59 UTC; don't edit by hand
 | CX-166-r1 | 0 assistant with real models | `codex/cx-166-cost-answer-that-adds-up` | `pypsa-gui/backend/services/chat_dispatchers/explanation.py`, `pypsa-gui/backend/services/cost_answer.py`, `pypsa-gui/backend/tests/test_cost_answer.py`, `doc/release-notes.d/codex-cx-166-cost-answer-that-adds-up.md` | OFFERED |
 | CX-167-r1 | 0 assistant with real models | `codex/cx-167-grid-readiness-short-table` | `pypsa-gui/backend/services/chat_dispatchers/campus_electrical.py`, `pypsa-gui/backend/tests/test_grid_readiness_answer.py`, `doc/release-notes.d/codex-cx-167-grid-readiness-short-table.md` | OFFERED |
 | CX-169-r1 | 114 design agent | `codex/cx-169-agent-mockup` | `.scratch/design-agent/mockup/index.html`, `.scratch/design-agent/mockup/notes.md`, `.scratch/design-agent/mockup/shots/**` | OFFERED |
+| CX-170-r1 | 0 small fix | `codex/cx-170-series-with-and-without-years` | `pypsa-gui/backend/routers/network_time_axis.py`, `pypsa-gui/backend/tests/test_timeseries_mixed_years.py` | RESERVED_CODEX |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 
