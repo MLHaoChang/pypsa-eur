@@ -41,6 +41,14 @@ logger = logging.getLogger(__name__)
 META_KEY = "assistant_solve_rules"
 
 
+def _demand_charge_full_year(n, cfg) -> bool:
+    """E1-07: a sampled year pays its monthly demand charge for twelve months; a solve from before paid the
+    modelled months only."""
+    from services.commercial.lp_bindings import demand_scaled_by_config
+
+    return bool(demand_scaled_by_config(n, getattr(cfg, "commercial", None)))
+
+
 def _budget_single_period(n, cfg) -> bool:
     """E1-10: a single-period project with a budget and an asset whose build year has none was solved without it."""
     from services.solver.capex_budget import without_a_year
@@ -126,6 +134,13 @@ def _electric_by_bus(n, cfg) -> bool:
     from services.carrier_kind import reads_differently
 
     return reads_differently(n)
+
+
+def _bus_named_like_a_load(n, cfg) -> bool:
+    """E4-50: the adequacy report of a solve read a bus by the load of the same name."""
+    from services.adequacy.metrics import name_clash
+
+    return name_clash(n)
 
 
 def _constant_load_growth(n, cfg) -> bool:
@@ -294,13 +309,16 @@ def _settled_frequency(n, cfg) -> bool:
 
 
 def _calendar_step_weights(n, cfg) -> bool:
-    """A weekly or monthly axis: with a step that weighs one hour it was solved with energy, fuel and emissions
-    168 or 730 times too small (`validate_for_run` refuses to solve such an axis again), and with a finer series it
+    """Steps of another length than an hour: where the weights do not count their hours (a week that weighs one,
+    which `validate_for_run` refuses to solve again; a daily or quarter-hour axis left at 1.0; 3 h weights kept on an
+    hourly axis) energy, fuel and emissions were wrong, and with a series finer than a step longer than an hour it
     was solved from the values at each step's first hour, where the mean is taken now."""
-    from services.snapshot_index import has_unweighed_coarse_step
+    from services.snapshot_index import has_miscounted_step, has_unweighed_coarse_step
     from services.user_timeseries import averages_a_series
 
-    return has_unweighed_coarse_step(n) or averages_a_series(n)
+    return (
+        has_unweighed_coarse_step(n) or has_miscounted_step(n) or averages_a_series(n)
+    )
 
 
 #: A decision study reads only the rules named in `services.study.run_hashes.STUDY_RULES` (E1-23): its options are one
@@ -311,6 +329,7 @@ def _calendar_step_weights(n, cfg) -> bool:
 RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "budget_single_period": (1, _budget_single_period),
     "budget_counts_additions": (1, _budget_counts_additions),
+    "demand_charge_full_year": (1, _demand_charge_full_year),
     "limits_per_period": (1, _limits_per_period),
     "power_flow_with_stages": (1, _power_flow_with_stages),
     "n1_with_stages": (1, _n1_with_stages),
@@ -331,6 +350,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "constant_load_growth": (1, _constant_load_growth),
     "schedule_on_sized_link": (1, _schedule_on_sized_link),
     "electric_by_bus": (1, _electric_by_bus),
+    "bus_named_like_a_load": (1, _bus_named_like_a_load),
     "converter_period_weights": (1, _converter_period_weights),
     "build_years": (1, _build_years),
     # A failed run in parts left a mix of its own results and earlier ones (E1-62).
@@ -342,7 +362,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     # Issue 33: the response of a plant of modules counted the whole plant for each module that runs.
     "module_response": (2, scuc.module_response),
     stopped_solves.RULE: (stopped_solves.VERSION, stopped_solves.touches),
-    "calendar_step_weights": (1, _calendar_step_weights),
+    "calendar_step_weights": (2, _calendar_step_weights),
     "battery_wear": (1, _cells_wear),
     "shut_branch_opens_its_ring": (1, _shut_branch_opens_its_ring),
     "electric_rings_split_by_reactance": (1, _electric_rings_split_by_reactance),

@@ -326,6 +326,8 @@ _CAMPUS_READERS_ALLOWED = {
     # holds them (test_island_settled_rows.py,
     # test_a_limit_the_campus_file_holds_differently_is_an_input_of_the_solve)
     ("services/solver/island.py", "steady_limits_with_two_values"),
+    # the refusal of a build without the grid study engine: it only names the file, it opens nothing
+    ("services/solver/island.py", "_no_engine_to_read"),
     # its module-level error-message mapping, not a read of the file
     ("services/adequacy/front.py", None),
     # the basis itself: it names the campus file to put its f_hz in its place

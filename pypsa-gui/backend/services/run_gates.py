@@ -364,8 +364,8 @@ def engine_step(task, rule_id):
 
 def _loop_refusal(error):
     """``(error_kind, message)`` where a loop did not start for its feeders (E4-13), else ``(None, "")``."""
-    from services.adequacy.site_shortfall import FEEDER_UNKNOWN, OUT_OF_REACH
-    for kind in (OUT_OF_REACH, FEEDER_UNKNOWN):
+    from services.adequacy.site_shortfall import FEEDER_UNKNOWN, GOAL_UNDECIDED, OUT_OF_REACH
+    for kind in (OUT_OF_REACH, GOAL_UNDECIDED, FEEDER_UNKNOWN):
         head = f"engine_refused: {kind}: "
         if error.startswith(head):
             return kind, error[len(head):]

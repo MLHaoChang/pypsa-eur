@@ -83,8 +83,21 @@ def own_repair_time_alone(_record: dict, network) -> bool:
     return False
 
 
+def sweep_of_a_name_clash(record: dict, network) -> bool:
+    """Whether a contingency sweep (its record holds rows and no report) ran on a
+    project where a load is named like a bus of another kind (E4-50)."""
+    from services.adequacy.metrics import name_clash
+
+    return (
+        isinstance(record.get("rows"), list)
+        and "report" not in record
+        and name_clash(network)
+    )
+
+
 STAGED = "staged_links_and_stores"
 REPAIR_TIME = "own_repair_time_beside_the_library_rate"
+SWEEP_BUS_BY_NAME = "sweep_bus_named_like_a_load"
 
 RULES: tuple[Rule, ...] = (
     Rule(
@@ -108,6 +121,13 @@ RULES: tuple[Rule, ...] = (
         "the solver are now included, and links with no capacity or not active are "
         "left out. This study ran before it, so its list of link risks can be wrong. "
         "Run the study again.",
+    ),
+    Rule(
+        SWEEP_BUS_BY_NAME,
+        sweep_of_a_name_clash,
+        "An app update corrected the unserved energy of a project in which a load is "
+        "named like a bus: the sweep could count a bus that carries no electricity, "
+        "or leave out one that does. This sweep ran before it. Run the sweep again.",
     ),
 )
 

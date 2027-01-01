@@ -174,6 +174,7 @@ from functools import partial
 import numpy as np
 import pandas as pd
 
+from services.period_utils import stage_count
 from services.solver import island_fuel as IF
 from services.solver.process_uc import LinearisedModularRefusal, refuse_linearised_modular
 from services.solver.runtime import _safe_log
@@ -270,6 +271,13 @@ def _settings_of(network) -> dict | None:
     return load_project_island() if held is None else held
 
 
+def _no_engine_to_read(what) -> IslandRefusal:
+    from services.campus_electrical_service import CAMPUS_FILE
+
+    return IslandRefusal(f"{CAMPUS_FILE} states the campus, but the grid study engine is not available in "
+                         f"this build, so {what} cannot be read")
+
+
 def campus_f_hz(project_dir) -> float:
     """The nominal frequency of the project's campus (``campus.f_hz`` in its
     campus file, gridspine's rule: 50 or 60), 50 Hz when it has no campus
@@ -289,9 +297,7 @@ def campus_f_hz(project_dir) -> float:
     except ImportError as exc:
         # The guarded seam (tests/test_packaging_requirements.py): a build
         # without gridspine refuses by name rather than assume 50 Hz.
-        raise IslandRefusal(
-            f"{CAMPUS_FILE} states the campus, but the grid study engine is not available in "
-            f"this build, so its f_hz cannot be read") from exc
+        raise _no_engine_to_read("its f_hz") from exc
     try:
         spec = load_yaml(path.read_bytes())
     except yaml.YAMLError as exc:
@@ -335,7 +341,10 @@ def steady_limits_with_two_values(project_dir, island) -> dict[str, list]:
     path = pathlib.Path(project_dir) / SUBDIR / CAMPUS_FILE
     if island is None or not path.is_file():
         return {}
-    from gridspine.schema.refusal import load_yaml
+    try:
+        from gridspine.schema.refusal import load_yaml
+    except ImportError as exc:
+        raise _no_engine_to_read("its frequency limits") from exc
 
     from services.campus_island_sync import requirements_of_two
 
@@ -1111,6 +1120,12 @@ def fuel_if_assumed(facts) -> str | None:
             + ". Enter your tank's size to check it." + also + more)
 
 
+def assumed_tank_holds(facts) -> bool:
+    """The study's answer on the fuel is "reached, if the assumed tank is that large" (`fuel_if_assumed`)."""
+    tank = ((facts or {}).get("fuel") or {}).get("tank")
+    return bool(tank and tank.get("holds"))
+
+
 def fuel_level_words(facts) -> str | None:
     """Where a plan has no solution and no row names the cause: the fuel its tanks must hold in every hour."""
     fuel = (facts or {}).get("fuel") or {}
@@ -1366,7 +1381,7 @@ def island_study(n, island, *, scenarios=None, solve=None, tol=1e-6) -> dict:
 
     from services.adequacy.energization import apply_energization, wrap_lp
 
-    if isinstance(n.snapshots, pd.MultiIndex):
+    if stage_count(n):
         # The variants are plain single-period LOPFs of copies (no
         # multi_investment_periods; PyPSA's copy() also drops the MultiIndex
         # name), so a multi-period network would crash mid-study.

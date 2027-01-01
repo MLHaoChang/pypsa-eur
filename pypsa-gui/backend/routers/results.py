@@ -1590,6 +1590,7 @@ def get_maintenance():
         RamInputError,
         load_windows,
         member_candidates,
+        process_units,
         simulation_note,
         window_dicts,
     )
@@ -1605,13 +1606,16 @@ def get_maintenance():
 
     def read(n):
         with PyPSAService.get_lock():
-            return member_candidates(
-                rbd.template_rbd(n), for_windows=True
-            ), simulation_note(
+            # Task 83: a process unit can have a window too; the product
+            # simulation takes it out.
+            return [
+                *member_candidates(rbd.template_rbd(n), for_windows=True),
+                *({"name": x, "why": None} for x in sorted(process_units(n))),
+            ], simulation_note(
                 windows,
                 n.snapshots,
                 n.snapshot_weightings.generators,
-                {*n.generators.index, *n.links.index},
+                {*n.generators.index, *n.links.index} - process_units(n),
                 stores=bool(len(n.storage_units) or len(n.stores)),
             )
 
@@ -1658,7 +1662,9 @@ def put_maintenance(body: MaintenancePut):
         RamInputError,
         load_groups,
         missing_components,
+        process_units,
         save_windows,
+        without_process_units,
         window_dicts,
         windows_map,
     )
@@ -1682,9 +1688,14 @@ def put_maintenance(body: MaintenancePut):
                     raise RamInputError("mw_no_diagram", rbd.plain_refusal(exc)) from exc
                 try:
                     root, refused = common_cause.diagram_root(model)
-                    missing_components(windows, {c.name for c in rbd.components(root)}, refused)
+                    # Task 83: a window on a process unit is checked by its
+                    # name alone; the diagram does not hold it.
+                    units = process_units(n)
+                    missing_components(
+                        windows, {c.name for c in rbd.components(root)} | units, refused)
                     maintenance.calendar_availability(
-                        model, windows_map(windows), groups, hours=YEAR_H, support={}
+                        model, windows_map(without_process_units(windows, units)),
+                        groups, hours=YEAR_H, support={}
                     )
                 except (maintenance.MaintenanceError, common_cause.CommonCauseError):
                     # Both are ValueErrors with their own kind: pass them on
@@ -2386,8 +2397,10 @@ def get_eh_study():
     # C#14 (and LC-30): the panel reads this report first, so a report saved
     # before a basis change is marked here as `/eh_reference_design` marks it.
     if isinstance(out.get("report"), dict):
+        from services.adequacy import critical_load_gate
         from services.adequacy.eh_report import mark_legacy_report
-        out["report"] = mark_legacy_report(out["report"])
+        out["report"] = critical_load_gate.withheld_report(
+            mark_legacy_report(out["report"]), critical_load_gate.open_project_note())
     # P33b 10b: has the network been edited since this study started? null
     # (Unavailable) while running or for a record without a captured revision.
     out["edited_since_study"] = edited_since(st)
@@ -2876,7 +2889,7 @@ def _ic_campus_source(finance: dict | None) -> CampusSource:
     from db.models import Project
     from models.finance import FinanceInputs
     from services import campus_electrical_service as ce
-    from services import dirty_state, project_registry, undo_service
+    from services import dirty_state, project_registry
     from services.gridspine_service import CAPACITY_EXPANSION, kind_of
 
     ctx = PyPSAService.get_active_context()
@@ -2903,8 +2916,7 @@ def _ic_campus_source(finance: dict | None) -> CampusSource:
         fin = FinanceInputs.model_validate(finance) if finance is not None else None
     except ValueError:
         fin = None
-    unsaved = dirty_state.is_dirty(ctx) or undo_service.depth() > 0
-    return _ic_campus_from_response(resp, fin, unsaved=unsaved)
+    return _ic_campus_from_response(resp, fin, unsaved=dirty_state.unsaved(ctx))
 
 
 def _ic_read_campus(finance: dict | None) -> CampusSource:

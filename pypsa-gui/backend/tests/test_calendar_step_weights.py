@@ -248,6 +248,7 @@ def test_a_result_solved_at_one_hour_a_step_is_out_of_date(freq):
 def test_a_finer_axis_is_not_marked(freq):
     n = _plant()
     n.set_snapshots(pd.date_range("2025-01-01", periods=12, freq=freq))
+    n.snapshot_weightings.loc[:, :] = 24.0 if freq == "D" else 1.0
     assert "calendar_step_weights" not in solve_rules.outdated(n, None)
 
 

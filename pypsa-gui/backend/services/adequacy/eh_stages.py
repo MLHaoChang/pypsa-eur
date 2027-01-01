@@ -1084,10 +1084,10 @@ def _supply_size_known(side, solved: bool) -> bool:
     a generator still waits for its size from a solve, or when power also comes
     in through a converter, which the engines do not count."""
     from services.adequacy.copt import _membership_walk
-    from services.adequacy.metrics import electrical_columns
+    from services.carrier_kind import demand_buses
     from services.solver.storage_inventory import SPLIT, list_storages
 
-    elec = set(electrical_columns(side, list(side.buses.index)))
+    elec = demand_buses(side)
     links = side.links
     own = {lk for e in list_storages(side) if e.layout == SPLIT
            for lk in (e.charger, e.discharger)}

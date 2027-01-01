@@ -523,6 +523,7 @@ def _freq_tables(run_dir, missing) -> list:
     try:
         from gridspine.drivers import campus_study as cs
         from gridspine.static import frequency as F
+        from gridspine.static.branch_years import is_no_year
         from gridspine.static.cable_r import BASIS_COLUMN, display_note
     except ImportError:
         missing.append(FREQ_MISSING)
@@ -558,7 +559,7 @@ def _freq_tables(run_dir, missing) -> list:
             continue
         key = fname.removeprefix("campus_freq_").removesuffix(".csv")
         title = _FREQ_TITLES[key]
-        df, shown = _worst_first(df, fname, F)
+        df, shown = _worst_first(df, fname, F, is_no_year)
         title += shown
         if "ok" in df.columns and "binding" in df.columns:
             df = df.astype({"ok": object})
@@ -579,14 +580,12 @@ def _freq_tables(run_dir, missing) -> list:
 _VERDICT_COLUMNS = {"losses": "i4_viable", "planned": "feasible", "ups": "autonomy_ok"}
 
 
-def _worst_first(df, fname, F) -> tuple:
+def _worst_first(df, fname, F, is_no_year) -> tuple:
     """``(rows, words)`` of a frequency table, which has every hour of the
     plan: the failing rows first, the worst of them at the top, then the rest
     in the order run. At most ``FREQ_ROWS_SHOWN`` are shown; the words, for
     the title, count what fails and what was not run (the tie open), and name
     the file that holds every row."""
-    from gridspine.static.branch_years import is_no_year
-
     key = fname.removeprefix("campus_freq_").removesuffix(".csv")
     verdict = df[_VERDICT_COLUMNS.get(key, "ok")]
     fails = verdict.map(F.failed)

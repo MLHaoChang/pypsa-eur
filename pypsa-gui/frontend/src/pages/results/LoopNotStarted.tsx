@@ -3,7 +3,7 @@
 import { blockerMessage } from '../../utils/blockerMessage'
 
 /** `services/adequacy/site_shortfall.py`'s refusals; any other one is a blocked start. */
-const KINDS = ['goal_out_of_reach', 'feeder_hours_unknown']
+const KINDS = ['goal_out_of_reach', 'goal_undecided', 'feeder_hours_unknown']
 
 export function notStartedReason(err: unknown): string | null {
   const detail = (err as { response?: { data?: { detail?: { error_kind?: string } } } })?.response?.data?.detail

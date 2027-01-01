@@ -1,5 +1,5 @@
 import { parseDocument } from 'yaml'
-import { setInDocument } from './campusFileForm'
+import { setInDocument } from './campusFormData'
 import { afterEach, expect, it, vi, describe } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
@@ -7,7 +7,7 @@ import { resolve } from 'node:path'
 import CampusFileForm from './CampusFileForm'
 import type { SiteValues } from '../api/campusElectrical'
 import { defaultLoadPf } from './loadKinds'
-import { campusLabel, itemLabel, parseEdit } from './campusFileForm'
+import { campusLabel, itemLabel, parseEdit } from './campusFormData'
 
 afterEach(() => cleanup())
 
