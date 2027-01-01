@@ -20,6 +20,7 @@ from db.models import AuthToken, Organization, OrgMembership, Project, User
 from services import email_service
 from services.auth_service import hash_password
 from settings import get_settings
+from tests.own_database import db_engine  # noqa: F401
 
 pytestmark = pytest.mark.auth_smoke
 
@@ -37,10 +38,9 @@ def auth_env(tmp_path, monkeypatch):
 
 @pytest.fixture
 def auth_session_local(db_engine, monkeypatch, auth_env):
-    # The in-memory engine is one StaticPool connection shared by every thread.
     # FastAPI closes a request's `get_db` session in a worker thread that can
     # still be running when TestClient hands the response back, so a test that
-    # then opens its own session races that close() on the same connection.
+    # then opens its own session races that close().
     # `settle()` waits for every session this factory made to be closed.
     lock = threading.Lock()
     open_sessions = {"n": 0}

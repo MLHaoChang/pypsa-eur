@@ -11,6 +11,17 @@ import pandas as pd
 _YEAR_LAST = re.compile(
     r"^([0-9]{1,2})\s*([./-])\s*([0-9]{1,2})\s*\2\s*([0-9]{4}|[0-9]{2})(?=$|[Tt\s,])"
 )
+_YEAR_FIRST = re.compile(r"^[0-9]{4}(?![0-9])")
+_MONTH = (
+    r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|"
+    r"Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|"
+    r"Dec(?:ember)?)"
+)
+_MONTH_NAME = re.compile(rf"\b{_MONTH}\b", re.IGNORECASE)
+_COMPACT_DATE = re.compile(
+    rf"^(?:[0-9]{{8}}|[0-9]{{1,2}}{_MONTH}[0-9]{{4}})(?=$|[Tt\s])",
+    re.IGNORECASE,
+)
 _AMBIGUOUS = (
     "The dates can be read in two ways (day or month first). Write them as 2025-02-01."
 )
@@ -44,13 +55,20 @@ def read_times(values: Iterable[object], *, utc: bool = False) -> pd.DatetimeInd
     normalized = list(values)
     candidates = {0, 1}  # (day first, month first) in each row's date pair
     infer = []
+    native = year_last = False
     for index, value in enumerate(normalized):
         if not isinstance(value, str):
+            native |= isinstance(value, date) and value is not pd.NaT
             continue
         text = value.strip()
+        if not text or _YEAR_FIRST.match(text):
+            continue
         match = _YEAR_LAST.match(text)
         if not match:
+            if not (_MONTH_NAME.search(text) or _COMPACT_DATE.match(text)):
+                raise TextTimeError(_AMBIGUOUS)
             continue
+        year_last = True
         first, separator, second, year_text = match.groups()
         year = int(year_text) if len(year_text) == 4 else _expand_legacy_year(year_text)
         first, second = int(first), int(second)
@@ -65,11 +83,11 @@ def read_times(values: Iterable[object], *, utc: bool = False) -> pd.DatetimeInd
         }
         if not possible:
             spelling = "day-first" if separator == "." else "numeric"
-            raise TextTimeError(f"row {index + 1}: invalid {spelling} date")
+            raise TextTimeError(f"row {index + 2}: invalid {spelling} date")
         candidates &= possible
         if not candidates:
             raise TextTimeError(
-                f"row {index + 1}: the day/month order conflicts with earlier rows. "
+                f"row {index + 2}: the day/month order conflicts with earlier rows. "
                 "Write the dates as 2025-02-01."
             )
         if separator == ".":
@@ -78,6 +96,11 @@ def read_times(values: Iterable[object], *, utc: bool = False) -> pd.DatetimeInd
         else:
             infer.append((index, dates, suffix))
 
+    if native and year_last:
+        raise TextTimeError(
+            "The timestamp column mixes workbook dates with day or month first text dates. "
+            "Write every date as 2025-02-01."
+        )
     if infer:
         if len(candidates) == 2:
             raise TextTimeError(_AMBIGUOUS)

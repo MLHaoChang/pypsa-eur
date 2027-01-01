@@ -565,6 +565,12 @@ describe('mcGoalText', () => {
     expect(mcGoalText({ ...g, verdict: 'not_confident', confident: false, settle_draws: 4200 }))
       .toBe('Reliability goal not decided: at or under the 3 h/yr goal, but not by enough to call it a pass; '
         + 'about 4,200 draws would settle it')
+    expect(mcGoalText({ ...g, verdict: 'not_confident', confident: false, settle_reason: 'Too small.', withheld: 'Too small.' }))
+      .toBe('Reliability goal not decided: at or under the 3 h/yr goal, but not a pass. Too small.')
+    // A plan with several periods names the same reason, and more draws would not settle it.
+    const low = { ...late, lole_h_per_year: 1, verdict: 'not_confident' as const }
+    expect(mcGoalText({ ...g, verdict: 'not_confident', confident: false, stages: [low], worst_stage: low, settle_draws: 4200, withheld: 'Too small.' }))
+      .toBe('Reliability goal not decided in 2035: 1 h/yr, but not a pass. Too small. The goal is 3 h/yr in every period.')
     // A goal nobody set: the same words; the panel marks it with the chip.
     expect(mcGoalText({ ...g, verdict: 'miss', target_source: 'default' }))
       .toBe('Reliability goal not reached: above the 3 h/yr goal')

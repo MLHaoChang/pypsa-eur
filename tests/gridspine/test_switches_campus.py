@@ -250,9 +250,11 @@ GATE = "calls the gate, itself or through build_campus"
 BUILT = "takes a net or a built campus; the gate refuses to build one with switches"
 GRID = "reads the grid's model or a results file, never a campus file"
 DRAFT = "writes a campus file and reads none"
+FEEDERS = "counts a bus's feeders; its callers refuse switches or say that their bays are not counted"
 OWN_DRAFT = (
     "reads only the campus it has drafted itself, and a draft writes no switches"
 )
+NOT_COSTED = "names what the purchase table leaves out; its caller, the investment, has built the campus through the gate"
 KNOWS = "knows switches and takes them into account"
 LIBRARY = "names the kinds of the equipment library"
 TEXT = "names a line of a text file, never a cable or an overhead line"
@@ -284,13 +286,14 @@ HOW = {
     "gridspine/schema/refusal.py": TEXT,
     "gridspine/static/branch_years.py": BUILT,
     "gridspine/static/cable_r.py": BUILT,
+    "gridspine/static/campus_bays.py": FEEDERS,
     "gridspine/static/campus_compliance.py": BUILT,
     "gridspine/static/campus_flow.py": BUILT,
     "gridspine/static/campus_hours.py": RESULT,
     "gridspine/static/campus_invest.py": GATE,
     "gridspine/static/campus_joint.py": GATE,
-    "gridspine/static/campus_load_pf.py": GATE,
     "gridspine/static/campus_milp.py": GATE,
+    "gridspine/static/campus_not_costed.py": NOT_COSTED,
     "gridspine/static/campus_ratings.py": BUILT,
     "gridspine/static/campus_sc.py": KNOWS,
     "gridspine/static/campus_reactive.py": BUILT,
@@ -381,7 +384,6 @@ RAW = {
     "gridspine/static/campus_invest.py": {
         "_add_candidates",
         "_apply",
-        "_bays",
         "_cable_candidates",
         "_cable_need",
         "_investment",
@@ -404,7 +406,7 @@ RAW = {
         "start_milp_job",  # "cables" is the name of an argument: the usable current
     },
     "pypsa-gui/backend/services/equipment_schedule.py": {
-        "_bays",
+        "_compensation_bus",
         "_transformers",
     },
 }
@@ -549,6 +551,7 @@ def test_every_module_on_the_list_exists():
             "rank_campus",
             "size_campus",
             "rate_campus",
+            "harmonic_scan_campus",
             "run_unstated",
             "counted_unbuilt",
         )
