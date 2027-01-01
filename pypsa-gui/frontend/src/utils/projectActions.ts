@@ -799,12 +799,25 @@ export type Left = boolean | 'saved-as'
  * belongs to another project, so a later step of the same flow, given this
  * answer as `leaveUnsaved`, does not save it as `name` again.
  */
-export async function saveBeforeLeaving(name: string, leaveUnsaved: Left = false): Promise<Left> {
+export async function saveBeforeLeaving(
+  name: string,
+  leaveUnsaved: Left = false,
+  onRefused?: (reason: unknown) => boolean,
+): Promise<Left> {
   if (leaveUnsaved === 'saved-as') return leaveUnsaved
-  const saved = await trySave(name, false)
-  if (leaveUnsaved || typeof saved === 'boolean') return true
+  const binding = onRefused ? useUIStore.getState() : undefined
+  let refusal: unknown
+  const saved = await trySave(name, false, name, onRefused && (reason => { refusal = reason }))
+  // Existing callers treat ordinary failures as best effort. A caller offering
+  // an explicit leave decision can stay and present this attempt's refusal.
+  if (leaveUnsaved || saved === true || (saved === false && !onRefused)) return true
+  if (saved === false) return onRefused?.(refusal) ?? false
   for (;;) {
     const answer = await askLeaveUnsaved(saved)
+    if (binding) {
+      const active = useUIStore.getState()
+      if (binding.currentProject !== active.currentProject || binding.lastProjectId !== active.lastProjectId) return false
+    }
     if (typeof answer === 'string') return answer === 'leave'
     if (await trySave(answer.saveAs, false, name) === true) {
       toast.success(`Saved as project “${answer.saveAs}”`)
@@ -815,7 +828,12 @@ export async function saveBeforeLeaving(name: string, leaveUnsaved: Left = false
 }
 
 // The one save behind both: true, false, or the question that refused it.
-async function trySave(name: string, clearUndo: boolean, previousProject = name): Promise<boolean | StoredResultsQuestion> {
+async function trySave(
+  name: string,
+  clearUndo: boolean,
+  previousProject = name,
+  onRefused?: (reason: unknown) => void,
+): Promise<boolean | StoredResultsQuestion> {
   // Mid-solve the worker thread holds the PyPSA lock; save_project would
   // block on metadata-write lock acquisition until either the solve
   // finishes or axios times out at 30s. Project-switch flows call
@@ -853,6 +871,7 @@ async function trySave(name: string, clearUndo: boolean, previousProject = name)
     }
     const question = storedResultsQuestion(e, name)
     appLog('WARN', `Could not save '${name}': ${question?.message ?? String((e as Error)?.message ?? e)}`)
+    if (!question) onRefused?.(e)
     return question ?? false
   }
 }

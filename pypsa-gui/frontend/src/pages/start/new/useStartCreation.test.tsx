@@ -17,7 +17,9 @@ vi.mock('../../../hooks/useCreateFromTemplate', () => ({
 vi.mock('../../../api/projects', () => ({ projectsApi: { list: mocks.list, save: mocks.save } }))
 vi.mock('../../../api/network', () => ({ networkApi: { undoInfo: mocks.undo, resetNetwork: mocks.reset } }))
 vi.mock('../../../utils/projectActions', () => ({
-  invalidateNetworkQueries: vi.fn(), saveProjectQuietly: mocks.quietSave,
+  invalidateNetworkQueries: vi.fn(),
+  saveBeforeLeaving: async (name: string, _: false, onRefused: (reason?: unknown) => boolean) =>
+    await mocks.quietSave(name) ? true : onRefused(),
 }))
 
 const request = { name: 'Example port', templateId: 'example-template' }
@@ -35,7 +37,7 @@ function fixture(taken: readonly string[] = [], disabled?: string, blankAvailabl
 
 beforeEach(() => {
   vi.resetAllMocks()
-  useUIStore.setState({ currentProject: null, lastProjectId: null, readOnly: false })
+  useUIStore.setState({ currentProject: null, lastProjectId: null, unsavedNetwork: null, readOnly: false })
   mocks.template.mockResolvedValue(saved)
   mocks.list.mockResolvedValue([{ id: 'example-project-id', name: request.name }])
   mocks.quietSave.mockResolvedValue(true)
@@ -51,7 +53,7 @@ it('blocks a second submit before React renders and reports the created stable I
     void result.current.start(request)
     void result.current.start(request)
   })
-  expect(mocks.template).toHaveBeenCalledExactlyOnceWith(request)
+  await waitFor(() => expect(mocks.template).toHaveBeenCalledExactlyOnceWith(request))
   expect(onOpened).not.toHaveBeenCalled()
   await act(async () => complete(saved))
   expect(onOpened).toHaveBeenCalledExactlyOnceWith('example-project-id')
