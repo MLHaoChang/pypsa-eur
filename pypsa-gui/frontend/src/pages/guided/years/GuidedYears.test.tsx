@@ -272,6 +272,10 @@ it('shows Hospital template peaks with the applicable factor and keeps them read
   expect(simulationApi.updateSolverConfig).not.toHaveBeenCalled()
   expect(peak.value).toBe('3.4')
   expect(total.value).toBe('18.4')
+
+  await user.click(screen.getByRole('button', { name: 'Remove 2035' }))
+  const confirmation = screen.getByRole('dialog', { name: 'Remove a planning year?' })
+  expect(within(confirmation).getByText('hospital_load (highest load), 2035 — 3.4 MW')).toBeTruthy()
 })
 
 it.each([
