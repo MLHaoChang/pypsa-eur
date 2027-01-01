@@ -1,6 +1,6 @@
 # Task register
 
-Written by `tools/register.py` on 01 January 2027, 03:44 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `bab0341b5ee4`.
+Written by `tools/register.py` on 01 January 2027, 03:45 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `bab0341b5ee4`.
 
 **112 tasks**, and 107 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
@@ -127,7 +127,7 @@ Written by `tools/register.py` on 01 January 2027, 03:44 UTC; don't edit by hand
 | CX-127-r1 | 107 the planner, pure | `codex/cx-127-scenario-runs-plan` | `pypsa-gui/backend/services/scenario_runs/__init__.py`, `pypsa-gui/backend/services/scenario_runs/plan.py`, `pypsa-gui/backend/tests/test_scenario_runs_plan.py`, `doc/release-notes.d/codex-cx-127-scenario-runs-plan.md` | OFFERED |
 | CX-128-r1 | 6 land of many units | `codex/cx-128-land-of-many-units` | `pypsa-gui/frontend/src/site3d/landOfUnits.ts`, `pypsa-gui/frontend/src/site3d/landOfUnits.test.ts`, `.scratch/integrated-tool-2026-12-31/research/land-of-many-units.md`, `doc/release-notes.d/codex-cx-128-land-of-many-units.md` | OFFERED |
 | CX-129-r1 | 0 owed tests | `codex/cx-129-owed-tests` | `pypsa-gui/backend/tests/test_owed_solve_time_figures.py`, `pypsa-gui/backend/tests/test_owed_study_records.py`, `doc/release-notes.d/codex-cx-129-owed-tests.md` | OFFERED |
-| CX-130-r1 | 0 test time limit | `codex/cx-130-template-test-time-limit` | `pypsa-gui/backend/tests/test_energy_hub_templates_e2e.py`, `doc/release-notes.d/codex-cx-130-template-test-time-limit.md` | RESERVED_CODEX |
+| CX-130-r1 | 0 test time limit | `codex/cx-130-template-test-time-limit` | `pypsa-gui/backend/tests/test_energy_hub_templates_e2e.py`, `doc/release-notes.d/codex-cx-130-template-test-time-limit.md` | OFFERED |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 

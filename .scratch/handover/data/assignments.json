@@ -5654,9 +5654,9 @@
     "pypsa-gui/backend/tests/test_energy_hub_templates_e2e.py",
     "doc/release-notes.d/codex-cx-130-template-test-time-limit.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T03:44Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T03:45:20Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-D: check, then ACK or BLOCKED",
    "team": "CODEX-D",
    "session": "gridspine-codex-d",
@@ -5669,7 +5669,8 @@
    ],
    "not_allowed": "everything else.",
    "validation": "one template case of the file, and the one-second check by hand.",
-   "reviewers": "GK app. The coordinator calls them."
+   "reviewers": "GK app. The coordinator calls them.",
+   "offer": "posted"
   }
  ]
 }
