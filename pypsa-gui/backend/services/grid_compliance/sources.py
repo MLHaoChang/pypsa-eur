@@ -62,6 +62,8 @@ OLDER_THAN = {
     "connection.",
     "unit_not_built": "Out of date: this campus run counts a unit that the solve did not build.",
     "cable_full_current": "Out of date: this campus run is from before cables were chosen by their usable current.",
+    "bays": "Out of date: this campus run is from before the app counted the switchgear bays by the current of each "
+    "feeder.",
     "other_years": "Out of date: this campus run had a unit in service in other years than the solve.",
 }
 
