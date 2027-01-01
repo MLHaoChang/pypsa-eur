@@ -6893,7 +6893,10 @@
    "not_allowed": "everything else. Name a place that you need in BLOCKED, with the function.",
    "validation": "the new file, the validation tests, the tests that open every template; each new rule red without it; Guards",
    "reviewers": "GK A2, GK app, Security with second pass",
-   "offer": "posted"
+   "offer": "posted",
+   "released": {
+    "pypsa-gui/backend/services/validation_service.py": "_check_efficiency and the new check for links; #3455 and #3404 change other functions"
+   }
   },
   {
    "id": "CX-166-r1",
