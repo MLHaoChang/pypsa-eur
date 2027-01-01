@@ -23,6 +23,9 @@ their cost are still the ones of a812e21e.
 reactive limit (CAP-RESERVE-1). ``campus_compliance_invested.csv`` too: a purchase is
 judged at every hour, so its rows count 12 hours and no longer say "chosen hours only".
 
+`campus_invest_scope.json` is pinned again since it names the rule that judges cables
+(``cable_judging``), so that a run judged before it reads as out of date.
+
 Issue 24 gave the switchgear row a sentence in place of a Python list. The
 hash is taken with that one sentence put back, so everything else in the
 compliance files is still held to master's pins. The same holds for the
@@ -184,7 +187,7 @@ MASTER = {
         "campus_hourly.csv": "2e8f3414f964249e",
         "campus_invest_dispatch.csv": "c834807693a8058b",
         "campus_invest_history.csv": "c6078fd66c944338",
-        "campus_invest_scope.json": "9d3981e772c75860",
+        "campus_invest_scope.json": "819a3a5602a87c05",
         "campus_invest_taps.csv": "52b585d00d11e42b",
         "campus_invested.yaml": "6f5a2243bebf5f3b",
         "campus_investment.csv": "7d16bcf204cb9fbb",
@@ -210,7 +213,7 @@ MASTER = {
         "campus_hourly.csv": "2e8f3414f964249e",
         "campus_invest_dispatch.csv": "c834807693a8058b",
         "campus_invest_history.csv": "c6078fd66c944338",
-        "campus_invest_scope.json": "97f2666efd35c5ae",
+        "campus_invest_scope.json": "6e60f75a13a78b55",
         "campus_invest_taps.csv": "52b585d00d11e42b",
         "campus_invested.yaml": "0cb841bf1d3dbc79",
         "campus_investment.csv": "8f92bcc88f8adfd7",
