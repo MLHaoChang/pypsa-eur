@@ -107,7 +107,7 @@ _ANNUAL_PRICE_END = re.compile(
     r"(?:\s*[-\u2010-\u2015−*·×]\s*(?:years?|yr|a|annum)|\s+(?:yearly|annually|p\.a\.))$",
     re.I,
 )
-_NEXT_SENTENCE = re.compile(r"\.\s+(?=[A-Z])")
+_NEXT_SENTENCE = re.compile(r"(?<=\.)\s+(?=[A-Z])")
 _YEAR_CURRENCY = rf"(?-i:{'|'.join(sorted(D._CODES))}|[€£$])|euros?"
 _YEAR = r"(?P<year>(?:19|20|21)\d{2})"
 _VALUE_YEAR_PREFIX = r"\b(?:for|in|projection(?: year)?|forecast(?: year)?)\s*[:=]?\s*"
@@ -205,7 +205,7 @@ def _page_unit(text, parameter):
     text = D.normal(text).rstrip(" ,;")
     if _MONEY_UNITS[parameter]:
         text = _ANNUAL_PRICE_END.sub("/year", text)
-    return _unit(text.rstrip(" ,;."), parameter)
+    return _unit(text, parameter) or _unit(text.rstrip(" ,;."), parameter)
 
 
 def _currency(code, stated):

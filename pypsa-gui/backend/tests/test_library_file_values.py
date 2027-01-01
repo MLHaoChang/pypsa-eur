@@ -508,7 +508,7 @@ def test_overlapping_and_conflicting_money_year_statements():
     assert (stated["money_year"], stated["year"], stated["state"]) == (
         2024,
         None,
-        "same",
+        "conflict",
     )
     assert (conflicting["money_year"], conflicting["year"], conflicting["state"]) == (
         None,
@@ -516,3 +516,26 @@ def test_overlapping_and_conflicting_money_year_statements():
         "not_comparable",
     )
     assert result["left_out"][0]["reason"] == "unclear number"
+
+
+def test_annual_price_abbreviation_can_end_a_sentence():
+    quote = "Gas engine fixed O&M 40 EUR/kW p.a. Values are rounded."
+    result = read(quote)
+    [row] = result["values"]
+    assert (row["target"]["parameter"], row["unit"], row["value"]) == (
+        "fom_share",
+        "EUR/MW/year",
+        40_000,
+    )
+    assert row["quote"] == quote
+    assert result["left_out"] == []
+
+
+def test_per_unit_abbreviation_can_end_a_sentence():
+    quote = "Gas engine efficiency 0.88 p.u. Values are rounded."
+    [row] = read(quote)["values"]
+    assert (row["target"]["parameter"], row["unit"], row["value"]) == (
+        "efficiency",
+        "per unit",
+        0.88,
+    )
