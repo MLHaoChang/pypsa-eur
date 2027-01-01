@@ -131,6 +131,46 @@ def notes(value) -> dict | None:
     # E2-21: a flow from before the reactive limits were read has none, and its other notes still hold.
     if "reactive" in value:
         out["reactive"] = _reactive(value["reactive"])
+    # STAGED-AC-1: only a flow that ran per investment period names them.
+    for row, stored in zip(out["without_generator"], value["without_generator"]):
+        if "period" in stored:
+            row["period"] = label(stored["period"])
+            if row["period"] is None:
+                return None
+    if "periods" in value:
+        out["periods"] = _periods(value["periods"])
+        if out["periods"] is None:
+            return None
+    return out
+
+
+_SLACK = {"bus": text, "generator": text, "max_mw": number, "max_mvar": number}
+
+
+def _periods(value) -> list | None:
+    """Per investment period: why it was not calculated, and what balanced each part of the grid."""
+    if not isinstance(value, list):
+        return None
+    out = []
+    for one in value:
+        if not isinstance(one, dict) or not isinstance(one.get("slacks"), list):
+            return None
+        period, refused = label(one.get("period")), one.get("refused")
+        if period is None or (refused is not None and reason(refused) is None):
+            return None
+        slacks = [_record(s, _SLACK, ("max_mw", "max_mvar")) for s in one["slacks"]]
+        if None in slacks:
+            return None
+        for row, stored in zip(slacks, one["slacks"]):
+            # None: the flow wrote no figure, so it is not known
+            row["over_size"] = (
+                stored.get("over_size")
+                if stored.get("over_size") in (True, False)
+                else None
+            )
+        out.append(
+            {"period": period, "refused": refused and reason(refused), "slacks": slacks}
+        )
     return out
 
 

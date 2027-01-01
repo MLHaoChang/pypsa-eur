@@ -111,7 +111,7 @@ CHANGES_NO_FIGURE = {
         "_solver_config_from_dict": "reads the stored settings, whose values are pinned",
         "saved_flow_only": _OWN_STUDY,
     },
-    "routers.results": {"_results_run": _OWN_STUDY},
+    "routers.results": {"_held_run": _OWN_STUDY},
     "services.reports.chapters": {
         "fmt_money_short": "writes a sum of money into a sentence"
     },

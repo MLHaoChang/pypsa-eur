@@ -527,10 +527,6 @@
       "surface": "inline",
       "why": "run_ac_pf_stage was refused: AC power flow already ran on this solve and its results replaced the LOPF values, so a second run would take them as the LP baseline. The model tells the user to re-run the LOPF first."
     },
-    "stage2_multi_period": {
-      "surface": "inline",
-      "why": "run_ac_pf_stage was refused: the project has investment periods, and the AC power flow would count parts in years when they are not in service. The detail says to use a project without investment periods; there is no conversation-wide recovery action."
-    },
     "stage2_slack_bus_no_generator": {
       "surface": "inline",
       "why": "run_ac_pf_stage was refused: the slack bus setting names a bus without a generator in service. The detail says to choose a bus with a generator in service or set it to Auto; there is no conversation-wide recovery action."

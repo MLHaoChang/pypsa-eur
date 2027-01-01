@@ -1533,30 +1533,32 @@ app.include_router(integrated_design.network_router, prefix="/api/network", tags
 app.include_router(spectrum.analysis_router, prefix="/api/spectrum", tags=["spectrum"])
 app.include_router(changelog.router, prefix="/api/changelog", tags=["changelog"])
 app.include_router(simulation.router, prefix="/api/simulation", tags=["simulation"])
+# STAGED-AC-1: every router under /api/results passes `results._whole_periods` (the results router carries it
+# itself): no reader shows a period that an AC power flow alone left without a result as 0.
 app.include_router(results.results_router, prefix="/api/results", tags=["results"])
 # Reserve products on backup storage (DC grid readiness 06): read-only.
-app.include_router(reserves.router, prefix="/api/results", tags=["results"])
+app.include_router(reserves.router, prefix="/api/results", tags=["results"], dependencies=[Depends(results._whole_periods)])
 # The plan-vs-operation gap (DC grid readiness 07 S3): read-only.
-app.include_router(operational_gap.router, prefix="/api/results", tags=["results"])
+app.include_router(operational_gap.router, prefix="/api/results", tags=["results"], dependencies=[Depends(results._whole_periods)])
 # The generator-contingency SCUC result (DC 22): read-only.
-app.include_router(scuc.router, prefix="/api/results", tags=["results"])
+app.include_router(scuc.router, prefix="/api/results", tags=["results"], dependencies=[Depends(results._whole_periods)])
 # Firm power after a unit trip and the cost split (DC 20 follow-up (a)): read-only.
-app.include_router(firm_power.router, prefix="/api/results", tags=["results"])
+app.include_router(firm_power.router, prefix="/api/results", tags=["results"], dependencies=[Depends(results._whole_periods)])
 # Normal and emergency co-optimisation: per-event cost, shortfall and coverage (DC 26 PR3): read-only.
-app.include_router(contingency_dispatch.router, prefix="/api/results", tags=["results"])
+app.include_router(contingency_dispatch.router, prefix="/api/results", tags=["results"], dependencies=[Depends(results._whole_periods)])
 # The Energy Hub study's front stage (DC 01): read-only.
-app.include_router(eh_front.router, prefix="/api/results", tags=["results"])
+app.include_router(eh_front.router, prefix="/api/results", tags=["results"], dependencies=[Depends(results._whole_periods)])
 # The cost per tonne of ammonia (guided-results 10): read-only.
-app.include_router(product_cost.router, prefix="/api/results", tags=["results"])
+app.include_router(product_cost.router, prefix="/api/results", tags=["results"], dependencies=[Depends(results._whole_periods)])
 # One party's NPV across the scenarios (site-commercial-ux 15): read-only.
-app.include_router(party_scenarios.router, prefix="/api/results", tags=["results"])
+app.include_router(party_scenarios.router, prefix="/api/results", tags=["results"], dependencies=[Depends(results._whole_periods)])
 # Per-asset "Asset Detail" results (Phase 1). Mounted AFTER results_router so
 # the more specific /api/results/asset/... prefix registers without being
 # shadowed; the two routers don't share any literal path segments in practice
 # but this keeps the ordering convention consistent with the rest of the file.
-app.include_router(asset_results.router, prefix="/api/results/asset", tags=["asset-results"])
+app.include_router(asset_results.router, prefix="/api/results/asset", tags=["asset-results"], dependencies=[Depends(results._whole_periods)])
 # Assistant-assurance 06 (A5.2): results tabs' payloads with their displayed-data binding.
-app.include_router(results_displayed.router, prefix="/api/results/displayed", tags=["results"])
+app.include_router(results_displayed.router, prefix="/api/results/displayed", tags=["results"], dependencies=[Depends(results._whole_periods)])
 # Sequential multi-project solve queue (Phase A / C1). Sits under /api/simulation
 # so it's adjacent to the foreground solve lifecycle it shares (_state, log_stream).
 app.include_router(solve_queue.router, prefix="/api/simulation/queue", tags=["solve-queue"])
