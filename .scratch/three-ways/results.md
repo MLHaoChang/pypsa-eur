@@ -59,6 +59,16 @@ Sizes use MW or MWh for stores and MVA for passive branches, on the model's carr
 | eh_concentrator_staged | ahead | 4 | year | — | not measured: matching week did not finish optimally in under 5 min | — | — | — | — | — | — | — | — | — |
 | eh_concentrator_staged | ahead | 8 | year | — | not measured: matching week did not finish optimally in under 5 min | — | — | — | — | — | — | — | — | — |
 | eh_concentrator_staged | ahead | 12 | year | — | not measured: matching week did not finish optimally in under 5 min | — | — | — | — | — | — | — | — | — |
+| eh_concentrator_staged | ahead | 12 | week | delivery_interval_h | warning: unknown | 19.04 | 6.711 | 0.0 | 411.7 | — | — | — | — | — |
+| eh_concentrator_staged | ahead | 4 | week | delivery_interval_h | warning: unknown | 19.091 | 6.679 | 0.0 | 410.7 | — | — | — | — | — |
+| eh_concentrator_staged | ahead | 8 | week | delivery_interval_h | warning: unknown | 20.371 | 7.087 | 0.0 | 412.7 | — | — | — | — | — |
+| eh_concentrator_staged | full | — | week | delivery_interval_h | error: internal_solver_error | 20.329 | 6.184 | 0.0 | 415.8 | — | — | — | — | — |
+| eh_concentrator_staged | stage | — | week | delivery_interval_h | warning: unknown | 24.26 | 11.989 | 0.0 | 401.1 | — | — | — | — | — |
+| eh_concentrator_staged | ahead | 12 | year | delivery_interval_h | not measured: matching week did not finish optimally in under 5 min | — | — | — | — | — | — | — | — | — |
+| eh_concentrator_staged | ahead | 4 | year | delivery_interval_h | not measured: matching week did not finish optimally in under 5 min | — | — | — | — | — | — | — | — | — |
+| eh_concentrator_staged | ahead | 8 | year | delivery_interval_h | not measured: matching week did not finish optimally in under 5 min | — | — | — | — | — | — | — | — | — |
+| eh_concentrator_staged | full | — | year | delivery_interval_h | not measured: matching week did not finish optimally in under 5 min | — | — | — | — | — | — | — | — | — |
+| eh_concentrator_staged | stage | — | year | delivery_interval_h | not measured: matching week did not finish optimally in under 5 min | — | — | — | — | — | — | — | — | — |
 
 The fastest measured cell was eh_h2_hub_staged with full.
 The closest alternative by total cost was eh_h2_hub_staged with stage.

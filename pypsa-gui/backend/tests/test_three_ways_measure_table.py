@@ -144,3 +144,17 @@ def test_shipped_refusals_retry_one_setting_with_a_matched_full(
     calls.clear()
     measure.all_cells(path)
     assert calls == []
+
+
+def test_island_retry_disables_solver_setting(measure, monkeypatch, tmp_path):
+    from services import solver_service
+
+    def check_solver_config(config, *_args, **_kwargs):
+        assert config.island_constraints is False
+        assert config.solve_strategy == "myopic"
+        return "warning", "stopped before solve"
+
+    monkeypatch.setenv("PROJECTS_ROOT", str(tmp_path))
+    monkeypatch.setattr(solver_service, "run_simulation", check_solver_config)
+    cell = ("eh_datacenter_staged", "stage", None, "week", "island_constraints")
+    assert measure.solve(cell)["status"] == "warning: stopped before solve"

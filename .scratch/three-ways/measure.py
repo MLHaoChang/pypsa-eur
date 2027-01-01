@@ -294,7 +294,9 @@ def solve(cell):
             network.stores["delivery_interval_h"] = 0
     elif disabled == "firm_power":
         settings.update(firm_power_k=None, firm_power_availability_target=None)
-    elif disabled not in (None, "island_constraints"):
+    elif disabled == "island_constraints":
+        settings["island_constraints"] = False
+    elif disabled is not None:
         settings[disabled] = None
     config = _solver_config_from_dict(settings)
     config.solver_options["threads"] = 1
