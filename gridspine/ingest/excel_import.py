@@ -1659,6 +1659,7 @@ def _read_native(
     n = pypsa.Network()
     with tempfile.TemporaryDirectory() as directory:
         copy = pathlib.Path(directory) / "network.xlsx"
+        X.check_xlsx(path, full_load=True)
         wb = openpyxl.load_workbook(path, data_only=True)
         for ws in wb.worksheets:
             for row in ws.iter_rows():

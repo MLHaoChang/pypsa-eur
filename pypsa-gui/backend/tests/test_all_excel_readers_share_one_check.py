@@ -124,13 +124,13 @@ def test_excel_readers_are_checked_or_have_an_explicit_reason():
             "check_excel",
             "load_workbook",
         ),
+        ("gridspine/ingest/excel_import.py", "_read_native"): (
+            "check_xlsx",
+            "load_workbook",
+        ),
         ("services/user_timeseries.py", "_parse_upload"): ("check_xlsx", "read_excel"),
     }
     other = {
-        ("gridspine/ingest/excel_import.py", "_read_native"): (
-            "load_workbook",
-            "Reserved by the overlapping native importer change.",
-        ),
         ("harness/derived_export_readback.py", "_xlsx_parse"): (
             "load_workbook",
             "Reads the application's own derived export for readback.",

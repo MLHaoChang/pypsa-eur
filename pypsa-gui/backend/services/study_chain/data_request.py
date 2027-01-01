@@ -235,7 +235,7 @@ def _read_answers(
     from openpyxl import load_workbook
     from gridspine.ingest.xlsx_safe import check_excel
 
-    check_excel(data)
+    check_excel(data, full_load=True)
     wb = load_workbook(io.BytesIO(data), read_only=False, data_only=True)
     asked = {r["key"]: r for rows in request_rows(ledger).values() for r in rows}
     seen: set[str] = set()

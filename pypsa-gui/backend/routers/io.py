@@ -178,7 +178,7 @@ def _map_xlsx_strings(path, fn, data_only: bool = False) -> None:
     import openpyxl
     from gridspine.ingest.xlsx_safe import check_excel
 
-    check_excel(path)
+    check_excel(path, full_load=True)
     wb = openpyxl.load_workbook(str(path), data_only=data_only)
     for ws in wb.worksheets:
         for row in ws.iter_rows():
