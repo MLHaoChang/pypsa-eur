@@ -145,6 +145,9 @@ export function SeriesOverTime(props: SeriesOverTimeProps) {
           options={[...DAY_OPTIONS, ...monthOptions]} onChange={setDay} /> : undefined}>
         <TimePlot curves={curves} view={view} form={form} marks={marks} xLabel={xLabel}
           unit={effectiveUnit} timeZone={zone} formatTick={formatTick} />
+        {(view === 'week' || view === 'day') && (
+          <p className="text-ui-small font-semibold">{words.wholeSeries}</p>
+        )}
         <SeriesFigures sources={sources} unit={effectiveUnit} sumUnit={effectiveUnit === unit ? sumUnit : undefined} formatTime={clockText} />
       </ChartFrame>
       {table && canOpenTable && <SeriesTable key={view} label={label} xLabel={xLabel} unit={effectiveUnit} formatX={formatX}

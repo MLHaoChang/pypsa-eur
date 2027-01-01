@@ -103,3 +103,17 @@ it('navigates locally with an initial week or with an optional observer callback
   expect(onFrom).toHaveBeenCalledExactlyOnceWith('2023-12-25')
   expect(screen.getByText('2023-12-25 – 2023-12-31')).toBeTruthy()
 })
+
+it.each(['week', 'day'] as const)('labels the full-series figures below the %s view', (view) => {
+  const values = [1, 1, 1, 1, 1, 1, 1, 9]
+  render(<SeriesOverTime {...props} view={view} from="2024-01-01"
+    series={[raw(values, { stepMinutes: 1440 })]} />)
+  const chart = screen.getByRole('figure', { name: 'Example output' })
+  expect(within(chart).getByText('Whole series')).toBeTruthy()
+  expect(within(chart).getByText('384 MWh')).toBeTruthy()
+})
+
+it.each(['year', 'sorted'] as const)('does not add the partial-view caption below the %s view', (view) => {
+  render(<SeriesOverTime {...props} view={view} />)
+  expect(screen.queryByText('Whole series')).toBeNull()
+})
