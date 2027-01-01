@@ -119,8 +119,8 @@ def lasts(
     Each sample is physical fuel MW averaged over its interval. ``step_h`` can
     be a scalar or a matching sequence of interval widths.
     With ``wraps`` the series repeats, representing a full ordered year. Without
-    it, a run that reaches the last sample is reported as at least its observed
-    horizon (the finite returned duration).
+    it, prefer the shortest observed depletion. If none is observed, report
+    at least the longest observed interval. The same rule applies per month.
     """
     burn = _burn_array(fuel_mw)
     tank = _positive(tank_mwh, "tank_mwh")
@@ -174,22 +174,21 @@ def lasts(
         )
         durations[crosses] = wrap_elapsed
 
-    group_min: dict[Hashable, tuple[float, int]] = {}
+    observed: dict[Hashable, tuple[float, int]] = {}
+    censored: dict[Hashable, tuple[float, int]] = {}
     for i, (label, duration) in enumerate(zip(labels, durations)):
-        if duration is not None and (
-            label not in group_min or duration < group_min[label][0]
-        ):
-            group_min[label] = (duration, i)
-    by_month = {
-        label: group_min.get(label, (None, None))[0] for label in dict.fromkeys(labels)
-    }
-    by_month_at_least = {
-        label: bool(group_min.get(label) and at_least[group_min[label][1]])
-        for label in dict.fromkeys(labels)
-    }
-    if not group_min:
-        return LastsResult(None, None, None, by_month, None, False, by_month_at_least)
-    shortest, start = min(group_min.values())
+        if at_least[i]:
+            if label not in censored or duration > censored[label][0]:
+                censored[label] = (duration, i)
+        elif label not in observed or duration < observed[label][0]:
+            observed[label] = (duration, i)
+    best = {**censored, **observed}
+    by_month = {label: best[label][0] for label in dict.fromkeys(labels)}
+    by_month_at_least = {label: label not in observed for label in by_month}
+    if observed:
+        shortest, start = min(observed.values())
+    else:
+        shortest, start = max(censored.values(), key=lambda item: (item[0], -item[1]))
     return LastsResult(
         shortest,
         labels[start],
