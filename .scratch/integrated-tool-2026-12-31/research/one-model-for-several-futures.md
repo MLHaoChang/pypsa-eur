@@ -53,7 +53,14 @@ unexplained difference from the solver objective. Existing fixed capacity
 is outside the objective. Missed energy is shedding dispatch times hours.
 Both templates passed one-future equality with the separate solve and
 reproduced the same objective, capacities, and future values on a repeat.
-The independent hand check and compatibility probes remain pending.
+The two-hour hand check charges 200 for 2 MW at 100/MW. Mild operation costs
+7 MWh × 3 = 21. Severe operation costs 8 MWh × 3 plus 13 MWh × 1,000 = 13,024.
+The common objective is 200 + (21 + 13,024)/2 = 6,722.50. The solver agrees
+and the severe future records 13 MWh shed.
+
+The minimal compatibility probes used PyPSA 1.1.2:
+- Two investment periods. ok / optimal.
+- One committable generator. KeyError / "not all values found in index 'scenario'".
 
 The app rejects scenario-indexed networks in services/commercial/lp_bindings.py.
 Reserve, island and annual-limit integration are unverified. Keep this as a
