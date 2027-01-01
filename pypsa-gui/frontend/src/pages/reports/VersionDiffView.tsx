@@ -19,6 +19,14 @@ import { SOURCE_LABEL } from './SectionCard'
 export const REPORT_DIFF_KEY = (project: string, reportId: string, a: number, b: number) =>
   ['reports', 'diff', project, reportId, a, b] as const
 
+const REPORT_VERSION_LIMIT = 200
+
+export function recentReportVersions(latestVersion: number) {
+  return Array.from({ length: Math.min(latestVersion, REPORT_VERSION_LIMIT) }, (_, i) => latestVersion - i)
+}
+
+export const REPORT_VERSION_LIMIT_NOTICE = 'Showing the latest 200 versions.'
+
 const CHANGE: Record<VersionChange, { label: string; tone: 'neutral' | 'warn' | 'ok' | 'err'; icon: React.ReactNode }> = {
   unchanged: { label: 'unchanged', tone: 'neutral', icon: <Equal size={10} aria-hidden="true" /> },
   changed: { label: 'changed', tone: 'warn', icon: <Pencil size={10} aria-hidden="true" /> },
@@ -45,9 +53,11 @@ export function VersionDiffView({
   latestVersion: number
   onClose?: () => void
 }) {
-  const versions = Array.from({ length: latestVersion }, (_, i) => latestVersion - i)
+  const versions = recentReportVersions(latestVersion)
   const [a, setA] = useState(Math.max(1, latestVersion - 1))
   const [b, setB] = useState(latestVersion)
+  const fromInList = versions.includes(a)
+  const toInList = versions.includes(b)
   const same = a === b
 
   const diff = useQuery({
@@ -75,9 +85,10 @@ export function VersionDiffView({
               <select
                 aria-label="Compare from"
                 className="px-2 py-1 text-[11px] border border-border rounded bg-bg text-text"
-                value={String(a)}
+                value={fromInList ? String(a) : ''}
                 onChange={e => setA(Number(e.target.value))}
               >
+                {!fromInList && <option disabled value="">Choose a recent version</option>}
                 {versions.map(v => <option key={v} value={String(v)}>v{v}</option>)}
               </select>
             </label>
@@ -86,9 +97,10 @@ export function VersionDiffView({
               <select
                 aria-label="Compare to"
                 className="px-2 py-1 text-[11px] border border-border rounded bg-bg text-text"
-                value={String(b)}
+                value={toInList ? String(b) : ''}
                 onChange={e => setB(Number(e.target.value))}
               >
+                {!toInList && <option disabled value="">Choose a recent version</option>}
                 {versions.map(v => <option key={v} value={String(v)}>v{v}{v === latestVersion ? ' (latest)' : ''}</option>)}
               </select>
             </label>
@@ -101,6 +113,7 @@ export function VersionDiffView({
         }
         bodyClassName="p-0"
       >
+        {latestVersion > versions.length && <p className="px-4 py-2 text-[11.5px] text-muted">{REPORT_VERSION_LIMIT_NOTICE}</p>}
         {same ? (
           <p className="px-4 py-3 text-[11.5px] text-muted" data-testid="version-diff-same">
             Pick two different versions to compare.
