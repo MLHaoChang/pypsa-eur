@@ -23,7 +23,7 @@ import {
   positionCopy, targetDetail, targetLabel, type Candidate, type CarrierNames, type UiMode,
 } from './associations'
 import { noSizeCopy, roofEligible, roofItem, SIZE_COPY, sizeBasis } from './placementCheck'
-import { DEMAND_PALETTE_SECTION } from '../layout/sidebar/AssetPaletteInline'
+import { DEMAND_PALETTE_SECTION } from '../layout/Palette'
 import { PALETTE_SECTIONS_DATA, PROCESS_UNIT_ITEM, type PaletteItemData } from '../layout/paletteData'
 import { componentOfKey } from './placementFindingsStore'
 import NumberField from './NumberField'

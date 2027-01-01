@@ -1,0 +1,53 @@
+{
+ "source": "run_island_oemof.py on island_case.json and island_inputs.csv.gz",
+ "versions": {
+  "oemof.solph": "0.6.7",
+  "pyomo": "6.11.0"
+ },
+ "solver": "CBC 2.10.11",
+ "size": {
+  "objective_usd": 1197319.0613890174,
+  "diesel_mwh": 2224.40546068515,
+  "unserved_mwh": 0.0,
+  "sizes_mw": {
+   "diesel": 1.3235331,
+   "pv": 0.96028298,
+   "wind": 1.2614956,
+   "battery": 0.93829757
+  }
+ },
+ "dispatch": {
+  "objective_usd": 469400.5458423246,
+  "diesel_mwh": 1805.38671477817,
+  "unserved_mwh": 0.0
+ },
+ "flow_hours": {
+  "peak_load": {
+   "hour": 643,
+   "load": 1.707,
+   "diesel": 1.0226544,
+   "pv": 0.0,
+   "wind": 0.6843456,
+   "discharge": 0.0,
+   "charge": 0.0
+  },
+  "lowest_load": {
+   "hour": 4608,
+   "load": 0.294,
+   "diesel": 0.0,
+   "pv": 0.0,
+   "wind": 0.294,
+   "discharge": 0.0,
+   "charge": 0.0
+  },
+  "highest_export": {
+   "hour": 109,
+   "load": 1.117371,
+   "diesel": 0.0,
+   "pv": 2.45628,
+   "wind": 0.8820963,
+   "discharge": 0.0,
+   "charge": 2.2210053
+  }
+ }
+}

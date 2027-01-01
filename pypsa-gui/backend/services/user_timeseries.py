@@ -25,13 +25,25 @@ Nothing here imports a router.
 from __future__ import annotations
 
 import io
+import logging
 import math
 import threading as _ts_threading
 import numpy as _np
 import pandas as pd
 from fastapi import HTTPException
 from services.pypsa_service import PyPSAService
-from services.snapshot_index import _build_period_multiindex
+from services.snapshot_index import (
+    _build_period_multiindex,
+    has_coarse_step,
+    has_multi_hour_step,
+    has_unweighed_coarse_step,
+    index_step_hours,
+    is_coarse_axis,
+    objective_weights,
+    typical_step_hours,
+)
+
+_log = logging.getLogger(__name__)
 
 
 # ── User-uploaded time series store ───────────────────────────────────────────
@@ -893,7 +905,10 @@ def _ensure_snapshots_cover_user_ts(n=None) -> bool:
             sorted(set(n.snapshots.get_level_values(1)))
         )
         no_overlap = len(per_period_idx.intersection(new_idx)) == 0
-        if len(new_idx) <= per_period_now and not no_overlap:
+        # A weekly or monthly axis keeps its steps: a finer series is averaged
+        # onto them (`_step_means`), not a reason to replace them.
+        if not no_overlap and (len(new_idx) <= per_period_now
+                               or _keeps_axis(n, per_period_idx, new_idx)):
             return False
         # Grow / realign the per-period operational range to the uploaded
         # series' extent, keeping the same periods. _t tables are MultiIndex →
@@ -906,6 +921,7 @@ def _ensure_snapshots_cover_user_ts(n=None) -> bool:
         _rebase_flat_user_ts(new_idx)
         mi = _build_period_multiindex(periods, [new_idx] * len(periods))
         n.set_snapshots(mi)
+        _weigh_adopted_axis(n, [new_idx] * len(periods))
         return True
 
     # Flat → flat.
@@ -915,7 +931,8 @@ def _ensure_snapshots_cover_user_ts(n=None) -> bool:
     # network's current snapshots; adopt the uploaded range so the data the
     # user gave actually drives the optimisation (see docstring).
     realign = len(cur.intersection(new_idx)) == 0
-    if not grew and not realign:
+    # As above: an axis of longer steps keeps them (`_keeps_axis`).
+    if not realign and (not grew or _keeps_axis(n, cur, new_idx)):
         return False
     # Preserve network-side _t tables (e.g. from a freshly imported netcdf)
     # into _user_ts before set_snapshots reindexes them — otherwise rows that
@@ -928,10 +945,159 @@ def _ensure_snapshots_cover_user_ts(n=None) -> bool:
     # to all-NaN and be silently dropped by _reapply. See _rebase_flat_user_ts.
     _rebase_flat_user_ts(new_idx)
     n.set_snapshots(new_idx)
+    _weigh_adopted_axis(n, [new_idx])
     return True
 
 
-def _hold_positions(src_index, target) -> "_np.ndarray":
+def averages_a_series(n) -> bool:
+    """``_averages_a_series``, and False where the values cannot be compared: the
+    run check and the solve rule ask this of every axis and must still answer."""
+    try:
+        return _averages_a_series(n)
+    except Exception:  # noqa: BLE001 — a disclosure never fails its caller
+        _log.warning("could not tell whether a series is averaged", exc_info=True)
+        return False
+
+
+def _averages_a_series(n) -> bool:
+    """Whether an uploaded series of the project this thread works on (a queued
+    solve's own, else the open one) is finer than the steps of its axis, so
+    its means stand on the network."""
+    ctx = PyPSAService.solve_target_context()
+    if ctx is None or n is not ctx.network or not len(n.snapshots):
+        return False
+    first = n.snapshots
+    if isinstance(first, pd.MultiIndex):
+        first = first.get_level_values(1)[
+            first.get_level_values(0) == first.get_level_values(0)[0]]
+    axis_hours = typical_step_hours(first) or float(objective_weights(n).iloc[0])
+    with _user_ts_lock:
+        items = list(ctx.user_ts.items())
+    for (comp, attr, col), series in items:
+        frame = getattr(n, comp, None)
+        if attr in _POINT_IN_TIME_ATTRS or frame is None or col not in frame.index:
+            continue
+        idx = series.index
+        if isinstance(idx, pd.MultiIndex):
+            idx = idx.get_level_values(1)
+        idx = pd.DatetimeIndex(idx).unique().sort_values()
+        if 0 < typical_step_hours(idx) < axis_hours:
+            return True
+    return False
+
+
+def averaged_load_peaks(n) -> tuple[float, float] | None:
+    """``_averaged_load_peaks``, worked out once per loads and uploads (the status
+    is read again and again), and None where they cannot be averaged."""
+    try:
+        ctx = PyPSAService.solve_target_context()
+        if ctx is None or not len(n.snapshots):
+            return None
+        with _user_ts_lock:
+            series = [(key, s) for key, s in ctx.user_ts.items() if key[0] == "loads"]
+        frame = n.loads_t.p_set
+        stamp = (tuple(key for key, _ in series), tuple(frame.columns),
+                 int(pd.util.hash_pandas_object(frame).sum()),
+                 int(pd.util.hash_pandas_object(n.snapshots).sum()))
+        held = getattr(ctx, "_load_peaks", None)
+        # The series are held and compared by identity: an upload replaces them.
+        if held and held[0] == stamp and all(a is b for a, (_, b) in zip(held[1], series)):
+            return held[2]
+        peaks = _averaged_load_peaks(n)
+        ctx._load_peaks = (stamp, [s for _, s in series], peaks)
+        return peaks
+    except Exception:  # noqa: BLE001 — a disclosure never fails its caller
+        _log.warning("could not work out the averaged load peaks", exc_info=True)
+        return None
+
+
+def _averaged_load_peaks(n) -> tuple[float, float] | None:
+    """``(highest averaged, highest uploaded)`` total load in MW when loads stand
+    on the steps as means of a finer upload and that hid a peak, else None.
+    Told by the values, so a copy of the project's network says it too."""
+    ctx = PyPSAService.solve_target_context()
+    if ctx is None or not len(n.snapshots):
+        return None
+    with _user_ts_lock:
+        items = [(col, s) for (comp, attr, col), s in ctx.user_ts.items()
+                 if comp == "loads" and attr == "p_set" and col in n.loads_t.p_set.columns]
+    loads = {}
+    for col, series in items:
+        means = _average_onto(n, "p_set", series)
+        if means is not None and _np.allclose(means.to_numpy(dtype=float),
+                                              n.loads_t.p_set[col].to_numpy(dtype=float),
+                                              equal_nan=True):
+            loads[col] = series
+    if not loads:
+        return None
+    uploaded = _uploaded_peak(n, loads)
+    averaged = n.loads_t.p_set[list(loads)].sum(axis=1).max()
+    if not uploaded > averaged * (1 + 1e-9):
+        return None
+    return float(averaged), float(uploaded)
+
+
+def _two_loads(low: float, high: float) -> tuple[str, str]:
+    """Both figures with one unit and enough digits to tell them apart."""
+    unit, scale = ("kW", 1000.0) if high < 1 else ("MW", 1.0)
+    for digits in range(1, 7):
+        a, b = f"{low * scale:.{digits}f}", f"{high * scale:.{digits}f}"
+        if a != b:
+            break
+    return f"{a} {unit}", f"{b} {unit}"
+
+
+def averaged_load_note(n) -> str | None:
+    """What a reliability result says then: a mean is never above its highest hour."""
+    peaks = averaged_load_peaks(n)
+    if peaks is None:
+        return None
+    averaged, uploaded = _two_loads(*peaks)
+    return ("Uploaded loads are averaged onto the time steps: the highest total of these "
+            f"loads is {averaged}, and {uploaded} as uploaded. The real hours without "
+            "supply and the backup needed can be higher.")
+
+
+def averaged_peak_line(n) -> str | None:
+    """The line the Results page shows over a run whose load peak was averaged away."""
+    peaks = averaged_load_peaks(n) if hasattr(n, "snapshots") else None
+    if peaks is None:
+        return None
+    averaged, uploaded = _two_loads(*peaks)
+    return ("Uploaded loads are averaged onto the time steps, so their peaks are lower here: "
+            f"the highest total of these loads is {averaged}, and {uploaded} as uploaded. "
+            "These results do not show that the system meets the uploaded peak. To include "
+            "it, choose shorter steps in Model Horizon \u203a Snapshot window and run again.")
+
+
+def _keeps_axis(n, cur: pd.DatetimeIndex, new: pd.DatetimeIndex) -> bool:
+    """Whether a longer series must leave the axis as it is and be averaged onto
+    it (`_step_means`). Weekly and monthly steps that weigh their real hours
+    stay; one that still weighs an hour is from before and grows as it always
+    has. Steps of some hours or days stay where the series lies within them: a
+    series that runs beyond the axis still replaces it, at its own step."""
+    if has_coarse_step(n):
+        return not has_unweighed_coarse_step(n)
+    step = typical_step_hours(cur)
+    if not step > 1.0 or not typical_step_hours(new) < step:
+        return False
+    return new[0] >= cur[0] and new[-1] < cur[-1] + pd.Timedelta(hours=step)
+
+
+def _weigh_adopted_axis(n, blocks) -> None:
+    """Weigh an axis taken from an uploaded series by its own steps:
+    `set_snapshots` keeps a surviving row's weight and gives a new one 1.0, so
+    a daily axis weighed one hour a day, and an hourly upload over a 3 h axis
+    kept 3 on every third hour."""
+    if is_coarse_axis(blocks[0], index_step_hours(blocks[0])):
+        hours = _np.concatenate([index_step_hours(blk) for blk in blocks])
+    else:  # its typical step, so a gap in the data weighs nothing
+        hours = typical_step_hours(blocks[0]) or 1.0
+    for col in n.snapshot_weightings.columns:
+        n.snapshot_weightings[col] = hours
+
+
+def _hold_positions(src_index, target) -> _np.ndarray:
     """
     Positions of `target` timestamps in `src_index`, holding a COARSER source
     step across the finer target steps inside it.
@@ -969,6 +1135,158 @@ def _hold_positions(src_index, target) -> "_np.ndarray":
     within = _np.zeros(len(tgt), dtype=bool)
     within[ok] = (tgt[ok] - src[held[ok]]) < src_step
     return _np.where(pos >= 0, pos, _np.where(ok & within, held, -1))
+
+
+#: Inputs that are a value AT a step, not a mean over it: never averaged.
+_POINT_IN_TIME_ATTRS = frozenset({"state_of_charge_set", "e_set"})
+
+
+def _step_means(series: pd.Series, axis: pd.DatetimeIndex, hours) -> _np.ndarray | None:
+    """`series` averaged over each step, so mean power × the step's hours is the
+    series' own energy. None where this does not apply (the series is no finer
+    than the axis): the caller then
+    aligns it label by label.
+
+    A step runs up to the next label; the last one for the hours it weighs. A
+    step the series has no value in stays NaN.
+    """
+    rows = _step_rows(series, axis, hours)
+    if rows is None:
+        return None
+    step_of, inside = rows
+    out = _np.full(len(axis), _np.nan, dtype=float)
+    means = pd.Series(series.to_numpy(dtype=float)[inside]).groupby(step_of[inside]).mean()
+    out[means.index.to_numpy()] = means.to_numpy()
+    return out
+
+
+def _step_rows(series: pd.Series, axis: pd.DatetimeIndex, hours):
+    """``(step of each label, whether the axis has that hour)``; None where the
+    series is not averaged onto this axis."""
+    try:
+        src = pd.DatetimeIndex(series.index)
+        if len(src) < 2 or len(axis) == 0 or not axis.is_monotonic_increasing:
+            return None
+        coarse = is_coarse_axis(axis, hours)
+        src_step = (src.sort_values()[1:] - src.sort_values()[:-1]).to_series().median()
+        last_hours = float(hours[-1])
+        # A weight of zero or less, not finite, or longer than a leap year is no
+        # duration, and may not even be a time.
+        duration = 0 < last_hours <= 366 * 24
+        if len(axis) > 1:
+            axis_step = (axis[1:] - axis[:-1]).to_series().median()
+        else:
+            axis_step = (pd.Timedelta(hours=last_hours) if duration
+                         else pd.Timedelta(days=7))
+        if not src_step < axis_step:
+            return None
+        # An old project's 1.0 says nothing about where the last step ends.
+        usable = (duration and not (_np.asarray(hours) == 1.0).all()
+                  and src_step.total_seconds() / 3600 <= last_hours)
+        calendar_step = (axis[-1] + pd.offsets.MonthBegin() - axis[-1]
+                         if axis[-2:].is_month_start.all() else axis_step)
+        last_step = pd.Timedelta(hours=last_hours) if usable else calendar_step
+        stop = axis[-1] + last_step
+        step_of = axis.searchsorted(src, side="right") - 1
+        inside = (step_of >= 0) & (src < stop)
+        if not coarse:  # a gap between days is no part of the step before it
+            inside &= _np.asarray(src - axis[_np.maximum(step_of, 0)] < axis_step)
+    except (TypeError, ValueError):  # not a time axis, or tz-aware vs naive
+        return None
+    return step_of, inside
+
+
+def _uploaded_peak(n, loads: dict) -> float:
+    """The highest total of the stored series over the hours the axis has. Each
+    value holds until its series' next label (not over a gap), so a slower
+    upload counts beside the hours of a finer one."""
+    sns = n.snapshots
+    weights = objective_weights(n).to_numpy(dtype=float)
+    multi = isinstance(sns, pd.MultiIndex)
+    periods = sns.get_level_values(0) if multi else _np.zeros(len(sns))
+    peak = 0.0
+    for period in pd.unique(periods):
+        at = _np.flatnonzero(periods == period)
+        axis = pd.DatetimeIndex(sns.get_level_values(-1)[at] if multi else sns)
+        held = []
+        for series in loads.values():
+            if isinstance(series.index, pd.MultiIndex):
+                if period not in series.index.get_level_values(0):
+                    continue
+                series = series.xs(period, level=0)
+            series = series.sort_index()
+            rows = _step_rows(series, axis, weights[at])
+            if rows is None:  # as coarse as the axis: its value on each step
+                pos = _hold_positions(series.index, axis)
+                own = pd.Series(series.to_numpy(dtype=float)[pos[pos >= 0]], index=axis[pos >= 0])
+            else:
+                own = series[rows[1]].astype(float)
+            if len(own):
+                held.append(own)
+        if not held:
+            continue
+        union = held[0].index
+        for own in held[1:]:
+            union = union.union(own.index)
+        total = _np.zeros(len(union))
+        for own in held:
+            gaps = own.index[1:] - own.index[:-1]
+            step = gaps.to_series().median() if len(gaps) else pd.Timedelta(1, "ns")
+            pos = own.index.searchsorted(union, side="right") - 1
+            last = own.index[_np.maximum(pos, 0)]
+            value = own.to_numpy()[_np.maximum(pos, 0)]
+            total += _np.where((pos >= 0) & (union - last < step), _np.nan_to_num(value), 0.0)
+        peak = max(peak, float(total.max()))
+    return peak
+
+
+def _sub_hourly(series: pd.Series) -> bool:
+    """Whether a stored series starts in steps shorter than an hour, so even an
+    hourly axis takes its means. A look at two labels: an hourly project pays
+    nothing more."""
+    idx = series.index
+    if isinstance(idx, pd.MultiIndex):
+        idx = idx.get_level_values(1)
+    if len(idx) < 2 or not isinstance(idx, pd.DatetimeIndex):
+        return False
+    return 0 < (idx[1] - idx[0]).total_seconds() < 3600
+
+
+def _average_onto(n, attr: str, series: pd.Series) -> pd.Series | None:
+    """`_step_means` of a stored series onto the network's snapshots, period by
+    period; None where it does not apply (`_reapply_user_ts_to_network` then
+    aligns label by label)."""
+    if attr in _POINT_IN_TIME_ATTRS or series.dtype.kind not in "fiu":
+        return None
+    sns = n.snapshots
+    weights = objective_weights(n).to_numpy(dtype=float)
+    series_is_multi = isinstance(series.index, pd.MultiIndex)
+    if not isinstance(sns, pd.MultiIndex):
+        if series_is_multi:
+            return None
+        means = _step_means(series, pd.DatetimeIndex(sns), weights)
+        return None if means is None else pd.Series(means, index=sns)
+    periods = sns.get_level_values(0)
+    steps = sns.get_level_values(1)
+    out = _np.full(len(sns), _np.nan, dtype=float)
+    averaged = False
+    for period in periods.unique():
+        rows = _np.flatnonzero(periods == period)
+        own = series
+        if series_is_multi:
+            if period not in series.index.get_level_values(0):
+                continue
+            own = series.xs(period, level=0)
+        means = _step_means(own, pd.DatetimeIndex(steps[rows]), weights[rows])
+        if means is not None:
+            averaged = True
+        else:  # this period is finer: align it label by label
+            pos = (own.index.get_indexer(steps[rows]) if series_is_multi
+                   else _hold_positions(own.index, steps[rows]))
+            means = _np.full(len(rows), _np.nan, dtype=float)
+            means[pos >= 0] = own.to_numpy()[pos[pos >= 0]]
+        out[rows] = means
+    return pd.Series(out, index=sns) if averaged else None
 
 
 def _reapply_user_ts_to_network(n=None, store: dict | None = None) -> None:
@@ -1086,6 +1404,7 @@ def _reapply_user_ts_to_network(n=None, store: dict | None = None) -> None:
         return cached is None or attr_name in cached
 
     grouped: dict[tuple[str, str], dict[str, pd.Series]] = defaultdict(dict)
+    long_steps = has_multi_hour_step(n)  # once, for the series gate below
     for (comp, attr, col), series in store.items():
         ts_store = getattr(n, f"{comp}_t", None)
         if ts_store is None:
@@ -1098,7 +1417,10 @@ def _reapply_user_ts_to_network(n=None, store: dict | None = None) -> None:
             _log.debug("_reapply: skipping %s/%s/%s — component not in network", comp, attr, col)
             continue
         series_is_multi = isinstance(series.index, pd.MultiIndex)
-        if series_is_multi and is_multi:
+        averaged = _average_onto(n, attr, series) if long_steps or _sub_hourly(series) else None
+        if averaged is not None:
+            aligned = averaged
+        elif series_is_multi and is_multi:
             # Case 1 — both MultiIndex: direct tuple reindex.
             aligned = series.reindex(n.snapshots)
         elif series_is_multi and not is_multi:
@@ -1380,14 +1702,12 @@ def _parse_upload(content: bytes, filename: str) -> pd.DataFrame:
     except Exception as exc:
         raise HTTPException(400, f"Could not parse file: {exc}") from exc
 
-    # Normalise index to timezone-naive datetime using a consistent parser.
-    # Using format="mixed" (pandas ≥ 2) gracefully handles both
-    # "2024-01-01 00:00" and "2024-01-01T00:00:00" strings.
+    from services.text_times import TextTimeError, read_times
+
     try:
-        idx = pd.to_datetime(df.index, utc=False, format="mixed", dayfirst=False)
-    except TypeError:
-        # pandas < 2 doesn't have format="mixed"; fall back to inference
-        idx = pd.to_datetime(df.index, utc=False, infer_datetime_format=True)
+        idx = read_times(df.index)
+    except TextTimeError as exc:
+        raise HTTPException(400, f"Could not parse file: {exc}") from exc
     df.index = idx.tz_localize(None) if idx.tz is not None else idx
     df = df[df.index.notna()]          # drop rows that didn't parse
     df.index.name = "timestamp"

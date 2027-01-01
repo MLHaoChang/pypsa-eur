@@ -83,6 +83,17 @@ Revision 15 (E1-47, E1-49): a unit is in service in the periods the solve has it
 in. One without a build year and with a lifetime was in none, and one without a
 lifetime never ended. An older study of a staged plan is marked, whatever it
 says, unless its network shows that no unit is in other periods now.
+
+Revision 16 (E4-60): of several batteries the one more likely to be no help in a
+failure covers the planned use first. An older study of a site with more than
+one battery, at least one of them with an automatic control, is marked: it has
+no hours, or hours from another order.
+
+Revision 17 (E4-50): a load named like a bus no longer decides whether that bus
+is electric. An older study with any figures is marked when its network has such
+a clash. The record holds neither names nor carriers, so without the network
+(a comparison of saved projects) this reason marks nothing: the clash is rare,
+and a mark on every study would hide the real cases.
 """
 
 from __future__ import annotations
@@ -90,8 +101,9 @@ from __future__ import annotations
 import numpy as np
 
 from services.adequacy.assumed_ranges import ends_changed
+from services.adequacy.metrics import name_clash
 
-ENGINE_REVISION = 15
+ENGINE_REVISION = 17
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -118,13 +130,16 @@ _MC_STAGES = ("mc_certify", "front")
 
 
 def outdated(record, n=None, ctx=None) -> bool:
-    """Whether the energy-hub study ``record`` holds Monte Carlo figures that a
+    """Whether the energy-hub study ``record`` holds reliability figures that a
     later correction may change. ``n`` is the network the study read
     (``study_state.corrected_since`` checks that it still is); None when it is
-    not at hand, which proves nothing. ``ctx``: its project, whose settings can
-    name a unit size too."""
+    not at hand, which proves nothing (and shows no name clash). ``ctx``: its
+    project, whose settings can name a unit size too."""
     if not isinstance(record, dict) or record.get("study") != "eh_study":
         return False
+    # Beside `ENGINE_REVISION`, the one place that holds this correction's number.
+    if _made_with(record) < 17 and record.get("report") is not None and name_clash(n):
+        return True
     if not _has_mc_figures(record.get("report")):
         return False
     return ends_changed(record) or _calculation_corrected(record, n, ctx)
@@ -173,6 +188,7 @@ def _calculation_corrected(record: dict, n, ctx=None) -> bool:
         or (made < 14 and not _proved(_every_load_is_connected, n))
         # The one place beside `ENGINE_REVISION` that holds this correction's number.
         or (made < 15 and _units_moved(report, n))
+        or (made < 16 and n is not None and _battery_order_may_matter(n))
     )
 
 
@@ -283,6 +299,20 @@ def _battery_rule_may_matter(n) -> bool:
         return True
 
 
+def _battery_order_may_matter(n) -> bool:
+    """Whether the site has several batteries that serve hours, one of them with a control, and a connection."""
+    try:
+        named = [
+            str(x).strip().casefold() == "automatic"
+            for frame in (n.storage_units, n.stores)
+            if "relief_control" in frame
+            for x in frame["relief_control"]
+        ]
+        return any(named) and _batteries(n) > 1 and _has_a_connection(n)
+    except Exception:  # noqa: BLE001  unreadable: any doubt marks it
+        return True
+
+
 def _joins_links(n) -> bool:
     """Whether several Links are one connection, which fail together from revision 7 on."""
     from services.adequacy.grid_connection import connection_groups
@@ -292,11 +322,16 @@ def _joins_links(n) -> bool:
 
 
 def _counts_a_battery(n) -> bool:
+    return _batteries(n) > 0
+
+
+def _batteries(n) -> int:
+    """How many storages serve hours."""
     from services.solver import bess_roles
     from services.solver.storage_inventory import SPLIT, list_storages
 
     n.storage_units, n.stores  # noqa: B018  an unreadable network raises here
-    return any(
+    return sum(
         bess_roles.hourly_credit(
             bess_roles.store_role(n.stores, e.name)
             if e.layout == SPLIT
@@ -413,8 +448,8 @@ def _grid_has_enough(n, caps: dict, grid_buses: set) -> bool:
     together (``caps``, MW at the site). A load there proves nothing: the study may have scaled it."""
     from services.adequacy.activity import ActivityContext, period_blocks
     from services.adequacy.eh_stages import _branch_edges, _components
-    from services.adequacy.metrics import electrical_columns
     from services.adequacy.slack import slack_generator_mask
+    from services.carrier_kind import demand_buses
 
     if set(n.loads["bus"].astype(str)) & grid_buses:
         return False
@@ -428,7 +463,7 @@ def _grid_has_enough(n, caps: dict, grid_buses: set) -> bool:
         )
     gens = n.generators
     gens = gens[~slack_generator_mask(gens) & ~gens["p_nom_extendable"].astype(bool)]
-    electric = set(electrical_columns(n, list(n.buses.index)))
+    electric = demand_buses(n)
     ctx = ActivityContext(n, "generators", period_blocks(n.snapshots))
     pu = n.get_switchable_as_dense("Generator", "p_max_pu")
     have = dict.fromkeys(need, 0.0)

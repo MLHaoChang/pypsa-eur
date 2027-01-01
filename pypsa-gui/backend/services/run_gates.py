@@ -262,7 +262,7 @@ LOOP_FIELDS = ("status", "solves_used", "probe_solves", "restore", "base_restore
                "target_lole_h", "horizon_years", "draws", "draws_limit", "basis", "goal_sources", "lever_star", "eps_star", "confident",
                "started_at", "finished_at", "error", "network_revision",
                # Adequacy loops 04 (D3): the goal verdict's numbers.
-               "event_h", "settle_draws", "settle_reason", "range_h",
+               "event_h", "settle_draws", "settle_reason", "range_h", "feeder_text", "feeders_share",
                # Adequacy loops 02 (AL-2): what the supplying-Link walk decided.
                "fleet_notes",
                # E4-14: the import Links whose site side was assumed.
@@ -302,8 +302,33 @@ def _loop_note(loop):
 LOOP_NOT_CONFIDENT = "not_confident"
 
 
+#: A search without a finding on any plan: its status -> (reason's name, words for the run's page). The names are their
+#: own, since "failed" and "aborted" also carry a step's raw error.
+LOOP_UNFINISHED = {
+    "aborted": ("search_stopped", "The search was stopped before it was finished, so it isn't known whether a plan "
+                                  "meets the goal. Run it again."),
+    "failed": ("search_failed", "The search ended with an error before it was finished, so it isn't known whether a "
+                                "plan meets the goal. Run it again."),
+}
+
+
+def _missed_words(loop):
+    """Why the run stops at a loop that met no goal, and the way on, for the run's page (E4-13)."""
+    if loop.get("error"):  # the refusal before the start, written for the reader
+        return str(loop["error"])
+    why = ("The search used up its solves before a plan met the goal." if loop.get("status") == "budget_exhausted"
+           else "No plan that the search tried meets the goal.")
+    return f"{why} " + (loop.get("feeders_share") or "More firm capacity would lower the shortfall: a planning reserve "
+                        "margin or a spare unit.")
+
+
 def _not_confident_words(loop):
     from services.adequacy.lole_verdict import range_text, settle_text
+    if loop.get("feeder_text"):  # E4-13
+        said = ["The estimated hours without supply of the loop's nearest plan are at or below the goal, but not "
+                "everything that can fail is simulated. So the rule is not evaluated and never counts as met",
+                loop["feeder_text"].rstrip("."), _assumption_words(loop).rstrip(".")]
+        return " ".join(f"{s[0].upper()}{s[1:]}." for s in said if s)
     if loop.get("draws_limit"):
         # E4-27: drawn up to the limit; the estimate may lie above the goal too.
         why = (f"after {int(loop['draws_limit']):,} draws, the most for one plan, the loop couldn't decide whether "
@@ -337,8 +362,19 @@ def engine_step(task, rule_id):
                  if s.get("engine") == rule_id and not s.get("superseded")), None)
 
 
+def _loop_refusal(error):
+    """``(error_kind, message)`` where a loop did not start for its feeders (E4-13), else ``(None, "")``."""
+    from services.adequacy.site_shortfall import FEEDER_UNKNOWN, GOAL_UNDECIDED, OUT_OF_REACH
+    for kind in (OUT_OF_REACH, GOAL_UNDECIDED, FEEDER_UNKNOWN):
+        head = f"engine_refused: {kind}: "
+        if error.startswith(head):
+            return kind, error[len(head):]
+    return None, ""
+
+
 def _loop_converged(env, rule):
     from services.adequacy.coupling import NOTHING_TO_SAMPLE
+    from services.adequacy.site_shortfall import OUT_OF_REACH
     step = engine_step(env.task, rule["id"])
     if step is None:
         return NoEvidence("not_started", "the engine loop for this rule has not run")
@@ -347,6 +383,11 @@ def _loop_converged(env, rule):
     loop = (step.get("result") or {}).get("loop")
     if not isinstance(loop, dict):
         reason = step.get("error") or "the engine loop left no record"
+        kind, said = _loop_refusal(str(reason))
+        if kind == OUT_OF_REACH:  # E4-13: no plan meets the goal, so there was nothing to search
+            return Looped(False, {"status": "unreachable", "error": said})
+        if kind:
+            return NoEvidence(kind, said)
         if NOTHING_TO_SAMPLE in str(reason):
             # GK A (19) SH11-L1: the runner's own refusal, typed (F1: cause-neutral).
             return NoEvidence(LOOP_NOTHING_TO_SAMPLE, NOTHING_TO_SAMPLE_DETAIL)
@@ -369,6 +410,8 @@ def _loop_converged(env, rule):
         return NoEvidence(LOOP_NOT_CONFIDENT, str(loop["not_decided"]))
     if loop.get("status") == LOOP_NOT_CONFIDENT:
         return NoEvidence(LOOP_NOT_CONFIDENT, _not_confident_words(loop))
+    if loop.get("status") in LOOP_UNFINISHED:
+        return NoEvidence(*LOOP_UNFINISHED[loop["status"]])
     return Looped(converged(loop), {k: loop[k] for k in LOOP_FIELDS if k in loop})
 
 
@@ -1327,8 +1370,8 @@ def _mg_fuel(env):
         return Detailed(False, [f"{rows.capital(short)}."], rows.fuel_notes(facts) or None)
     if fuel.get("status") == "row" and not fuel.get("unchecked"):
         return Detailed(True, [], rows.fuel_notes(facts) or None)
-    if fuel.get("status") in ("row", "pipeline"):
-        return NoEvidence("not_checked", rows.fuel_not_held(facts))
+    if why := rows.fuel_if_assumed(facts) or rows.fuel_not_held(facts):
+        return NoEvidence("not_checked", why)
     return NoEvidence("not_modelled", MG_NO_FUEL)
 
 
@@ -1879,6 +1922,8 @@ def evaluate(rules: list[dict], env: Env) -> list[dict]:
                 result["verdict"] = "pass" if _holds(rule["op"], value, rule.get("value")) else "fail"
             except (TypeError, ValueError) as exc:
                 problem = f"the fact cannot be compared: {exc}"
+        if looped is not None and result.get("verdict") == "fail":
+            result["reason"] = _missed_words(looped.record)
         if problem is None and scored is not None:
             problem = _scored_problem(rule, result, scored)
         if measured is not None:

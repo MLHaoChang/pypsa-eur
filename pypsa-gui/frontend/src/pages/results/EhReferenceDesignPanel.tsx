@@ -1889,7 +1889,7 @@ export function EhReferenceDesignPanel({ showRequest = 0 }: {
               <SizedDesignTable report={report} mode="expert" testId="eh-report-sized" />
 
               <BatteryNote batteries={certification?.batteries} unit="h/yr" perYear stage={certification?.worst_stage} />
-              <AssumedDataLines said={onAssumed.said} noData={onAssumed.noData} testId="eh-report-assumed-data" />
+              <AssumedDataLines said={onAssumed.said} noData={onAssumed.noData} notCounted={onAssumed.notCounted} testId="eh-report-assumed-data" />
               {cert?.next && (
                 <p className="text-[10px] text-muted" data-testid="eh-certification-next">
                   {cert.next}

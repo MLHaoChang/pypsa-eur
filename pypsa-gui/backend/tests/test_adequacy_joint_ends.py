@@ -11,6 +11,7 @@ import pytest
 
 from services.adequacy import eh_review, joint_ends, mc, range_certificate, range_text
 from services.adequacy.copt import CoptUnit
+from services.adequacy.eh_stages import FixedPlanSnapshot
 from services.adequacy.link_supply import assemble_fleet, loop_scope, sampled_fleet
 
 H = 8760
@@ -71,7 +72,7 @@ def _check(goal, inputs, average=False):
         ranged,
         alike={k: k for k in ranged},
         goal_of=goal_of,
-        inputs=inputs,
+        frozen=FixedPlanSnapshot(inputs),
         stop_event=threading.Event(),
         shown=at({}) if average else None,
     )
@@ -243,11 +244,35 @@ def _net(load):
 def test_a_loop_sizes_on_the_bad_end_and_says_so():
     n = _net(30.0)
     assert [u.joint for u in assemble_fleet(n, loop_scope(n)).units] == ["mean"]
-    fleet = joint_ends.at_bad_ends(sampled_fleet(n))
-    assert [u.joint for u in fleet.units] == ["high"]
-    assert range_text.sizing_note(n, fleet) == (
+    site = joint_ends.at_bad_ends(FixedPlanSnapshot(sampled_fleet(n)))
+    assert [u.joint for u in site.mc_inputs.units] == ["high"]
+    assert range_text.sizing_note(n, site) == (
         " For how often several units of “plant” fail at the same time, the bad case is used throughout."
     )
+
+
+def test_a_plants_end_and_its_shared_outage_do_not_depend_on_their_order():
+    from services.adequacy.common_cause import mc_inputs
+    from services.adequacy.ram_inputs import parse_groups
+
+    base = _inputs(30.0)
+    other = dataclasses.replace(base.units[0], name="other", shares=(), joint="")
+    base = dataclasses.replace(base, units=(*base.units, other))
+    group = parse_groups(
+        [
+            {
+                "name": "gas",
+                "kind": "gas_supply",
+                "members": ["plant", "other"],
+                "beta": 0.3,
+            }
+        ]
+    )
+    ends = {(joint_ends.PLANTS, "plant"): "high"}
+    first = joint_ends.fleet_with(mc_inputs(base, group), ends)
+    last = mc_inputs(joint_ends.fleet_with(base, ends), group)
+    assert first.units == last.units and first.common_cause == last.common_cause
+    assert first.units[0].joint == "high" and first.units[0].q < 0.1
 
 
 def test_the_study_changes_both_sides_of_its_grid_link():
@@ -287,23 +312,28 @@ def test_the_ends_of_units_of_half_a_megawatt_are_told_apart():
     assert ends["plant"].bad == "high"
 
 
+def _with_store(site):
+    fleet = dataclasses.replace(site.mc_inputs, storage=("a store",))
+    return dataclasses.replace(site, mc_inputs=fleet)
+
+
 def test_behind_a_store_the_loop_takes_the_end_that_is_worse_there():
     inputs = _inputs(30.0)
     hours = {"high": 5.0, "low": 7.0}
     ran = []
 
     def run(x):
-        ran.append(x.units[0].joint)
+        ran.append(x.mc_inputs.units[0].joint)
         return {"lole_hours": hours[ran[-1]]}
 
-    bad = joint_ends.at_bad_ends(inputs)
+    bad = joint_ends.at_bad_ends(FixedPlanSnapshot(inputs))
     fleet, got = joint_ends.worse_end(bad, run)
     assert (ran, got["lole_hours"], fleet) == (["high"], 5.0, bad)
     ran.clear()
-    stored = dataclasses.replace(bad, storage=("a store",))
+    stored = _with_store(bad)
     fleet, got = joint_ends.worse_end(stored, run)
     assert (ran, got["lole_hours"]) == (["high", "low"], 7.0)
-    assert fleet.units[0].joint == "low"
+    assert fleet.mc_inputs.units[0].joint == "low"
     hours["low"] = 5.0
     assert joint_ends.worse_end(stored, run)[0] is stored
 
@@ -320,17 +350,15 @@ def test_behind_a_store_the_loop_takes_the_end_that_is_worse_there():
 )
 def test_a_plan_reaches_its_goal_only_at_both_ends(bad, other, taken):
     """Each end is drawn until it is decided, so their hours alone do not tell which one holds the plan back."""
-    stored = dataclasses.replace(
-        joint_ends.at_bad_ends(_inputs(30.0)), storage=("a store",)
-    )
+    stored = _with_store(joint_ends.at_bad_ends(FixedPlanSnapshot(_inputs(30.0))))
     found = {"high": bad, "low": other}
 
     def run(x):
-        hours, verdict = found[x.units[0].joint]
+        hours, verdict = found[x.mc_inputs.units[0].joint]
         return {"lole_hours": hours, "goal": {"verdict": verdict}}
 
     fleet, got = joint_ends.worse_end(stored, run)
-    assert fleet.units[0].joint == taken
+    assert fleet.mc_inputs.units[0].joint == taken
     assert (got["lole_hours"], got["goal"]["verdict"]) == found[taken]
 
 
@@ -339,7 +367,7 @@ def test_without_a_plant_of_several_units_one_run_is_enough():
     single = dataclasses.replace(inputs.units[0], shares=(), joint="")
     ran = []
     joint_ends.worse_end(
-        dataclasses.replace(inputs, units=(single,), storage=("a store",)),
+        _with_store(FixedPlanSnapshot(dataclasses.replace(inputs, units=(single,)))),
         lambda x: ran.append(x) or {"lole_hours": 1.0},
     )
     assert len(ran) == 1
@@ -386,3 +414,24 @@ def test_the_network_is_free_while_the_ends_are_tried(
         assert r.status_code == 200, r.text
         loop._poll(client, 300.0)
     assert free and all(free)
+
+
+def test_the_tabs_run_draws_both_ends_of_a_plant_of_several_units(
+    client, install_network, monkeypatch
+):
+    """Each case reads the network anew and takes the plant's end with it."""
+    from services.adequacy import site_shortfall
+    from tests import test_adequacy_mc_endpoint as check
+
+    ends = set()
+
+    def seen(frozen, *a, real=site_shortfall.draw, **kw):
+        ends.update(u.joint for u in frozen.mc_inputs.units if u.shares)
+        return real(frozen, *a, **kw)
+
+    monkeypatch.setattr(site_shortfall, "draw", seen)
+    n = check._ranged()
+    n.generators.loc["g1", ["outage_rate_value", "mttr_hours"]] = [0.2, 4.0]
+    n.generators["p_nom_mod"] = [30.0, 0.0]
+    check._check(client, install_network, n)
+    assert {"low", "high"} <= ends

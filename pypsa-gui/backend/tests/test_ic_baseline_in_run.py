@@ -40,10 +40,14 @@ def fake_solve(monkeypatch):
     are popped from `statuses` (one per LP): a status that is its own condition, or the two apart."""
     from services.pypsa_service import PyPSAService
 
-    monkeypatch.setattr(B, "baseline_network", lambda n, plan, supplies: object())
+    monkeypatch.setattr(
+        B, "baseline_network", lambda n, plan, supplies: pypsa.Network()
+    )
     monkeypatch.setattr(B, "reference_supplies", lambda n, cfg: ())
     monkeypatch.setattr(B, "_key", lambda *a, **k: "key")
-    monkeypatch.setattr(B, "_CACHE", {})
+    # The fake inputs' key is the fake mark of the site.
+    monkeypatch.setattr(B.solved_networks, "key", lambda *a, site, **k: site)
+    monkeypatch.setattr(B, "_STORE", B.solved_networks.Store(most=4))
     monkeypatch.setattr(
         PyPSAService, "solve_target_context", staticmethod(lambda: None), raising=False
     )
@@ -111,7 +115,7 @@ def test_an_error_that_names_a_limit_is_no_stop_at_one(fake_solve, condition):
     assert got.solves == 2 == len(lps)
     assert "baseline_island_rows_relaxed" in got.plan.flags
 
-    B._CACHE.clear()
+    B.clear_cache()
     statuses.extend([("error", condition), ("error", condition)])
     with pytest.raises(B.BaselineRefused) as err:
         run()
@@ -584,16 +588,22 @@ def test_v2_refuses_a_case_whose_baseline_the_solves_left_cannot_cover():
 
 
 @pytest.mark.live_solve
-def test_a_hit_and_a_fresh_baseline_give_the_same_case_hash(reset_backend):
+def test_a_hit_and_a_fresh_baseline_give_the_same_case_hash(
+    reset_backend, monkeypatch, tmp_path
+):
     """GK B (71) 3: the LP count is no case input: a case on a fresh
     baseline and one on its cache hit hash alike."""
     from routers.results import _ic_case_hash
+    from services.pypsa_service import PyPSAService
     from services.results.finance_case import baseline_plan
     from tests.test_finance_baseline_purchase import _site_today
     from tests.test_finance_case_adapter import _case
     from tests.test_finance_counterfactual_purchase import PURCHASE, _fin_h2
 
     B.clear_cache()
+    monkeypatch.setattr(
+        PyPSAService.solve_target_context(), "storage_dir", str(tmp_path)
+    )
     try:
         n, cfg, ll, fresh = _site_today(reference_purchases=[PURCHASE])
         hit = B.solve_baseline(n, cfg, baseline_plan(n, cfg))

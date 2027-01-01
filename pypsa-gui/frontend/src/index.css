@@ -182,6 +182,23 @@
   --color-link: var(--color-text);
   --color-eyebrow: var(--color-text);
 
+  /* Shared parts of the new design (ui/, frame/, views/; DESIGN-APPROVED-1).
+     Every pair is in theme.contrast.test.ts. Red stays with the one main
+     button; `chosen` is the dark blue of a selected choice and of an own value. */
+  --color-line: #e0e0e0; /* divider, decoration only */
+  --color-control: #8c8c8c; /* outline of a button or field, ≥ 3 : 1 */
+  --color-chosen: #27466b;
+  --color-chosen-tint: #eef3f8;
+  --color-ring: #2f6db0; /* keyboard focus */
+  --color-off: #6c6c6c; /* text and fill of what cannot be used */
+  --color-plain-tint: #f0f0f0; /* switch track, tag without a verdict */
+  --color-passed: #166534;
+  --color-passed-tint: #eaf4ed;
+  --color-attention: #8a4200;
+  --color-attention-tint: #fdf0e2;
+  --color-failed: #8c2f12;
+  --color-failed-tint: #fbeae4;
+
   /* Typography */
   --font-sans: 'Inter', 'Inter Fallback', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', 'JetBrains Mono Fallback', ui-monospace, monospace;
@@ -193,6 +210,107 @@
   --row-padding-y: 4px;
   --row-padding-y-lg: 6px;
   --panel-padding: 12px;
+}
+
+/* Sizes of the shared parts. `inline` makes each utility (text-ui, min-h-ui-control,
+   rounded-ui, ...) read the --ui-* value where it is used, so the one attribute
+   `data-size` on the frame sets them for everything inside. */
+@theme inline {
+  --text-ui: var(--ui-text);
+  --text-ui-small: var(--ui-text-small);
+  --text-ui-main: var(--ui-text-main);
+  --text-ui-table: var(--ui-text-table);
+  --text-ui-row: var(--ui-text-row);
+  --text-ui-h1: var(--ui-text-h1);
+  --text-ui-h2: var(--ui-text-h2);
+  --text-ui-h3: var(--ui-text-h3);
+  --spacing-ui-control: var(--ui-control);
+  --spacing-ui-control-x: var(--ui-control-x);
+  --spacing-ui-main: var(--ui-main);
+  --spacing-ui-main-x: var(--ui-main-x);
+  --spacing-ui-field-x: var(--ui-field-x);
+  --spacing-ui-row: var(--ui-row);
+  --spacing-ui-tag-x: var(--ui-tag-x);
+  --spacing-ui-tag-y: var(--ui-tag-y);
+  --spacing-ui-input: var(--ui-input);
+  --spacing-ui-unit: var(--ui-unit);
+  --spacing-ui-source: var(--ui-source);
+  --spacing-ui-card: var(--ui-card);
+  --spacing-ui-steps: var(--ui-steps);
+  --spacing-ui-assistant: 340px;
+  --spacing-ui-page: 1240px; /* widest page */
+  --radius-ui: var(--ui-radius);
+  --radius-ui-card: var(--ui-radius-card);
+}
+
+:root,
+[data-size="guided"] {
+  --ui-text: 15px;
+  --ui-text-small: 13px;
+  --ui-text-main: 16px;
+  --ui-text-table: 14px; /* large tables */
+  --ui-text-row: 17px;
+  --ui-text-h1: 36px;
+  --ui-text-h2: 22px;
+  --ui-text-h3: 17px;
+  --ui-control: 44px;
+  --ui-control-x: 18px;
+  --ui-main: 52px;
+  --ui-main-x: 26px;
+  --ui-field-x: 12px;
+  --ui-row: 60px;
+  --ui-tag-x: 10px;
+  --ui-tag-y: 4px;
+  --ui-label: 160px; /* least width of a label beside its input */
+  --ui-input: 280px;
+  --ui-unit: 118px;
+  --ui-source: 92px;
+  --ui-radius: 8px;
+  --ui-card: 18px; /* inner edge of a card */
+  --ui-radius-card: 14px;
+  --ui-steps: 346px;
+}
+
+[data-size="expert"] {
+  --ui-text: 13px;
+  --ui-text-main: 13px;
+  --ui-text-table: 13px;
+  --ui-text-row: 13px;
+  --ui-text-h1: 22px;
+  --ui-text-h2: 16px;
+  --ui-text-h3: 14px;
+  --ui-control: 30px;
+  --ui-control-x: 10px;
+  --ui-main: 32px;
+  --ui-main-x: 18px;
+  --ui-field-x: 8px;
+  --ui-row: 36px;
+  --ui-tag-x: 8px;
+  --ui-tag-y: 2px;
+  --ui-label: 120px;
+  --ui-input: 140px;
+  --ui-unit: 66px;
+  --ui-source: 92px; /* "Yours, undo" stays on one line */
+  --ui-radius: 4px;
+  --ui-card: 10px;
+  --ui-radius-card: 4px;
+  --ui-steps: 250px;
+}
+
+/* The keyboard focus of every shared part. */
+@utility ui-focus {
+  &:focus-visible {
+    outline: 3px solid var(--color-ring);
+    outline-offset: 2px;
+  }
+}
+
+/* The same ring on a label around a hidden radio button or tick box. */
+@utility ui-focus-inside {
+  &:has(:focus-visible) {
+    outline: 3px solid var(--color-ring);
+    outline-offset: 2px;
+  }
 }
 
 /* Raw (non-utility) design tokens — shadows, focus ring, ambient gradient.
@@ -447,6 +565,20 @@
   --color-on-accent: #14090a;
   --color-focus: #ff5252;
   --color-on-status: #14090a;
+
+  --color-line: #3d3437;
+  --color-control: #8b7679;
+  --color-chosen: #9dbde0;
+  --color-chosen-tint: #1d2733;
+  --color-ring: #7db1ec;
+  --color-off: #a28e91;
+  --color-plain-tint: #2e2729;
+  --color-passed: #4ade80;
+  --color-passed-tint: #14291c;
+  --color-attention: #f5b26b;
+  --color-attention-tint: #33210f;
+  --color-failed: #ff9d85;
+  --color-failed-tint: #3a1a12;
 
   --color-nav: #131011;
   --color-nav-hover: #211b1c;

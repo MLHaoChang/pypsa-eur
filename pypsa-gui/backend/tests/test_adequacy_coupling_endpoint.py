@@ -254,6 +254,9 @@ def _install_stubs(monkeypatch, stubs: _Stubs) -> None:
     import services.adequacy.sweep as sweep_mod
     import services.solver_service as solver_mod
 
+    # Loaded before the stand-in: it takes ``mc_adequacy`` by name, and would keep it for every later test.
+    import services.adequacy.mc_zonal  # noqa: F401
+
     monkeypatch.setattr(sweep_mod, "_solve_once", stubs.solve_once)
     monkeypatch.setattr(mc_mod, "mc_adequacy", stubs.mc_adequacy)
     monkeypatch.setattr(solver_mod, "run_simulation", stubs.run_simulation)
@@ -1544,7 +1547,7 @@ def test_stop_reaches_the_extra_runs_for_rare_outages(
 ):
     """The draws and the extra runs that `draw_plan` adds both get the flag, so
     Stop does not wait for all of them (Security (15))."""
-    from services.adequacy import coupling_loop_runner as runner
+    from services.adequacy import enough_draws as runner
 
     given = []
     real = runner.draw_plan

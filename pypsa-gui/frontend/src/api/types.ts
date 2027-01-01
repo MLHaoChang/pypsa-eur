@@ -200,6 +200,12 @@ export interface SnapshotInfo {
   // Min start / max end datetime across all flat uploaded time-series
   // (_user_ts). null when nothing flat has been uploaded. The Model Horizon
   // page uses this to default the snapshot range to the uploaded data.
+  /** On a weekly or monthly axis, whether each step still weighs its real
+   *  hours; null/absent on a fixed step, where the frequency says it. */
+  calendar_weights_default?: boolean | null
+  /** The last hour a flat weekly or monthly axis covers (its last label opens
+   *  a whole step); null/absent on any other axis. */
+  calendar_end?: string | null
   ts_start?: string | null
   ts_end?: string | null
   // True when a flat uploaded profile spans all 12 months of one year at
@@ -756,6 +762,8 @@ export interface SimulationStatus {
   failure?: FailureInfo | null
   /** Whose results are shown after a run that was stopped or failed, in one sentence; null otherwise. */
   last_run_note?: string | null
+  /** Set when the load peak was averaged onto longer time steps. */
+  loads_note?: string | null
   // Dispatch freshness: 'fresh' (results match topology), 'stale' (results
   // exist but columns diverge), 'none' (no/cleared results). A topology edit on
   // a solved network clears it → the UI flags "results invalidated, re-run".
@@ -1201,6 +1209,8 @@ export interface ResultsSummary {
   unsolved_reason?: string | null
   /** The stored solve is from before a corrected solve rule that reaches this project. */
   solve_outdated?: boolean
+  /** What the stored solve says about the frequency cuts it rests on; null when they are this site's. */
+  frequency_cuts_note?: string | null
   capacity: CapacityComparison | null
   dispatch: DispatchComparison | null
   loading: LoadingComparison | null

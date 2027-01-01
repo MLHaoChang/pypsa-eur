@@ -114,7 +114,8 @@ def _read_sources(ctx, n, project_root: Any) -> dict | None:
     meta = getattr(n, "meta", None) or {}
     if not meta.get("assistant_solve_input_fingerprint"):
         return None
-    current = solve_freshness().get("results_current") is True
+    freshness = solve_freshness()
+    current = freshness.get("results_current") is True
     summary = None
     failed: dict[str, str] = {}
     try:
@@ -166,6 +167,7 @@ def _read_sources(ctx, n, project_root: Any) -> dict | None:
         "reads": reads,
         "failed": failed,
         "not_kept": not_kept,
+        "frequency_cuts_note": freshness.get("frequency_cuts_note"),
     }
 
 
@@ -421,6 +423,16 @@ def _prices(digest: dict | None, results: dict | None) -> dict | None:
     return {
         "price_eur_per_mwh": prices,
         "cost_by_component": by_component,
+        **(
+            {"demand_charge_note": note}
+            if (
+                note := (
+                    ((results or {}).get("cost_breakdown") or {}).get("commercial")
+                    or {}
+                ).get("demand_charge_note")
+            )
+            else {}
+        ),
         "price_basis": ((digest or {}).get("prices") or {}).get("basis"),
     }
 

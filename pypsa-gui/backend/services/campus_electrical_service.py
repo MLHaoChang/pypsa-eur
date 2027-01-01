@@ -161,6 +161,7 @@ SUBDIR = "campus_electrical"
 CAMPUS_FILE = "campus_input.yaml"
 NOTES_FILE = "draft_notes.json"
 SETTINGS_FILE = "settings.json"
+PLAN_RULE_KEY = "plan_rule"                    # in the summary of a run's frequency check: ``_record_plan_rule``
 NETWORK_FILE = "network.nc"
 GRID_CODES_SUBDIR = "grid_codes"
 LIBRARY_FILE = "campus_assets.yaml"
@@ -1469,6 +1470,13 @@ def _with_short(rows, column):
     return rows
 
 
+def _branch_years_notes(run: Path) -> list[str]:
+    try:
+        return cs.branch_differences(run).get("notes", [])
+    except ContractError as exc:
+        return [str(exc)]
+
+
 def _run_results(run: Path):
     if not (run / cs.COMPLIANCE_CSV).is_file():
         return None
@@ -1481,6 +1489,8 @@ def _run_results(run: Path):
         "compensation": _read_csv(run / cs.SIZING_COMP_CSV),
         "short_circuit": _fault_levels(run),
         "compliance": _with_short(_read_csv(run / cs.COMPLIANCE_CSV), "no_result"),
+        # Where the campus file and the project have a transformer or cable in different periods, in words.
+        "branch_years": _branch_years_notes(run),
         "unsolved": _unsolved(run),
         # The hours the sizing judged and what its tables leave out (E9-01), and its reactive table at the hours
         # studied further; the file holds every hour.
@@ -1583,7 +1593,8 @@ def _read_once(read, path):
 
 
 def _run_spec(campus_yaml: str) -> dict:
-    return cs._run_campus_spec(Path(campus_yaml).parent)
+    """For what no reader asks the years of: the connection, and what the equipment serves and replaces."""
+    return cs._run_campus_spec(Path(campus_yaml).parent, years=False)
 
 
 def _as_dumped(campus_file: str) -> str:
@@ -1795,6 +1806,23 @@ def _grid_code_changed(project, d: Path) -> bool:
         Pin("grid_code", used.get("sha256"), lambda: profile_fingerprint(project, used["profile"]))])
 
 
+@functools.lru_cache(maxsize=32)
+def _read_later_branches(nc_key: tuple, campus_key: tuple) -> bool:
+    with _netcdf_lock():
+        n = cs.load_solved_network(nc_key[0])
+    return bool(cs.no_year(cs.branch_year_differences(n, load_yaml(Path(campus_key[0]).read_bytes()))))
+
+
+def _later_branches(nc: Path, campus: Path) -> bool:
+    """Whether the project has a transformer or cable of the campus file, or a link of one, in some periods only. Never fails the
+    state: a file that cannot be read is said elsewhere."""
+    try:
+        return _read_later_branches(_file_key(nc), _file_key(campus))
+    except Exception:                                          # noqa: BLE001 - logged
+        logger.warning("campus build years not compared for %s", campus, exc_info=True)
+        return False
+
+
 #: The note of a result from before two links that may be one connection were looked for.
 UNSTATED_NOT_RECORDED = ("The project does not say whether two of its links are one connection, and this campus run is "
                          "from before that was checked: rerun the campus study.")
@@ -1944,6 +1972,8 @@ def _inputs_changed(project, d: Path) -> bool:
         text = _read_once(_as_dumped, campus)
     except yaml.YAMLError:
         return True                             # a file that cannot be read is not the one the run took
+    if not m.get(cs.BRANCH_YEARS_KEY) and _later_branches(nc, campus):
+        return True                             # studied before build years were read, with every branch in every period
     return pin_stale(f"campus_study:{d}", [
         Pin("campus", m.get("campus_sha256"), lambda: hashlib.sha256(text.encode()).hexdigest()),
         Pin("network", m.get("network_sha256"), lambda: _file_digest(nc)),
@@ -2798,18 +2828,20 @@ def check_campus_text(text: str) -> dict:
 
 def _write_campus(project, text: str) -> None:
     """Keep a validated campus file; one that changes the campus's nominal
-    frequency drops the island study, which read the old f0."""
-    from services.solver.island import IslandRefusal, campus_f_hz
+    frequency, or which steady limits it holds differently from the island
+    settings, drops the island study, which read the old ones."""
+    from services.solver.island import IslandRefusal, campus_f_hz, two_values_in
 
-    def f_hz():
+    def read():
+        folder = project_registry.project_dir(project)
         try:
-            return campus_f_hz(project_registry.project_dir(project))
+            return campus_f_hz(folder), two_values_in(folder)
         except IslandRefusal:
             return None                       # unreadable: counts as changed
 
-    before = f_hz()
+    before = read()
     (campus_dir(project) / CAMPUS_FILE).write_text(text)
-    after = f_hz()
+    after = read()
     if after is None or after != before:
         _, study_path = _island_paths(project)
         study_path.unlink(missing_ok=True)
@@ -3033,6 +3065,39 @@ def _study_refusal(exc) -> dict:
     return {"error_kind": "island_study_multi_period_unsupported", "message": str(exc), "years": exc.years}
 
 
+@functools.lru_cache(maxsize=32)
+def _tank_use_of(key: tuple, gensets: tuple[str, ...]) -> str | None:
+    """``fuel_source.tank_words`` for the saved network ``_file_key`` names, from its unit names and carriers alone."""
+    from types import SimpleNamespace
+
+    import xarray as xr
+
+    from services.adequacy.fuel_source import tank_words
+
+    def frame(ds, comp):
+        if f"{comp}_i" not in ds.variables:
+            return pd.DataFrame({"carrier": []})
+        names = ds[f"{comp}_i"].values
+        carrier = ds[f"{comp}_carrier"].values if f"{comp}_carrier" in ds.variables else ""
+        return pd.DataFrame({"carrier": carrier}, index=names)
+
+    with _netcdf_lock(), xr.open_dataset(key[0]) as ds:
+        n = SimpleNamespace(generators=frame(ds, "generators"), links=frame(ds, "links"))
+    present = [g for g in gensets if g in n.generators.index or g in n.links.index]
+    return tank_words(n, present) if present else None
+
+
+def _tank_use(project, valid) -> str | None:
+    """Which of the site's gensets burn from the tank of ``requirements.fuel_tank_mwh``, in words; None where all do or
+    the saved network cannot be read."""
+    gensets = tuple(u for u, block in valid["units"].items() if block["kind"] == "genset")
+    try:
+        return _tank_use_of(_file_key(_network(project)), gensets)
+    except (HTTPException, OSError, ValueError, KeyError) as exc:
+        logger.info("island: the gensets of %s could not be read: %s", project.name, exc)
+        return None
+
+
 def get_island(project) -> dict:
     """``{config, study, study_refusal, presets, services, warnings}``: the project's island
     sidecar as written (None when it has none), the last island study (None
@@ -3067,7 +3132,7 @@ def get_island(project) -> dict:
     if config is not None and not isinstance(config.get("requirements"), dict):
         config = None
     refusal = island_study_refusal(project)
-    services, warnings, unit_controls = None, [], None
+    services, warnings, unit_controls, tank_use = None, [], None, None
     if config is not None:
         try:
             valid = validate(config)
@@ -3076,6 +3141,7 @@ def get_island(project) -> dict:
         if valid is not None:
             services, warnings = offered_services(valid), island_warnings(valid)
             unit_controls = _unit_controls(config, valid)
+            tank_use = _tank_use(project, valid)
     # As written: ``settled_study`` says which variants cannot be read.
     stored = _object_as_written(study.read_bytes()) if study.is_file() else None
     refused = multi_period_reason(refusal["years"]) if refusal else island_study_outdated(sidecar.parent, stored)
@@ -3090,6 +3156,8 @@ def get_island(project) -> dict:
             "revision": _revision(raw),
             "study": settled_study(stored, refused=refused),
             "study_refusal": refusal,
+            # FUEL-TANK-1: which gensets the tank size counts for; null when it is all of them.
+            "fuel_tank_use": tank_use,
             # When the study was written (UTC, ISO 8601): the Results tab says "run <date>".
             "study_at": (datetime.fromtimestamp(study.stat().st_mtime, tz=timezone.utc).isoformat(timespec="seconds")
                          if study.is_file() else None),
@@ -3345,7 +3413,7 @@ def _switch_control(where: str, unit: dict, change: dict, project_preset: str | 
 
 
 #: The requirements that have a rule of their own when they are not set (E3-10, E4-19), so a PATCH can clear them.
-CLEARABLE_REQUIREMENTS = ("island_loss_mw", "battery_reserve_s", "fuel_delivery_h")
+CLEARABLE_REQUIREMENTS = ("island_loss_mw", "battery_reserve_s", "fuel_delivery_h", "fuel_tank_mwh")
 
 
 def merge_island_patch(config: dict, patch: dict) -> None:
@@ -3415,7 +3483,7 @@ def run_island_study(project, scenarios=None) -> dict:
     from services.atomic_io import atomic_write_text
     from services.solver import battery_wear, line_losses
     from services.solver.island import (
-        IslandMultiPeriodRefusal, IslandRefusal, _default_solve, campus_f_hz, island_study,
+        IslandMultiPeriodRefusal, IslandRefusal, _default_solve, island_study, with_campus,
     )
     from services.solver.periodized_costs import make_rates_real, rates_in_force
 
@@ -3430,7 +3498,7 @@ def run_island_study(project, scenarios=None) -> dict:
         raise HTTPException(status_code=422, detail="the project has no island_config.json; "
                                                     "save the island requirements first")
     try:
-        island["f_hz"] = campus_f_hz(project_registry.project_dir(project))
+        island = with_campus(island, project_registry.project_dir(project))
     except IslandRefusal as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     with _netcdf_lock():
@@ -3901,6 +3969,16 @@ def _publish_run(work: Path, published: Path, settings: dict) -> None:
     _remove_tree(backup)
 
 
+def _record_plan_rule(run_dir: Path) -> None:
+    """The rule by which the plan the run read keeps the frequency, in the frequency check's summary. The run is refused
+    on a plan that is out of date, so it is the rule of today. Read by ``campus_island_verdict.older_plan``."""
+    from services import atomic_io
+    from services.solver.island import SETTLED_RULE
+
+    path = run_dir / cs.FREQ_SUMMARY_JSON
+    atomic_io.atomic_write_text(path, json.dumps({**json.loads(path.read_text()), PLAN_RULE_KEY: SETTLED_RULE}))
+
+
 def _record_solve_check(run_dir: Path, nc: Path, solve) -> None:
     from services import saved_solve
     from services.provenance_graph.runs import SavedRun
@@ -3979,6 +4057,7 @@ def run(project, settings: dict, *, progress=None, should_stop=None, hour_progre
                 frequency = not switches and _run_island_hours(work, should_stop, hour_progress, differences)
                 stage("cuts")
                 if frequency:
+                    _record_plan_rule(work)
                     _run_cuts(work, should_stop, hour_progress)
                 stage("size")
                 with _aborted_on_stop("size"):

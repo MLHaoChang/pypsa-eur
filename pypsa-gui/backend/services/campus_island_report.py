@@ -127,7 +127,7 @@ def _outcome(v, limits: bool = True) -> tuple[str | None, str | None]:
     """(status, reason) of a variant in the report's words: the reason as full sentences, None when the
     status says it all. ``limits``: False for the baseline, which has none. ``services.solver.island`` owns the rules and the words."""
     from services.solver.island import (
-        INFEASIBLE, NOT_CHECKED, PIPELINE_WORDS, capital, fuel_shortfall, refusal_words)
+        INFEASIBLE, NOT_CHECKED, PIPELINE_WORDS, capital, fuel_if_assumed, fuel_shortfall, refusal_words)
 
     status, reason = v.get("status"), v.get("reason")
     if status == NOT_CHECKED:
@@ -144,6 +144,12 @@ def _outcome(v, limits: bool = True) -> tuple[str | None, str | None]:
         status = "Fuel too small" if status == "ok" else status
     elif status == "ok" and ((v.get("facts") or {}).get("fuel") or {}).get("status") == "pipeline":
         reason = reason or PIPELINE_WORDS
+    elif status == "ok" and not reason:
+        why = ((v.get("facts") or {}).get("fuel") or {}).get("why")
+        reason = fuel_if_assumed(v.get("facts"))
+        if reason and not v["facts"]["fuel"]["tank"]["holds"]:
+            status = "Fuel not decided"
+        reason = reason or (f"The fuel is not checked: {why}" if why else None)
     if reason:
         reason = capital(reason)
         reason += "" if reason.endswith(".") else "."
@@ -519,6 +525,7 @@ def _freq_tables(run_dir, missing) -> list:
     try:
         from gridspine.drivers import campus_study as cs
         from gridspine.static import frequency as F
+        from gridspine.static.branch_years import is_no_year
         from gridspine.static.cable_r import BASIS_COLUMN, display_note
     except ImportError:
         missing.append(FREQ_MISSING)
@@ -554,7 +561,7 @@ def _freq_tables(run_dir, missing) -> list:
             continue
         key = fname.removeprefix("campus_freq_").removesuffix(".csv")
         title = _FREQ_TITLES[key]
-        df, shown = _worst_first(df, fname, F)
+        df, shown = _worst_first(df, fname, F, is_no_year)
         title += shown
         if "ok" in df.columns and "binding" in df.columns:
             df = df.astype({"ok": object})
@@ -575,7 +582,7 @@ def _freq_tables(run_dir, missing) -> list:
 _VERDICT_COLUMNS = {"losses": "i4_viable", "planned": "feasible", "ups": "autonomy_ok"}
 
 
-def _worst_first(df, fname, F) -> tuple:
+def _worst_first(df, fname, F, is_no_year) -> tuple:
     """``(rows, words)`` of a frequency table, which has every hour of the
     plan: the failing rows first, the worst of them at the top, then the rest
     in the order run. At most ``FREQ_ROWS_SHOWN`` are shown; the words, for
@@ -593,10 +600,14 @@ def _worst_first(df, fname, F) -> tuple:
         order["worst"] = -pd.to_numeric(df["worst"], errors="coerce").fillna(0.0).where(fails, 0.0)
     left = len(df) - FREQ_ROWS_SHOWN
     said = [f"{int(fails.sum())} of {len(df)} rows fail"] if fails.any() or left > 0 else []
-    two = unjudged & _two_value_rows(df, F)
+    said_why = unjudged & _two_value_rows(df, F)
+    years = said_why & (df["binding"].map(is_no_year) if said_why.any() else False)
+    two = said_why & ~years
     if two.any():
         said.append(f"{int(two.sum())} not judged, a limit has two values")
-    if (rest := unjudged & ~two).any():
+    if years.any():
+        said.append(f"{int(years.sum())} not judged, a transformer or cable is counted before or after its years")
+    if (rest := unjudged & ~said_why).any():
         said.append(f"{int(rest.sum())} not judged")
     if not_run.any():
         said += [f"{n} {why}, not judged" for why, n in df.loc[not_run, "binding"].value_counts().items()]
@@ -616,7 +627,7 @@ def _not_run_rows(df, F):
 
 
 def _two_value_rows(df, F):
-    """The rows not judged because the limit has two values (``binding`` says which)."""
+    """The rows not judged because the limit has two values, or a branch no build year (``binding`` says which)."""
     if "binding" not in df.columns:
         return pd.Series(False, index=df.index)
     return df["binding"].astype(str).str.startswith(F.NOT_JUDGED)

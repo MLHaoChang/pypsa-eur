@@ -554,6 +554,8 @@ export interface CampusResults {
   requirement: Requirement
   /** Needs an RMS study; empty for a run from before it was kept. */
   reported_requirements?: ReportedRequirement[]
+  /** Where the campus file and the project have a transformer or cable in different periods, one sentence each. */
+  branch_years?: string[]
   /** The checks again at other load power factors (LOAD-PF-1); null for a run from before they were a stage. */
   load_pf?: LoadPfResults | null
   /** The harmonic impedance scan from the PCC (DC-SURFACE-1); null for a run from before it was a stage. */
@@ -695,7 +697,8 @@ export interface HarmonicResonance {
   margin_h: number
   limit_h: number
   /** gridspine `harmonic_scan.judge`: `flag` when closer than the clearance to an order that counts;
-   *  `not evaluated` in place of `clear` while two links may be one connection (`note` says so). */
+   *  `not evaluated` in place of `clear` while two links may be one connection, or while the study has a branch in a
+   *  period the project has not (`note` says so). */
   verdict: 'clear' | 'flag' | 'not evaluated'
   assumed: boolean
   note: string | null
@@ -1227,6 +1230,8 @@ export interface IslandState {
   study_refusal?: { error_kind: string; message: string; years: number[] } | null
   /** That the stored settings hold nothing the app can read; `config` is then null. */
   config_unreadable?: string | null
+  /** Which gensets the site's fuel tank serves, in words, where that is not all of them; null otherwise. */
+  fuel_tank_use?: string | null
   /** The sidecar's revision, sent back as `base` on a PATCH; null without one. */
   revision?: string | null
 }
@@ -1282,6 +1287,8 @@ export type RefreshedRating =
 export interface CutTrial {
   trial: number
   added: AppliedCut[]
+  /** The round a new search starts with: solved without the cuts of before. */
+  without_cuts?: boolean
   objective: number | null
   refreshed?: RefreshedRating[]
   verdict: string
@@ -1425,6 +1432,10 @@ export interface IslandCuts {
   proposed: ProposedCut[]
   applied: AppliedCut[]
   trials: CutTrial[]
+  /** Which site the applied cuts were found for; null without cuts. `note` is the server's sentence. */
+  origin?: { state: 'this_site' | 'earlier_site' | 'unknown', changed: string[], note: string | null } | null
+  /** Applying starts a new search: the site is first solved without the applied cuts. */
+  new_search?: boolean
   /** Why a campus with switches gets no proposed cuts. */
   not_calculated?: string | null
 }
@@ -1433,6 +1444,8 @@ export type CutJobState = 'running' | 'done' | 'cancelled' | 'failed'
 
 export interface CutJobRecord {
   state: CutJobState
+  /** A new search is in its first round, which solves without the earlier cuts. */
+  without_cuts?: boolean
   started_at: number
   finished_at: number | null
   trials: number

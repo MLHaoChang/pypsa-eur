@@ -78,6 +78,7 @@ import SpecialistPacketTab from './results/SpecialistPacketTab'
 import { useOpenProjectKind } from '../hooks/useOpenProjectKind'
 import { STUDY_KIND } from '../utils/projectActions'
 import EquipmentScheduleTab from './results/EquipmentScheduleTab'
+import FrequencyCutsNote from '../components/FrequencyCutsNote'
 import ResultsOutOfDate from '../components/ResultsOutOfDate'
 import { useOutOfDateFiguresServed, useResultsOutOfDate } from '../hooks/useResultsOutOfDate'
 import { useResultsStatus } from '../hooks/useResultsStatus'
@@ -1129,6 +1130,12 @@ export default function Results() {
             && <p role="status" data-testid="results-last-run-note" className="shrink-0 px-4 pt-2 text-[12px] text-muted">
               {status.last_run_note}
             </p>}
+          {/* Read from the loads of now, so not said over out-of-date results. */}
+          {status?.loads_note && status.dispatch !== 'stale' && !figuresOutOfDate && !runOutOfDate && !onDesign && !discussedRun
+            && <p role="status" data-testid="results-loads-note" className="shrink-0 px-4 pt-2 text-[12px] text-warn">
+              {status.loads_note}
+            </p>}
+          {!discussedRun && !onDesign && <div className="shrink-0 px-4 pt-2 empty:hidden"><FrequencyCutsNote /></div>}
           <div className="flex-1 min-h-0 overflow-hidden">
             {(() => {
               // Overview is multi-period-only; if it's somehow the active tab on

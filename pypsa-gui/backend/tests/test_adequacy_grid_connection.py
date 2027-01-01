@@ -739,8 +739,23 @@ def test_several_strange_or_left_out_names_read_in_the_plural():
     )
 
 
+def test_the_notes_state_the_order_where_only_the_chance_to_fail_differs():
+    from services.adequacy.grid_connection import RULE_NOTES, BatteryUse, _notes
+
+    def notes(*fails):
+        return _notes([BatteryUse(f"b{i}", "controlled", None, "x", (), q, "test") for i, q in enumerate(fails)], ())  # fmt: skip
+
+    order = (
+        "The fullest battery is taken to cover the planned use first. While the automatic control of a battery has "
+        "failed to start, the batteries whose control fails more often come first, so that the others stay free for a "
+        "failure."
+    )
+    assert notes(0.1, 0.01)[RULE_NOTES] == order
+    assert order not in notes(0.1) and order not in notes(0.1, 0.1)
+
+
 def test_the_notes_on_controls_say_what_is_assumed():
-    from services.adequacy.grid_connection import BatteryUse, _notes
+    from services.adequacy.grid_connection import RULE_NOTES, BatteryUse, _notes
 
     def notes(*uses):
         return _notes(
@@ -757,6 +772,13 @@ def test_the_notes_on_controls_say_what_is_assumed():
     assert apart not in notes("controlled") and apart in notes(
         "controlled", "controlled"
     )
+    first = (
+        "Batteries without an automatic control are taken to cover the planned use first, so that the others stay free "
+        "for a failure."
+    )
+    # Right after the rule itself, so that the page never folds it.
+    assert notes("held", "controlled")[RULE_NOTES] == first
+    assert first not in notes("held", "held") + notes("controlled", "controlled")
     alone = "The study assumes that the site can then run on its own;"
     assert notes("held")[1].startswith(alone) and not any(
         alone in x for x in notes("off_grid")

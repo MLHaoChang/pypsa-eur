@@ -116,6 +116,35 @@ def test_a_tank_that_is_too_small_is_not_called_held(solved):
     assert "but not the fuel" not in solved(n, island=island)[3]
 
 
+@pytest.mark.parametrize(
+    "mwh, words",
+    [
+        (60.0, "Not decided: a tank of 60 MWh"),
+        (6000.0, "Reached, if the tank holds 6,000 MWh"),
+    ],
+)
+def test_the_log_never_passes_over_a_tank_that_is_only_assumed(solved, mwh, words):
+    """A diesel of 25 MW at 40 % for 24 h without the grid needs 600 MWh, and the tank's size is assumed (FUEL-TANK-1)."""
+    n = site()
+    n.add("Generator", "g", bus="site", carrier="diesel", p_nom=25.0, efficiency=0.4, marginal_cost=1000.0)  # fmt: skip
+    island = _island(
+        units={
+            "g": _genset(10.0),
+            "bess": _BESS,
+            "crit": {"kind": "load", "critical": True},
+        },
+        k=0,
+        fuel_h=24.0,
+    )
+    island["requirements"]["values"]["fuel_tank_mwh"] = mwh
+    island["requirements"]["sources"]["fuel_tank_mwh"] = "assumed"
+    said = solved(n, island=island)[3]
+    assert (
+        "The plan keeps the reserves for running without the grid. Fuel: " + words
+        in said
+    ), said
+
+
 def test_a_tank_that_normal_operation_needs_is_named(solved):
     """Six hours without the grid take 60 MWh. The battery gives 40; the fuel the tank can spare and what comes in
     give 17.6."""
@@ -162,14 +191,18 @@ def test_load_that_is_cut_either_way_blames_no_reserve(solved):
 def test_a_second_solve_that_helps_nothing_leaves_the_record_of_the_first():
     n = site()
     n.meta[rows.RESERVE_META], n._island_facts = {"seconds": 5.0}, {"n_plus_k": 1}
+    used = {"given": 2, "not_applied": 0, "found_for": None, "held": True}
+    setattr(n, rows.CUTS_USED_ATTR, used)
 
     def attempt():
         n.meta.pop(rows.RESERVE_META)
+        setattr(n, rows.CUTS_USED_ATTR, None)
         n._island_facts = {"skipped": "x"}
         return "ok", "optimal"
 
     assert H._serves_more_without(n, attempt, shed=0.0) is None
     assert (n.meta[rows.RESERVE_META], n._island_facts) == ({"seconds": 5.0}, {"n_plus_k": 1})  # fmt: skip
+    assert getattr(n, rows.CUTS_USED_ATTR) == used
 
 
 def test_limits_for_another_frequency_name_the_settings(solved):
@@ -541,3 +574,20 @@ def test_real_starts_are_looked_for_without_the_reserves_before_the_plan_goes_wi
     assert not real_starts.is_relaxed(n)
     assert H.state(n) == H.NOT_HELD
     assert "can't be run as planned" not in said
+
+
+@pytest.mark.live_solve
+def test_each_further_solve_gets_only_the_time_that_is_left(solved, monkeypatch):
+    """Second pass on #3416: with the reserves held a run makes several solves, so the limit of the first is not theirs."""
+    from services.solver import process_uc, real_starts
+
+    left, given, real = iter((90.0, 60.0, 30.0)), [], real_starts.solve_plan_of
+    monkeypatch.setattr(process_uc, "trial_time_limit", lambda *_a: next(left))
+    monkeypatch.setattr(
+        real_starts,
+        "solve_plan_of",
+        lambda *a, options, **kw: given.append(options["time_limit"]) or real(*a, options=options, **kw),
+    )  # fmt: skip
+    status, condition, *_ = solved(with_a_process_unit())
+    assert (status, condition) == ("ok", "optimal")
+    assert given == [90.0, 60.0]
