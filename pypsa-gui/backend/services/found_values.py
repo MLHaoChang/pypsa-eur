@@ -606,13 +606,21 @@ def _series_identity(series: Any) -> str:
 
 
 def _series_same(left: Any, right: Any) -> bool:
-    if left.equals(right):
-        return True
+    if left.dtype == right.dtype:
+        return left.equals(right)
     if not left.index.equals(right.index):
         return False
-    return len(left) == len(right) and all(
-        _same(a, b, None) for a, b in zip(left.array, right.array)
-    )
+    for a, b in zip(left.array, right.array):
+        a = a.item() if isinstance(a, np.generic) else a
+        b = b.item() if isinstance(b, np.generic) else b
+        if isinstance(a, bool) != isinstance(b, bool):
+            return False
+        if not isinstance(a, (numbers.Number, Decimal)):
+            if not _same(a, b, None):
+                return False
+        elif not isinstance(b, (numbers.Number, Decimal)) or a != b:
+            return False
+    return True
 
 
 def _missing_series(series: Any) -> bool:

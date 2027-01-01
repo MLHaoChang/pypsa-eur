@@ -897,3 +897,13 @@ def test_grid_code_scalar_zero_and_false_remain_known():
     false = F.from_grid_code(draft, {"rvc_limit_pct": False}).values[0]
     assert zero.now_known and zero.now == 0
     assert false.now_known and false.now is False
+
+
+@pytest.mark.parametrize(
+    ("dtype", "left", "right"),
+    [("float64", 1.0, 1.0000000001), ("complex64", 2j, 3j)],
+)
+def test_same_dtype_series_retains_changed_samples(dtype, left, right):
+    assert not F._series_same(
+        pd.Series([left], dtype=dtype), pd.Series([right], dtype=dtype)
+    )
