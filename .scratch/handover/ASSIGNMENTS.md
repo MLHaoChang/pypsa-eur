@@ -4,7 +4,7 @@ Written by `tools/assignments.py` from `data/assignments.json`. Don't edit by ha
 
 ## CODEX-A: Codex (`gridspine-pilot-root`)
 
-In work: 0. Waiting in the queue: 19.
+In work: 0. Waiting in the queue: 21.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -46,6 +46,8 @@ In work: 0. Waiting in the queue: 19.
 | CX-164-r1 | Four export tests with the new island rule of #3408 | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-170-r1 | Hourly values of two loads can be read together when only one of them differs by year | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-201-r1 | A value in a scenario is held to the same limits as a value typed in the editor | 105 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-197-r1 | "Also try 2, 6, 8": from one value to a list of checked differences | 105 | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
+| CX-199-r1 | Which value matters most (tornado data) | 109 | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
 
 ## CODEX-B: Codex (`gridspine-codex-b`)
 
@@ -176,7 +178,7 @@ In work: 0. Waiting in the queue: 35.
 
 ## CODEX-D: Codex (`gridspine-codex-d`)
 
-In work: 0. Waiting in the queue: 24.
+In work: 0. Waiting in the queue: 25.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -214,6 +216,7 @@ In work: 0. Waiting in the queue: 24.
 | CX-185-r1 | One command takes a template from a new project to a written report, with no paid service | 72 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-194-r1 | The list of all solve calls follows #3601 | 26 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-196-r1 | What changes when the calculation also chooses a battery's hours: measured on every template | 30 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
+| CX-198-r1 | In which order, how many together, ready when | 107 | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
 
 ## Details
 
@@ -3074,3 +3077,43 @@ In work: 0. Waiting in the queue: 24.
 - **Depends on:** nothing
 - **Tests and mutants:** the new file with one deliberate fault for each rule; all shipped templates; listtests.sh once
 - **Reviewers outside Codex:** GK A2, second pass
+
+### CX-197-r1: "Also try 2, 6, 8": from one value to a list of checked differences
+
+- **Team:** CODEX-A, session `gridspine-pilot-root`
+- **Specification:** this offer
+- **Accepted when:**
+  - By hand: battery `max_hours`, base 4, values 2, 4, 6, 8: three options (2, 6, 8) and one note. `span=(2, 8, 2)` gives the same. `span=(1, 2, 0.4)` gives 1, 1.4, 1.8.
+  - The same code serves a price and a yes/no input.
+  - `base` is not changed.
+  - Known: the table accepts -1 for `max_hours`; `limits=(0, 100)` refuses it. Add no rule of your own; say it in the HANDOFF.
+- **Allowed files:** `pypsa-gui/backend/services/scenario_values.py`, `pypsa-gui/backend/tests/test_scenario_values.py`, `doc/release-notes.d/codex-cx-197-scenario-values.md`
+- **Not allowed:** everything else, above all `services/scenario_table/**` and `services/asset_schema/**`
+- **Branch and base:** `codex/cx-197-scenario-values` from `e09511f58484c1ab521938e575b4664cf1648e01`
+- **Depends on:** nothing
+- **Tests and mutants:** written first; the points above; one deliberate fault each for: base value kept, refused value kept as option, cap counted after building, float drift.
+- **Reviewers outside Codex:** GK app, second pass.
+
+### CX-198-r1: In which order, how many together, ready when
+
+- **Team:** CODEX-D, session `gridspine-codex-d`
+- **Specification:** this offer
+- **Accepted when:**
+- **Allowed files:** `pypsa-gui/backend/services/scenario_order.py`, `pypsa-gui/backend/tests/test_scenario_order.py`, `doc/release-notes.d/codex-cx-198-scenario-order.md`
+- **Not allowed:** everything else, above all `services/solve_queue.py`, `services/run_slots.py`, `services/scenario_runs/**` (CX-127)
+- **Branch and base:** `codex/cx-198-scenario-order` from `e09511f58484c1ab521938e575b4664cf1648e01`
+- **Depends on:** nothing
+- **Tests and mutants:** written first; the points above; one deliberate fault each for: sorting by length, priority ignored, unknown time counted as 0, side by side ignoring `at_once`.
+- **Reviewers outside Codex:** GK app, second pass.
+
+### CX-199-r1: Which value matters most (tornado data)
+
+- **Team:** CODEX-A, session `gridspine-pilot-root`
+- **Specification:** this offer
+- **Accepted when:**
+- **Allowed files:** `pypsa-gui/backend/services/compare/matters.py`, `pypsa-gui/backend/tests/test_compare_matters.py`, `doc/release-notes.d/codex-cx-199-compare-matters.md`
+- **Not allowed:** everything else, above all `services/compare/many.py` and `__init__.py`
+- **Branch and base:** `codex/cx-199-compare-matters` from `e09511f58484c1ab521938e575b4664cf1648e01`
+- **Depends on:** nothing
+- **Tests and mutants:** build the table with `many.table` as in `tests/test_compare_many.py`; the points above; one deliberate fault each for: failed counted as 0, two-value case ranked, swing without the base, precision ignored.
+- **Reviewers outside Codex:** GK app, finance, second pass.

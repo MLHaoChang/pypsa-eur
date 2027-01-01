@@ -1,5 +1,5 @@
 {
- "written": "01 January 2027, 14:22 UTC",
+ "written": "01 January 2027, 14:23 UTC",
  "master": "e09511f58484c1ab521938e575b4664cf1648e01",
  "driver": "Claude coordinates; Codex is an additional team (owner, HYBRID-TEAM-1)",
  "status_meaning": {
@@ -6525,6 +6525,92 @@
    "validation": "the new file with one deliberate fault for each rule; all shipped templates; listtests.sh once",
    "reviewers": "GK A2, second pass",
    "offer": "posted"
+  },
+  {
+   "id": "CX-197-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 105,
+   "part": "a list or range to differences",
+   "title": "\"Also try 2, 6, 8\": from one value to a list of checked differences",
+   "branch": "codex/cx-197-scenario-values",
+   "files": [
+    "pypsa-gui/backend/services/scenario_values.py",
+    "pypsa-gui/backend/tests/test_scenario_values.py",
+    "doc/release-notes.d/codex-cx-197-scenario-values.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T14:22Z",
+   "start": "queue",
+   "next": "CODEX-A: check, then ACK or BLOCKED",
+   "team": "CODEX-A",
+   "session": "gridspine-pilot-root",
+   "base": "e09511f58484c1ab521938e575b4664cf1648e01",
+   "specification": "this offer",
+   "acceptance": [
+    "By hand: battery `max_hours`, base 4, values 2, 4, 6, 8: three options (2, 6, 8) and one note. `span=(2, 8, 2)` gives the same. `span=(1, 2, 0.4)` gives 1, 1.4, 1.8.",
+    "The same code serves a price and a yes/no input.",
+    "`base` is not changed.",
+    "Known: the table accepts -1 for `max_hours`; `limits=(0, 100)` refuses it. Add no rule of your own; say it in the HANDOFF."
+   ],
+   "not_allowed": "everything else, above all `services/scenario_table/**` and `services/asset_schema/**`",
+   "validation": "written first; the points above; one deliberate fault each for: base value kept, refused value kept as option, cap counted after building, float drift.",
+   "reviewers": "GK app, second pass."
+  },
+  {
+   "id": "CX-198-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 107,
+   "part": "order and times of the runs",
+   "title": "In which order, how many together, ready when",
+   "branch": "codex/cx-198-scenario-order",
+   "files": [
+    "pypsa-gui/backend/services/scenario_order.py",
+    "pypsa-gui/backend/tests/test_scenario_order.py",
+    "doc/release-notes.d/codex-cx-198-scenario-order.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T14:22Z",
+   "start": "queue",
+   "next": "CODEX-D: check, then ACK or BLOCKED",
+   "team": "CODEX-D",
+   "session": "gridspine-codex-d",
+   "base": "e09511f58484c1ab521938e575b4664cf1648e01",
+   "specification": "this offer",
+   "acceptance": [],
+   "not_allowed": "everything else, above all `services/solve_queue.py`, `services/run_slots.py`, `services/scenario_runs/**` (CX-127)",
+   "validation": "written first; the points above; one deliberate fault each for: sorting by length, priority ignored, unknown time counted as 0, side by side ignoring `at_once`.",
+   "reviewers": "GK app, second pass."
+  },
+  {
+   "id": "CX-199-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 109,
+   "part": "which value matters most",
+   "title": "Which value matters most (tornado data)",
+   "branch": "codex/cx-199-compare-matters",
+   "files": [
+    "pypsa-gui/backend/services/compare/matters.py",
+    "pypsa-gui/backend/tests/test_compare_matters.py",
+    "doc/release-notes.d/codex-cx-199-compare-matters.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T14:22Z",
+   "start": "queue",
+   "next": "CODEX-A: check, then ACK or BLOCKED",
+   "team": "CODEX-A",
+   "session": "gridspine-pilot-root",
+   "base": "e09511f58484c1ab521938e575b4664cf1648e01",
+   "specification": "this offer",
+   "acceptance": [],
+   "not_allowed": "everything else, above all `services/compare/many.py` and `__init__.py`",
+   "validation": "build the table with `many.table` as in `tests/test_compare_many.py`; the points above; one deliberate fault each for: failed counted as 0, two-value case ranked, swing without the base, precision ignored.",
+   "reviewers": "GK app, finance, second pass."
   }
  ],
  "task_counts": {
@@ -11172,7 +11258,10 @@
     "pypsa-gui/backend/tests/test_scenario_table.py",
     "doc/release-notes.d/codex-cx-001-scenario-table.md",
     "pypsa-gui/backend/services/value_limits.py",
-    "pypsa-gui/backend/tests/test_value_limits.py"
+    "pypsa-gui/backend/tests/test_value_limits.py",
+    "pypsa-gui/backend/services/scenario_values.py",
+    "pypsa-gui/backend/tests/test_scenario_values.py",
+    "doc/release-notes.d/codex-cx-197-scenario-values.md"
    ],
    "files_named_in_spec": [],
    "done": "",
@@ -11251,7 +11340,7 @@
    "status": "RESERVED_CODEX",
    "platform": "codex",
    "assignment_id": "CX-012-r1",
-   "last_update": "2027-01-01T03:07Z",
+   "last_update": "2027-01-01T14:22Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -11280,7 +11369,10 @@
     "pypsa-gui/backend/services/scenario_runs/__init__.py",
     "pypsa-gui/backend/services/scenario_runs/plan.py",
     "pypsa-gui/backend/tests/test_scenario_runs_plan.py",
-    "doc/release-notes.d/codex-cx-127-scenario-runs-plan.md"
+    "doc/release-notes.d/codex-cx-127-scenario-runs-plan.md",
+    "pypsa-gui/backend/services/scenario_order.py",
+    "pypsa-gui/backend/tests/test_scenario_order.py",
+    "doc/release-notes.d/codex-cx-198-scenario-order.md"
    ],
    "files_named_in_spec": [],
    "done": "",
@@ -11291,7 +11383,7 @@
    "findings": "",
    "owner_decision": "",
    "codex": "RESERVED",
-   "codex_why": "CX-127-r1 (What \"calculate all\" starts, skips and shows once) reserved for CODEX-D",
+   "codex_why": "CX-198-r1 (In which order, how many together, ready when) reserved for CODEX-D",
    "if_handed_on": "-"
   },
   {
@@ -11352,7 +11444,7 @@
    "status": "RESERVED_CODEX",
    "platform": "codex",
    "assignment_id": "CX-014-r1",
-   "last_update": "2026-12-31T08:57Z",
+   "last_update": "2027-01-01T14:22Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -11367,7 +11459,10 @@
    "files_reserved": [
     "pypsa-gui/backend/services/compare/many.py",
     "pypsa-gui/backend/tests/test_compare_many.py",
-    "doc/release-notes.d/codex-cx-014-compare-many.md"
+    "doc/release-notes.d/codex-cx-014-compare-many.md",
+    "pypsa-gui/backend/services/compare/matters.py",
+    "pypsa-gui/backend/tests/test_compare_matters.py",
+    "doc/release-notes.d/codex-cx-199-compare-matters.md"
    ],
    "files_named_in_spec": [
     "routers/compare.py",
@@ -11381,7 +11476,7 @@
    "findings": "",
    "owner_decision": "",
    "codex": "RESERVED",
-   "codex_why": "CX-014-r1 (Compare any number of results, with differences to the base) reserved for CODEX-C",
+   "codex_why": "CX-199-r1 (Which value matters most (tornado data)) reserved for CODEX-A",
    "if_handed_on": "-"
   },
   {
