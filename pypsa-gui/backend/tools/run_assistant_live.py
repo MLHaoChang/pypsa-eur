@@ -161,7 +161,7 @@ def _report_provider_context(profile: llm_config.LLMProfile, provider):
     original = chat_service._provider_for_profile
 
     def pinned(candidate, *args, **kwargs):
-        if candidate is not profile or args or kwargs:
+        if candidate != profile or args or kwargs:
             raise ValueError("unexpected fallback for pinned report profile")
         return provider, None
 
@@ -530,27 +530,28 @@ def play(
             record["turns"].append(out)
             started = time.monotonic()
             first_request = len(metered.offered)
-            for event, data in chat_service.run_turn(
-                session,
-                turn["say"],
-                provider=provider,
-                ui_context=ui,
-                attachment_file_ids=files or None,
-            ):
-                if event == "token":
-                    out["text"] += data.get("delta", "")
-                elif event == "thinking":
-                    continue
-                else:
-                    out["events"].append([event, _short(data)])
-                if event == "tool_pending_confirmation":
-                    session.record_decision(data["confirmation_token"], out["decide"])
-                if event == "turn_done":
-                    usage = data.get("usage") or {}
-                    out["usage"] = {
-                        k: usage.get(k, 0) - last_usage.get(k, 0) for k in usage
-                    }
-                    last_usage = dict(usage)
+            with _report_provider_context(profile, provider):
+                for event, data in chat_service.run_turn(
+                    session,
+                    turn["say"],
+                    provider=provider,
+                    ui_context=ui,
+                    attachment_file_ids=files or None,
+                ):
+                    if event == "token":
+                        out["text"] += data.get("delta", "")
+                    elif event == "thinking":
+                        continue
+                    else:
+                        out["events"].append([event, _short(data)])
+                    if event == "tool_pending_confirmation":
+                        session.record_decision(data["confirmation_token"], out["decide"])
+                    if event == "turn_done":
+                        usage = data.get("usage") or {}
+                        out["usage"] = {
+                            k: usage.get(k, 0) - last_usage.get(k, 0) for k in usage
+                        }
+                        last_usage = dict(usage)
             out["duration_s"] = time.monotonic() - started
             _raise_if_blocked(metered)
             out["tools_offered"] = metered.offered[first_request:]

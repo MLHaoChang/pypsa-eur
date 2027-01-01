@@ -315,14 +315,17 @@ def test_probe_client_uses_factory_probe_key_and_disables_retries(monkeypatch):
 
 
 def test_report_factory_context_routes_the_pinned_profile_to_the_metered_provider():
+    from dataclasses import replace
+
     from routers import report_jobs
     from tools import run_assistant_live
 
     profile = run_assistant_live._live_profile("anthropic", None)
+    persisted_profile = replace(profile)
     metered = object()
     with run_assistant_live._report_provider_context(profile, metered):
-        assert report_jobs._provider_or_400(profile) is metered
-        assert report_jobs._provider_or_400(profile) is metered
+        assert report_jobs._provider_or_400(persisted_profile) is metered
+        assert report_jobs._provider_or_400(persisted_profile) is metered
 
 
 def test_report_factory_context_refuses_unexpected_profile_and_restores_factory():
