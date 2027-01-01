@@ -1,6 +1,6 @@
 # Task register
 
-Written by `tools/register.py` on 01 January 2027, 09:13 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `2a0923e49bbb`.
+Written by `tools/register.py` on 01 January 2027, 09:14 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `2a0923e49bbb`.
 
 **112 tasks**, and 112 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
@@ -141,9 +141,9 @@ Written by `tools/register.py` on 01 January 2027, 09:13 UTC; don't edit by hand
 | CX-141-r1 | 47 monthly values and day patterns | `codex/cx-141-calendar-shape` | `pypsa-gui/backend/services/profile_gen/calendar_shape.py`, `pypsa-gui/backend/tests/test_profile_gen_calendar_shape.py`, `doc/release-notes.d/codex-cx-141-calendar-shape.md` | OFFERED |
 | CX-142-r1 | 0 control strategy, proof by planted faults | `codex/cx-142-control-strategy-tests` | `pypsa-gui/backend/tests/test_control_strategy_mutants.py`, `doc/release-notes.d/codex-cx-142-control-strategy-tests.md` | OFFERED |
 | CX-143-r1 | 0 landing | `codex/cx-143-joins-failed-starts` | `pypsa-gui/frontend/src/test/fixtures/templateParity.generated.json`, `pypsa-gui/backend/tests/test_run_profile_microgrid.py` | OFFERED |
-| CX-144-r1 | 108 the decision, pure | `codex/cx-144-stage-reuse` | `pypsa-gui/backend/services/stage_reuse.py`, `pypsa-gui/backend/tests/test_stage_reuse.py`, `doc/release-notes.d/codex-cx-144-stage-reuse.md` | RESERVED_CODEX |
-| CX-145-r1 | 88 the pure rule for PR 1 and PR 2 | `codex/cx-145-load-group-order` | `pypsa-gui/backend/services/load_group_order.py`, `pypsa-gui/backend/tests/test_load_group_order.py`, `doc/release-notes.d/codex-cx-145-load-group-order.md` | RESERVED_CODEX |
-| CX-146-r1 | 91 the pure part of PR 2 and PR 3 | `codex/cx-146-lender-yield` | `pypsa-gui/backend/services/lender_yield.py`, `pypsa-gui/backend/tests/test_lender_yield.py`, `doc/release-notes.d/codex-cx-146-lender-yield.md` | RESERVED_CODEX |
+| CX-144-r1 | 108 the decision, pure | `codex/cx-144-stage-reuse` | `pypsa-gui/backend/services/stage_reuse.py`, `pypsa-gui/backend/tests/test_stage_reuse.py`, `doc/release-notes.d/codex-cx-144-stage-reuse.md` | OFFERED |
+| CX-145-r1 | 88 the pure rule for PR 1 and PR 2 | `codex/cx-145-load-group-order` | `pypsa-gui/backend/services/load_group_order.py`, `pypsa-gui/backend/tests/test_load_group_order.py`, `doc/release-notes.d/codex-cx-145-load-group-order.md` | OFFERED |
+| CX-146-r1 | 91 the pure part of PR 2 and PR 3 | `codex/cx-146-lender-yield` | `pypsa-gui/backend/services/lender_yield.py`, `pypsa-gui/backend/tests/test_lender_yield.py`, `doc/release-notes.d/codex-cx-146-lender-yield.md` | OFFERED |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 

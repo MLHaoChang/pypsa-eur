@@ -6145,9 +6145,9 @@
     "pypsa-gui/backend/tests/test_stage_reuse.py",
     "doc/release-notes.d/codex-cx-144-stage-reuse.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T09:13Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T09:14:16Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-D: check, then ACK or BLOCKED",
    "team": "CODEX-D",
    "session": "gridspine-codex-d",
@@ -6162,7 +6162,8 @@
    ],
    "not_allowed": "everything else. Above all `services/study_chain/**`, `services/integrated_design/**`, `harness/guards.py`.",
    "validation": "written first; the points above. Mutants: \"upstream not required\", \"a missing pin counts as equal\", \"a failed parent stage is taken\". Commands: `VALIDATION.md`.",
-   "reviewers": "GK A2, second pass; GK GridSpine reads the list for the grid stages."
+   "reviewers": "GK A2, second pass; GK GridSpine reads the list for the grid stages.",
+   "offer": "posted"
   },
   {
    "id": "CX-145-r1",
@@ -6178,9 +6179,9 @@
     "pypsa-gui/backend/tests/test_load_group_order.py",
     "doc/release-notes.d/codex-cx-145-load-group-order.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T09:13Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T09:14:21Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-D: check, then ACK or BLOCKED",
    "team": "CODEX-D",
    "session": "gridspine-codex-d",
@@ -6191,7 +6192,8 @@
    ],
    "not_allowed": "everything else, above all what many share: `models/schemas.py`, `frontend/src/api/**`, `alembic/**`, route and tool inventories, `harness/catalogue*`, lock files.",
    "validation": "written first; the acceptance criteria. Mutants: \"place 1 is switched off last\", \"break counted across a period boundary\", \"limit compared with >= instead of >\", \"UPS sized on the sum of the single peaks\", \"blocks rounded down\".",
-   "reviewers": "GK A2, GK GridSpine, second pass. Your own internal review before that."
+   "reviewers": "GK A2, GK GridSpine, second pass. Your own internal review before that.",
+   "offer": "posted"
   },
   {
    "id": "CX-146-r1",
@@ -6207,9 +6209,9 @@
     "pypsa-gui/backend/tests/test_lender_yield.py",
     "doc/release-notes.d/codex-cx-146-lender-yield.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T09:13Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T09:14:25Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-D: check, then ACK or BLOCKED",
    "team": "CODEX-D",
    "session": "gridspine-codex-d",
@@ -6220,7 +6222,8 @@
    ],
    "not_allowed": "everything else, above all what many share: `models/schemas.py`, `frontend/src/api/**`, `alembic/**`, route and tool inventories, `harness/catalogue*`, lock files.",
    "validation": "the above, each refusal, and as mutants: \"systematic part divided by the years too\", \"spreads added instead of root of squares\", \"fixed costs scaled with the yield\", \"largest instead of smallest debt\", \"z of the wrong side\".",
-   "reviewers": "Finance, GK A2, second pass. Your own internal review before that."
+   "reviewers": "Finance, GK A2, second pass. Your own internal review before that.",
+   "offer": "posted"
   }
  ]
 }

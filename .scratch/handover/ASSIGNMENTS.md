@@ -160,9 +160,9 @@ In work: 0. Waiting in the queue: 20.
 | CX-141-r1 | A time series from twelve months and a typical day | 47 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-142-r1 | Prove the control strategy's tests with planted faults | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-143-r1 | Failed starts, branch outages and capacity credits joined with the live version | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
-| CX-144-r1 | Which stages a scenario can take from its parent | 108 | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
-| CX-145-r1 | groups of loads, switched off in an order, with a limit for each break | 88 | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
-| CX-146-r1 | a poor year's yield (P90) and the debt it carries | 91 | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
+| CX-144-r1 | Which stages a scenario can take from its parent | 108 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
+| CX-145-r1 | groups of loads, switched off in an order, with a limit for each break | 88 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
+| CX-146-r1 | a poor year's yield (P90) and the debt it carries | 91 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 
 ## Details
 
