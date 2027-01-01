@@ -12,6 +12,7 @@ another project (the task store is per project). The continuation carries no
 approval: every card in that turn still needs its own click.
 """
 import logging
+import math
 import threading
 import time
 
@@ -607,6 +608,17 @@ def settle_engine(task_path, ticket, *, instance, ctx):
             kept = {k: record[k] for k in LOOP_FIELDS if k in record}
             if applied and run_loops.guided_coupling_plateau(task, step, record):
                 kept["guided_plateau"] = True
+                cost = record["iterations"][-1].get("cost_eur")
+                if isinstance(cost, (int, float)) and not isinstance(cost, bool) and math.isfinite(cost):
+                    kept["guided_cost_before"] = cost
+            if applied and step.get("guided_margin"):
+                if note := run_loops.guided_result_note(ctx.network, step["job"], record):
+                    kept["guided_result_note"] = note
+                elif record.get("status") in {"not_confident", "unreachable", "budget_exhausted"}:
+                    nearest = record.get("nearest") or {}
+                    cost = nearest.get("cost_eur")
+                    if isinstance(cost, (int, float)) and not isinstance(cost, bool) and math.isfinite(cost):
+                        kept["guided_trial_cost_eur"] = cost
             tasks.settle_engine(task_path, ticket, {**kept, "applied": applied}, "ended")
         finally:
             ctx.mutation_lock.release()

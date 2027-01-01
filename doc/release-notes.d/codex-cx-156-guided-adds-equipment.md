@@ -1,0 +1,1 @@
+Guided microgrid runs can make one reserve-margin calculation when tightening stops improving reliability. A verified final plan shows the added capacity and any measured cost change. If the final calculation fails, Guided marks results out of date and offers to calculate again.

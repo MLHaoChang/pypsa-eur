@@ -293,7 +293,7 @@ def _loop_note(loop):
     """What the loop's verdict rests on (``_assumption_words``) and the average of a staged plan; "" for neither."""
     from services.adequacy.lole_verdict import LOOP_JUDGES_THE_AVERAGE
     average = LOOP_JUDGES_THE_AVERAGE if loop.get("judges_the_average") is True else ""
-    return " ".join(w for w in (average, _assumption_words(loop)) if w)
+    return " ".join(w for w in (loop.get("guided_result_note"), average, _assumption_words(loop)) if w)
 
 
 # Adequacy loops 04 (D3, GK A (25)); E4-27: a loop whose nearest plan could
@@ -345,17 +345,18 @@ def _not_confident_words(loop):
 
 def _guided_margin_words(loop):
     target = loop.get("target_lole_h")
-    rng = loop.get("range_h")
-    judged = f"{rng[0]}–{rng[1]} h" if isinstance(rng, (list, tuple)) and len(rng) == 2 else "an undecided range"
-    rows = loop.get("iterations") or []
-    costs = [r.get("cost_eur") for r in rows if isinstance(r, dict) and isinstance(r.get("cost_eur"), (int, float))]
-    cost = costs[-1] if costs else None
-    detail = "The reserve-margin search may add firm capacity"
-    if loop.get("lever_star") is not None:
-        detail += f" at a planning reserve margin of {float(loop['lever_star']):.1%}"
-    if cost is not None:
-        detail += f"; its judged plan cost is €{float(cost):,.0f}"
-    return f"{detail}. The goal is {target} h and the judged range is {judged}; it was not reached."
+    bounds = loop.get("range_h")
+    target_text = f"{target:g} h" if _number(target) else "unavailable"
+    judged = (
+        f"{bounds[0]:g}–{bounds[1]:g} h"
+        if isinstance(bounds, (list, tuple)) and len(bounds) == 2 and all(_number(v) for v in bounds)
+        else "undecided"
+    )
+    detail = f"The goal is {target_text} and the judged range is {judged}."
+    cost = loop.get("guided_trial_cost_eur")
+    if _number(cost):
+        detail += f" The judged plan cost is €{cost:,.0f}."
+    return detail
 
 
 def converged(record) -> bool:
@@ -448,12 +449,18 @@ def _loop_converged(env, rule):
     if loop.get("not_decided"):  # E4-60: no plan can be judged, so there is no nearest one
         return NoEvidence(LOOP_NOT_CONFIDENT, str(loop["not_decided"]))
     if loop.get("status") == LOOP_NOT_CONFIDENT:
-        return NoEvidence(LOOP_NOT_CONFIDENT, _not_confident_words(loop))
+        detail = _not_confident_words(loop)
+        if step.get("guided_margin"):
+            detail += f" {_guided_margin_words(loop)}"
+        return NoEvidence(LOOP_NOT_CONFIDENT, detail)
     if loop.get("status") in LOOP_UNFINISHED:
         return NoEvidence(*LOOP_UNFINISHED[loop["status"]])
     record = {k: loop[k] for k in LOOP_FIELDS if k in loop}
-    if step.get("guided_margin") and not converged(loop):
-        record["feeders_share"] = _guided_margin_words(loop)
+    if step.get("guided_margin"):
+        if not converged(loop):
+            record["feeders_share"] = _guided_margin_words(loop)
+        elif isinstance(loop.get("guided_result_note"), str):
+            record["guided_result_note"] = loop["guided_result_note"]
     return Looped(converged(loop), record)
 
 
@@ -1964,8 +1971,11 @@ def evaluate(rules: list[dict], env: Env) -> list[dict]:
                 result["verdict"] = "pass" if _holds(rule["op"], value, rule.get("value")) else "fail"
             except (TypeError, ValueError) as exc:
                 problem = f"the fact cannot be compared: {exc}"
-        if looped is not None and result.get("verdict") == "fail":
-            result["reason"] = _missed_words(looped.record)
+        if looped is not None:
+            if result.get("verdict") == "fail":
+                result["reason"] = _missed_words(looped.record)
+            elif result.get("verdict") == "pass" and looped.record.get("guided_result_note"):
+                result["reason"] = looped.record["guided_result_note"]
         if problem is None and scored is not None:
             problem = _scored_problem(rule, result, scored)
         if measured is not None:
