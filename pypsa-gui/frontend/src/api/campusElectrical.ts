@@ -1634,9 +1634,22 @@ export interface DcBackupProof {
   gensets_out?: { name: string; mw: number; units: number }[]
   genset_in_service_mw?: number
   gensets_out_notes?: string[]
+  /** The window this verdict is for: the worst of those tried. */
+  window?: DcBackupWindow
+  /** Names the investment periods too short for the outage, in which nothing was tried. */
+  not_tried_note?: string
+  /** The other windows tried, one or two in each investment period. */
+  other_windows?: {
+    period: number | 'ALL'
+    window_first: string
+    verdict: DcBackupProof['verdict']
+    window_unserved_mwh: number | null
+    /** The period has no critical load, so this window tested nothing. */
+    no_critical_load?: boolean
+  }[]
 }
 
-export interface DcBackupWindow { first: string; hours: number; snapshots: number; energy_mwh: number }
+export interface DcBackupWindow { period?: number | 'ALL'; first: string; hours: number; snapshots: number; energy_mwh: number }
 
 /** POST /campus-electrical/{name}/dc-backup/assess: sizing, window, both proofs, cost delta. */
 export interface DcBackupAssessment {

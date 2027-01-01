@@ -648,6 +648,9 @@ async def assess_dc_backup(
         return await run_in_threadpool(dc_backup.assess_project, project_dir, tpl, body.mode)
     except dc_backup.DcBackupError as exc:
         raise _dc_backup_error(exc) from exc
+    except dc_backup.DcBackupBusy as exc:
+        raise HTTPException(status_code=409, detail={
+            "error_kind": "dc_backup_busy", "message": str(exc)}) from exc
 
 
 class DcArchitectureCompareBody(BaseModel):
