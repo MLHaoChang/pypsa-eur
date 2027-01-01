@@ -1,6 +1,6 @@
 # Task register
 
-Written by `tools/register.py` on 01 January 2027, 13:40 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `2d2dd9cac88a`.
+Written by `tools/register.py` on 01 January 2027, 13:41 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `2d2dd9cac88a`.
 
 **112 tasks**, and 107 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
@@ -185,7 +185,7 @@ Written by `tools/register.py` on 01 January 2027, 13:40 UTC; don't edit by hand
 | CX-189-r1 | 115 values and prices from a file | `codex/cx-189-library-file-values` | `pypsa-gui/backend/services/library/file_values.py`, `pypsa-gui/backend/tests/test_library_file_values.py`, `doc/release-notes.d/cx-189-library-file-values.md` | OFFERED |
 | CX-190-r1 | 115 rules from a grid code | `codex/cx-190-library-rule-values` | `pypsa-gui/backend/services/library/rule_values.py`, `pypsa-gui/backend/tests/test_library_rule_values.py`, `doc/release-notes.d/cx-190-library-rule-values.md` | OFFERED |
 | CX-192-r1 | 115 what kind of document | `codex/cx-192-library-document-facts` | `pypsa-gui/backend/services/library/document_facts.py`, `pypsa-gui/backend/tests/test_library_document_facts.py`, `doc/release-notes.d/cx-192-library-document-facts.md` | OFFERED |
-| CX-191-r1 | 115 proposals, confirm, history, undo | `codex/cx-191-library-findings-confirmed` | `pypsa-gui/backend/services/library/file_findings.py`, `pypsa-gui/backend/services/library/own_figures.py`, `pypsa-gui/backend/routers/library_findings.py`, `pypsa-gui/backend/tests/test_library_file_findings.py`, `pypsa-gui/backend/tests/test_library_own_figures.py`, `pypsa-gui/backend/tests/test_library_findings_routes.py`, `doc/release-notes.d/cx-191-library-findings-confirmed.md` | RESERVED_CODEX |
+| CX-191-r1 | 115 proposals, confirm, history, undo | `codex/cx-191-library-findings-confirmed` | `pypsa-gui/backend/services/library/file_findings.py`, `pypsa-gui/backend/services/library/own_figures.py`, `pypsa-gui/backend/routers/library_findings.py`, `pypsa-gui/backend/tests/test_library_file_findings.py`, `pypsa-gui/backend/tests/test_library_own_figures.py`, `pypsa-gui/backend/tests/test_library_findings_routes.py`, `doc/release-notes.d/cx-191-library-findings-confirmed.md` | OFFERED |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 

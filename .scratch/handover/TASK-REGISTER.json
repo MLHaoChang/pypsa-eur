@@ -1,5 +1,5 @@
 {
- "written": "01 January 2027, 13:40 UTC",
+ "written": "01 January 2027, 13:41 UTC",
  "master": "2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f",
  "driver": "Claude coordinates; Codex is an additional team (owner, HYBRID-TEAM-1)",
  "status_meaning": {
@@ -6240,9 +6240,9 @@
     "pypsa-gui/backend/tests/test_library_findings_routes.py",
     "doc/release-notes.d/cx-191-library-findings-confirmed.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T13:40Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T13:41:24Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -6257,7 +6257,8 @@
    ],
    "not_allowed": "everything else",
    "validation": "the whole way with a made-up reader: 5 rows, confirm 2, reject 1; read again; second list replaces one; history shows both; undo; undo of the undo. both faults in the middle (file written, database refuses; the reverse); a damaged stored file; a removed upload (the values stay, \"file no longer there\"). other organisation, project the user can't open, unknown row, a row decided twice, 501 rows, names with `../` and markup. plant: \"value taken from the request\", \"old version accepted\", \"undo deletes\".",
-   "reviewers": "Security (text first, then the exact head), GK app, second pass"
+   "reviewers": "Security (text first, then the exact head), GK app, second pass",
+   "offer": "posted"
   }
  ],
  "task_counts": {

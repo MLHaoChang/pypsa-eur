@@ -168,7 +168,7 @@ In work: 0. Waiting in the queue: 40.
 | CX-189-r1 | Prices and technical values from a report or a table, beside the library's value | 115 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-190-r1 | Rules from a grid code with clause and edition, beside the edition the library has | 115 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-192-r1 | What is this file: a price report, a data sheet, a grid code, or a scan nobody can read | 115 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
-| CX-191-r1 | Confirm values from a file one by one into your own library, with history and undo | 115 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-191-r1 | Confirm values from a file one by one into your own library, with history and undo | 115 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 
 ## CODEX-D: Codex (`gridspine-codex-d`)
 
