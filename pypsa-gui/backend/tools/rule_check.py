@@ -382,7 +382,9 @@ def _run_tests(work: TemporaryWorktree, runner: str, tests: list[str], timeout: 
             timeout,
             env,
         )
-        if status == "PASS" and not re.search(r"\b\d+ passed\b|(?m)^PASSED ", output):
+        if status == "PASS" and not re.search(
+            r"\b\d+ passed\b|^PASSED ", output, re.MULTILINE
+        ):
             return (
                 "NOT RUN",
                 output,
@@ -562,6 +564,8 @@ def _plan_file(work, path, merge, tests_for, mutate, deadline):
 def _trial_result(work, trial, deadline):
     plan = trial.plan
     if plan.baseline is None:
+        if time.monotonic() >= deadline:
+            return "NOT RUN", "global time budget exhausted", 0.0
         before = time.monotonic()
         status, _, detail = _run_tests(work, plan.runner, plan.tests, deadline - before)
         plan.baseline = (status, time.monotonic() - before, detail)
@@ -673,6 +677,7 @@ def main(argv=None) -> int:
             ] += 1
             if status == "NOT RUN" and detail == "global time budget exhausted":
                 totals["left_out"] += len(ordered) - index
+                break
             timed += elapsed > 0
             total_time += elapsed
             max_time = max(max_time, elapsed)

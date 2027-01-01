@@ -303,3 +303,36 @@ def test_help_does_not_import_the_developers_mutation_helper(tmp_path):
     assert result.returncode == 0, result.stderr
     assert "--minutes" in result.stdout
     assert not (helper.parent / "__pycache__").exists()
+
+
+def test_pytest_report_rows_count_as_a_passing_baseline(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        rule_check,
+        "_run_group",
+        lambda *_a: ("PASS", "summary\nPASSED test_example.py::test_rule\n", ""),
+    )
+    work = rule_check.TemporaryWorktree(Path("/repo"), "HEAD", tmp_path)
+    try:
+        assert (
+            rule_check._run_tests(work, "pytest", ["test_example.py"], 5)[0] == "PASS"
+        )
+    finally:
+        work.cleanup()
+
+
+def test_expired_trial_does_not_launch_a_baseline(tmp_path, monkeypatch):
+    def unexpected_baseline(*_args):
+        pytest.fail("The checker started a baseline after its deadline")
+
+    monkeypatch.setattr(rule_check, "_run_tests", unexpected_baseline)
+    plan = rule_check.FilePlan(
+        "example.py", tmp_path / "example.py", "pytest", ["test_example.py"], [], b""
+    )
+    trial = rule_check.Trial(
+        plan, rule_check.Change(1, "before", "after", "after", "guard")
+    )
+    assert rule_check._trial_result(None, trial, time.monotonic() - 1) == (
+        "NOT RUN",
+        "global time budget exhausted",
+        0.0,
+    )
