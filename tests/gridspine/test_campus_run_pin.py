@@ -139,7 +139,7 @@ def _without_existing(spec: dict) -> None:
         u.pop("p_existing_mw", None)
 
 
-def content_hash(path: Path) -> str:
+def content_hash(path: Path, *, original_campus: dict) -> str:
     if path.suffix == ".csv":
         df = pd.read_csv(path)
         if path.name.startswith("campus_compliance"):
@@ -157,6 +157,10 @@ def content_hash(path: Path) -> str:
         for key in _VOLATILE.get(path.name, ()):
             data.pop(key, None)
         if path.name == "campus_manifest.json":  # it holds the hash of the campus file
+            original = yaml.safe_dump(original_campus, sort_keys=False).encode()
+            assert data["campus_sha256"] == hashlib.sha256(original).hexdigest(), (
+                "campus_sha256"
+            )
             spec = yaml.safe_load(path.with_name("campus.yaml").read_text())
             _without_existing(spec)
             text = yaml.safe_dump(spec, sort_keys=False)
@@ -228,7 +232,9 @@ def run_hashes(tmp: Path, cabled: bool) -> dict[str, str]:
     rank_campus(run, k=1)
     size_campus(run)
     invest_campus(run)
-    return {f.name: content_hash(f) for f in sorted(run.iterdir())}
+    return {
+        f.name: content_hash(f, original_campus=spec) for f in sorted(run.iterdir())
+    }
 
 
 # E9-01: the investment is judged at every hour, so its dispatch table has every hour, its scope says how
@@ -307,3 +313,12 @@ def test_the_run_files_are_as_master_wrote_them(tmp_path, cabled):
         bought["need"].str.startswith("switchgear") & bought["library_id"].notna()
     ]
     assert len(boards) and boards["reason"].str.contains(GRID_NOTE).all()
+
+
+def test_a_corrupt_campus_manifest_digest_is_not_normalized(tmp_path):
+    spec = {"campus": {"units": {"load": {"p_existing_mw": {"value": 2}}}}}
+    (tmp_path / "campus.yaml").write_text(yaml.safe_dump(spec, sort_keys=False))
+    manifest = tmp_path / "campus_manifest.json"
+    manifest.write_text(json.dumps({"campus_sha256": "0" * 64}))
+    with pytest.raises(AssertionError, match="campus_sha256"):
+        content_hash(manifest, original_campus=spec)
