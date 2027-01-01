@@ -99,6 +99,9 @@ class FixedPlanSnapshot:
     # Composed and bounded critical pockets (``critical_feeders.Pocket``), per snapshot;
     # the certification adds their loss of supply to the MC LOLE.
     critical_pockets: list = field(default_factory=list)
+    #: E4-13: the branches that nothing else counts (``single_feeds.Feeds``),
+    #: read by ``read_plan``; None once they are among ``critical_pockets``.
+    feeds: Any = None
     # DC COH 28: the pockets the certification's MC samples, on either path
     # (``critical_feeders.mc_pocket_specs``).
     mc_pockets: tuple = ()
@@ -208,6 +211,11 @@ class FleetScope:
     #: E4-29 (``_hub_parts``): ``{"short": [{buses, links, lole_h}],
     #: "not_checked": why, or None, "never_out": [Links]}``; empty with none.
     critical_parts: dict = field(default_factory=dict)
+    #: E4-13 (``single_feeds``): ``{"counted": [{name, component, buses,
+    #: n_buses, lole_h}], "no_data": [{name, component, buses, n_buses}]}``;
+    #: ``buses`` the first few of ``n_buses``; ``"unfinished": True`` where the
+    #: check ran out of time. Empty with none.
+    single_feeds: dict = field(default_factory=dict)
     # Set by ``link_supply.loop_scope``: the screening's caveat; ``read_plan`` clears it.
     loop_note: str | None = None
 
@@ -326,6 +334,8 @@ class FleetScope:
             "copt_import_note": self.copt_import_note(),
             **({"critical_parts": dict(self.critical_parts)}
                if self.critical_parts else {}),
+            **({"single_feeds": dict(self.single_feeds)}
+               if self.single_feeds else {}),
             "critical_feeders": [dict(r) for r in self.critical_feeders],
             **({"site_assumed": [dict(a) for a in self.site_assumed]}
                if self.site_assumed else {}),
@@ -1539,6 +1549,8 @@ def read_plan(network, scope: FleetScope, *, cfg=None, import_model: str = "auto
     free. ``fleet``: further options of ``assemble_fleet``. Call under the lock.
     """
     from services.adequacy import critical_feeders as cf
+    from services.adequacy import single_feeds
+    from services.adequacy.demand import load_by_bus
 
     snap = snap or FixedPlanSnapshot()
     scope.loop_note = None  # the feeders are counted here
@@ -1548,14 +1560,17 @@ def read_plan(network, scope: FleetScope, *, cfg=None, import_model: str = "auto
     snap.critical_pockets = _critical_pockets(network, scope, inputs, cfg=cfg)
     snap.mc_pockets = cf.mc_pocket_specs(
         network, scope.critical_feeders, snap.critical_pockets, inputs)
+    snap.feeds = single_feeds.read(network, scope, load_by_bus(network, cfg))
     return snap, _hub_read(network, scope, inputs, cfg=cfg, zonal=snap.zonal_inputs)
 
 
-def add_parts(snap: FixedPlanSnapshot, hub, scope: FleetScope) -> FixedPlanSnapshot:
-    """``snap`` with the parts of the hub that can be short (E4-29). It can take
-    a minute, so call it without the lock."""
+def add_parts(snap: FixedPlanSnapshot, hub, scope: FleetScope, *, stop_event=None) -> FixedPlanSnapshot:
+    """``snap`` with the parts of the hub that can be short (E4-29) and the
+    branches without a second way (E4-13). It can take minutes, so call it
+    without the lock. ``stop_event``: set, it raises ``mc.BatchStopped``."""
     snap.critical_pockets += _hub_parts(
         hub, scope, snap.critical_pockets, snap.mc_inputs)
+    _add_feeds(snap, scope, snap.mc_inputs, stop_event)
     snap.scope = scope.as_payload()
     return snap
 
@@ -1563,7 +1578,8 @@ def add_parts(snap: FixedPlanSnapshot, hub, scope: FleetScope) -> FixedPlanSnaps
 def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
                       import_model: str = "auto",
                       boundary: dict | None = None,
-                      island: dict | None = None) -> FixedPlanSnapshot:
+                      island: dict | None = None, single_feeds: bool = True,
+                      stop_event=None) -> FixedPlanSnapshot:
     """
     Snapshot the MC inputs and screen the fleet, ONCE, under ``lock``.
 
@@ -1586,7 +1602,11 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
 
     ``boundary``: the EH study's gated hub boundary (``hub_fleet_scope``).
     ``island``: the project's island settings, which name a genset's unit size.
+    ``single_feeds``: False leaves out the check for second supply paths, which
+    can take minutes, where nothing reads its result.
+    ``stop_event``: set, it raises ``mc.BatchStopped``.
     """
+    from services.adequacy.mc import BatchStopped
     from services.adequacy.scope_statements import scope_statements, with_rounding
 
     if import_model not in ("auto", "sampled_unit", "firm_block"):
@@ -1615,6 +1635,11 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
             cf.left_out_feeders(scope.critical_feeders, snap.critical_pockets, inputs))
     try:  # E4-29: can take a minute, so not under the lock
         snap.critical_pockets += _hub_parts(hub, scope, snap.critical_pockets, inputs)
+        if single_feeds:
+            _add_feeds(snap, scope, inputs, stop_event)
+        snap.feeds = None
+    except BatchStopped:
+        raise
     except Exception as exc:  # noqa: BLE001 — as above
         snap.mc_error = f"MC snapshot refused: {exc}"
         snap.copt_error = snap.mc_error
@@ -1705,6 +1730,28 @@ def _hub_read(network, scope: FleetScope, inputs, *, cfg, zonal=None):
              for a, e in zip(zonal.areas, scope.grid_areas)] if zonal else []
     return _Hub(network, scope.critical_net, inputs, load_by_bus(network, cfg),
                 firm, areas)
+
+
+def _add_feeds(snap: FixedPlanSnapshot, scope: FleetScope, inputs, stop_event) -> None:
+    """E4-13: the branches without a second way, each a bound on top
+    (``single_feeds``); ``scope.single_feeds`` says them."""
+    from services.adequacy import critical_feeders as cf
+    from services.adequacy.single_feeds import buses_said
+
+    feeds, snap.feeds = snap.feeds, None
+    found = feeds.pockets(stop_event)
+    years = float(getattr(inputs, "nyears", 0.0) or 0.0) or 1.0
+    w = np.asarray(inputs.weights, dtype=float)
+    said = {
+        "counted": [{"name": p.feeders[0], "component": p.branch, **buses_said(p.buses),
+                     "lole_h": cf.pocket_terms([p], w)[0] / years} for p in found],
+        "no_data": feeds.no_data(),
+    }
+    if any(said.values()):
+        scope.single_feeds = {**said, **({"unfinished": True} if feeds.unfinished else {})}
+    else:
+        scope.single_feeds = {}
+    snap.critical_pockets += found
 
 
 def _hub_parts(hub, scope: FleetScope, pockets: list, inputs) -> list:

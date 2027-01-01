@@ -125,6 +125,12 @@ describe('certificationHeadline.next', () => {
     expect(next).not.toMatch(/second feeder/)
   })
 
+  it('inconclusive held by a branch without a second way → change that connection (E4-13)', () => {
+    const next = certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 3,
+      feeder_bound: { pockets: [], chained: [], branches: ['t1'], unbounded: ['Loads depend on “t1”'] } }))!.next
+    expect(next).toBe('Next: change the connection that the note names; more draws would not settle this verdict.')
+  })
+
   it('a feeder without outage data → ask for its data first (GK R2)', () => {
     const next = certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 3,
       feeder_bound: { pockets: [{ buses: ['crit'], feeders: ['crit_feeder'],

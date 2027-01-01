@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
+import math
 
 import numpy as np
 
@@ -87,11 +88,25 @@ def draw(frozen, goal_h: float | None, *, rows=None, **sampling) -> dict:
         areas=areas,
         closed=[p for p in pockets if not p.bound and not p.sampled],
         bound=missed if frozen.mc_pockets else None,
+        margin=_margin(frozen, pockets, hub),
         **sampling,
     )
     if rows:
         missed(res, rows)
     return res
+
+
+def _margin(frozen, pockets, inputs) -> list[float] | None:
+    """Per period the hours that ``withheld`` adds to a plan's range; None without any, or where something else
+    withholds the pass whatever is drawn."""
+    bounded = [p for p in pockets if p.bound]
+    if not bounded or not float(inputs.nyears) > 0:
+        return None
+    weights = np.asarray(inputs.weights, dtype=float)
+    text, _why = _bounded(frozen, 0.0, math.inf, weights, float(inputs.nyears))
+    if text:
+        return None
+    return [cf.pocket_terms(bounded, weights, slice(s, e))[0] for _lab, s, e in inputs.periods]  # fmt: skip
 
 
 # ── reading a site ──────────────────────────────────────────────────────────
@@ -112,12 +127,12 @@ def read_loop(n, cfg, island, outages=None) -> tuple:
     return frozen, hub, scope
 
 
-def ready(frozen, hub, scope):
-    """The site of ``read_loop`` or ``eh_stages.read_plan``, with the parts of the hub that can be short. It can take a
-    minute, so call it without the lock."""
+def ready(frozen, hub, scope, *, stop_event=None):
+    """The site of ``read_loop`` or ``eh_stages.read_plan``, with the parts of the hub that can be short. It can take
+    minutes, so call it without the lock. ``stop_event``: set, it raises ``mc.BatchStopped``."""
     from services.adequacy.eh_stages import add_parts
 
-    return add_parts(frozen, hub, scope)
+    return add_parts(frozen, hub, scope, stop_event=stop_event)
 
 
 def nothing_fails(frozen) -> str | None:
@@ -208,11 +223,29 @@ def _bounded(frozen, hi: float, goal_h: float, weights, years: float, *, search=
 def withheld(frozen, res: dict, goal_h: float | None) -> dict:
     """``res`` of ``draw`` with its goal undecided where something that can fail is not simulated and could break it.
     Each stage is judged by itself where the goal holds in every one (E4-11)."""
-    from services.adequacy.lole_verdict import worst_stage
-
     goal = res.get("goal")
     if goal_h is None or not goal:
         return res
+    res = _held_open(frozen, res, goal, goal_h)
+    return {**res, "goal": noted(frozen, res["goal"])}
+
+
+def noted(frozen, goal: dict) -> dict:
+    """``goal`` with what stands beside its verdict on branches without a second way (``critical_feeders.feeds_note``);
+    again after anything that changes the verdict."""
+    scope = frozen.scope or {}
+    note = cf.feeds_note(
+        scope.get("single_feeds"),
+        goal["verdict"],
+        (scope.get("critical_parts") or {}).get("never_out"),
+    )
+    goal = {k: v for k, v in goal.items() if k != "feeds_note"}
+    return {**goal, "feeds_note": note} if note else goal
+
+
+def _held_open(frozen, res: dict, goal: dict, goal_h: float) -> dict:
+    from services.adequacy.lole_verdict import worst_stage
+
     inputs = frozen.mc_inputs
     weights, total = np.asarray(inputs.weights, dtype=float), float(inputs.nyears)
 
@@ -271,6 +304,39 @@ def _may_build(n, buses) -> bool:
     return False
 
 
+def _ends(n) -> dict[tuple[str, str], tuple[set[str], bool]]:
+    """(table, name) of each branch -> its buses, and whether a solve chooses its size."""
+    ends = {}
+    for comp in ("links", "lines", "transformers"):
+        df = getattr(n, comp)
+        for name, row in df.iterrows() if len(df) else ():
+            size = "p_nom" if comp == "links" else "s_nom"
+            ends[comp, str(name)] = ({str(b) for c, b in row.items() if c.startswith("bus") and c[3:].isdigit() and b},
+                                     bool(row[f"{size}_extendable"]))  # fmt: skip
+    return ends
+
+
+def _may_replace(n, ends, branch) -> bool:
+    """Whether a solve may build or enlarge anything on the loads' side of ``branch`` (a ``single_feeds`` pocket), as
+    the site hangs together without it. ``ends``: ``_ends(n)``."""
+    ends = {k: v for k, v in ends.items() if k != (branch.branch, branch.feeders[0])}
+    seen, grown = set(branch.buses), True
+    while grown:
+        more = set().union(*(e for e, _ in ends.values() if e & seen)) - seen
+        seen, grown = seen | more, bool(more)
+    if any(chosen for e, chosen in ends.values() if e & seen):
+        return True
+    return any(
+        (df["bus"].astype(str).isin(seen) & df[f"{size}_extendable"].astype(bool)).any()
+        for df, size in (
+            (n.generators, "p_nom"),
+            (n.storage_units, "p_nom"),
+            (n.stores, "e_nom"),
+        )
+        if len(df)
+    )
+
+
 def _way_to_supply(n, buses) -> set[str]:
     """``buses`` and those that power crosses from the nearest supply that is there already."""
     supplied = set()
@@ -308,10 +374,32 @@ def _without_sizes(pocket):
     return dataclasses.replace(pocket, q={}, feeder_mw={})
 
 
-def out_of_reach(n, frozen, goal_h: float) -> dict | None:
+def no_search(n, frozen, goal_h: float, lock, stop_event) -> dict | None:
+    """What a sizing loop ends with, before its first solve, where a branch without a second way (``single_feeds``)
+    keeps the goal out of reach whatever it builds; None when it may search. The check can take minutes: call it in the
+    worker, without the lock."""
+    from services.adequacy.mc import BatchStopped
+
+    try:
+        branches = frozen.feeds.pockets(stop_event)
+    except BatchStopped:
+        return {"status": "aborted"}
+    if not branches:
+        return None
+    with lock:
+        refusal = out_of_reach(n, frozen, goal_h, branches)
+    if refusal is None:
+        return None
+    text = refusal["message"]
+    if frozen.feeds.unfinished:
+        text = f"{text.rstrip('.')}. {cf.UNFINISHED}"
+    return {"status": "not_confident", "not_decided": text}
+
+
+def out_of_reach(n, frozen, goal_h: float, branches=()) -> dict | None:
     """The refusal of a sizing loop that can't meet the goal of ``goal_h`` over the horizon whatever it builds: feeders
     alone take more hours, or can't be shown not to. None when a solve may build something there. ``n`` is only read;
-    call under the lock."""
+    call under the lock, before ``ready``. ``branches``: the pockets of ``single_feeds``, which ``no_search`` adds."""
     inputs, scope = frozen.mc_inputs, frozen.scope or {}
     years = float(inputs.nyears)
     if not years > 0:
@@ -323,6 +411,8 @@ def out_of_reach(n, frozen, goal_h: float) -> dict | None:
         # The parts of the hub depend on Links the search sizes.
         if p.unmet is None and not p.sampled and not _may_build(n, p.pocket_buses)
     ]
+    ends = _ends(n) if branches else {}
+    fixed += [p for p in branches if not _may_replace(n, ends, p)]
     counted = [p for p in fixed if not p.bound]
     hours, _ = cf.pocket_terms(counted, weights)
     kind = OUT_OF_REACH
@@ -353,8 +443,12 @@ def out_of_reach(n, frozen, goal_h: float) -> dict | None:
         kind = FEEDER_UNKNOWN
     if not text:
         return None
-    start = "The search did not start" + (". " if kind == GOAL_UNDECIDED else ": ")
-    return {"error_kind": kind, "message": start + text}
+    undecided = kind == GOAL_UNDECIDED
+    start = "The search did not start" + (". " if undecided else ": ")
+    return {
+        "error_kind": kind,
+        "message": start + (text if undecided else cf.after_colon(text)),
+    }
 
 
 def counted_text(frozen, *, credits: bool = False) -> str:

@@ -658,6 +658,7 @@ def _mc_point(
                 overlay=pack.import_overlay,
                 boundary=boundary,
                 island=island,
+                single_feeds=False,
             )
             hub_buses = set(boundary["hub_buses"])
         else:
@@ -671,6 +672,7 @@ def _mc_point(
                 lock,
                 overlay=ImportOverlaySpec(import_carriers=[]),
                 island=island,
+                single_feeds=False,
             )
     except Exception as exc:  # noqa: BLE001
         logger.exception("front: freezing the fleet failed")

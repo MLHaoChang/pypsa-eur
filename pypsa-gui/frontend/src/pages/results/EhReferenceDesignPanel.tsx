@@ -319,10 +319,14 @@ export const CERTIFICATION_NEXT = {
   feederNoData: "Next: add outage data for the must-stay-on bus's feeder, or add a second feeder; more draws would not settle this verdict.",
   // E4-06: the bus has several feeders already; the note says what each needs.
   feederUnbounded: "Next: change the must-stay-on bus's feeders as the note says; more draws would not settle this verdict.",
+  // E4-13: loads depend on a branch inside the site without a second way.
+  feederBranch: 'Next: change the connection that the note names; more draws would not settle this verdict.',
 } as const
 
 function feederNext(fb: unknown): string {
-  const { pockets = [], unbounded = [] } = (fb ?? {}) as { pockets?: { no_data?: string[] }[]; unbounded?: string[] }
+  const { pockets = [], unbounded = [], branches = [] } = (fb ?? {}) as {
+    pockets?: { no_data?: string[] }[]; unbounded?: string[]; branches?: string[] }
+  if (!pockets.length && branches.length) return CERTIFICATION_NEXT.feederBranch
   if (!pockets.length && unbounded.length) return CERTIFICATION_NEXT.feederUnbounded
   return pockets.some((p) => (p.no_data ?? []).length > 0)
     ? CERTIFICATION_NEXT.feederNoData : CERTIFICATION_NEXT.feederBound
@@ -1884,7 +1888,7 @@ export function EhReferenceDesignPanel({ showRequest = 0 }: {
               <SizedDesignTable report={report} mode="expert" testId="eh-report-sized" />
 
               <BatteryNote batteries={certification?.batteries} unit="h/yr" perYear stage={certification?.worst_stage} />
-              <AssumedDataLines said={onAssumed.said} noData={onAssumed.noData} notCounted={onAssumed.notCounted} testId="eh-report-assumed-data" />
+              <AssumedDataLines said={onAssumed.said} noData={onAssumed.noData} notCounted={onAssumed.notCounted} feeds={onAssumed.feeds} testId="eh-report-assumed-data" />
               {cert?.next && (
                 <p className="text-[10px] text-muted" data-testid="eh-certification-next">
                   {cert.next}

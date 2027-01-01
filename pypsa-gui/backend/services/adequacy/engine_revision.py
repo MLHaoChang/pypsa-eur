@@ -102,6 +102,11 @@ when its network has import Links of different size, or is not at hand.
 Revision 19 (E4-40): a generator that burns a fuel has to start when it is
 called, and may fail to, alone or with others. An older study is spared only
 when its network has none that can.
+
+Revision 20 (E4-13): a line, transformer or Link inside the site that a load
+can't do without counts with its whole time out on the upper end. It can only
+take a "pass" away; one from before is spared where no such branch has outage
+data.
 """
 
 from __future__ import annotations
@@ -111,7 +116,7 @@ import numpy as np
 from services.adequacy.assumed_ranges import ends_changed
 from services.adequacy.metrics import name_clash
 
-ENGINE_REVISION = 19
+ENGINE_REVISION = 20
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -172,6 +177,29 @@ def _cap_shared_evenly(report, n) -> bool:
         return True
 
 
+def loop_outdated(loop: dict, ctx) -> bool:
+    """Whether a sizing loop that a run kept says "met" from before the loops counted all that can fail on this site
+    (E4-13, E4-22): feeders, branches without a second way, the grid behind an import, groups and windows."""
+    if loop.get("status") != "met" or _made_with(loop) >= 20:
+        return False
+    try:
+        from services.adequacy.link_supply import loop_scope
+        from services.adequacy.ram_inputs import maintenance_note, not_modelled_note
+        from services.adequacy.single_feeds import rates
+
+        n = ctx.network
+        scope = loop_scope(n)
+        return bool(
+            scope.critical_feeders
+            or any(m.model != "islanded" for m in scope.link_models)
+            or any(rates(n, scope).values())
+            or not_modelled_note(ctx.storage_dir)
+            or maintenance_note(ctx.storage_dir)
+        )
+    except Exception:  # noqa: BLE001  unreadable proves nothing
+        return True
+
+
 def cause_text(record, n=None, ctx=None) -> str:
     """Why a study that ``outdated`` marks may be wrong; the calculation goes first where both changed.
     ``n`` and ``ctx`` as in ``outdated``."""
@@ -217,6 +245,7 @@ def _calculation_corrected(record: dict, n, ctx=None) -> bool:
         or (made < 15 and _units_moved(report, n))
         or (made < 16 and n is not None and _battery_order_may_matter(n))
         or (made < 19 and not _proved(_every_set_starts, n))
+        or (made < 20 and _may_have_passed(report) and not _proved(_no_rated_branch, n))
     )
 
 
@@ -520,6 +549,14 @@ def _proved(claim, n) -> bool:
 
 def _unaffected(n) -> bool:
     return _step_h(n) is None and _whole_mw(n)
+
+
+def _no_rated_branch(n) -> bool:
+    """No branch inside the site that nothing else counts has outage data (``single_feeds``)."""
+    from services.adequacy.link_supply import loop_scope
+    from services.adequacy.single_feeds import rates
+
+    return all(q is None for q in rates(n, loop_scope(n)).values())
 
 
 def _no_run_up(n) -> bool:

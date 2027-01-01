@@ -18,7 +18,7 @@ import { resultsApi } from '../../api/simulation'
 import { EDITED_TEXT } from '../hubDesign/cards/ResultsCard'
 import {
   McPanel, blockerMessage, ciRange, loleStatement, elccShare, capMessage,
-  elccSize, elccShareBase, mcGoalText, drawsNote,
+  elccSize, elccShareBase, mcGoalText, drawsNote, withConditions,
 } from './McPanel'
 import type {
   McMetrics, McStatus, ElccRow, ElccCandidatesPayload,
@@ -569,6 +569,17 @@ describe('McPanel ELCC table', () => {
 
 // ── walkthrough asset-investment 01, 07: the goal verdict, sizes ──────────
 
+describe('withConditions', () => {
+  const taken = ', if the 40 MW of “gas” are one unit (assumed)'
+  it('goes on after a clause and stands on the goal after whole sentences', () => {
+    expect(withConditions('Target met: at or under the 3 h/yr goal', taken, 3))
+      .toBe(`Target met: at or under the 3 h/yr goal${taken}`)
+    expect(withConditions('Not decided: it depends. Do this.', taken, 3))
+      .toBe(`Not decided: it depends. Do this. Goal: 3 h a year${taken}.`)
+    expect(withConditions('Not decided: it depends.', '', 3)).toBe('Not decided: it depends.')
+  })
+})
+
 describe('mcGoalText', () => {
   const g = { target_lole_h: 3, target_source: 'stored' as const, confident: true,
     settle_draws: null, settle_reason: null }
@@ -684,6 +695,23 @@ describe('McPanel goal verdict', () => {
     expect(screen.getByTestId('mc-assumed-figure').textContent)
       .toBe('Shortfall: 1 h a year in the good case, 9 in the bad case.')
     expect(screen.getByTestId('mc-assumed-data').textContent).toBe('“Solar” has no failure data.A note.')
+  })
+
+  it('a branch without a second way stands under the verdict (E4-13)', async () => {
+    vi.mocked(resultsApi.getMc).mockResolvedValue({
+      ...DONE,
+      result: {
+        ...DONE.result!,
+        goal: { target_lole_h: 3, target_source: 'stored', verdict: 'pass', confident: true,
+          settle_draws: null, settle_reason: null, feeds_note: 'The goal is met even with “t1” out.' },
+      },
+    })
+    await openPanel()
+    const note = await screen.findByTestId('mc-feeds-note')
+    expect(note.textContent).toBe('The goal is met even with “t1” out.')
+    // Right under the verdict, before what the run samples.
+    expect(note.previousElementSibling).toBe(screen.getByTestId('mc-goal-verdict'))
+    expect(note.nextElementSibling).toBe(screen.getByTestId('mc-fleet-note'))
   })
 
   it('supply without failure data holds the goal back: said once, as the verdict', async () => {

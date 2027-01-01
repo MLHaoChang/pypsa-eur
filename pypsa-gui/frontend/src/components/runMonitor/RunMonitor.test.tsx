@@ -192,6 +192,7 @@ describe('RunMonitor', () => {
       { ...rule, verdict: 'not_evaluated', value: 'not_started', reason: 'the engine loop has not run' },
       { ...rule, verdict: 'not_evaluated', value: 'search_stopped', reason: 'It was stopped. Run it again.' },
       { ...rule, verdict: 'not_evaluated', value: 'search_failed', reason: 'It ended with an error. Run it again.' },
+      { ...rule, verdict: 'not_evaluated', value: 'loop_corrected', reason: 'It no longer counts. Run it again.' },
       { ...rule, verdict: 'not_evaluated', value: 'failed', reason: 'Traceback' },
     ]
     vi.mocked(api.getRun).mockResolvedValue(view)
@@ -200,6 +201,7 @@ describe('RunMonitor', () => {
     expect(screen.getAllByTestId('run-gate-rule').map(r => r.textContent)).toEqual([
       `${name} · fail. ${why}`, `${name} · not evaluated. Enter the outage data.`, `${name} · not evaluated. Enter the failure data.`, `${name} · not evaluated`,
       `${name} · not evaluated. It was stopped. Run it again.`, `${name} · not evaluated. It ended with an error. Run it again.`,
+      `${name} · not evaluated. It no longer counts. Run it again.`,
       `${name} · not evaluated`])
   })
 

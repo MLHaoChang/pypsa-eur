@@ -101,6 +101,8 @@ def withheld(cert: dict | None, note: str | None) -> dict | None:
         changed |= {"verdict": "inconclusive", "confident": False, FIELD: note}
         if cert.get("assumed_ranges"):
             changed["assumed_ranges"] = _ranges(cert["assumed_ranges"])
+        if str(cert.get("feeds_note") or "").startswith("The goal is met"):
+            changed["feeds_note"] = None  # said beside a pass (`feeds_note`)
     return {**cert, **changed} if changed else cert
 
 

@@ -262,13 +262,15 @@ LOOP_FIELDS = ("status", "solves_used", "probe_solves", "restore", "base_restore
                "target_lole_h", "horizon_years", "draws", "draws_limit", "basis", "goal_sources", "lever_star", "eps_star", "confident",
                "started_at", "finished_at", "error", "network_revision",
                # Adequacy loops 04 (D3): the goal verdict's numbers.
-               "event_h", "settle_draws", "settle_reason", "range_h", "feeder_text", "feeders_share",
+               "event_h", "settle_draws", "settle_reason", "range_h", "feeder_text", "feeds_note", "feeders_share",
                # Adequacy loops 02 (AL-2): what the supplying-Link walk decided.
                "fleet_notes",
                # E4-14: the import Links whose site side was assumed.
                "site_assumed",
                # E4-11: the loop judged a staged plan's goal on the average over its years.
-               "judges_the_average")
+               "judges_the_average",
+               # E4-13: the correction of the calculation it ran with (``engine_revision``).
+               "reliability_engine")
 
 FIRM_IMPORT_NOTE = "grid import taken as never failing"
 
@@ -289,10 +291,11 @@ def _assumption_words(loop):
 
 
 def _loop_note(loop):
-    """What the loop's verdict rests on (``_assumption_words``) and the average of a staged plan; "" for neither."""
+    """What the loop's verdict rests on (``_assumption_words``), the average of a staged plan and branches without a
+    second way (E4-13); "" for none."""
     from services.adequacy.lole_verdict import LOOP_JUDGES_THE_AVERAGE
     average = LOOP_JUDGES_THE_AVERAGE if loop.get("judges_the_average") is True else ""
-    return " ".join(w for w in (average, _assumption_words(loop)) if w)
+    return " ".join(w for w in (average, loop.get("feeds_note"), _assumption_words(loop)) if w)
 
 
 # Adequacy loops 04 (D3, GK A (25)); E4-27: a loop whose nearest plan could
@@ -310,6 +313,12 @@ LOOP_UNFINISHED = {
     "failed": ("search_failed", "The search ended with an error before it was finished, so it isn't known whether a "
                                 "plan meets the goal. Run it again."),
 }
+
+
+#: E4-13: a kept "met" from before the loops counted all that can fail on the site.
+LOOP_CORRECTED = "loop_corrected"
+LOOP_CORRECTED_WORDS = ("An app update corrected the reliability calculation after this search ran, so its goal no "
+                        "longer counts as met. Run it again.")
 
 
 def _missed_words(loop):
@@ -374,6 +383,7 @@ def _loop_refusal(error):
 
 def _loop_converged(env, rule):
     from services.adequacy.coupling import NOTHING_TO_SAMPLE
+    from services.adequacy.engine_revision import loop_outdated
     from services.adequacy.site_shortfall import OUT_OF_REACH
     step = engine_step(env.task, rule["id"])
     if step is None:
@@ -412,6 +422,8 @@ def _loop_converged(env, rule):
         return NoEvidence(LOOP_NOT_CONFIDENT, _not_confident_words(loop))
     if loop.get("status") in LOOP_UNFINISHED:
         return NoEvidence(*LOOP_UNFINISHED[loop["status"]])
+    if loop_outdated(loop, env.ctx):
+        return NoEvidence(LOOP_CORRECTED, LOOP_CORRECTED_WORDS)
     return Looped(converged(loop), {k: loop[k] for k in LOOP_FIELDS if k in loop})
 
 

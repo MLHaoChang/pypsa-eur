@@ -378,6 +378,8 @@ export interface McGoalVerdict {
   undecided_by_battery?: boolean
   /** E4-32: the range that decided the goal, over the horizon. */
   range_h?: [number, number | null]
+  /** Branches that loads depend on without a second way, beside the verdict (E4-13). */
+  feeds_note?: string
   /** A stop ended the drawing before everything was decided. */
   stopped?: boolean
   /** The goal depends on how full the storage starts, or the run stopped before the second one: see `settle_reason`. */
@@ -1145,6 +1147,8 @@ export interface EhCertificationPayload {
   critical_feeder_note?: string | null
   worst_starts?: WorstStarts | null
   starts_made?: StartsMade | null
+  /** Branches that loads depend on without a second way, beside the verdict (E4-13). */
+  feeds_note?: string
   /** A repair longer than the hours modelled at a time is cut off. */
   repair_note?: string
   critical_feeders?: EhCriticalFeeder[]
@@ -1451,6 +1455,7 @@ export type EhReview =
         undecided_by_start?: string
         assumed_ranges?: EhAssumedRanges | null
         no_failure_data?: string | null
+        feeds_note?: string
         /** Plants counted as one unit because no unit size was entered: ", if the 40 MW of … (assumed)". */
         one_unit?: string | null
         /** The sentence above is the verdict: only this supply holds back a reached goal. */

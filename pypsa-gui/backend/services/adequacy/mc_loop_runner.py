@@ -382,7 +382,7 @@ def start_mc(
                     verdicts.append((res.get("goal") or {}).get("verdict"))
                 return res
 
-            whole = site_shortfall.ready(site, hub, scope)
+            whole = site_shortfall.ready(site, hub, scope, stop_event=stop_event)
             # With units that fail together this is the average, not a case of its own.
             metrics = decided(whole, side=not several)
             # Phase 12c: ELCC compares runs of the same draws, so its rows keep
@@ -449,7 +449,7 @@ def start_mc(
                     case, hub_there = read_plan(net, there, cfg=solver_config, island=island)
                     # The groups first: units that fail together are no sure supply for a part of the hub.
                     case = site_shortfall.with_fleet(case, fleet_with(case.mc_inputs))
-                    case = site_shortfall.ready(case, hub_there, there)
+                    case = site_shortfall.ready(case, hub_there, there, stop_event=stop_event)
                     return decided(frozen_with(case, ends))
 
                 # The run above has the average joint failures of a plant's
@@ -466,6 +466,8 @@ def start_mc(
                     metrics, goal = range_certificate.stopped_short(metrics, shown, goal_of)
             goal, assumed, missing = range_certificate.hold_check(goal, assumed, no_data)
             goal, assumed = critical_load_gate.withheld_goal(goal, assumed, load_note)
+            if goal is not None:
+                goal = site_shortfall.noted(whole, goal)
             write_if_current(
                 study_ctx, KEY, record,
                 status="aborted" if stop_event.is_set() else "done",

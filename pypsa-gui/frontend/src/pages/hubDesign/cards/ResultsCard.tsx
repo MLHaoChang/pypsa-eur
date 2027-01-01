@@ -345,7 +345,7 @@ export function ResultsCard() {
             </p>
             {review.status === 'ok' && <AssumedDataLines said={review.summary?.assumed_ranges}
               noData={review.summary?.no_failure_data_holds ? null : review.summary?.no_failure_data}
-              notCounted={review.summary?.not_counted} testId="hub-results-assumed-data" />}
+              notCounted={review.summary?.not_counted} feeds={review.summary?.feeds_note} testId="hub-results-assumed-data" />}
             <WhyThisNumber figure="verdict" />
             <BatteryNote batteries={summary.batteries} unit="h/yr" perYear stage={summary.worst_stage} figureName={figureName('expected_shortfall')} />
           </>)}

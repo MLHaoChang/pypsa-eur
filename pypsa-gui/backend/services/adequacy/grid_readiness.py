@@ -2894,7 +2894,11 @@ def _lole_row(inp: _Inputs) -> dict:
         # the total stays in the generic clause.
         every_bound = bool(pockets) and all(_num(p.get("bound_h_per_year")) is not None for p in pockets)
         if bound is not None and not every_bound:
-            why += (f"; a must-stay-on bus behind its feeder adds up to {bound:.3g} h/yr to the upper bound "
+            fleet = payload.get("fleet_scope")
+            branches = isinstance(fleet, dict) and fleet.get("single_feeds")
+            what = ("outages inside the site that the simulation does not draw add" if branches
+                    else "a must-stay-on bus behind its feeder adds")
+            why += (f"; {what} up to {bound:.3g} h/yr to the upper bound "
                     "(an upper bound, so it never makes a fail)")
         if chained and verdict == "pass":
             verdict = "warn"

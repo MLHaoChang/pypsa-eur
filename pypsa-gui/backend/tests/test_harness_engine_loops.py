@@ -965,6 +965,29 @@ def test_a_withheld_pass_says_what_is_not_simulated(monkeypatch):
     assert ";" not in got.reason
 
 
+@pytest.mark.parametrize("old", [True, False])
+def test_a_met_from_before_a_correction_asks_for_another_search(monkeypatch, old):
+    from services.adequacy import engine_revision
+
+    step = {"status": "succeeded", "result": {"loop": {"status": "met"}}}
+    monkeypatch.setattr(run_gates, "engine_step", lambda task, rule: step)
+    monkeypatch.setattr(run_gates, "_goal_problem", lambda env, loop: None)
+    monkeypatch.setattr(engine_revision, "loop_outdated", lambda loop, ctx: old)
+    env = run_gates.Env(task={}, ctx=None, project=None, project_dir=None)
+    [got] = run_gates.evaluate([engine_rule()], env)
+    if not old:
+        assert got["verdict"] == "pass"
+        return
+    assert (got["verdict"], got["facts"][0]["value"]) == (
+        "not_evaluated",
+        "loop_corrected",
+    )
+    assert got["reason"] == (
+        "An app update corrected the reliability calculation after this search ran, so its goal no longer counts as "
+        "met. Run it again."
+    )
+
+
 @pytest.mark.parametrize("status, kind, how", [
     ("aborted", "search_stopped", "was stopped"), ("failed", "search_failed", "ended with an error"),
 ])  # fmt: skip

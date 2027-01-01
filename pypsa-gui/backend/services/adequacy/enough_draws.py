@@ -190,10 +190,13 @@ class PlanDraws:
     simulates (``rare_outages.with_rare_outages``); ``progress(dict)`` hears of each batch.
 
     ``short``: the draws with a shortfall that "reached" needs before the last look. ``cut_off``: per period the
-    hours in which feeders counted in closed form are out. ``target_h`` None: no goal, ``cov_target`` stops it."""
+    hours in which feeders counted in closed form are out. ``target_h`` None: no goal, ``cov_target`` stops it.
+    ``margin``: per period the hours that a reader adds to the upper end before "reached" stands
+    (``critical_feeders.bound_hours``); the draws go on while more of them can make room for it."""
 
     def __init__(self, inputs, target_h, *, areas=(), first=500, run=None, progress=None,
-                 limit=MAX_LOOP_DRAWS, stop_event=None, short=ro.FADED, cut_off=None, cov_target=0.05):  # fmt: skip
+                 limit=MAX_LOOP_DRAWS, stop_event=None, short=ro.FADED, cut_off=None, cov_target=0.05,
+                 margin=None):  # fmt: skip
         self.inputs, self.areas = inputs, areas
         self.target = None if target_h is None else float(target_h)
         self.short, self.cov_target = int(short), float(cov_target)
@@ -210,6 +213,7 @@ class PlanDraws:
         self._left = [1.0 - p / h if h > 0.0 else 1.0 for p, h in zip(cut_off, lengths, strict=True)]  # fmt: skip
         self._cut_off = [float(x) for x in cut_off]
         self._fixed = sum(self._cut_off)
+        self._margin = [0.0] * len(lengths) if margin is None else [float(x) for x in margin]  # fmt: skip
         #: the periods judged here: all of them, or one (``of_stage``)
         self._only = list(range(len(lengths)))
         #: a period without any demand is never short, whatever fails in it
@@ -347,8 +351,15 @@ class PlanDraws:
             )
         ]
 
+    def _margin_h(self, line_h: float) -> float:
+        """The ``margin`` here, 0 where no number of draws makes room for it beside ``line_h``."""
+        n, mean, _sem, _event = self._at
+        margin = sum(self._margin[k] for k in self._only)
+        return margin if n < self.limit and mean + line_h + margin < self._aim else 0.0
+
     def _decide(self, line_h: float) -> str | None:
         n, mean, sem, event = self._at
+        line_h += self._margin_h(line_h)
         seen = n >= self.need and (self._short_seen >= self.short or n >= self.limit)
         return lv.decided(mean, sem, event, self._aim, self.width, line_h, seen)
 
@@ -524,6 +535,7 @@ class PlanDraws:
         if gap == 0.0 or self._apart_decides or self._decide(0.0) == "pass":
             return None
         beside = self.line_h + self._joint_h
+        beside += self._margin_h(beside)
         gap = gap - beside if gap > beside else gap
         root = math.sqrt(self._aim / mean) if mean > 0.0 else 0.0
         by_range = n * (self.width * sem * root / gap) ** 2
@@ -1068,7 +1080,7 @@ def _of_worst_starts(a: dict, worst: dict, years: float, hours: float) -> dict:
 def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_event=None, progress=None,
               seeded=loop_seed, closed=(), bound=None, keep_stopped=False, cov_target=0.05,
               limit=None, every_stage=False, miss_limit=None, either=False, both_starts=True,
-              worst_starts=False) -> dict:  # fmt: skip
+              worst_starts=False, margin=None) -> dict:  # fmt: skip
     """One plan's Monte Carlo result with its ``goal`` block. ``simulate(inputs, areas, **sampling)`` is
     ``mc.mc_adequacy`` or its two-area form. ``lole_ci`` is the range that decided the plan
     (``lole_verdict.deciding_range``). ``limit``: the most draws, ``MAX_LOOP_DRAWS`` if None. ``seeded``: whose random numbers (``loop_seed``, ``study_seed``).
@@ -1079,6 +1091,7 @@ def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_e
     ``either``: with the figures beside where the batteries' treatment changed something (``mc_adequacy``'s
     ``beside``), and judged by both where either may be the right one (module docstring).
     ``both_starts``: from empty and from full stores where the run-up was cut (module docstring).
+    ``margin``: as in ``PlanDraws``.
     ``bound(res)``: a result with the feeders its draws missed on the upper end (``critical_feeders.bound_undrawn``).
 
     Generators that have to start (E4-40) can fail to at an assumed chance, or at the worst one measured. A loop judges
@@ -1101,14 +1114,14 @@ def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_e
             draw_plan, simulate, target_h=target_h, areas=areas, first=first, seed=seed, stop_event=stop_event,
             progress=progress, seeded=seeded, closed=closed, bound=bound, keep_stopped=keep_stopped,
             cov_target=cov_target, limit=limit, every_stage=every_stage, miss_limit=miss_limit, either=either,
-            both_starts=both_starts)  # fmt: skip
+            both_starts=both_starts, margin=margin)  # fmt: skip
         return _with_worst_starts(once, inputs, at_worst)
     if either or both_starts:
         once = functools.partial(
             draw_plan, inputs=inputs, target_h=target_h, areas=areas, first=first, seed=seed, stop_event=stop_event,
             progress=progress, seeded=seeded, closed=closed, bound=bound, keep_stopped=keep_stopped,
             cov_target=cov_target, limit=limit, every_stage=every_stage, miss_limit=miss_limit,
-            both_starts=either)  # fmt: skip
+            both_starts=either, margin=margin)  # fmt: skip
         if not either:
             return _with_full_start(simulate, once, inputs, keep_stopped)
         return _with_beside(
@@ -1135,7 +1148,8 @@ def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_e
     cut_off = [cf.pocket_terms(list(closed), np.asarray(inputs.weights, dtype=float), slice(s, e))[0]
                for _lab, s, e in inputs.periods] if closed else None  # fmt: skip
     plan = PlanDraws(inputs, target_h, areas=areas, first=first, run=run, progress=progress, stop_event=stop_event,
-                     cut_off=cut_off, cov_target=cov_target, limit=limit or MAX_LOOP_DRAWS)  # fmt: skip
+                     cut_off=cut_off, cov_target=cov_target, limit=limit or MAX_LOOP_DRAWS,
+                     margin=margin)  # fmt: skip
     years = [
         float(np.clip(inputs.weights[s:e], 0.0, None).sum()) / HOURS_PER_YEAR
         for _lab, s, e in inputs.periods

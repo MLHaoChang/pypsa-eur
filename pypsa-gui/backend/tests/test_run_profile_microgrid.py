@@ -39,6 +39,7 @@ from services import (
 from services.adequacy import grid_readiness as G
 from services.adequacy import island_config as IC
 from services.adequacy import island_survival as S
+from services.adequacy.engine_revision import ENGINE_KEY, ENGINE_REVISION
 from services.adequacy.metrics import horizon_years
 from tests import test_run_action_island_survival as MG
 from tests.test_assistant_tasks_study_brief import helpers_state, session  # noqa: F401
@@ -1327,6 +1328,7 @@ def _looped(lole, granted, status="budget_exhausted"):
                 "probe_solves": 0,
                 "target_lole_h": 2.0,
                 "eps_star": 40.0,
+                ENGINE_KEY: ENGINE_REVISION,
             }
         },
     }

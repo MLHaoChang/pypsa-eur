@@ -44,6 +44,8 @@ export function readAssumedData(payload: Record<string, unknown> | null | undefi
   holds: string | null
   /** What the hours leave out whatever the verdict. */
   notCounted: string[]
+  /** Branches that loads depend on without a second way (E4-13). */
+  feeds: string | null
 } {
   const raw = payload?.assumed_ranges
   const notes = field(raw, 'notes')
@@ -57,5 +59,6 @@ export function readAssumedData(payload: Record<string, unknown> | null | undefi
     noData: holds ? null : missing,
     holds: holds ? missing : null,
     notCounted: Array.isArray(payload?.not_counted) ? payload.not_counted.filter((x): x is string => text(x) !== null) : [],
+    feeds: text(payload?.feeds_note),
   }
 }

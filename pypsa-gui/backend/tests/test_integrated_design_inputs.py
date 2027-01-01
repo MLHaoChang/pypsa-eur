@@ -71,6 +71,7 @@ RULE_MODULES = {
     "services.adequacy.unit_sizes",
     "services.adequacy.one_unit",
     "services.adequacy.hub_parts",
+    "services.adequacy.single_feeds",
     "services.adequacy.run_up",
     "services.adequacy.joint_unit_failures",
     "services.adequacy.start_failures",
@@ -186,6 +187,7 @@ CHANGES_NO_FIGURE = {
         "_detach_solver_model": "frees the solver's memory before a copy"
     },
     "services.adequacy.scope_statements": {
+        "quoted": "how a sentence lists names from the project",
         "scope_statements": "the sentences beside a figure on what it leaves out",
         "shown_name": "a name as a sentence can hold it",
         "with_rounding": "the sentence on the step the import is counted in",

@@ -26,6 +26,7 @@ from services.adequacy import site_shortfall
 from services.adequacy.mc_loop_runner import project_outages
 from services.adequacy.coupling import _is_infeasible
 from services.adequacy.eh_study_runner import voll_refusal
+from services.adequacy.engine_revision import ENGINE_KEY, ENGINE_REVISION
 from services.adequacy.lole_verdict import (
     LOOP_JUDGES_THE_AVERAGE,
     goal_fields,
@@ -410,8 +411,13 @@ def start_coupling_loop(
         with lock:
             return site_shortfall.read_loop(n, base_cfg, island, outages)
 
+    # The site of the last solve: its hash and its judging read the same plan.
+    kept: list = []
+
     def _ready():
-        return site_shortfall.ready(*_read())
+        if not kept:
+            kept.append(site_shortfall.ready(*_read(), stop_event=stop_event))
+        return kept[0]
 
     def _hash(site) -> str:
         """sha256 over exactly what the MC reads: units, storage and residual
@@ -443,6 +449,7 @@ def start_coupling_loop(
         exactly as ``run_frontier_sweep`` reads its points. Solve failures
         come back as a status — the controller is specified never to see an
         exception from here, and a raise would cost the whole study."""
+        kept.clear()
         sink: dict = {}
         _solve_once(
             dataclasses.replace(base_cfg, ens_cap_permyriad=float(eps)),
@@ -582,6 +589,7 @@ def start_coupling_loop(
         # LC-41b: the edit counter when the loop STARTED (as margin_loop_runner);
         # `edited_since_study` compares it.
         "network_revision": preflight_revision,
+        ENGINE_KEY: ENGINE_REVISION,
         "thread": None,
         "stop_event": stop_event,
     }
@@ -810,7 +818,10 @@ def start_coupling_loop(
         err: str | None = None
         try:
             try:
-                res = run_coupling_loop(
+                # E4-13: no search for a goal that a branch alone keeps out of reach.
+                res = site_shortfall.no_search(
+                    n, read[0], target, lock, stop_event
+                ) or run_coupling_loop(
                     solve_at,
                     evaluate,
                     target_lole_h=target,
@@ -863,6 +874,7 @@ def start_coupling_loop(
             if staged:
                 warning += " " + LOOP_JUDGES_THE_AVERAGE + " " + MULTI_PERIOD_WARNING_V1
             share = site_shortfall.feeders_share_text(last_site[0], status, target)
+            beside = goal_fields((res or {}).get("nearest"), (res or {}).get("final"))
             # ONE atomic apply, under the same lock `on_iteration` rebinds
             # under: a GET landing between the status flip and the verdict
             # would otherwise serve a finished study with a running study's
@@ -880,7 +892,7 @@ def start_coupling_loop(
                 # Adequacy loops 04 (D3): the goal verdict's numbers the
                 # gate reads, from the nearest (not-confident) or final
                 # iterate.
-                **goal_fields((res or {}).get("nearest"), (res or {}).get("final")),
+                **beside,
                 **plan_batteries_field(
                     record, (res or {}).get("nearest"), (res or {}).get("final")
                 ),
@@ -903,6 +915,7 @@ def start_coupling_loop(
                 )
                 + met_range_text((res or {}).get("final"), nyears)
                 + share
+                + (f" {told_note}" if (told_note := beside.get("feeds_note")) else "")
                 + met_condition(status, missing)
                 + ram_floor_copy(status, record.get("ram")),
                 feeders_share=share.strip() or None,

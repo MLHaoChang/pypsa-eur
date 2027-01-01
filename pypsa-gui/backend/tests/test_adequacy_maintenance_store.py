@@ -1541,6 +1541,8 @@ NOTE_CALLERS = {
     ("services/adequacy/copt_endpoint.py", "mw_note_field"),
     ("services/adequacy/front_words.py", "mw_note_field"),
     ("services/adequacy/eh_review.py", "mw_note_field"),
+    # E4-13: only whether windows are stored, for a "met" kept from before the loops counted them. No disclosure.
+    ("services/adequacy/engine_revision.py", "maintenance_note"),
     ("services/adequacy/private_study.py", "maintenance_note"),
     ("services/adequacy/private_study.py", "mw_note_field"),
     ("services/adequacy/eh_study.py", "mw_note_field"),

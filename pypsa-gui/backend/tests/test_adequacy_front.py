@@ -1237,7 +1237,10 @@ def test_the_mc_takes_the_pack_boundary_and_the_zonal_engine(monkeypatch):
         seen["pack"] = pack
         return None, BOUNDARY
 
-    def freeze(work, cfg, lock, overlay=None, boundary=None, island=None):
+    def freeze(
+        work, cfg, lock, overlay=None, boundary=None, island=None, single_feeds=True
+    ):
+        assert single_feeds is False  # E4-13: no point reads that check
         seen["freeze"] = (overlay, boundary)
         seen["island"] = island
         return types.SimpleNamespace(mc_inputs=hub, zonal_inputs=Z, mc_error=None)
@@ -1276,7 +1279,8 @@ def test_the_mc_without_a_pack_uses_the_single_area_engine(monkeypatch):
 
     def freeze(work, cfg, lock, **kw):
         # E7-02: the site's own side of a marked grid link, no carrier guess.
-        assert set(kw) == {"overlay", "island"}
+        assert set(kw) == {"overlay", "island", "single_feeds"}
+        assert kw["single_feeds"] is False
         assert kw["overlay"].import_carriers == [] and kw["island"] is ISLAND
         return types.SimpleNamespace(mc_inputs=hub, zonal_inputs=None, mc_error=None)
 

@@ -439,7 +439,7 @@ def _review(report: dict, record: dict | None, template: dict | None) -> dict[st
                        if any(_num(p.get("bound_h_per_year")) is not None
                               for p in pk) else []))
         title = " ".join([lead] + (resolved if pk else
-                                   [f"{', '.join(feeders)} cannot be bounded."]))
+                                   [f"{', '.join(feeders)} cannot be bounded."] if feeders else []))
         # GK R2: a feeder without outage data is taken as always out; its
         # data is then the first thing that settles the verdict.
         unread = sorted({str(f) for p in pk for f in (p.get("no_data") or [])})
@@ -883,6 +883,7 @@ def _review(report: dict, record: dict | None, template: dict | None) -> dict[st
         **({"worst_stage": worst, "stages": stages} if worst else {}),
         **({"assumed_ranges": assumed} if assumed else {}),
         **({"no_failure_data": no_data} if no_data else {}),
+        **({"feeds_note": feeds} if (feeds := _stored_text(cert.get("feeds_note"), 2000)) else {}),
         **({"one_unit": one_unit} if one_unit else {}),
         **({"no_failure_data_holds": True} if data_holds else {}),
         **({"not_counted": left_out} if (left_out := _not_counted(cert)) else {}),

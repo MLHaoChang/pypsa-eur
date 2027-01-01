@@ -650,6 +650,10 @@ def test_every_revision_has_its_rule(monkeypatch):
     camp.add("Load", "camp", bus="c", p_set=5.0)
     sets = _net()
     sets.generators["carrier"] = "diesel"
+    rated = _net()
+    rated.add("Bus", "far")
+    rated.add("Line", "feed", bus0=rated.buses.index[0], bus1="far", s_nom=20.0, x=0.1)
+    rated.lines["outage_rate_value"], rated.lines["outage_rate_basis"] = 0.01, "FOR"
     marked_by = {
         2: ({"mc_lole_h": 1.0}, _net(p_nom=33.3)),
         5: ({"mc_lole_h": 1.0}, linked),
@@ -665,6 +669,7 @@ def test_every_revision_has_its_rule(monkeypatch):
         17: ({"mc_lole_h": 1.0}, _named_like_a_bus("tank", "b")),
         18: ({"archetype": "weak_flexible"}, _two_imports(p_max_pu=0.5)),
         19: ({"mc_lole_h": 1.0}, sets),
+        20: (passed("ALL"), rated),
     }
     # 12 marks every verdict and 9 every study with must-stay-on feeders, so 3, 4, 6
     # and 11 mark no study alone any more.
@@ -955,3 +960,20 @@ def test_an_older_study_with_a_set_that_has_to_start_is_old(made_with, old):
     assert R.outdated(rec, n) is old
     n.generators["start_failure_rate"] = 0.0
     assert R.outdated(rec, n) is False
+
+
+def test_a_pass_from_before_a_branch_counted_is_marked_where_one_can_fail():
+    """E4-13: only a pass can be lost, and only where a branch inside the site has outage data."""
+
+    def said(verdict):
+        cert = {"certification": {"payload": {"verdict": verdict}}}
+        return _record(report={"mc_lole_h": 1.0, "sections": cert}, **{R.ENGINE_KEY: 19})  # fmt: skip
+
+    n = _net()
+    n.add("Line", "cable", bus0="b", bus1="c", s_nom=9.0, x=0.1)
+    assert not R.outdated(said("pass"), n)
+    n.lines["outage_rate_value"], n.lines["outage_rate_basis"] = 0.01, "FOR"
+    assert R.outdated(said("pass"), n)
+    assert R.outdated(said("pass"), None)
+    assert not R.outdated(said("fail"), n)
+    assert not R.outdated({**said("pass"), R.ENGINE_KEY: 20}, n)

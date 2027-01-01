@@ -159,6 +159,11 @@ export function mcGoalText(g: McGoalVerdict): string {
   return `${verdictWord('inconclusive')}: at or under the ${goal}, but not by enough to call it a pass${settle}`
 }
 
+/** The verdict with what it takes for granted, which starts with a comma: on the goal where the verdict is whole sentences. */
+export function withConditions(verdict: string, taken: string, goalHours: number): string {
+  return taken && verdict.endsWith('.') ? `${verdict} Goal: ${trim(goalHours)} h a year${taken}.` : verdict + taken
+}
+
 /** What ended a run's drawing where the goal's own words don't say it; null when it drew to its end. */
 export function drawsNote(m: McMetrics, goal?: McGoalVerdict | null): string | null {
   const drawn = `${m.n_samples.toLocaleString('en-GB')} draws`
@@ -788,13 +793,16 @@ export function McPanel() {
                   {result.assumed_ranges?.text
                     ? `${result.assumed_ranges.text} Goal: ${trim(result.goal.target_lole_h)} h a year${siteTakenText(m.site_assumed)}${m.one_unit?.text ?? ''}.` : result.no_failure_data?.holds
                       ? `${result.no_failure_data.text} Goal: ${trim(result.goal.target_lole_h)} h a year${siteTakenText(m.site_assumed)}${m.one_unit?.text ?? ''}.`
-                      : <>{mcGoalText(result.goal)}{siteTakenText(m.site_assumed)}{m.one_unit?.text}</>}
+                      : withConditions(mcGoalText(result.goal), `${siteTakenText(m.site_assumed)}${m.one_unit?.text ?? ''}`, result.goal.target_lole_h)}
                   {result.goal.target_source === 'default' && (
                     <>{' '}<AssumedChip source={ASSUMED_GOAL_SOURCE} testId="mc-goal-assumed" /></>
                   )}
                 </span>
               )}
               <StageGoalList stages={result?.goal?.stages} worst={result?.goal?.worst_stage} goal note={stagesNote(result)} />
+              {result?.goal?.feeds_note && (
+                <span data-testid="mc-feeds-note" className="text-[11px] self-end">{result.goal.feeds_note}</span>
+              )}
               {result?.goal && (
                 <span data-testid="mc-fleet-note" className="text-[10px] text-muted self-end">
                   {MC_FLEET_NOTE}
