@@ -5,6 +5,7 @@ export type LoadCell = { value: number | null; assumed?: true }
 export type LoadRow = LoadGroup & {
   id: string
   active?: boolean
+  hourly?: boolean
   locked: boolean
   today: number | null
   years: Readonly<Record<number, LoadCell>>
@@ -80,18 +81,20 @@ export function changeYears(table: YearsLoad, requested: readonly number[], conf
   return success(table, { years, rows })
 }
 
-export function yearTotals(table: YearsLoad, year: number | null): (LoadGroup & { value: number | null })[] {
-  const groups = new Map<string, LoadGroup & { tenths: number | null }>()
+export function yearTotals(table: YearsLoad, year: number | null): (LoadGroup & { value: number | null; hourly?: number })[] {
+  const groups = new Map<string, LoadGroup & { tenths: number | null; hourly: number }>()
   for (const { energyType, unit, ...row } of table.rows) {
     if (row.active === false) continue
     const key = JSON.stringify([energyType, unit])
     const prior = groups.get(key)
     const value = year === null ? row.today : row.years[year]?.value ?? null
     const sum = prior?.tenths === null || value === null ? null : (prior?.tenths ?? 0) + inTenths(value)
-    groups.set(key, { energyType, unit, tenths: sum !== null && Number.isSafeInteger(sum) ? sum : null })
+    groups.set(key, { energyType, unit, tenths: sum !== null && Number.isSafeInteger(sum) ? sum : null,
+      hourly: (prior?.hourly ?? 0) + Number(row.hourly === true) })
   }
-  return [...groups.values()].map(({ energyType, unit, tenths }) => ({
+  return [...groups.values()].map(({ energyType, unit, tenths, hourly }) => ({
     energyType, unit, value: tenths === null ? null : tenths / TENTHS,
+    ...(hourly ? { hourly } : {}),
   }))
 }
 

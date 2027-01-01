@@ -7,7 +7,14 @@ import { changeYears, roundLoadDisplay, type LoadGroup, type YearsLoad } from '.
 export type YearsConfig = Partial<Pick<SolverConfig, 'investment_periods' | 'multi_investment_periods'
   | 'load_scalers' | 'load_scalers_by_carrier' | 'load_scalers_derived'
   | 'load_growth_pct_per_year' | 'load_growth_base_year'>>
-export type YearLoadSource = LoadGroup & { id: string; solverKey: string | null; base: number | null; active?: boolean }
+export type YearLoadSource = LoadGroup & {
+  id: string
+  solverKey: string | null
+  base: number | null
+  /** Display only. Undefined indicates no hourly series, null an unavailable peak. */
+  hourlyPeak?: number | null
+  active?: boolean
+}
 export type YearsData = {
   periods: number[]
   config: YearsConfig
@@ -47,20 +54,23 @@ export function rawLoadTable(data: YearsData, locks: readonly string[]): YearsLo
   const years = effectiveYears(data)
   return {
     years,
-    rows: data.loads.map(({ id, energyType, unit, base, solverKey, active }) => ({
-      id, energyType, unit, active, locked: locks.includes(id), today: base,
-      years: Object.fromEntries(years.map(year => {
-        const value = base === null || solverKey === null ? null : base * effectiveFactor(data.config, solverKey, year)
-        const key = String(year)
-        const assumed = solverKey && data.config.multi_investment_periods
-          && data.config.load_scalers_by_carrier?.[solverKey]?.[key] == null
-          && data.config.load_scalers?.[key] == null
-          && data.config.load_growth_pct_per_year?.[solverKey] == null
-        return [year, value !== null && Number.isFinite(value)
-          ? { value, ...(assumed ? { assumed: true as const } : {}) } : { value: null }]
-
-      })),
-    })),
+    rows: data.loads.map(({ id, energyType, unit, base, solverKey, active, hourlyPeak }) => {
+      const hourly = hourlyPeak !== undefined
+      const today = hourly ? hourlyPeak : base
+      return {
+        id, energyType, unit, active, hourly, locked: locks.includes(id), today,
+        years: Object.fromEntries(years.map(year => {
+          const value = today === null || solverKey === null ? null : today * effectiveFactor(data.config, solverKey, year)
+          const key = String(year)
+          const assumed = solverKey && data.config.multi_investment_periods
+            && data.config.load_scalers_by_carrier?.[solverKey]?.[key] == null
+            && data.config.load_scalers?.[key] == null
+            && data.config.load_growth_pct_per_year?.[solverKey] == null
+          return [year, value !== null && Number.isFinite(value)
+            ? { value, ...(assumed ? { assumed: true as const } : {}) } : { value: null }]
+        })),
+      }
+    }),
   }
 }
 

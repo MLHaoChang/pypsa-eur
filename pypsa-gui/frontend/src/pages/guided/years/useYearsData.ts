@@ -49,7 +49,11 @@ async function readYears(): Promise<YearsData> {
       const unit = bus ? (isTonneBus(bus) ? 't/h' : 'MW') : ''
       const profile = profiles[load.name]
       const base = profile?.has_profile === false && Number.isFinite(load.p_set) && load.p_set >= 0 ? load.p_set : null
-      return { id: load.name, energyType: solverKey ?? (raw || words.unknownCarrier), solverKey, unit, base, active: load.active }
+      const peak = load.p_set_peak
+      // The load endpoint can fall back to the static value for an empty series.
+      const hourlyPeak = profile?.has_profile
+        ? (profile.rows > 0 && peak != null && Number.isFinite(peak) && peak >= 0 ? peak : null) : undefined
+      return { id: load.name, energyType: solverKey ?? (raw || words.unknownCarrier), solverKey, unit, base, hourlyPeak, active: load.active }
     }),
   }
 }

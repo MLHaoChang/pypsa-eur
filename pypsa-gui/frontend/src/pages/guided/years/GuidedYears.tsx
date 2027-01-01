@@ -88,7 +88,9 @@ export function GuidedYears({ onNext, onBack, onOpenLoad, onCalculationSettings,
   const primary = table && yearTotals(table, null).find(group => group.energyType === 'electrical')
   const summary = primary && table?.years.flatMap(year => {
     const cell = yearTotals(table, year).find(group => group.energyType === primary.energyType && group.unit === primary.unit)
-    return cell?.value == null ? [] : [words.loadInYear(shownLoad(cell.value), cell.unit, year)]
+    if (cell?.value == null) return []
+    const amount = words.loadInYear(shownLoad(cell.value), cell.unit, year)
+    return [cell.hourly ? words.peakTotal(amount, cell.hourly) : amount]
   })
 
   return <GuidedStep title={words.title} onBack={onBack} onNext={onNext} nextDisabled={busy ? words.busy : undefined}>
