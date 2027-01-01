@@ -412,7 +412,6 @@ def stages_at_both_ends(
     *,
     undecided: str,
     ends_settle: bool,
-    named: str | None = None,
 ) -> dict:
     """``{stages, worst_stage}`` of a staged plan judged at the bad and at the
     good end of assumed failure data; ``{}`` for a plan with one stage.
@@ -422,8 +421,9 @@ def stages_at_both_ends(
     bad end, misses it when it does so at the good end, and is ``undecided`` in
     between. ``ends_settle`` False: another mix can be worse than the bad end,
     or there is none, so under an undecided plan no stage is decided. The hours
-    are the bad end's, the range holds both ends'. ``named`` is the period the
-    plan's note is about, kept as the worst where it is no better than it."""
+    are the bad end's, the range holds both ends'. Of several periods with the
+    same answer the worst is the one with the most hours at the bad end, also
+    where the plan's note is about another: it names its own period."""
     if not bad.get("stages") or not good.get("stages"):
         return {}
     at_good = {s["period"]: s for s in good["stages"]}
@@ -438,7 +438,7 @@ def stages_at_both_ends(
         stages.append({**s, "verdict": word, "lole_ci_h_per_year": ci})
 
     def rank(s):
-        return _RANK[s["verdict"]], s["period"] == named, s["lole_h_per_year"]
+        return _RANK[s["verdict"]], s["lole_h_per_year"]
 
     worst = max(stages, key=rank)
     if _RANK[worst["verdict"]] != _RANK[verdict]:

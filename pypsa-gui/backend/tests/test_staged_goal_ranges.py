@@ -128,10 +128,17 @@ def test_a_stored_resolution_floor_is_a_number(floor, reads):
     assert (read_stages(case) is not None) is reads
 
 
-def test_the_period_the_note_is_about_stays_the_worst():
-    ends = _case(y2030=3.0, y2035=3.2), _case(y2030=2.8, y2035=2.9)
-    assert _both(*ends, "inconclusive", named="2030")["worst_stage"]["period"] == "2030"
-    assert _both(*ends, "inconclusive")["worst_stage"]["period"] == "2035"
+def test_the_worst_of_several_open_periods_has_the_most_hours_at_the_bad_end(
+    monkeypatch,
+):
+    """Both ends are open, and the good one's own worst period, which the note is about, is another (UX on #3385)."""
+    bad = {**_case(y2030=3.2, y2035=3.4)}
+    good = {**_case(y2030=2.9, y2035=2.8)}
+    assert good["worst_stage"]["period"] == "2030"
+    assert _both(bad, good, "inconclusive")["worst_stage"]["period"] == "2035"
+    p = _certified(monkeypatch, bad, good, "inconclusive", "draws")
+    assert p["worst_stage"]["period"] == "2035"
+    assert p["worst_stage"]["lole_h_per_year"] == 3.4
 
 
 def test_a_plan_with_one_period_or_no_goal():
@@ -180,7 +187,7 @@ def _certified(monkeypatch, bad, good, verdict, cause, *, missing=None):
     monkeypatch.setattr(rare_outages, "_stores", lambda *a: ())
     monkeypatch.setattr(rare_outages, "_stores_alike", lambda *a: True)
     st = SimpleNamespace(network=None, sections={}, mark=lambda *a, **k: None)
-    frozen = SimpleNamespace(zonal_inputs=None, mc_inputs=None)
+    frozen = SimpleNamespace(zonal_inputs=None, mc_inputs=None, critical_pockets=())
     R.certify(st, None, lambda _st: ({}, frozen))
     return st.sections["certification"][1]
 

@@ -20,7 +20,7 @@ from services.adequacy import assumed_ranges as ranges
 from services.adequacy import joint_ends, range_text
 from services.adequacy.joint_ends import PLANTS
 from services.adequacy.occurrence import RANGE_SOURCE
-from services.adequacy.start_failures import REPAIR_COL, repair_of
+from services.adequacy.start_failures import REPAIR_COL, CaseHours, repair_of
 from services.adequacy.start_range import in_bad_case
 from services.adequacy.lole_verdict import (
     CASE_MISSING,
@@ -128,9 +128,13 @@ def network_at(n, ends: dict[tuple[str, str], ranges.End | None]):
                 [
                     (
                         REPAIR_COL,
-                        0.0
-                        if never
-                        else repair_of(df.loc[name], end.hours_to_repair, RANGE_SOURCE),
+                        CaseHours(
+                            0.0
+                            if never
+                            else repair_of(
+                                df.loc[name], end.hours_to_repair, RANGE_SOURCE
+                            )
+                        ),
                     )
                 ]
                 if component == "generators"
@@ -138,7 +142,11 @@ def network_at(n, ends: dict[tuple[str, str], ranges.End | None]):
             ),
         ):
             if col not in df.columns:
-                df[col] = None if col == "outage_rate_basis" else float("nan")
+                df[col] = (
+                    None if col in ("outage_rate_basis", REPAIR_COL) else float("nan")
+                )
+            elif col == REPAIR_COL:
+                df[col] = df[col].astype(object)
             df.at[name, col] = value
     return out
 
@@ -678,7 +686,6 @@ def _stages(found: ranges.Bracket, bad, good, judged: dict, undecided: str) -> d
         judged["verdict"],
         undecided=undecided,
         ends_settle=found.proven and found.cause != "no_bad_end",
-        named=_period(judged),
     )
 
 

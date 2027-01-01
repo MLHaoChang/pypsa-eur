@@ -2,7 +2,7 @@ Closes # (if applicable).
 
 ## Changes proposed in this Pull Request
 
-> **Ready for review.** The head holds master 951c152f, #3331 @d4ade06c, #3301 @eea40d94 and #3677 @c38a0868, and lands after #3301 and #3677. No verdict given on an older head stands for it. `prepush.sh` passes. Of the 387 backend test files over the reliability code, the 57 closest ones pass on this code; the others are running, and the result comes as a comment.
+> **Ready for review.** The head holds master 951c152f (with #3301), #3331 and #3677 @c38a0868, and lands after #3677. No verdict given on an older head stands for it. `prepush.sh` passes. Of the 387 backend test files over the reliability code, more than 140 have passed and none failed; the seven closest ones also passed on the last changes. The others are running, and the result comes as a comment.
 
 The outage simulation knows that a generator set has to start before it can help (finding E4-40, a false pass). It builds on #3656 (assumed failure ranges) and #3331 (count of interruptions).
 
@@ -29,7 +29,7 @@ The outage simulation knows that a generator set has to start before it can help
 | Template | Before: good / bad end | After, 0.94 % on top | Bad end at 1.88 % | Verdict, before and after |
 |---|---|---|---|---|
 | Microgrid | 1.95 (to 2.06) / 14.9 | 1.97 (to 3.65) / 17.9 | 23.0 | not decided, both |
-| Microgrid, staged | 1.95 (to 2.21) / 9.1 | 1.96 (to 5.21) / 5.8 | 9.3 | not decided, both |
+| Microgrid, staged (2035) | 1.95 (to 2.21) / 9.1 | 1.95 (up to 5.21 in 2027) / 10.0 | 9.3 over all periods | not decided, both |
 | Data centre | 18.1 / 107 | 18.1 / 101 | 103 | not met, both |
 | Data centre, staged | 18.1 / 111 | 18.1 / 111 | 106 | not met, both |
 | Generic site | 5.03 / 36.2 | 5.08 / 38.8 | 31.6 | not met, both |
@@ -37,7 +37,7 @@ The outage simulation knows that a generator set has to start before it can help
 - **For the owner, a moved figure:** in both microgrids the good end was "reached" and is now "open". Its hours hardly move (1.95 to 1.97), but its range now reaches past 3 h a year, because failed starts of several sets together are too rare to rule out with these draws. The verdict stays "not decided". The study no longer says that the hospital feeder's failure data alone decide.
 - "To" is the upper end of the good end's range, which decides whether that end reaches the goal. The lower end is 1.95 in both microgrids.
 - A bad end stops after 500 draws (generic site 2,000), as soon as the miss is certain. So its hours are rough, and small differences there are chance: more failed starts never give fewer hours.
-- For the staged templates a bad end is that of the period the verdict is about.
+- For the staged templates a bad end is that of the worst period; the figure at 1.88 % is the average of all periods.
 - Starts a year: microgrid 261 to 366 per set, staged microgrid 289 to 395, data centre 0 to 38, staged data centre 0 to 111, generic site 1 to 4.
 
 **How long a study takes**, before and after, with other work on the machine: microgrid 34 and 38 s, staged microgrid 220 and 146 s, data centre 30 and 47 s, staged data centre 74 and 119 s, generic site 212 and 541 s. Every case is simulated again at 1.88 %. The longest study found, the staged data centre under the pack for weak grids, takes about 23 minutes instead of 5: its generators run in most hours, and each pass has about 50,900 steps. Hours in which no generator is called take a shorter way, with the same figures to the last bit.
@@ -86,12 +86,18 @@ The standing note under every simulation no longer says that all outages are ind
 
 **After the first round of reviews (fe598252).**
 - **An outage rate of 0 % (GK A2):** a diesel with a rate of 0 % and a chance of 5 % had no hours short and met the goal. It now has about 25 h a year, as at 0.0001 %. The same where the availability profile already holds the outages. Generators that never fail while running share only their failed starts. Where a case of the assumed data says "never fails", it stays so.
+- **Long repairs where a week stands for the year (Security):** the repeated hours that only the sets need now end at 8,760 steps together; they grew with the repair time. With 2,000 h and 8,760 h the hours a year stay the same within the scatter (3,603 against 3,568, 4,188 against 4,169), as each run begins with the share that failed starts take. 1e300 h takes as long as 2,000 h. With storage on site the older limit of 876,000 steps still holds, as on master; such a run is slower than on master, and Stop works.
+- **The repair time of a case (Security)** is a value that no file can hold, so a column of that name in an imported project counts for nothing.
+- **An entered outage rate without a repair time (GK A2)** broke the simulation off. A failed start then takes the 37.3 h of the assumed data.
 - **A chance on a solar or wind park (GK A2)** broke the study off. It is left out by name now, whatever the size of the park.
 - **Draws asked for in a staged plan (GK A2):** a period no longer asks for fewer draws than were made.
 - **Memory (Security):** a batch of draws counts the generators that have to start as well (at most 250 million cells), also in the runs that measure them. 400 units over a year stay at 0.7 GB. Stop also works within a batch. The batches of the templates stay as they were, and so do their figures.
 - **Very long repair times (Security):** what a shared cause did long ago is drawn only as far back as it can still matter.
 - **"Why this number" (Security)** works out the shared failures once a read, not once a row.
+- **The worst period (UX):** of several periods that are not decided, the headline showed the one the reason is about (2027, 5.8 h a year in the bad case), although 2035 has 10.0. It now shows the one with the most hours in the bad case. The reason still names its own period.
 - **Words (UX):** "Run the study again" is said only where more draws can settle it. The sentence on the worst starts names the usual hours, the worst ones and what they are measured on.
+
+**After the third round (d306e023),** besides the four points above marked as long repairs, repair time of a case, missing repair time and worst period: three tests the second pass asked for (the measuring runs stay within the memory limit, a miss at the worst chance counts only in the period it is about, a pocket's certain outages are not measured). Each fails without the rule it guards. Not solved: with 400 generators that have to start, measuring them can take hours; Stop works, but nothing says so beforehand.
 
 ## Checklist
 

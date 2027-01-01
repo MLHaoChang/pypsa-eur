@@ -115,6 +115,19 @@ def test_a_set_that_never_fails_while_it_runs_fails_to_start_all_the_same(rate):
     assert _an_hour_a_day(rate, start_failure_rate={"one": 0.0}) < 0.1
 
 
+@pytest.mark.parametrize("rate", [0.0, 0.05])
+@pytest.mark.parametrize("hours", [float("nan"), 0.0])
+def test_an_outage_rate_without_a_repair_time_still_gives_a_figure(rate, hours):
+    """The failed starts then take the time of the assumed data (GK A2)."""
+    n = _net(("one",), load=0.0, rate=rate, start_failure_rate={"one": 0.05})
+    n.loads_t.p_set["load"] = [6.0 if h % 24 == 12 else 0.0 for h in range(HOURS)]
+    n.generators["mttr_hours"] = hours
+    fleet = sampled_fleet(n)
+    assert fleet.starts.repair == (sf.START_REPAIR_HOURS,)
+    got = mc_adequacy(fleet, draws=2_000, max_draws=2_000, seed=1)
+    assert np.isfinite(got["lole_hours"]) and got["lole_hours"] > 0
+
+
 def test_a_profile_that_holds_the_outages_leaves_the_failed_starts():
     n = _net(p_max_pu_includes_outages={"one": True, "two": True})
     n.generators_t.p_max_pu["one"] = [0.9] * HOURS
@@ -1238,3 +1251,64 @@ def test_the_reliability_tab_refuses_such_a_chance_from_a_file(
     install_network(_net(start_failure_rate={"one": bad}))
     r = client.post("/api/results/mc", json={"draws": 500, "seed": 1})
     assert r.status_code == 422 and "“one”" in str(r.json()["detail"])
+
+
+@pytest.mark.parametrize("hours", [2_000.0, 1e300])
+def test_a_week_is_not_repeated_without_end_for_a_long_repair(hours):
+    """The repeats grew with the repair time: a week with 100,000 h gave no result in nine minutes (Security (15)).
+    The cut changes nothing that the draws show, since each run also begins with the share that failed starts take."""
+    n = _net(("one", "two"), load=0.0, rate=0.02)
+    n.loads_t.p_set["load"] = [6.0 if h % 24 >= 12 else 0.0 for h in range(HOURS)]
+    n.generators["start_failure_rate"] = pd.Series({"one": 0.1, "two": 0.1})
+    n.generators["mttr_hours"] = hours
+    n.snapshot_weightings.loc[:] = YEAR / HOURS
+    fleet = sampled_fleet(n)
+    assert starts.without_stores(fleet) * HOURS <= starts.STEPS <= YEAR
+    got = mc_adequacy(fleet, draws=500, max_draws=500, seed=1)
+    assert np.isfinite(got["lole_hours"])
+    if hours == 2_000.0:
+        low, high = got["lole_ci"]  # 3,568 h with 1,000,000 steps and 4,000 draws
+        assert low - 60.0 < 3_568.0 < high + 60.0
+
+
+@pytest.mark.parametrize("stored", [0.0, 500.0, "a text"])
+def test_the_repair_time_of_a_case_cannot_come_in_with_a_file(tmp_path, stored):
+    """Nobody sees the column, so it would change the hours without a word (Security (15))."""
+    n = _net()
+    usual = sampled_fleet(n).starts
+    n.generators[sf.REPAIR_COL] = stored
+    n.export_to_netcdf(tmp_path / "n.nc")
+    got = sampled_fleet(pypsa.Network(tmp_path / "n.nc")).starts
+    assert got.repair == usual.repair and got.sets == usual.sets
+    # Nor does a case lose its own by it, also in a copy of its network.
+    case = network_at(n, {("generators", "one"): None}).copy()
+    assert sf.sets_of(case) == ["two"]
+
+
+@pytest.mark.parametrize("missed, held", [("2030", False), ("2035", True)])
+def test_a_miss_at_the_worst_chance_holds_the_goal_only_in_the_period_it_is_about(
+    missed, held
+):
+    """Both periods are open at the assumed chance, and 2035 has the most hours. A miss in 2030 alone is no reason for
+    2035 (second pass (18))."""
+    from services.adequacy.enough_draws import _of_worst_starts
+
+    def goal(words, hours, why):
+        stages = [
+            {"period": p, "years": 5.0, "verdict": w, "lole_h_per_year": h,
+             "lole_ci_h_per_year": [h - 2.0, h + 2.0]}
+            for p, w, h in zip(("2030", "2035"), words, hours)
+        ]  # fmt: skip
+        worst = max(stages, key=lambda s: (s["verdict"] == "miss", s["lole_h_per_year"]))  # fmt: skip
+        return {"verdict": worst["verdict"], "range_h": [20.0, 60.0], "settle_draws": None, "settle_reason": why,
+                "stages": stages, "worst_stage": worst}  # fmt: skip
+
+    open_ = "not_confident"
+    words = [("miss" if p == missed else open_) for p in ("2030", "2035")]
+    at_worst = {"lole_hours": 50.0, "goal": goal(words, (5.0, 6.0), None)}
+    out = _of_worst_starts(
+        goal((open_, open_), (3.0, 4.0), "its own"), at_worst, 10.0, 35.0
+    )
+    assert out["verdict"] == open_ and out["worst_stage"]["period"] == "2035"
+    assert ("held_starts" in out) is held
+    assert out["settle_reason"] == (start_range.HELD_OPEN if held else "its own")
