@@ -89,7 +89,7 @@ Each batch contains the ones above it. Builders merge a batch only when the merg
 | 95 | #3746 | 3261c676 | #3745 #3224 #3186 #3666 #3653 #3694 #3649 #3723 | **closed, never land**: #3186 met an old test value (repaired by #3751), #3694 refused text in saved results |
 | 95 | #3752 | f48a3433 | #3751 #3724 #3745 #3224 #3186 #3666 #3653 #3649 #3723 | **live** 1 January 02:42Z, bab0341b |
 | 96 | #3749 | 0c2138c7 | #3747 #3710 #3715 #3608 #3613 #3714 #3707 #3719 #3699 #3708 | **never land**: holds #3746; four causes: #3751, #3694, #3719 (test names), #3699 (one pinned row); #3613 needs #3665 |
-| 96 | #3758 | 19eae0e8 | #3747 #3710 #3715 #3608 #3714 #3707 #3719 #3708 | testing, on batch 95 |
+| 96 | #3758 | 19eae0e8 | #3747 #3710 #3715 #3608 #3714 #3707 #3719 #3708 | **live** 1 January 05:01Z, 5f46227c |
 | 97 | #3762 | a1c24d96 | #3613 #3692 #3677 #3256 #3606 #3604 #3617 #3272 #3690 #3736 #3665 #3731 #3734 #3735 #3689 #3634 | **closed, never land**: #3731 and #3736 each miss an entry in a list a rule test reads |
 | 97 | #3765 | 286adba5 | #3613 #3692 #3677 #3256 #3606 #3604 #3617 #3272 #3690 #3665 #3734 #3735 #3689 #3634 | **closed, never land**: #3692 changes a note test_close_in_start_year.py compares whole |
 | 97 | #3767 | 9c11b44f | #3613 #3677 #3256 #3606 #3604 #3617 #3272 #3690 #3665 #3734 #3735 #3689 #3634 | testing, on batch 96 |
