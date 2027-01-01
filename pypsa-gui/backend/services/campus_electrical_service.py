@@ -2519,7 +2519,7 @@ def extra_owner_assets(project, replacements: bool = False) -> list:
     ``upfront_per_unit`` is the library's ``capex_eur_per_km`` for a cable and
     ``capex_eur`` otherwise. ``meta`` is what the IC does not take:
     ``provenance`` is the source tag of that cost in the library (``measured``,
-    ``datasheet``, ``literature`` or ``assumed``), ``illustrative`` is True
+    ``datasheet``, ``literature``, ``assumed``, or ``declared`` for the user's own), ``illustrative`` is True
     when it is ``assumed``, and ``study_method`` is the run's method. A
     ``literature`` cost is a cited reference value, not a quote, and is not
     illustrative: in the defaults pack's sense that flag means "not taken from
@@ -2892,7 +2892,10 @@ def load_stored_library(path) -> dict:
     """The library in the project (or the shipped one), checked as a saved one is. An imported project brings its own
     file, so whatever stops the loader is a 422 in words, not only what the loader refuses itself."""
     try:
-        return _load_library_file(path)
+        library = _load_library_file(path)
+        # what a JSON answer cannot carry stops here, not in the route
+        json.dumps(library, ensure_ascii=False, default=str).encode()
+        return library
     except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError, RecursionError):
         raise HTTPException(
             status_code=422,
