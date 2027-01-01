@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Check design rows against what the app actually writes, without solving."""
 
+from dataclasses import replace
 from pathlib import Path
 
 import pandapower as pp
@@ -127,12 +128,7 @@ def test_an_empty_design_and_export_does_not_pass(tmp_path):
 @pytest.mark.parametrize("fmt", (35, "dgs"))
 def test_without_rating_reports_what_writer_filled(fmt, design, tmp_path):
     expected, net, _, _ = design
-    expected = [
-        Expected(
-            e.name, e.bus, e.kind, None if e.name == "G2" else e.mva, e.mw, e.in_service
-        )
-        for e in expected
-    ]
+    expected = (expected[0], replace(expected[1], mva=None), *expected[2:])
     net.sgen.loc[0, "sn_mva"] = float("nan")
     found = _written(net, fmt, tmp_path)
     result = compare(expected, found)
@@ -153,16 +149,9 @@ def test_no_machine_is_required_if_the_design_has_only_load(fmt, design, tmp_pat
 def test_duplicate_design_name_and_raw_truncated_bus_collision(design, tmp_path):
     expected, net, _, _ = design
     found = _written(net, 35, tmp_path)
-    assert compare(
-        [*expected, Expected("G1", "Other Bus", "machine", 10, 8, True)], found
-    ).undecided
-    assert compare(
-        [
-            Expected("a", "ABCDEFGHIJKL1", "machine", 10, 8, True),
-            Expected("b", "ABCDEFGHIJKL2", "machine", 10, 8, True),
-        ],
-        found,
-    ).undecided
+    assert compare((*expected, replace(expected[0], bus="Other Bus")), found).undecided
+    collision = [replace(e, bus="ABCDEFGHIJKL" + e.name) for e in expected[:2]]
+    assert compare(collision, found).undecided
 
 
 def test_raw_preserves_bus_case_and_interior_spaces(design, tmp_path):
@@ -176,14 +165,9 @@ def test_raw_preserves_bus_case_and_interior_spaces(design, tmp_path):
 
 
 def test_raw_three_equal_machines_on_one_bus_and_found_order(design, tmp_path):
-    expected, net, gen_bus, _ = design
+    expected, net, _, _ = design
     net.sgen.loc[1, "sn_mva"] = 10
-    expected = tuple(
-        Expected(
-            e.name, e.bus, e.kind, 10 if e.name == "G3" else e.mva, e.mw, e.in_service
-        )
-        for e in expected
-    )
+    expected = (*expected[:2], replace(expected[2], mva=10), expected[-1])
     path = tmp_path / "case.raw"
     write_raw(net, path)
     parsed = read_raw(path)
@@ -193,10 +177,14 @@ def test_raw_three_equal_machines_on_one_bus_and_found_order(design, tmp_path):
     assert compare(expected, equipment_of_raw(parsed)) == result
 
 
-def test_raw_refuses_ambiguous_external_source(design, tmp_path):
+@pytest.mark.parametrize("offline", (False, True))
+def test_raw_refuses_ambiguous_external_source(offline, design, tmp_path):
     expected, net, _, _ = design
     pcc = net.ext_grid.iloc[0]["bus"]
-    pp.create_gen(net, pcc, 0, sn_mva=100, name="real zero plant")
+    if offline:
+        net.bus.loc[pcc, "in_service"] = net.ext_grid.loc[0, "in_service"] = False
+    else:
+        pp.create_gen(net, pcc, 0, sn_mva=100, name="real zero plant")
     result = compare(expected, _written(net, 35, tmp_path))
     assert not result.ok and any("source" in issue for issue in result.undecided)
 
@@ -272,13 +260,8 @@ def test_shipped_microgrid_design_file(fmt, tmp_path, monkeypatch):
 
 def test_raw_source_can_be_the_missing_design_plant(design, tmp_path):
     expected, net, _, _ = design
-    path = tmp_path / "case.raw"
-    write_raw(net, path)
-    parsed = read_raw(path)
-    result = compare(
-        (*expected, Expected("real zero plant", "PCC", "machine", 100, 0, True)),
-        equipment_of_raw(parsed),
-    )
+    wanted = (*expected, Expected("real zero plant", "PCC", "machine", 100, 0, True))
+    result = compare(wanted, _written(net, 35, tmp_path))
     assert not result.ok and "indistinguishable" in result.undecided[0]
 
 
@@ -286,9 +269,31 @@ def test_raw_exact_match_uses_inclusive_tolerances_and_status(design, tmp_path):
     expected, net, _, _ = design
     net.gen.loc[0, ["sn_mva", "p_mw"]] = [10.01, 8.001]
     net.sgen.loc[0, ["sn_mva", "p_mw", "in_service"]] = [9.999, 8.001, False]
-    expected = (
-        *expected[:1],
-        Expected("G2", "GEN_BUS", "machine", 10, 8, False),
-        *expected[2:],
-    )
+    expected = (expected[0], replace(expected[1], in_service=False), *expected[2:])
     assert compare(expected, _written(net, 35, tmp_path)).ok
+
+
+def test_dgs_applies_writer_labels_and_refuses_collisions(design, tmp_path):
+    expected, net, _, spare = design
+    bus, name = "B" * 40 + " tail", "load;" + "L" * 40
+    net.bus.loc[spare, "name"], net.load.loc[0, "name"] = bus, name
+    wanted = (*expected[:-1], Expected(name, bus, "load", None, 3, True))
+    found = _written(net, "dgs", tmp_path)
+    assert compare(wanted, found).ok
+    for other in (
+        Expected(name + " next", bus, "load", None, 3, True),
+        Expected("extra", bus + " next", "load", None, 3, True),
+    ):
+        assert compare((*wanted, other), found).undecided
+
+
+def test_duplicate_dgs_terminal_label_cannot_hide_a_move(design, tmp_path):
+    expected, net, _, spare = design
+    net.sgen.loc[0, "bus"] = spare
+    path = tmp_path / "ambiguous.dgs"
+    write_dgs(net, path)
+    tables = parse_dgs(path)
+    assert compare(expected, equipment_of_dgs(tables)).findings[0].kind == "other_bus"
+    labels = tables.tables["ElmTerm"]["loc_name"]
+    labels.loc[labels == "Spare Bus"] = "GEN_BUS"
+    assert compare(expected, equipment_of_dgs(tables)).undecided
