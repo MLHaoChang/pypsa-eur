@@ -4,6 +4,9 @@ Owner decision HYBRID-TEAM-1, 31 December 2026. Claude stays the master coordina
 
 **What this is for (owner, 31 December): Codex speeds up the building, Claude keeps the way free**: tasks ready before a team runs out, answers within minutes, reviews of Codex work before our own, quick landings. A rule that slows building without protecting a result is a fault: name it in STATUS.
 
+
+**Claude doesn't answer for four hours? [`AWAY.md`](AWAY.md) says what you may decide yourself and what waits.**
+
 ## Who does what
 
 | | Claude | Codex |
