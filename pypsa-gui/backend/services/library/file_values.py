@@ -103,10 +103,22 @@ _MONEY_UNITS = {
 }
 _MONEY_LEAD = re.compile(r"^\s*(?:(?P<prefix>[kM])?\s*(?P<code>[A-Z]{3}|[€£$]))?")
 _ANNUAL = re.compile(r"\s+(?:a|each)\s+year\b", re.I)
+_ANNUAL_PRICE_END = re.compile(
+    r"(?:\s*[-\u2010-\u2015−*·×]\s*(?:years?|yr|a|annum)|\s+(?:yearly|annually|p\.a\.))$",
+    re.I,
+)
+_NEXT_SENTENCE = re.compile(r"(?<=\.)\s+(?=[A-Z])")
+_YEAR_CURRENCY = rf"(?-i:{'|'.join(sorted(D._CODES))}|[€£$])|euros?"
 _YEAR = r"(?P<year>(?:19|20|21)\d{2})"
+_VALUE_YEAR_PREFIX = r"\b(?:for|in|projection(?: year)?|forecast(?: year)?)\s*[:=]?\s*"
 _MONEY_YEAR = re.compile(
-    rf"\b(?:(?:prices?\s+(?:of|in)|price\s+year|money\s+year|currency\s+year)\s*[:=]?\s*{_YEAR}"
+    rf"\b(?:(?:prices?\s+(?:of|in)|price\s+year|money\s+year|currency\s+year)\s*[:=]?\s*{_YEAR}\b"
     r"|(?P<leading>(?:19|20|21)\d{2})\s+(?:prices?|money)\b)",
+    re.I,
+)
+_CURRENCY_YEAR = re.compile(
+    rf"(?:{_VALUE_YEAR_PREFIX}|(?<!\w)){_YEAR}\s+(?P<currency>{_YEAR_CURRENCY})"
+    r"(?!\w|\s*(?:/|per\b))",
     re.I,
 )
 _MALFORMED_MONEY_YEAR = re.compile(
@@ -116,9 +128,7 @@ _MALFORMED_MONEY_YEAR = re.compile(
 _CURRENCY_WORD = re.compile(
     r"\b(?:EUR|USD|GBP|CHF|CAD|AUD|NZD|DKK|SEK|NOK|PLN|CZK|HUF|JPY|CNY)\b|[€£$]"
 )
-_VALUE_YEAR = re.compile(
-    rf"\b(?:for|in|projection(?: year)?|forecast(?: year)?)\s*[:=]?\s*{_YEAR}\b", re.I
-)
+_VALUE_YEAR = re.compile(rf"{_VALUE_YEAR_PREFIX}{_YEAR}\b", re.I)
 _RANGE = re.compile(r"\s*(?:[-\u2010-\u2015−]|\bto\b|\bbis\b|\.{2,3}|…)\s*$", re.I)
 _INCOMPLETE_NUMBER = re.compile(r"^[.,]\d")
 _LEADING_DECIMAL = re.compile(r"(?<!\w)[.,]$")
@@ -131,7 +141,7 @@ def _name(text):
     return " ".join(re.findall(r"[^\W_]+", D.normal(text).casefold()))
 
 
-def match(name, entries):
+def match(name, entries, *, exact_only=False):
     """Return an exact or unique whole-word match, or up to five choices."""
     wanted = _name(name)
     possible = []
@@ -147,8 +157,10 @@ def match(name, entries):
         names.discard("")
         if wanted in names:
             exact.append(entry)
-        elif wanted and any(
-            set(wanted.split()) <= set(alias.split()) for alias in names
+        elif (
+            not exact_only
+            and wanted
+            and any(set(wanted.split()) <= set(alias.split()) for alias in names)
         ):
             possible.append(entry)
     matches = exact or possible
@@ -172,31 +184,28 @@ def _parameter(text):
     return next((key for key, pattern in _WORDS.items() if pattern.search(clean)), None)
 
 
-def _unit(text, parameter, *, whole=False):
+def _unit(text, parameter):
     text = _ANNUAL.sub("/year", text)
-    # Units alone cannot say whether a size is a lower or upper bound, or
-    # whether a percentage is a round trip.
-    keys = (
-        (parameter,)
-        if parameter
-        else ("overnight", "fom_share", "lifetime", "efficiency")
-    )
     lead = _MONEY_LEAD.match(text)
     code = lead["code"]
     named = D.quoted_currencies(code or "")
     currency = next(iter(named - {"$"}), None)
     money_scale = {None: 1, "k": 1_000, "M": 1_000_000}[lead["prefix"]]
-    for key in keys:
-        for pattern, stored, scale in _TECHNICAL_UNITS[key]:
-            hit = (pattern.fullmatch if whole else pattern.match)(text)
-            if hit:
-                return key, stored, scale, False, None, None
-        for pattern, denominator, scale in _MONEY_UNITS[key]:
-            tail = text[lead.end() :]
-            hit = (pattern.fullmatch if whole else pattern.match)(tail)
-            if hit:
-                return key, denominator, scale * money_scale, True, currency, code
+    for pattern, stored, scale in _TECHNICAL_UNITS[parameter]:
+        if pattern.fullmatch(text):
+            return parameter, stored, scale, False, None, None
+    tail = text[lead.end() :]
+    for pattern, denominator, scale in _MONEY_UNITS[parameter]:
+        if pattern.fullmatch(tail):
+            return parameter, denominator, scale * money_scale, True, currency, code
     return None
+
+
+def _page_unit(text, parameter):
+    text = D.normal(text).rstrip(" ,;")
+    if _MONEY_UNITS[parameter]:
+        text = _ANNUAL_PRICE_END.sub("/year", text)
+    return _unit(text, parameter) or _unit(text.rstrip(" ,;."), parameter)
 
 
 def _currency(code, stated):
@@ -211,22 +220,29 @@ def _currency(code, stated):
     return stated
 
 
-def _year(text, facts):
-    money_matches = list(_MONEY_YEAR.finditer(text))
+def _year(text):
+    currency_matches = list(_CURRENCY_YEAR.finditer(text))
+    money_matches = [*_MONEY_YEAR.finditer(text), *currency_matches]
     money_years = {int(hit["year"] or hit["leading"]) for hit in money_matches}
-    money_year = next(iter(money_years)) if len(money_years) == 1 else None
-    if not money_years:
-        money_year = facts.get("money_year")
     year_matches = [
         hit
         for hit in _VALUE_YEAR.finditer(text)
         if not any(
-            start.start() <= hit.start() < start.end() for start in money_matches
+            money.start() <= hit.start("year") < money.end() for money in money_matches
         )
     ]
     years = {int(hit["year"]) for hit in year_matches}
     spans = [hit.span() for hit in (*money_matches, *year_matches)]
-    return money_year, next(iter(years)) if len(years) == 1 else None, spans
+    currencies = {
+        "EUR" if hit["currency"].casefold().startswith("euro") else hit["currency"]
+        for hit in currency_matches
+    }
+    return (
+        next(iter(money_years)) if len(money_years) == 1 else None,
+        next(iter(years)) if len(years) == 1 else None,
+        spans,
+        currencies,
+    )
 
 
 def _place(source, kind, location):
@@ -240,7 +256,7 @@ def _place(source, kind, location):
     }
 
 
-def _now(entry, name, parameter, unit):
+def _now(entry, name, parameter, unit, *, strict_unit=False):
     candidates = []
     for figure in entry.figures if entry else ():
         key = (figure.pack_key or "").rsplit(".", 1)[-1]
@@ -260,10 +276,13 @@ def _now(entry, name, parameter, unit):
             and f.unit.partition("/")[2] == basis
         )
     ]
-    by_name = [
-        f for f in by_unit or candidates if _name(f.label).startswith(_name(name) + " ")
-    ]
-    figures = by_name or by_unit or candidates
+    figures = by_unit
+    if not strict_unit:
+        name_prefix = _name(name) + " "
+        by_name = [
+            f for f in by_unit or candidates if _name(f.label).startswith(name_prefix)
+        ]
+        figures = by_name or by_unit or candidates
     if len(figures) != 1:
         return None
     figure = figures[0]
@@ -282,7 +301,7 @@ def _comparison(value, unit, currency, money_year, money, now, notes):
         if currency is None:
             notes.append("Currency is missing or ambiguous.")
         if money_year is None:
-            notes.append("Money year is missing or ambiguous.")
+            notes.append("Money year is not stated or is ambiguous.")
         if currency is None or money_year is None:
             return "not_comparable", None
     if money and unit.endswith("/year"):
@@ -424,11 +443,38 @@ def _bounds(line, first, last, spec):
     if separator is None:
         return None
     first_unit = between[: separator.start()].strip()
-    first_spec = _unit(first_unit, spec[0], whole=True) if first_unit and spec else spec
+    first_spec = _page_unit(first_unit, spec[0]) if first_unit and spec else spec
     start = _signed(first)
     if first_spec != spec or start > end:
         return None
     return [start, end]
+
+
+def _page_name(before, parameter, *, monetary):
+    label = _WORDS[parameter].search(before) if parameter else None
+    if label:
+        before = before[: label.start()]
+    if monetary:
+        before = _CURRENCY_WORD.sub(" ", before)
+    return _NARRATIVE.sub("", before.strip(" ,:;–—()")).strip(" ,:;–—()")
+
+
+def _inferred_unit(before, tail, entries):
+    # A known unit is evidence for a field only on an exact entry with
+    # one compatible figure. An energy price, for example, can fit two fields.
+    candidates = []
+    for parameter in _PARAMETERS:
+        spec = _page_unit(tail, parameter)
+        if spec is None:
+            continue
+        name = _page_name(before, None, monetary=spec[3])
+        entry = match(name, entries, exact_only=True).get("entry")
+        if entry is None:
+            continue
+        unit = f"{spec[4] or 'currency'}/{spec[1]}" if spec[3] else spec[1]
+        if _now(entry, name, parameter, unit, strict_unit=True) is not None:
+            candidates.append(spec)
+    return candidates[0] if len(candidates) == 1 else None
 
 
 def _page_rows(pages, source, facts, entries, decimal_mark):
@@ -448,7 +494,7 @@ def _page_rows(pages, source, facts, entries, decimal_mark):
             if _MALFORMED_MONEY_YEAR.search(line):
                 yield _omitted("unclear number", place, quote)
                 continue
-            money_year, year, spans = _year(line, facts)
+            money_year, year, spans, year_currencies = _year(line)
             nums = [
                 n
                 for n in D.numbers(line, decimal_mark)
@@ -456,14 +502,25 @@ def _page_rows(pages, source, facts, entries, decimal_mark):
             ]
             if not nums:
                 continue
-            before = line[: nums[0]["start"]].rstrip("+-− ")
-            parameter = _parameter(before)
             last = nums[-1]
             tail = line[last["end"] :]
-            spec = _unit(tail, parameter)
-            if parameter is None and spec is None:
-                yield _omitted("no known parameter", place, quote)
-                continue
+            # Mask overlapping annotations without moving the numeric offsets.
+            without_years = line
+            for start, end in spans:
+                without_years = (
+                    without_years[:start] + " " * (end - start) + without_years[end:]
+                )
+            before = re.sub(r"\(\s*\)", " ", without_years[: nums[0]["start"]]).rstrip(
+                "+-− "
+            )
+            unit_text = re.sub(r"\(\s*\)", "", without_years[last["end"] :])
+            unit_text = _NEXT_SENTENCE.split(unit_text, maxsplit=1)[0]
+            parameter = _parameter(before)
+            spec = (
+                _page_unit(unit_text, parameter)
+                if parameter
+                else _inferred_unit(before, unit_text, entries)
+            )
             if any(
                 n["value"] is None
                 or n["plusminus"]
@@ -484,24 +541,20 @@ def _page_rows(pages, source, facts, entries, decimal_mark):
                 yield _omitted("unclear number", place, quote)
                 continue
             if spec is None:
-                yield _omitted("no unit", place, quote)
+                yield _omitted(
+                    "no unit" if parameter else "no known parameter", place, quote
+                )
                 continue
             if spec[3]:
-                named = D.quoted_currencies(line)
+                named = D.quoted_currencies(
+                    " ".join((line, *year_currencies, spec[4] or ""))
+                )
                 if len(named) > 1:
                     yield _omitted("unclear number", place, quote)
                     continue
                 if spec[4] is None and len(named) == 1 and "$" not in named:
                     spec = (*spec[:4], next(iter(named)), spec[5])
-            for start, end in reversed(spans):
-                if end <= len(before):
-                    before = before[:start] + before[end:]
-            label = _WORDS[spec[0]].search(before)
-            if label:
-                before = before[: label.start()]
-            if spec[3] and spec[4]:
-                before = _CURRENCY_WORD.sub(" ", before)
-            name = _NARRATIVE.sub("", before.strip(" ,:;–—")).strip(" ,:;–—")
+            name = _page_name(before, parameter, monetary=spec[3])
             if not _name(name):
                 yield _omitted("no technology", place, quote)
                 continue
@@ -536,7 +589,7 @@ def _table_rows(table, columns, facts, entries):
             quote = "" if raw is None else str(raw)
             parameter = _parameter(column.get("parameter") or "")
             unit = D.normal(column.get("unit") or "")
-            spec = _unit(unit, parameter, whole=True) if unit and parameter else None
+            spec = _unit(unit, parameter) if unit and parameter else None
             try:
                 number = T._number(raw)
             except DecimalException:
