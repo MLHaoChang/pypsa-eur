@@ -114,7 +114,9 @@ def test_another_call_after_a_denial_is_still_asked(world, ui_context):
     client = FakeAnthropicClient(
         [_call_turn("tu-1", EDIT), _call_turn("tu-2", OTHER), _text_turn("Done.")]
     )
-    events, _ = _run(chat_service.ChatSession(), client, ui_context, ["deny", "approve"])
+    events, _ = _run(
+        chat_service.ChatSession(), client, ui_context, ["deny", "approve"]
+    )
     assert [e for e, _ in events].count("tool_pending_confirmation") == 2
     assert (_flag("B1"), _flag("B2")) == (False, True)
 
