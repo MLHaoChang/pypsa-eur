@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import numbers
 import re
 from pathlib import Path
 
@@ -149,11 +150,22 @@ def _now_for(now: Mapping | None, target: Any) -> tuple[Any, bool]:
     return None, False
 
 
-def _typed(typed: set | None, target: Any) -> bool | None:
+def _typed_keys(typed: set | None) -> set[str] | None:
     if typed is None:
         return None
-    if not typed:
-        return False
+    keys = set()
+    for item in typed:
+        try:
+            keys.add(_canonical_target(item))
+        except (TypeError, ValueError):
+            pass
+        keys.add(str(item))
+    return keys
+
+
+def _typed(typed_keys: set[str] | None, target: Any) -> bool | None:
+    if typed_keys is None:
+        return None
     keys = {_canonical_target(target)}
     if isinstance(target, Mapping):
         keys.add(
@@ -164,7 +176,7 @@ def _typed(typed: set | None, target: Any) -> bool | None:
         keys.add(str(target.get("path", "")))
     else:
         keys.add(str(target))
-    return any(_canonical_target(x) in keys or str(x) in keys for x in typed)
+    return bool(keys & typed_keys)
 
 
 def _same(a: Any, b: Any, unit: str | None) -> bool:
@@ -176,16 +188,16 @@ def _same(a: Any, b: Any, unit: str | None) -> bool:
         )
     if type(a) is not type(b):
         if not (
-            isinstance(a, (int, float, Decimal))
+            isinstance(a, (numbers.Real, Decimal))
             and not isinstance(a, bool)
-            and isinstance(b, (int, float, Decimal))
+            and isinstance(b, (numbers.Real, Decimal))
             and not isinstance(b, bool)
         ):
             return False
     if (
-        isinstance(a, (int, float, Decimal))
+        isinstance(a, (numbers.Real, Decimal))
         and not isinstance(a, bool)
-        and isinstance(b, (int, float, Decimal))
+        and isinstance(b, (numbers.Real, Decimal))
         and not isinstance(b, bool)
     ):
         x, y = float(a), float(b)
@@ -200,7 +212,7 @@ def _finite(value: Any) -> bool:
         return False
     if isinstance(value, bool) or isinstance(value, str):
         return True
-    if isinstance(value, (int, float, Decimal)):
+    if isinstance(value, (numbers.Real, Decimal)):
         try:
             return math.isfinite(float(value))
         except (OverflowError, ValueError):
@@ -307,6 +319,7 @@ def from_plan(
     group = str(plan.get("component_class") or "values")
     source = plan.get("source") or {}
     values, left_out = [], []
+    typed_keys = _typed_keys(typed)
     for cell in plan.get("cells", ()):
         src = cell.get("source") or source
         target = {"class": group, "name": cell.get("name"), "field": cell.get("field")}
@@ -324,6 +337,7 @@ def from_plan(
             ),
         }
         current, known = _now_for(now, target)
+        known = known and _finite(current)
         try:
             values.append(
                 _make(
@@ -338,7 +352,7 @@ def from_plan(
                     now_known=known,
                     place=place,
                     quote=src.get("quote"),
-                    typed=_typed(typed, target),
+                    typed=_typed(typed_keys, target),
                 )
             )
         except ValueError:
@@ -364,12 +378,15 @@ def from_plan(
     return _list(values, left_out)
 
 
-def from_grid_code(draft: Mapping[str, Any], now: Mapping | None = None) -> FoundList:
+def from_grid_code(
+    draft: Mapping[str, Any], now: Mapping | None = None, typed: set | None = None
+) -> FoundList:
     profile = draft.get("profile") or {}
     document = {**(draft.get("document") or {}), **(profile.get("document") or {})}
     review = draft.get("review") or {}
     limits_review = review.get("limits") or {}
     values, gaps = [], []
+    typed_keys = _typed_keys(typed)
     for path, data in _limits(profile):
         quote = data.get("quote")
         page = data.get("page")
@@ -391,7 +408,21 @@ def from_grid_code(draft: Mapping[str, Any], now: Mapping | None = None) -> Foun
             "text": place_text,
         }
         current, known = _now_for(now, path)
-        value = {k: v for k, v in data.items() if k not in {"clause", "page", "quote"}}
+        value = {
+            k: v
+            for k, v in data.items()
+            if k not in {"clause", "page", "quote", "source"}
+        }
+        current_value = (
+            {
+                k: v
+                for k, v in current.items()
+                if k not in {"clause", "page", "quote", "source"}
+            }
+            if isinstance(current, Mapping)
+            else current
+        )
+        current_known = known and _finite(current_value)
         try:
             values.append(
                 _make(
@@ -400,11 +431,12 @@ def from_grid_code(draft: Mapping[str, Any], now: Mapping | None = None) -> Foun
                     path,
                     value,
                     unit=None,
-                    now=current,
-                    now_known=known,
+                    now=current_value,
+                    now_known=current_known,
                     place=place,
                     quote=quote,
                     state=state,
+                    typed=_typed(typed_keys, path),
                     notes=(f"Clause {data.get('clause', '')}".strip(),),
                 )
             )
@@ -519,28 +551,16 @@ def _series_sample_missing(sample: Any) -> bool:
     return not _finite(sample)
 
 
-def _index_identity(index: Any) -> dict:
-    value = index.isoformat() if hasattr(index, "isoformat") else _freeze(index)
-    if isinstance(value, (str, int, float, bool, tuple)) or value is None:
-        pass
-    else:
-        value = repr(index)
-    return {
-        "type": f"{type(index).__module__}.{type(index).__qualname__}",
-        "value": value,
-    }
-
-
-def _series_identity(series: Any) -> list[dict]:
-    out = []
-    for index, sample in series.items():
-        identity = {"index": _index_identity(index)}
-        if _series_sample_missing(sample):
-            identity["missing"] = True
-        else:
-            identity["value"] = _freeze(sample)
-        out.append(identity)
-    return out
+def _series_identity(series: Any) -> str:
+    digest = hashlib.sha256()
+    digest.update(
+        _json(
+            {"index_dtype": str(series.index.dtype), "value_dtype": str(series.dtype)}
+        ).encode("utf-8")
+    )
+    hashes = pd.util.hash_pandas_object(series, index=True, categorize=True)
+    digest.update(hashes.to_numpy(dtype="<u8", copy=False).tobytes())
+    return digest.hexdigest()
 
 
 def _missing_series(series: Any) -> bool:
@@ -562,35 +582,39 @@ def from_networks(
     filename, sha, report = _file_info(file)
     values: list[FoundValue] = []
     gaps: list[dict] = _report_rows(report)
+    typed_keys = _typed_keys(typed)
     for key in sorted(set(imported.components.keys()) & set(current.components.keys())):
         component = imported.components[key].name
         imp = imported.components[key].static
         cur = current.components[key].static
+        defaults = imported.components[key].defaults
         if imp is None or cur is None:
             continue
         # Attributes whose imported values differ are the network's confirmation rows.
         for name in sorted(set(imp.index)):
             exists = name in cur.index
             for field in sorted(imp.columns):
+                if field in defaults.index and defaults.at[field, "status"] == "Output":
+                    continue
                 value = imp.at[name, field]
                 field_exists = field in cur.columns
                 old = cur.at[name, field] if exists and field_exists else None
-                now_known = exists and field_exists and _finite(old)
-                if now_known and _same(value, old, None):
+                old_present = exists and field_exists
+                old_is_limit = isinstance(old, numbers.Real) and math.isinf(old)
+                old_missing = not old_present or (
+                    _series_sample_missing(old) and not old_is_limit
+                )
+                value_is_no_limit = isinstance(value, numbers.Real) and math.isinf(
+                    value
+                )
+                value_missing = _series_sample_missing(value) and not value_is_no_limit
+                if value_missing:
                     continue
-                if not _finite(value):
-                    gaps.append(
-                        {
-                            "group": component,
-                            "reason": "non_finite_value",
-                            "target": {
-                                "class": component,
-                                "name": str(name),
-                                "field": field,
-                            },
-                            "message": "Value is not finite.",
-                        }
-                    )
+                if value_is_no_limit:
+                    value = "no limit"
+                if old_is_limit:
+                    old = "no limit"
+                if not old_missing and _same(value, old, None):
                     continue
                 target = {"class": component, "name": str(name), "field": field}
                 place = {
@@ -601,7 +625,6 @@ def from_networks(
                 }
                 unit = None
                 try:
-                    defaults = imported.components[key].defaults
                     if field in defaults.index:
                         unit = defaults.at[field, "unit"]
                         if unit == "n/a":
@@ -617,9 +640,9 @@ def from_networks(
                             value,
                             unit=unit,
                             now=old,
-                            now_known=now_known,
+                            now_known=not old_missing and _finite(old),
                             place=place,
-                            typed=_typed(typed, target),
+                            typed=_typed(typed_keys, target),
                         )
                     )
                 except ValueError:
@@ -634,6 +657,8 @@ def from_networks(
         imported_dynamic = imported.components[key].dynamic
         current_dynamic = current.components[key].dynamic
         for field, table in imported_dynamic.items():
+            if field in defaults.index and defaults.at[field, "status"] == "Output":
+                continue
             if not hasattr(table, "columns") or table.empty:
                 continue
             for name in sorted(table.columns):
@@ -713,7 +738,7 @@ def from_networks(
                             now=old,
                             now_known=bool(old),
                             place=place,
-                            typed=_typed(typed, target),
+                            typed=_typed(typed_keys, target),
                             identity=identity,
                             force_changed=True,
                             notes=(

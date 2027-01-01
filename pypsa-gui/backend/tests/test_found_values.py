@@ -704,3 +704,105 @@ def test_timeseries_confirmation_carries_native_field_unit():
     )
     assert dict(row.value) == {"lowest": 3.0, "average": 4.0, "highest": 5.0}
     assert row.unit == imported.components["loads"].defaults.at["p_set", "unit"] == "MW"
+
+
+def test_empty_known_values_are_new_and_grid_code_ignores_source_metadata():
+    plan = {
+        "component_class": "Generator",
+        "source": {"filename": "values.csv", "sha256": "a" * 64},
+        "cells": [{"name": "G1", "field": "p_nom", "value": 10.0}],
+    }
+    target = {"class": "Generator", "name": "G1", "field": "p_nom"}
+    canonical = json.dumps(target, sort_keys=True, separators=(",", ":"))
+    row = F.from_plan(plan, now={canonical: float("nan")}).values[0]
+    assert (row.state, row.ticked, row.now_known, row.now) == ("new", True, False, None)
+
+    proposed = {
+        "source": "code",
+        "limit": 50,
+        "clause": "4.2",
+        "page": 12,
+        "quote": "Limit",
+    }
+    draft = {
+        "document": {"filename": "code.pdf", "sha256": "b" * 64},
+        "profile": {"rvc_limit_pct": proposed},
+    }
+    current = {
+        "rvc_limit_pct": {
+            "source": "other",
+            "limit": 50.0,
+            "clause": "9",
+            "page": 3,
+            "quote": "Different citation",
+        }
+    }
+    row = F.from_grid_code(draft, current, typed={"rvc_limit_pct"}).values[0]
+    assert (row.state, row.ticked, row.now_known) == ("same", False, True)
+    assert dict(row.value) == {"limit": 50}
+    missing = F.from_grid_code(draft, {"rvc_limit_pct": {"limit": float("nan")}})
+    assert (missing.values[0].state, missing.values[0].now_known) == ("new", False)
+
+
+def test_network_skips_equal_missing_and_unlimited_defaults_and_output_fields():
+    imported, current = pypsa.Network(), pypsa.Network()
+    for network in (imported, current):
+        network.add("Bus", "B1", v_nom=110)
+        network.add("Generator", "G1", bus="B1", p_nom=10)
+    imported.generators.at["G1", "p_nom_max"] = float("inf")
+    current.generators.at["G1", "p_nom_max"] = float("inf")
+    imported.generators.at["G1", "ramp_limit_up"] = float("nan")
+    current.generators.at["G1", "ramp_limit_up"] = float("nan")
+    imported.generators.at["G1", "p_nom"] = 20
+    current.generators.at["G1", "p_nom"] = 10
+    imported.generators_t.p = pd.DataFrame({"G1": [4.0]}, index=[0])
+    rows = F.from_networks(
+        imported,
+        current,
+        {"filename": "solved.nc", "sha256": "c" * 64},
+        typed={("Generator", "G1", "p_nom")},
+    )
+    assert not any(x["reason"] == "non_finite_value" for x in rows.left_out)
+    assert all(row.target["field"] != "p" for row in rows.values)
+    row = next(row for row in rows.values if row.target["field"] == "p_nom")
+    assert (row.state, row.ticked) == ("replaces_typed", False)
+
+
+def test_network_unlimited_limit_is_explicit_in_both_directions_and_numeric_types_match():
+    imported, current = pypsa.Network(), pypsa.Network()
+    for network in (imported, current):
+        network.add("Bus", "B1", v_nom=110)
+        network.add("Generator", "G1", bus="B1", p_nom=10)
+    current.generators.at["G1", "p_nom_max"] = 40.0
+    imported.generators.at["G1", "p_nom_max"] = float("inf")
+    imported.generators.at["G1", "build_year"] = 0
+    current.generators.at["G1", "build_year"] = 0.0
+    rows = F.from_networks(
+        imported,
+        current,
+        {"filename": "limits.nc", "sha256": "d" * 64},
+        typed={("Generator", "G1", "p_nom_max")},
+    )
+    limit = next(row for row in rows.values if row.target["field"] == "p_nom_max")
+    assert limit.value == "no limit" and limit.now == 40.0
+    assert (limit.state, limit.ticked) == ("replaces_typed", False)
+    assert not any(row.target["field"] == "build_year" for row in rows.values)
+
+    imported.generators.at["G1", "p_nom_max"] = 40.0
+    current.generators.at["G1", "p_nom_max"] = float("inf")
+    reverse = F.from_networks(
+        imported,
+        current,
+        {"filename": "limits.nc", "sha256": "d" * 64},
+        typed={("Generator", "G1", "p_nom_max")},
+    )
+    limit = next(row for row in reverse.values if row.target["field"] == "p_nom_max")
+    assert limit.value == 40.0 and limit.now == "no limit" and limit.now_known
+    assert (limit.state, limit.ticked) == ("replaces_typed", False)
+
+
+def test_series_identity_is_a_stable_whole_series_digest():
+    series = pd.Series([1.0, 2.0], index=pd.date_range("2030", periods=2, freq="h"))
+    digest = F._series_identity(series)
+    assert len(digest) == 64 and digest == F._series_identity(series.copy())
+    assert digest != F._series_identity(series.iloc[::-1])
