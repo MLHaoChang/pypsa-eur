@@ -11,7 +11,7 @@ export function LoadChart({ table }: { table: YearsLoad }) {
   const columns = table.years.map(year => yearTotals(table, year))
 
   return yearTotals(table, null).map(({ energyType, unit }, group) => {
-    const rows = table.rows.filter(row => row.energyType === energyType && row.unit === unit)
+    const rows = table.rows.filter(row => row.active !== false && row.energyType === energyType && row.unit === unit)
     const shown = (value: number) => ({ text: shownLoad(value), unit })
     const bars: BarValue[] = table.years.map((year, column) => {
       const { value } = columns[column][group]

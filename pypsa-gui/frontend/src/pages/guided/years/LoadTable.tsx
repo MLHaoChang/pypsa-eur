@@ -9,7 +9,7 @@ import { SourceMark } from '../../../ui/SourceMark'
 import { useStepDraft } from '../shell/stepDraft'
 import type { LoadGroup, YearsLoad } from './yearsLoad'
 import { yearTotals } from './yearsLoad'
-import { effectiveYears, type YearsData } from './yearsPersistence'
+import { carrierSources, effectiveYears, type YearsData } from './yearsPersistence'
 
 export function groupLabel(carrier: string): string {
   return words.carrier[carrier as keyof typeof words.carrier] ?? carrier
@@ -90,9 +90,8 @@ export function LoadInput({ name, field, value, readOnly, commit, assumed, compa
 
 function amountReadOnly(data: YearsData, group: LoadGroup, row?: string): string | undefined {
   if (!data.config.multi_investment_periods || !effectiveYears(data).length) return words.flat
-  const sources = data.loads.filter(load => load.solverKey === group.energyType)
-  if (!group.unit || !sources.length || sources.some(load => load.base === null || load.unit !== group.unit)
-    || data.loads.some(load => load.solverKey === null)) return words.unknownFactor
+  const sources = carrierSources(data, group)
+  if (!sources.length || sources.some(load => load.base === null)) return words.unknownFactor
   if (row !== undefined && (sources.length !== 1 || sources[0].id !== row)) return words.sharedFactor
 }
 
@@ -106,10 +105,12 @@ export function LoadTable({ table, data, disabled, onOpenLoad, onLock, onCommit 
 }) {
   const groups = yearTotals(table, null)
   const columns = table.years.map(year => yearTotals(table, year))
+  const activeRows = table.rows.filter(row => row.active !== false)
+  const inactiveRows = table.rows.filter(row => row.active === false)
   const sourceAmounts = new Map(data.loads.map(load => [load.id, load.base]))
   const labelUnit = (unit: string) => unit || words.noUnit
   function renderAmount(name: string, field: string, value: number | null, group: LoadGroup, year: number, row?: string, assumed?: boolean) {
-    const locked = table.rows.some(candidate => candidate.locked && candidate.energyType === group.energyType
+    const locked = activeRows.some(candidate => candidate.locked && candidate.energyType === group.energyType
       && (row ? candidate.id === row : candidate.today !== null && candidate.today > 0))
     const reason = disabled ?? (locked ? words.lockedFactor : amountReadOnly(data, group, row))
       ?? (value === null ? words.noKnownTotal : undefined)
@@ -127,7 +128,7 @@ export function LoadTable({ table, data, disabled, onOpenLoad, onLock, onCommit 
       </tr></thead>
       {groups.map((group, index) => {
         const title = fields.total(groupLabel(group.energyType))
-        const rows = table.rows.filter(row => row.energyType === group.energyType && row.unit === group.unit)
+        const rows = activeRows.filter(row => row.energyType === group.energyType && row.unit === group.unit)
         const groupBasis = rows.reduce((sum, row) => sum + (sourceAmounts.get(row.id) ?? 0), 0)
         return <tbody key={JSON.stringify([group.energyType, group.unit])}>
           <tr className="border-b border-line">
@@ -158,6 +159,12 @@ export function LoadTable({ table, data, disabled, onOpenLoad, onLock, onCommit 
           </tr>)}
         </tbody>
       })}
+      {inactiveRows.length > 0 && <tbody>
+        {inactiveRows.map(row => <tr key={row.id} className="border-b border-line">
+          <th scope="row"><Button label={row.id} onClick={() => onOpenLoad(row.id)} /></th>
+          <td colSpan={table.years.length + 1}>{words.switchedOff}</td>
+        </tr>)}
+      </tbody>}
     </table>
   </div>
 }

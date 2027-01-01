@@ -7,8 +7,13 @@ import { changeYears, roundLoadDisplay, type LoadGroup, type YearsLoad } from '.
 export type YearsConfig = Partial<Pick<SolverConfig, 'investment_periods' | 'multi_investment_periods'
   | 'load_scalers' | 'load_scalers_by_carrier' | 'load_scalers_derived'
   | 'load_growth_pct_per_year' | 'load_growth_base_year'>>
-export type YearLoadSource = LoadGroup & { id: string; solverKey: string | null; base: number | null }
-export type YearsData = { periods: number[]; config: YearsConfig; loads: readonly YearLoadSource[] }
+export type YearLoadSource = LoadGroup & { id: string; solverKey: string | null; base: number | null; active?: boolean }
+export type YearsData = {
+  periods: number[]
+  config: YearsConfig
+  loads: readonly YearLoadSource[]
+  yearWeights?: Readonly<Record<number, number>>
+}
 export type YearsRequest =
   | { kind: 'periods'; body: { periods: number[] } }
   | { kind: 'config'; body: YearsConfig }
@@ -42,8 +47,8 @@ export function rawLoadTable(data: YearsData, locks: readonly string[]): YearsLo
   const years = effectiveYears(data)
   return {
     years,
-    rows: data.loads.map(({ id, energyType, unit, base, solverKey }) => ({
-      id, energyType, unit, locked: locks.includes(id), today: base,
+    rows: data.loads.map(({ id, energyType, unit, base, solverKey, active }) => ({
+      id, energyType, unit, active, locked: locks.includes(id), today: base,
       years: Object.fromEntries(years.map(year => {
         const value = base === null || solverKey === null ? null : base * effectiveFactor(data.config, solverKey, year)
         const key = String(year)
@@ -67,9 +72,10 @@ export function planPeriods(data: YearsData, requested: readonly number[]): Year
   return { kind: 'periods', body: { periods: [...result.table.years] } }
 }
 
-function carrierSources(data: YearsData, group: LoadGroup): YearLoadSource[] {
-  const sources = data.loads.filter(load => load.solverKey === group.energyType)
-  if (!group.unit || data.loads.some(load => load.solverKey === null)
+export function carrierSources(data: YearsData, group: LoadGroup): YearLoadSource[] {
+  const active = data.loads.filter(load => load.active !== false)
+  const sources = active.filter(load => load.solverKey === group.energyType)
+  if (!group.unit || active.some(load => load.solverKey === null)
     || sources.some(load => load.unit !== group.unit)) return []
   return sources
 }

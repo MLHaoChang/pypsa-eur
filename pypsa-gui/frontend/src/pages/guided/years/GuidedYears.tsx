@@ -113,6 +113,12 @@ export function GuidedYears({ onNext, onBack, onOpenLoad, onCalculationSettings,
           fault={yearFault} readOnly={planDisabled} onChange={value => { setYearFault(undefined); setTypedYear(value) }} />
         <div><Button label={fields.addAction} disabled={planDisabled} onClick={add} /></div>
         {calculatorLink}
+        {years.length > 0 && <ul className="flex flex-wrap gap-x-2">
+          {years.map(year => {
+            const weight = data.yearWeights?.[year]
+            return <li key={year}>{weight === undefined ? words.weightUnavailable(year) : words.yearWeight(year, weight)}</li>
+          })}
+        </ul>}
         <p>{words.timeCost}</p>
       </section>
       {table.rows.length ? <>
