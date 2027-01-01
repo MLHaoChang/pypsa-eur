@@ -112,7 +112,12 @@ def _read_table(
             from gridspine.ingest import xlsx_safe
 
             if name.endswith(".xlsx") or blob.startswith(b"PK"):
-                xlsx_safe.check_xlsx(blob)
+                try:
+                    xlsx_safe.check_xlsx(blob)
+                except xlsx_safe.NotXlsxArchiveError as exc:
+                    if blob.startswith(b"PK\x03\x04"):
+                        raise exc.__cause__ from None
+                    # Pandas still classifies non-ZIP input, including legacy .xls.
             # Keep workbook text distinct from native numeric cells.
             return pd.read_excel(io.BytesIO(blob), index_col=0, dtype=object), "workbook"
         head = blob[:4096].decode("utf-8-sig", errors="replace").splitlines()[:1]

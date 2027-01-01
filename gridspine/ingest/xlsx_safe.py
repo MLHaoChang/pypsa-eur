@@ -41,11 +41,34 @@ _CELL = re.compile(r"([A-Z]{1,3})([1-9][0-9]{0,6})")
 _MAX_XML_DEPTH = 128
 _MAX_XML_NAMES = 32_768
 _MAX_XML_NAME_BYTES = 256
+_MAX_STYLES = 100_000
+
+
+class NotXlsxArchiveError(L.ImportFormatError):
+    """The input does not have a readable ZIP archive container."""
 
 
 def _limit(key: str, value: int) -> None:
     if value > L.LIMITS[key]:
         raise L.ImportLimitError(key, value)
+
+
+class _WorkbookLimitError(L.ImportLimitError):
+    """A shared workbook limit that is local to this guard, not layout-wide."""
+
+    def __init__(self, limit: str, value: int, maximum: int):
+        self.limit = limit
+        self.value = value
+        L.ImportFormatError.__init__(
+            self,
+            f"The workbook is too large: {limit.replace('_', ' ')} {value:,} "
+            f"exceeds {maximum:,}.",
+        )
+
+
+def _bounded(limit: str, value: int, maximum: int) -> None:
+    if value > maximum:
+        raise _WorkbookLimitError(limit, value, maximum)
 
 
 @cache
@@ -71,17 +94,27 @@ def _refuse_xml(*_args) -> None:
 class _Part:
     """Keep worksheet extents and optionally formula coordinates, without cell values."""
 
-    def __init__(self, formulas: bool):
+    def __init__(
+        self,
+        formulas: bool,
+        names: set[str] | None = None,
+        namespaces: set[str] | None = None,
+    ):
         self.depth = 0
         self.prefix = ""
         self.kind = ""
-        self.names: set[str] = set()
+        self.names = names if names is not None else set()
+        self.namespaces = namespaces if namespaces is not None else set()
         self.sheets = 0
+        self.styles = 0
         self.row = self.col = self.height = self.width = 0
         self.cells_seen = 0
         self.rows_seen = 0
         self.cell: tuple[int, int] | None = None
         self.formulas: set[tuple[int, int]] | None = set() if formulas else None
+
+    def check_name_budget(self) -> None:
+        _bounded("xml_names", len(self.names) * (len(self.namespaces) + 2), _MAX_XML_NAMES)
 
     def name(self, name: str) -> None:
         if name in self.names:
@@ -91,16 +124,16 @@ class _Part:
                 "The workbook contains an XML name that is too long."
             )
         self.names.add(name)
-        if len(self.names) > _MAX_XML_NAMES:
-            raise L.ImportFormatError(
-                "The workbook contains too many different XML names."
-            )
+        self.check_name_budget()
 
     def namespace(self, _prefix: str | None, uri: str | None) -> None:
         if uri and len(uri.encode("utf-8")) > _MAX_XML_NAME_BYTES:
             raise L.ImportFormatError(
                 "The workbook contains an XML namespace that is too long."
             )
+        if uri and uri not in self.namespaces:
+            self.namespaces.add(uri)
+            self.check_name_budget()
 
     def bounds(self, row: int, col: int) -> None:
         _limit("rows", row)
@@ -127,6 +160,9 @@ class _Part:
             if qualified == self.prefix + "sheet":
                 self.sheets += 1
                 _limit("sheets", self.sheets)
+        elif self.kind == "styleSheet" and qualified == self.prefix + "xf":
+            self.styles += 1
+            _bounded("styles", self.styles, _MAX_STYLES)
         elif self.kind == "worksheet" and (
             self.depth <= 4 or (self.depth == 5 and self.formulas is not None)
         ):
@@ -167,8 +203,14 @@ class _Part:
         self.depth -= 1
 
 
-def _scan(archive: zipfile.ZipFile, info: zipfile.ZipInfo, formulas: bool) -> _Part:
-    part = _Part(formulas)
+def _scan(
+    archive: zipfile.ZipFile,
+    info: zipfile.ZipInfo,
+    formulas: bool,
+    names: set[str],
+    namespaces: set[str],
+) -> _Part:
+    part = _Part(formulas, names, namespaces)
     with archive.open(info) as stream:
         head = stream.read(1 << 16)
         xml = info.filename.lower().endswith((".xml", ".rels"))
@@ -196,8 +238,11 @@ def check_xlsx(
         archive = zipfile.ZipFile(
             BytesIO(source) if isinstance(source, bytes) else source
         )
+    except zipfile.BadZipFile as exc:
+        raise NotXlsxArchiveError(
+            "The file is not an Excel workbook (.xlsx)."
+        ) from exc
     except (
-        zipfile.BadZipFile,
         zipfile.LargeZipFile,
         OSError,
         NotImplementedError,
@@ -205,8 +250,10 @@ def check_xlsx(
         EOFError,
     ) as exc:
         raise L.ImportFormatError("The file is not an Excel workbook (.xlsx).") from exc
-    cells = sheets = 0
+    cells = sheets = styles = 0
     found = {}
+    names: set[str] = set()
+    namespaces: set[str] = set()
     try:
         with archive:
             infos = archive.infolist()
@@ -215,7 +262,9 @@ def check_xlsx(
             for info in infos:
                 if info.is_dir():
                     continue
-                part = _scan(archive, info, formulas)
+                part = _scan(archive, info, formulas, names, namespaces)
+                styles += part.styles
+                _bounded("styles", styles, _MAX_STYLES)
                 if part.kind != "worksheet":
                     continue
                 sheets += 1
