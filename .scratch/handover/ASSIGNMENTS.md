@@ -147,7 +147,7 @@ In work: 0. Waiting in the queue: 7.
 | CX-128-r1 | The land a unit type needs never falls when more units are built: the calculation beside the drawing, with a table old and new | 6 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-129-r1 | Eight tests that reviewers still ask for | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-130-r1 | The long template calculation test has room on a slow machine | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
-| CX-131-r1 | A start button that waits says why, and the last run that ended is the one reported | - | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
+| CX-131-r1 | A start button that waits says why, and the last run that ended is the one reported | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 
 ## Details
 

@@ -5688,9 +5688,9 @@
     "pypsa-gui/frontend/src/hooks/useRunOutcome.test.tsx",
     "doc/release-notes.d/codex-cx-131-wait-reason-and-last-run.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T04:16Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T04:17:57Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-D: check, then ACK or BLOCKED",
    "team": "CODEX-D",
    "session": "gridspine-codex-d",
@@ -5703,7 +5703,8 @@
    ],
    "not_allowed": "everything else. Nothing in `frame/`, `ui/` or `App.tsx`.",
    "validation": "the two files, and the tests of the pages that use the two hooks; the type check.",
-   "reviewers": "GK app with UX. The coordinator calls them."
+   "reviewers": "GK app with UX. The coordinator calls them.",
+   "offer": "posted"
   }
  ]
 }
