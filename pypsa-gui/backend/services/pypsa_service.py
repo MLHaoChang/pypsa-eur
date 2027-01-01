@@ -75,24 +75,21 @@ _RESULTS_LEFT_OUT: set[tuple[str, int]] = set()
 
 
 def _leave_out_unreadable_results(n) -> bool:
-    """422 for a series a run reads that is not numbers. A result series that is not leaves out every result
-    series, so no half of a run is shown as a run; True then."""
-    results, unreadable = [], False
+    """422 for a series a run reads that is not numbers. A result series that is not leaves out every result, so
+    the network counts as not solved and no half of a run is shown as a run; True then."""
     for component in n.components:
         status = component.defaults["status"]
-        for attr, df in list(component.dynamic.items()):
+        for attr, df in component.dynamic.items():
             # An attribute PyPSA does not define counts as an input.
             result = attr in status.index and str(status[attr]).startswith("Output")
-            numbers = all(dtype.kind in "biuf" for dtype in df.dtypes)
-            if result:
-                results.append((component.dynamic, attr, df))
-                unreadable = unreadable or not numbers
-            elif not numbers:
+            if not result and not all(dtype.kind in "biuf" for dtype in df.dtypes):
                 raise _unreadable_network("a time series in it holds values that are not numbers")
-    if unreadable:
-        for tables, attr, df in results:
-            tables[attr] = df.iloc[:, 0:0].astype(float)
-    return unreadable
+    from services.solver.earlier_results import has_unreadable_results, empty_results
+
+    if not has_unreadable_results(n):
+        return False
+    empty_results(n)
+    return True
 
 
 def refuse_unreadable(n, path=None) -> None:

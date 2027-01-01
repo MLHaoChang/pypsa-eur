@@ -136,6 +136,9 @@ def test_results_that_cannot_be_read_are_left_out_and_said_once(
     assert list(n.loads_t.p_set.iloc[:, 0]) == [90.0, 80.0, 90.0, 80.0]
     said = [e for e in change_log_service.get_all() if "left out" in e["description"]]
     assert len(said) == 1
+    assert n._objective is None and not n.generators.p_nom_opt.any()
+    r = client.get("/api/projects/saved/results-summary")
+    assert r.status_code == 200 and r.json()["has_solve"] is False
 
 
 @pytest.mark.parametrize("notes", ["{}", _deep(100)], ids=list("ab"))

@@ -35,11 +35,19 @@ def touches(n, cfg) -> bool:
     return strategy == "rolling" or (strategy == "myopic" and years)
 
 
-def drop_a_plan_with_gaps(network) -> bool:
-    """Empty the results of a stored network when they cover only some of its hours; whether they did
-    (`unsolved_hours`)."""
-    if not has_unsolved_hours(network):
-        return False
+def has_unreadable_results(network) -> bool:
+    """Whether a stored result series is not numbers."""
+    for component in network.components:
+        status = component.defaults["status"]
+        for attr, df in component.dynamic.items():
+            result = attr in status.index and str(status[attr]).startswith("Output")
+            if result and not all(dtype.kind in "biuf" for dtype in df.dtypes):
+                return True
+    return False
+
+
+def empty_results(network) -> None:
+    """Leave the network as one never solved."""
     for name, tables in partial_dispatch.output_series(network).items():
         for attr in tables:
             network.components[name].dynamic[attr] = pd.DataFrame(
@@ -57,7 +65,17 @@ def drop_a_plan_with_gaps(network) -> bool:
     network._objective = network._objective_constant = None
     for key in ("vintage_results", partial_dispatch.KEY):
         network.meta.pop(key, None)
-    network._plan_with_gaps = GAPS
+
+
+def drop_a_plan_with_gaps(network) -> bool:
+    """Empty the results of a stored network when they cover only some of its hours (`unsolved_hours`) or cannot be
+    read; whether they did."""
+    unreadable = has_unreadable_results(network)
+    if not (unreadable or has_unsolved_hours(network)):
+        return False
+    empty_results(network)
+    if not unreadable:
+        network._plan_with_gaps = GAPS
     return True
 
 
