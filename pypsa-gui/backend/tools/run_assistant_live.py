@@ -703,6 +703,10 @@ def main() -> int:
                 (out_dir / f"{scenario['id']}.json").write_text(
                     json.dumps(record, indent=1, default=str)
                 )
+            report_status = record.get("report_job_status")
+            if report_status not in (None, "done"):
+                print(f"STOP: report job did not complete ({report_status})")
+                return 3
             if args.count:
                 print(scenario["id"], record["api_usage"])
                 continue
