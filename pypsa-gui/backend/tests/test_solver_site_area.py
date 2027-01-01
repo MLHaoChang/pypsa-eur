@@ -165,3 +165,12 @@ def test_result_is_specific_to_a_successful_scoped_solve():
     add_limit(n, [SPACE], 50_000.0, 1.0)
     with pytest.raises(ValueError, match="current solved"):
         result(n)
+
+
+def test_result_explains_the_treatment_of_fixed_and_retired_area():
+    n = _solve(_site(), 50_000.0, 1.0)
+    notes = result(n)[None].notes
+    assert any(
+        "fixed area" in note.lower() and "measured" in note.lower() for note in notes
+    )
+    assert any("retiring" in note.lower() and "zero" in note.lower() for note in notes)
