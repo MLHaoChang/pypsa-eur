@@ -110,6 +110,32 @@ export function irrStepNotes(rec: SensitivitiesPayload): string[] {
     ...(rest.length ? [`The same holds for: ${rest.map(c => `${c.name}: ${'irr_note_figures' in c ? c.irr_note_figures : ''}`).join('; ')}.`] : [])]
 }
 
+/** Each step is a plan of its own, solved to a small gap: how far the gaps of the base case and a step reach
+ *  together, and which steps move the NPV by less. Null on a site without process units. */
+export function precisionNote(rec: SensitivitiesPayload, currency: string): string | null {
+  const base = rec.base
+  if (base.precision == null || base.npv == null) return null
+  const open: string[] = []
+  const unknown: string[] = []
+  let widest = base.precision
+  for (const d of rec.drivers) {
+    for (const side of ['low', 'high'] as const) {
+      const s = rec.steps[`${d.key}:${side}`]
+      if (s?.status !== 'done' || s.npv == null) continue
+      const name = `${d.label} ${stepText(d, side === 'low' ? MINUS : '+')}`
+      if (s.precision == null) { unknown.push(name); continue }
+      const reach = base.precision + s.precision
+      widest = Math.max(widest, reach)
+      if (Math.abs(s.npv - base.npv) <= reach) open.push(name)
+    }
+  }
+  const rough = signedMoney(Number(widest.toPrecision(2)), currency)
+  const said = `The base case and each step are solved to a small remaining gap. Together the gaps can move an NPV difference by about ${rough}.`
+  return [said,
+    open.length && `These steps move the NPV by less, so they decide nothing: ${open.join(', ')}.`,
+    unknown.length && `How far these steps can be trusted is not known: ${unknown.join(', ')}.`].filter(Boolean).join(' ')
+}
+
 export const finishedSteps = (rec: SensitivitiesPayload) =>
   Object.values(rec.steps).filter(s => s.status === 'done').length
 
@@ -168,6 +194,7 @@ export default function SensitivitiesSection({ blocked }: { blocked: Blocked }) 
   const done = rec ? finishedSteps(rec) : 0
   const rows = rec && !outOfDate ? tornadoRows(rec, measure) : []
   const base = rec ? (measure === 'npv' ? rec.base.npv : rec.base.irr) : null
+  const precision = rec ? precisionNote(rec, currency) : null
   const canStart = !blocked && !running && !start.isPending
 
   return (
@@ -232,6 +259,7 @@ export default function SensitivitiesSection({ blocked }: { blocked: Blocked }) 
             {measure === 'irr' && irrStepNotes(rec).map(n => (
               <p key={n} className="text-[11px] text-muted" data-testid="ic-sens-irr-note">{n}</p>
             ))}
+            {precision && <p className="text-[11px] text-muted" data-testid="ic-sens-precision">{precision}</p>}
             <p className="text-[11px] text-muted" data-testid="ic-sens-not-modelled">{NOT_MODELLED}</p>
           </TornadoChart>
         </>

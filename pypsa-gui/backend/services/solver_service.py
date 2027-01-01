@@ -1,4 +1,5 @@
 import contextlib
+import dataclasses
 import functools
 import logging
 import logging.handlers
@@ -153,6 +154,7 @@ from services.solver import co2_cap as _co2_cap
 from services.solver import open_branches as _open_branches
 from services.solver import process_uc as _process_uc
 from services.solver import inactive_parts as _inactive_parts
+from services.solver import real_starts as _real_starts
 from services.solver import ramp_limits as _ramp_limits
 # Edge Investment Case commercial layer (spec §5.1): the PoC price writer and
 # the LP-terms wrapper, re-exported with the rest of the solver seams.
@@ -500,14 +502,20 @@ class SolverConfig:
     # `_resolve_mip_kwargs` maps to solver-specific keys, same dispatcher
     # pattern as presolve.
     mip_gap: float = 0.01       # relative MIP gap, decimal
+    # True once somebody set the gap: an untouched one is 0.01 % for a plan with
+    # process units (`process_uc.plan_gap`).
+    mip_gap_chosen: bool = False
     mip_time_limit_s: float = 0  # seconds; 0 = no time limit
     # ── Process-unit commitment (grid-to-process ticket 03) ────────────────
     # How a planning solve commits the committable process units (Links with
-    # eh_process): "linearised" passes PyPSA's network-wide
-    # linearized_unit_commitment; "binary" leaves the MILP; "auto" is
-    # linearised unless another unit is committable (a user's binary gensets
-    # are never relaxed silently). See services/solver/process_uc.py.
-    process_uc: Literal["auto", "linearised", "binary"] = "auto"
+    # eh_process): "auto" and "binary" plan with real starts and stops (a MILP);
+    # only "auto" may fall back to the relaxed method when no such plan is found.
+    # "linearised" passes PyPSA's network-wide linearized_unit_commitment.
+    # See services/solver/process_uc.py and real_starts.py.
+    # "relaxed" plans without real starts, by the method that suits the horizon:
+    # the switch in Solver settings, and a solve compared with a relaxed plan.
+    # "real_only" and "ranked" are the app's own (`real_starts.with_the_plans_method`).
+    process_uc: Literal["auto", "linearised", "binary", "relaxed", "real_only", "ranked"] = "auto"
     # Capacity › sizing off (F1, `services/solver/fixed_sizes.py`): "off" sizes
     # as usual; "capacity_run" / "nameplate" dispatch on that source's sizes.
     fixed_sizes: Literal["off", "capacity_run", "nameplate"] = "off"
@@ -699,12 +707,12 @@ def plan_uc(network, config, solver_options: dict, phase=lambda _msg: None, *,
     if gens or links:
         # MIP knobs: only relevant when a unit is committable (the LP otherwise has no integer variables and the
         # solver ignores mip_gap / time_limit). Same dispatcher pattern as presolve.
-        opts = _resolve_mip_kwargs(solver_name or config.solver_name, getattr(config, "mip_gap", 0.01),
-                                   getattr(config, "mip_time_limit_s", 0), opts)
+        gap = _process_uc.plan_gap(network, config)
+        limit = _process_uc.next_time_limit(network, config)
+        opts = _resolve_mip_kwargs(solver_name or config.solver_name, gap, limit, opts)
         phase(f"Unit commitment active: {gens} committable generator(s), {links} committable link(s), "
-              f"MIP gap {getattr(config, 'mip_gap', 0.01):.3g}"
-              + (f", time limit {int(getattr(config, 'mip_time_limit_s', 0))}s"
-                 if getattr(config, "mip_time_limit_s", 0) > 0 else ""))
+              f"MIP gap {gap:.3g}"
+              + (f", time limit {int(limit)}s" if limit > 0 else ""))
     # Process units (grid-to-process ticket 03): linearised UC in planning, unless `process_uc` keeps the plan
     # binary. Nothing is written to the network; `{}` without a committable process unit.
     proc = _process_uc.planning_uc_kwargs(network, config)
@@ -842,11 +850,11 @@ def _mip_price_limit(n, config):
     return mip_price_limit(n, config)
 
 
-def _applied_record(solver_name, solver_options, uc_kwargs, process_uc_mode):
+def _applied_record(solver_name, solver_options, uc_kwargs, process_uc_mode, plan=None):
     """`harness/solve_validity.applied_record`, imported lazily (assistant-assurance 18)."""
     from harness.solve_validity import applied_record
 
-    return applied_record(solver_name, solver_options, uc_kwargs, process_uc_mode)
+    return applied_record(solver_name, solver_options, uc_kwargs, process_uc_mode, plan)
 
 
 def _seal_applied(network, record) -> None:
@@ -1486,6 +1494,7 @@ def run_simulation(
                     raise ValueError(refused)
                 # Fixed sizes are known before the solve: their lines have the impedances of those sizes in it.
                 _undo_held = _built_rings.give(network, _built_rings.held_sizes(network))
+                _real_plan = None  # how a plan with real starts was made (`real_starts.Plan`)
                 try:
                     _undo_plain = _process_uc.relax_for_plan(network, config)
                     if use_myopic:
@@ -1615,29 +1624,30 @@ def run_simulation(
                         # committed for this solve and restored after it.
                         # The process units' keyword composes with it: both
                         # only set linearized_unit_commitment=True, passed once.
-                        with full_solve_uc(network, config, proc_uc_kwargs, phase) as uc_kwargs:
-                            plan_uc_kwargs = uc_kwargs
+                        def _optimize(uc_kwargs, options) -> tuple[str, str]:
+                            _check_stop(stop_event, phase, "before the next solve")
+                            ensure_link_port_frames(network)
+                            return network.optimize(
+                                solver_name=config.solver_name,
+                                transmission_losses=bool(config.transmission_losses),
+                                multi_investment_periods=config.multi_investment_periods,
+                                extra_functionality=extra_fn,
+                                log_fn=str(tmp_log),
+                                solver_options=options,
+                                # Surface ALL constraint duals (not just the
+                                # placeholder set). Without this, line / transformer
+                                # capacity duals (mu_upper / mu_lower) are computed
+                                # but discarded — the /results/line_duals endpoint
+                                # then has nothing to report. ~negligible solver
+                                # cost; just extra DataFrame writes after the solve.
+                                assign_all_duals=True,
+                                **uc_kwargs,
+                            )
 
+                        def _size(solve) -> tuple[str, str]:
+                            """One solve, or where lines are sized in a ring as many as their impedances need."""
                             def _solve_once() -> tuple[str, str]:
-                                _check_stop(stop_event, phase, "before the next solve")
-                                ensure_link_port_frames(network)
-                                got = network.optimize(
-                                    solver_name=config.solver_name,
-                                    transmission_losses=bool(config.transmission_losses),
-                                    multi_investment_periods=config.multi_investment_periods,
-                                    extra_functionality=extra_fn,
-                                    log_fn=str(tmp_log),
-                                    solver_options=merged_solver_options,
-                                    # Surface ALL constraint duals (not just the
-                                    # placeholder set). Without this, line / transformer
-                                    # capacity duals (mu_upper / mu_lower) are computed
-                                    # but discarded — the /results/line_duals endpoint
-                                    # then has nothing to report. ~negligible solver
-                                    # cost; just extra DataFrame writes after the solve.
-                                    assign_all_duals=True,
-                                    **uc_kwargs,
-                                )
-                                got = _no_solution_is_a_failure(network, *got, phase)
+                                got = _no_solution_is_a_failure(network, *solve(), phase)
                                 got = _a_broken_budget_is_a_failure(network, config, *got, phase)
                                 # Reverse user_objective_scale on n.objective + LP duals
                                 # so the post-solve diagnostics below (and every
@@ -1646,21 +1656,103 @@ def run_simulation(
                                 _rescale_results_for_objective(network, log_queue=log_queue)
                                 return got
 
-                            _sized = functools.partial(
-                                _built_rings.size, network, network.snapshots, _solve_once, phase,
+                            return _built_rings.size(
+                                network, network.snapshots, _solve_once, phase,
                                 rounding=_built_rings.rounding(network, config, merged_solver_options))
 
-                            def _solve_plan() -> tuple[str, str]:
-                                # Here, where an island's gensets are still marked as switched on and off.
-                                return _ramp_limits.broken_is_a_failure(network, *_sized(), phase)
+                        if _uc_mode == "binary":
+                            # Process units with real starts and stops (E1-30, part 2):
+                            # the plan, its prices and the fallback.
+                            _in_ring = bool(_built_rings.candidates(network, network.snapshots))
 
-                            if getattr(config, "island_constraints", False):
-                                status, condition = _held_reserves.solve(network, config, _solve_plan, phase)
+                            def _attempt(process_kwargs, options):
+                                with full_solve_uc(network, config, process_kwargs, phase) as uc_kwargs:
+                                    got = _optimize(uc_kwargs, options)
+                                    # Here, where an island's gensets are still marked as switched on and off and a
+                                    # relaxed process unit as always on. A plan with real starts is checked at the end.
+                                    if uc_kwargs or _process_uc.planning_uc_mode(network, config) != "binary":
+                                        got = _ramp_limits.broken_is_a_failure(network, *got, phase)
+                                    return *got, uc_kwargs
+
+                            _held = bool(getattr(config, "island_constraints", False))
+                            # Where solves are compared by cost (lines sized in a ring) or run again without the held
+                            # reserves, none of them may fall back by itself: a plan without real starts looks
+                            # cheaper, and it would come before anybody looked for real starts without the reserves.
+                            _real_only = (
+                                _real_starts.searches_for_real_starts_only(network, config)
+                                if _in_ring or _held else None)
+
+                            def _options_now() -> dict:
+                                # Several plans are solved: each solve gets what the run has left, not the limit
+                                # that was right before the first.
+                                if not (_in_ring or _held):
+                                    return merged_solver_options
+                                return _process_uc.options_for_next_trial(network, config, merged_solver_options)
+
+                            def _plan(cfg) -> tuple[str, str]:
+                                nonlocal _real_plan
+                                _real_plan = _real_starts.solve_plan_of(
+                                    network, cfg, _attempt, options=_options_now(), phase=phase)
+                                # The search in a ring takes "optimal" as proven to the solver's own gap.
+                                if _in_ring and _real_plan.status == "ok" and _real_plan.why:
+                                    return "ok", "time_limit"
+                                return _real_plan.status, _real_plan.condition
+
+                            def _relaxed_plan(why) -> tuple[str, str]:
+                                nonlocal _real_plan
+                                _real_plan = _real_starts.relaxed_plan_of(
+                                    network, config, _attempt, options=_options_now(), why=why)
+                                return _real_plan.status, _real_plan.condition
+
+                            def _checked(got) -> tuple[str, str]:
+                                if _real_plan.relaxed:
+                                    return got
+                                return _ramp_limits.broken_is_a_failure(network, *got, phase)
+
+                            def _held_or_not(solve) -> tuple[str, str]:
+                                # With the reserves, and without them where they can be why no plan was found.
+                                return _held_reserves.solve(network, config, solve, phase) if _held else solve()
+
+                            _no_plan: list = [None]  # why the last search with real starts only found none
+
+                            def _real_search() -> tuple[str, str]:
+                                *got, _no_plan[0] = _real_starts.first_search(
+                                    _size, functools.partial(_plan, _real_only),
+                                    lambda: _real_plan.why if _real_plan is not None else None)
+                                return (got[0], got[1]) if _no_plan[0] is not None else _checked((got[0], got[1]))
+
+                            if _real_only is None:
+                                status, condition = _held_or_not(
+                                    lambda: _checked(_size(functools.partial(_plan, config))))
                             else:
-                                # Not through ``_solve_plan``: each step more makes the traceback of a failed solve
-                                # longer, and the assistant gets a log over its limit only in part.
-                                status, condition = _sized()
-                                status, condition = _ramp_limits.broken_is_a_failure(network, status, condition, phase)
+                                status, condition = _held_or_not(_real_search)
+                                if _no_plan[0] is not None and status != "aborted":
+                                    # Only now, as a whole, without real starts.
+                                    phase(
+                                        ("Process units: no size of the lines in the ring has a plan with real starts "
+                                         if _in_ring else "Process units: no plan with real starts was found ")
+                                        + f"({_no_plan[0]}); "
+                                        + ("searching" if _in_ring else "solving") + " once more without them")
+                                    status, condition = _held_or_not(
+                                        lambda: _size(functools.partial(_relaxed_plan, _no_plan[0])))
+                            plan_uc_kwargs, _uc_mode = _real_plan.uc_kwargs, _real_plan.mode
+                            _plain = _uc_mode == "plain"
+                        else:
+                            with full_solve_uc(network, config, proc_uc_kwargs, phase) as plan_uc_kwargs:
+                                def _sized() -> tuple[str, str]:
+                                    return _size(lambda: _optimize(plan_uc_kwargs, merged_solver_options))
+
+                                def _solve_plan() -> tuple[str, str]:
+                                    # Here, where an island's gensets are still marked as switched on and off.
+                                    return _ramp_limits.broken_is_a_failure(network, *_sized(), phase)
+
+                                if getattr(config, "island_constraints", False):
+                                    status, condition = _held_reserves.solve(network, config, _solve_plan, phase)
+                                else:
+                                    # Not through ``_solve_plan``: each step more makes the traceback of a failed solve
+                                    # longer, and the assistant gets a log over its limit only in part.
+                                    status, condition = _sized()
+                                    status, condition = _ramp_limits.broken_is_a_failure(network, status, condition, phase)
                         if status in ("ok", "optimal"):
                             captured[_assumptions.RESULTS_WRITTEN] = True
                             _inactive_parts.zero_inactive_results(network)  # before anything below reads them
@@ -1694,7 +1786,10 @@ def run_simulation(
                             and not getattr(network, "_ic_operational", False)):
                         if uc_check:
                             _proc_check = _run_process_uc_check(
-                                network, config, merged_solver_options, phase)
+                                network,
+                                dataclasses.replace(config, process_uc=_process_uc.RELAXED)
+                                if _real_plan is not None and _real_plan.relaxed else config,
+                                merged_solver_options, phase)
                         else:
                             # Never None: that says "nothing to check".
                             _proc_check = _process_uc.unverified_payload(
@@ -1762,7 +1857,7 @@ def run_simulation(
                 # SCLOPF, rolling, myopic) passed `merged_solver_options` and
                 # `plan_uc_kwargs`; `harness/solve_validity` reads this record.
                 _applied = _applied_record(
-                    config.solver_name, merged_solver_options, plan_uc_kwargs, _uc_mode)
+                    config.solver_name, merged_solver_options, plan_uc_kwargs, _uc_mode, _real_plan)
                 if (status in ("ok", "optimal") and config.multi_investment_periods
                         and (_outside := outside_limits(network))):
                     # E1-22: a plan that built past its limits per period is no result.
@@ -1877,7 +1972,8 @@ def run_simulation(
                     # prices are 0.0, not prices. Judged here, with the config
                     # this solve used; only when on, like the keys above.
                     **({"price_limit": _price_limit}
-                       if (_price_limit := _mip_price_limit(network, config)) else {}),
+                       if not (_real_plan is not None and _real_plan.priced)
+                       and (_price_limit := _mip_price_limit(network, config)) else {}),
                 } if status in ("ok", "optimal") else None))
                 _margin_payload = None
                 if not _margin_targets:

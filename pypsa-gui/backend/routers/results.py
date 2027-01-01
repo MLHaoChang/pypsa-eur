@@ -69,6 +69,7 @@ from services.adequacy.eh_study_runner import (  # noqa: F401
 from services.finance.investment_case_runner import (  # noqa: F401
     InvestmentCaseRequest,
 )
+from services.results import starts_flags
 from services.results.prices import _apply_merit_order_correction  # noqa: F401
 from services.results.cost_breakdown import (  # noqa: F401
     _class_lifetime,
@@ -650,6 +651,11 @@ def get_objective_decomposition():
     # Why it has no value, in words; None when it has one or nothing is solved.
     out["cost_before_shortfall_reason"] = reason_text(why)
     out["cost_before_shortfall_out_of_date"] = old_shortfall_capture(n, captured)
+    if run is not None:
+        from services.adequacy.process_plan import summary, warns
+
+        if plan := summary(n, run.state.get("last_process_uc_check")):
+            out["process_plan"] = {"text": plan["text"], "warn": warns(plan)}
     return out
 
 
@@ -3473,6 +3479,7 @@ def _ics_base() -> tuple:
     }
     if note := note_of(_ics_project_payload(stored), "project_post_tax"):
         base["irr_note"] = note
+    base["precision"] = starts_flags.reach(_ics_project_payload(stored).get("flags"))
     return ctx, base
 
 
@@ -3505,7 +3512,7 @@ def get_investment_case_sensitivities():
         out_of_date = bool(_ic_report_after_stale_run(
             staleness(stored, current, reason=why)).get("stale"))
     base = {k: v for k, v in (rec.get("base") or {}).items()
-            if k in ("npv", "irr", "irr_note", "currency", "owner")}
+            if k in ("npv", "irr", "irr_note", "precision", "currency", "owner")}
     # A run from before the notes: its base is the stored case's own IRR.
     if not out_of_date and (note := note_of(_ics_project_payload(stored), "project_post_tax")):
         base["irr_note"] = note
@@ -4567,7 +4574,7 @@ def get_eh_readiness(archetype: str, budget_solves: int | None = None,
             budget_solves=budget,
             stages=stage_list,
             voll=getattr(cfg, "voll", None) if cfg is not None else None,
-            dtc_attribution=dtc_attribution)
+            dtc_attribution=dtc_attribution, cfg=cfg)
     except ValueError as exc:
         from services.adequacy.eh_study import readiness_refusal_classes
         if isinstance(exc, readiness_refusal_classes()):

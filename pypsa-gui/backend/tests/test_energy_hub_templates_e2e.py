@@ -96,11 +96,18 @@ def _assert_levers_tie(section: dict, note: str) -> None:
 def test_every_feature_on_the_template(tid, client, tmp_path, monkeypatch,
                                        tmp_projects_dir):
     from services import solver_service
+    from services.solver.process_uc import process_committable
     checks = []
     run_check = solver_service._run_process_uc_check
     monkeypatch.setattr(solver_service, "_run_process_uc_check",
                         lambda *a: checks.append(run_check(*a)) or checks[-1])
     name = _project_from_template(client, tmp_path, monkeypatch, tid)
+    if len(process_committable(T.BUILDERS[tid]())):
+        # Every stage at once is some 24 solves, minutes each with real starts and stops: this test asks for the
+        # relaxed method, and with it its start and stop check. The default has its own (`test_real_starts_plan`).
+        cfg = client.get("/api/simulation/solver_config").json()
+        put = client.put("/api/simulation/solver_config", json={**cfg, "process_uc": "linearised"})
+        assert put.status_code == 200, put.text
     meta = client.get(f"/api/projects/{name}/eh_template").json()
     body = {"archetype": meta["recommended_archetype"], "stages": ALL_STAGES,
             "budget_solves": BUDGET}

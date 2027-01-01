@@ -749,6 +749,36 @@ def _inner_uc(n, uc_kwargs: dict, relaxed: bool) -> tuple[dict, str]:
     return uc_kwargs, UC_LINEARISED if uc_kwargs.get("linearized_unit_commitment") else UC_BINARY
 
 
+def _solve_real_starts(n, cfg, solver_options, kw: dict, solver_name: str, info: dict, planned: dict,
+                       relaxed_why: str | None = None) -> tuple[str, str]:
+    """A round with process units: planned with real starts and stops, as the project's own solve is
+    (`real_starts.solve_plan_of`; E1-30, part 2). How it was made goes on `info`. With ``relaxed_why`` the relaxed
+    plan alone: a search in a ring found no plan with real starts, for that reason."""
+    from services import solver_service as ss
+    from services.solver import process_uc, real_starts
+
+    extra = dict(solver_options or {})
+    extra.pop("solver_options", None)
+    # ``planned``: the round's solver options (`solver_service.plan_uc`). Each solve gets what the run has left now.
+    opts = process_uc.options_for_next_trial(n, cfg, planned, solver_name)
+
+    def solve(process_kwargs, options):
+        with ss.full_solve_uc(n, cfg, process_kwargs) as uc_kwargs:
+            return (*n.optimize(solver_name=solver_name, solver_options=options, **kw, **uc_kwargs, **extra), uc_kwargs)
+
+    if relaxed_why is not None:
+        plan = real_starts.relaxed_plan_of(n, cfg, solve, options=opts, why=relaxed_why, solver_name=solver_name)
+    else:
+        plan = real_starts.solve_plan_of(n, cfg, solve, options=opts, phase=logger.info, solver_name=solver_name)
+    info["uc"] = UC_LINEARISED if plan.uc_kwargs.get("linearized_unit_commitment") else (
+        UC_NONE if plan.mode == "plain" else UC_BINARY)
+    gap = plan.gap.relative if plan.gap else None
+    info["plan"] = {"method": plan.method, "why": plan.why, "gap": gap}
+    if gap is not None and gap > _GAP_BINDS:
+        info["mip"] = f"the MIP stopped at gap {gap:.3g}" + (f" ({plan.why})" if plan.why else "")
+    return plan.status, plan.condition
+
+
 def _achieved_gap(n) -> float | None:
     """The MIP's relative gap at its stop, where the solver reports one (HiGHS); else None."""
     try:
@@ -825,6 +855,7 @@ def solve_once(base, config, inp: SizingInputs, state: dict, *, reduce: bool, so
     n, info = reduce_year(base, config) if reduce else (base.copy(), {"snapshots": len(base.snapshots),
                                                                       "of": len(base.snapshots)})
     info["basis"] = "reduced_year" if reduce and info.get("reduced") else "full_year"
+    from services.solver import process_uc
     from services.solver.link_ports import ensure_link_port_frames
 
     ensure_link_port_frames(n)  # the private copy; study harness #42
@@ -847,20 +878,51 @@ def solve_once(base, config, inp: SizingInputs, state: dict, *, reduce: bool, so
     try:
         watcher.arm()
         kw = _prepare(n, cfg, undo)
-        with inner_uc(n, cfg, solver_options, undo, solver_name=solver_name,
-                      relaxed=inp.uc_inner == "relaxed" and reduce) as (uc_kw, info["uc"]):
-            def solve():
+        undo.append(built_rings.give(n, built_rings.held_sizes(n)))
+        speed = inp.uc_inner == "relaxed" and reduce
+
+        def size(solve):
+            def once():
                 ensure_link_port_frames(n)
-                got = n.optimize(solver_name=solver_name, **kw, **uc_kw)
+                got = solve()
                 # Reverse the objective scale (user or auto) on n.objective and the duals, as run_simulation does:
                 # every round's `cost_eur` is in EUR (GK A A2-1 on #1466; the missing reversal predates it).
                 _rescale_results_for_objective(n)
                 return got
 
-            undo.append(built_rings.give(n, built_rings.held_sizes(n)))
-            status, condition = built_rings.size(
-                n, n.snapshots, solve, lambda text: logger.info("sizing loop: %s", text),
+            return built_rings.size(
+                n, n.snapshots, once, lambda text: logger.info("sizing loop: %s", text),
                 rounding=built_rings.rounding(n, cfg, solver_options or {}))
+
+        if process_uc.planning_uc_mode(n, cfg) == "binary" and not speed:
+            from services.solver import real_starts
+
+            # As in `run_simulation`: the search compares its solves by cost, so none of them falls back by itself.
+            from services import solver_service as ss
+
+            in_ring = bool(built_rings.candidates(n, n.snapshots))
+            # Once for the round, which is one of the study's solves however often a search solves.
+            planned, _proc = ss.plan_uc(
+                n, cfg, dict((solver_options or {}).get("solver_options") or {}), solver_name=solver_name)
+            real_only = real_starts.searches_for_real_starts_only(n, cfg) if in_ring else None
+            def real():
+                return _solve_real_starts(n, real_only or cfg, solver_options, kw, solver_name, info, planned)
+
+            if real_only is None:
+                status, condition = size(real)
+            else:
+                status, condition, why = real_starts.first_search(
+                    size, real, lambda: (info.get("plan") or {}).get("why"))
+                if why is not None:
+                    logger.info("sizing loop: no size of the lines in the ring has a plan with real starts (%s); "
+                                "searching once more without them", why)
+                    status, condition = size(
+                        lambda: _solve_real_starts(
+                            n, cfg, solver_options, kw, solver_name, info, planned, relaxed_why=why))
+        else:
+            with inner_uc(n, cfg, solver_options, undo, solver_name=solver_name,
+                          relaxed=speed) as (uc_kw, info["uc"]):
+                status, condition = size(lambda: n.optimize(solver_name=solver_name, **kw, **uc_kw))
         watcher.disarm()
         if status != "ok" and not (condition == "time_limit" and info["uc"] == UC_BINARY):
             return {"status": status, "condition": condition, "info": info}

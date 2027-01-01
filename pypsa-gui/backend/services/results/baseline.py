@@ -280,6 +280,8 @@ class Baseline:
     # cache hit, else 1 or 2 (the retry without the island rows). A run's
     # case settles its reserved baseline solves from it.
     solves: int = 0
+    # The check of the process units with real starts and stops, on a site solved without them (`uc_check`).
+    starts_check: dict | None = None
 
 
 _STORE = solved_networks.Store(most=4)
@@ -351,19 +353,26 @@ def solve_baseline(n, cfg, plan: BaselinePlan, *, solve=None) -> Baseline:
     is the LPs this call ran: 0 on a cache hit. `solve` replaces
     `run_simulation` in tests."""
     from services.pypsa_service import PyPSAService
+    from services.solver import real_starts
+    from services.solver.process_uc import REAL_ONLY
 
+    try:
+        cfg = real_starts.with_the_plans_method(n, cfg)  # before the key: the method is part of the comparison
+    except real_starts.MethodUnknown as exc:
+        raise BaselineRefused("plan_method_unknown", str(exc)) from exc
     live = PyPSAService.solve_target_context()
     storage = getattr(live, "storage_dir", None) if live is not None else None
     cfg = without_contracts(cfg, plan)
     supplies = reference_supplies(n, cfg)
     today = baseline_network(n, plan, supplies)
     digest = _key(n, cfg, plan, _island_sidecar(storage), supplies)
-    key = solved_networks.key(today, cfg, storage, site=digest)
+    without_starts = real_starts.is_relaxed(n)
+    key = solved_networks.key(today, cfg, storage, site=digest, without_starts=without_starts)
     hit = _STORE.get(key, today)
     if hit is not None:
-        network, (lost_load, relaxed) = hit
+        network, (lost_load, relaxed, check) = hit
         return Baseline(network=network, lost_load=lost_load, plan=_told(n, plan, relaxed, storage),
-                        digest=digest)
+                        digest=digest, starts_check=check)
     if solve is None:
         from services.solver_service import run_simulation as solve
 
@@ -378,7 +387,8 @@ def solve_baseline(n, cfg, plan: BaselinePlan, *, solve=None) -> Baseline:
             status, condition = solve(conf, base, threading.Lock(), threading.Event(),
                                       queue.SimpleQueue(),
                                       state_update=lambda **kw: sink.update(kw),
-                                      uc_check=False)
+                                      # a site solved without real starts, as its plan: say how far that is off
+                                      uc_check=without_starts)
         return base, sink, status, condition, before
 
     base, sink, status, condition, before = attempt(copy.copy(cfg))
@@ -396,15 +406,21 @@ def solve_baseline(n, cfg, plan: BaselinePlan, *, solve=None) -> Baseline:
         solves = 2
         relaxed = True
     if status not in ("ok", "optimal"):
-        detail = "the site without the plan's new builds does not solve"
-        if status == "warning" and "limit" in str(condition):
-            detail = (f"the solve of the site without the plan's new builds stopped at a limit ({condition}) before "
-                      "it had a valid plan; raise or remove that limit in the solver settings")
-        raise BaselineRefused(f"baseline_not_established:{condition or status}", detail, solves=solves)
+        why = "the site without the plan's new builds does not solve"
+        if getattr(cfg, "process_uc", None) == REAL_ONLY:
+            why += (". Its process units run with real starts and stops, as in the plan: "
+                    + real_starts.not_solved_reason(condition)
+                    + ". Or plan the process units without real starts (Solver settings), for the plan and this "
+                    "comparison together")
+        elif status == "warning" and "limit" in str(condition):
+            why = (f"the solve of the site without the plan's new builds stopped at a limit ({condition}) before "
+                   "it had a valid plan; raise or remove that limit in the solver settings")
+        raise BaselineRefused(f"baseline_not_established:{condition or status}", why, solves=solves)
     lost_load = sink.get("last_lost_load")
-    _STORE.put(key, base, before, (lost_load, relaxed))
+    check = sink.get("last_process_uc_check") if without_starts else None
+    _STORE.put(key, base, before, (lost_load, relaxed, check))
     return Baseline(network=base, lost_load=lost_load, plan=_told(n, plan, relaxed, storage), digest=digest,
-                    solves=solves)
+                    starts_check=check, solves=solves)
 
 
 def _told(n, plan: BaselinePlan, relaxed: bool, storage) -> BaselinePlan:

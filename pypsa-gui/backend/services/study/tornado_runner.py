@@ -52,6 +52,7 @@ from typing import Any
 
 from services import dirty_state, project_write_gate
 from services.pypsa_service import PyPSAService
+from services.solver import real_starts
 from services.study import findings as F
 from services.study import forks as study_forks
 from services.study import packs
@@ -180,6 +181,11 @@ class ForkSolver:
                 failed.condition = getattr(job, "condition", None)
                 raise failed
             solved, _hash = R.fork_network_from_disk(row)
+            if why := real_starts.fell_back(solved):
+                # Compared with other variants, so never with another method than theirs (E1-30).
+                failed = F.VariantFailed("no_real_starts", real_starts.not_solved_reason(why))
+                failed.condition = why
+                raise failed
             return solved
         finally:
             try:

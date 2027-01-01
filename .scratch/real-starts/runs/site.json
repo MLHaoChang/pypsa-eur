@@ -1,0 +1,15 @@
+{
+ "template": "eh_ammonia_staged",
+ "mode": "binary",
+ "gap": "1e-4",
+ "what": "site",
+ "status": [
+  "ok",
+  "optimal"
+ ],
+ "seconds": 23.2,
+ "cost": 201941845.69274443,
+ "reached_gap": 7.174550041084049e-05,
+ "bound": 201927357.27397132,
+ "nodes": 3
+}

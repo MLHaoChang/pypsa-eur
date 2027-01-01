@@ -232,6 +232,7 @@ from services.finance.degradation import mean_depth
 from services.finance.without_owner import without_owner_flag
 from services.period_utils import active_assets, in_the_run, reads_otherwise
 from services.results import battery_fade as _fade
+from services.results import starts_flags as _starts_flags
 from services.solver import battery_wear
 from services.solver.bess_roles import cells_wear
 from services.solver.periodized_costs import basis_in_force
@@ -302,6 +303,13 @@ def _frame_of(component: str):
 
 
 # ── owner ────────────────────────────────────────────────────────────────────
+
+def _several_parties(vf) -> bool:
+    """The site's cost is not one party's alone: a board split, or assets of more than one owner (a stated owner's
+    case then counts only its own assets, while a solve's gap bounds the cost of the whole site)."""
+    owners = {o.owner.strip().casefold() for o in vf.asset_owners if o.owner is not None}
+    return bool(vf.splits) or len(owners) > 1
+
 
 def _resolve_owner(vf, owner: str | None) -> tuple[str, list[tuple[str, str]]]:
     distinct: list[str] = []
@@ -980,6 +988,8 @@ def _leaves(n, bus: str) -> bool:
 
 #: Product equipment uses more energy than on the comparison site above this factor (solver noise).
 _MORE_ENERGY = 1.01
+#: The share of the purchases below which product equipment does not take the LCOE away.
+_SMALL_PURCHASE = 0.01
 #: A size (MW, or MWh of a store) at or below this is a solver's residue, not a built unit.
 _RESIDUE_MW = 1e-3
 
@@ -997,6 +1007,11 @@ def _product_equipment(n, baseline, other_output, assets) -> tuple[str, ...]:
                 for comp, k in other_output if comp == "Link" and k in p0}
 
     bought = {a.name for a in assets if (a.component, a.name) in other_output and a.overnight_cost != 0.0}
+    # So little that it is bought or not by the solver's precision alone: it stays in the cost, and the LCOE with it.
+    costs = {(a.component, a.name): a.overnight_cost for a in assets}
+    theirs = [costs[u] for u in costs if u in other_output and u[1] in bought]
+    if None not in theirs and sum(theirs) < _SMALL_PURCHASE * sum(c or 0.0 for c in costs.values()):
+        bought = set()
     here, site = used(n), used(baseline.network) if baseline is not None else {}
     # In total: a new unit that takes over an old one's work uses no more.
     more = sum(here.values()) > _MORE_ENERGY * sum(site.values()) + _EPS_MW
@@ -3493,6 +3508,7 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
     # on both sides of a site-today comparison.
     shortfall = _product_shortfall(n, inputs, accs, baseline if cf_lines else None)
     flags += _envelope_flags(n, parsed)
+    flags += _starts_flags.flags(n, baseline if cf_lines else None, fin.analysis_years, shared=_several_parties(vf))
 
     # The storage LCOS's throughput and charging cost (owner decision 6).
     in_run = [x for x in owned_list if x not in off]

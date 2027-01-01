@@ -9,7 +9,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { icSensitivitiesApi, type SensitivitiesPayload } from '../../../api/icSensitivities'
 import { useUIStore } from '../../../store/uiStore'
 import SensitivitiesSection, {
-  BLOCKED_TEXT, IRR_FORMAT, NOT_MODELLED, WORDS, irrStepNotes, npvFormat, stepStateText, tornadoRows,
+  BLOCKED_TEXT, IRR_FORMAT, NOT_MODELLED, WORDS, irrStepNotes, precisionNote, npvFormat, stepStateText, tornadoRows,
 } from './SensitivitiesSection'
 
 vi.mock('../../../api/icSensitivities', async (importOriginal) => {
@@ -137,6 +137,17 @@ describe('the figures', () => {
     expect(screen.queryByTestId('ic-sens-irr-note')).toBeNull()
     fireEvent.click(screen.getByTestId('ic-sens-measure-irr'))
     expect(screen.getAllByTestId('ic-sens-irr-note').map(n => n.textContent)).toEqual(['Base case: Base why.', expect.stringMatching(/^The same holds for: PPA price \+10.*: 4\.3 % instead of 8\.1 %\.$/)])
+  })
+
+  it('says how far the gaps reach, and which steps they leave open', () => {
+    const base = { npv: 1_000_000, irr: 0.07, currency: 'EUR', precision: 26_992 }
+    const step = (npv: number, precision: number | null) => ({ status: 'done' as const, npv, irr: 0.07, precision })
+    const steps = { 'ppa_price:low': step(1_040_000, 20_000), 'ppa_price:high': step(1_060_000, 20_000), 'capex:low': step(5_000_000, null) }
+    const said = precisionNote(payload(steps, { base }), 'EUR')!
+    expect(said).toMatch(/about €\s?47\s?k\. These steps move the NPV by less, so they decide nothing: PPA price −10\s%\. How far these steps can be trusted is not known: .*−/)
+    expect(said).not.toContain('PPA price +')
+    expect(precisionNote(payload({ 'ppa_price:high': step(2_000_000, 0) }, { base }), 'EUR')).not.toContain('decide nothing')
+    expect(precisionNote(payload(steps, { base: { ...base, precision: null } }), 'EUR')).toBeNull()
   })
 
   it('says the first note in full where only steps have one', () => {

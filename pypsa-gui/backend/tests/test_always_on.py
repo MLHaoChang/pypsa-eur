@@ -179,6 +179,10 @@ def test_which_stored_plans_read_out_of_date(net, cfg, reached):
 PERIODS = {"multi_investment_periods": True}
 
 
+#: The method whose plan is checked: with real starts (the default) there is nothing left to check.
+RELAXED = {**PERIODS, "process_uc": "linearised"}
+
+
 def _checked(limits=BOTH, *, periods=True, process=True, **unit):
     """A process unit in a relaxed plan of one piece: checked period by period after it."""
     return _net("Link", periods=periods, gas={"eh_process": process, **unit}, **limits)
@@ -191,7 +195,7 @@ def test_the_check_of_process_units_after_the_plan_too(limits):
     log = queue.SimpleQueue()
     n = _checked(limits)
     result = run_simulation(
-        SolverConfig(**PERIODS),
+        SolverConfig(**RELAXED),
         n,
         threading.Lock(),
         threading.Event(),
@@ -206,11 +210,12 @@ def test_the_check_of_process_units_after_the_plan_too(limits):
 @pytest.mark.parametrize(
     "net, cfg, reached",
     [
-        ({}, PERIODS, True),
-        ({"limits": {"ramp_limit_up": 0.2}}, PERIODS, True),
+        ({}, RELAXED, True),
+        ({}, PERIODS, False),  # planned with real starts
+        ({"limits": {"ramp_limit_up": 0.2}}, RELAXED, True),
         ({}, {**PERIODS, "process_uc": "binary"}, False),  # no relaxed plan, no check
-        ({"process": False}, PERIODS, False),
-        ({"active": False}, PERIODS, False),
+        ({"process": False}, RELAXED, False),
+        ({"active": False}, RELAXED, False),
         ({"periods": False}, {}, False),  # checked from the first hour on
     ],
 )

@@ -62,7 +62,7 @@ def fake_solve(monkeypatch):
 
     def run():
         return B.solve_baseline(
-            SimpleNamespace(loads=None),
+            pypsa.Network(),
             SimpleNamespace(island_constraints=True),
             plan,
             solve=solve,

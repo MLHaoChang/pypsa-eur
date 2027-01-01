@@ -131,7 +131,7 @@ def test_select_raises_when_no_feasible_option():
             "not_applicable": False,
         },
     ])
-    with pytest.raises(R.RedundancyScenarioError, match="no feasible"):
+    with pytest.raises(R.RedundancyScenarioError, match="No feasible"):
         R.select_redundancy_option(table)
 
 

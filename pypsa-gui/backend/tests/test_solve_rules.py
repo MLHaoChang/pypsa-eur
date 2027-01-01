@@ -170,6 +170,7 @@ def test_no_merge_drops_a_rule():
         "typed_transformer_impedance",
         "line_losses_leave_the_rating",
         "margin_counts_reach",
+        "real_starts",
         "margin_branch_limits",
         "margin_rings",
         "margin_battery_control",

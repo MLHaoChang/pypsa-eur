@@ -52,6 +52,11 @@ def touches(n, cfg=None) -> bool:
         g = _active(getattr(n, comp))
         if "committable" in g and g["committable"].fillna(False).astype(bool).any():
             return True
+    return sizes_in_modules(n)
+
+
+def sizes_in_modules(n) -> bool:
+    """Whether a solve of ``n`` chooses a size in whole modules."""
     for comp, size in _SIZED:
         g = _active(getattr(n, comp))
         if {f"{size}_mod", f"{size}_extendable"} <= set(g.columns):

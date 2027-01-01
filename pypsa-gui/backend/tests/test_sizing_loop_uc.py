@@ -559,3 +559,61 @@ def test_a_real_mip_with_no_incumbent_fails_its_round_end_to_end():
         == "Failed: round 1 found no feasible solution before the 1e-06 s MIP time limit."
     )
     assert out["sheet"] is None
+
+
+@pytest.mark.parametrize("ring", [True, False])
+def test_in_a_ring_a_round_asks_for_real_starts_and_falls_back_only_as_a_whole(
+    monkeypatch, ring
+):
+    """As `run_simulation` (GK A on #3416, ask 1): the search compares its solves by cost, and the relaxed plan of a
+    size that has none with real starts looks cheaper. So each solve asks for real starts only, and the search runs
+    once more without them when it found none."""
+    n = _uc_net()
+    n.generators.loc["diesel", "committable"] = False
+    n.add("Bus", "h2")
+    n.add(
+        "Link", "elec", bus0="mv", bus1="h2", p_nom=5.0, committable=True, p_min_pu=0.4
+    )
+    n.links["eh_process"] = n.links.index == "elec"
+    asked, real = [], slr._solve_real_starts
+
+    def no_real_starts(n, cfg, options, kw, solver, info, planned, relaxed_why=None):
+        if relaxed_why is not None:
+            return real(
+                n, cfg, options, kw, solver, info, planned, relaxed_why=relaxed_why
+            )
+        asked.append(cfg.process_uc)
+        info["plan"] = {"method": "real_starts", "why": "infeasible", "gap": None}
+        return "warning", "infeasible"
+
+    monkeypatch.setattr(slr, "_solve_real_starts", no_real_starts)
+    from services import solver_service as ss
+    from services.solver import process_uc
+
+    rounds, plan_uc = [], ss.plan_uc
+    monkeypatch.setattr(
+        ss, "plan_uc", lambda *a, **k: rounds.append(1) or plan_uc(*a, **k)
+    )
+    first, found = iter([ring]), slr.built_rings.candidates
+    # Only the loop's own question whether lines are sized in a ring: the search itself then solves once.
+    monkeypatch.setattr(
+        slr.built_rings,
+        "candidates",
+        lambda *a, **k: ["a line"] if next(first, False) else found(*a, **k),
+    )
+    with process_uc.one_study(5):
+        res = slr.solve_once(
+            n, _config(), _inputs(), {"cuts": {}, "frozen": {}}, reduce=False
+        )
+        # Ask 4: both searches together are one of the study's solves.
+        assert len(rounds) == 1 and process_uc._STUDY.get().solves_left == 4
+    if not ring:  # a single solve falls back by itself, inside `real_starts.solve_plan`
+        assert asked == ["auto"] and res["status"] != "ok"
+        return
+    assert asked == ["real_only"]
+    assert res["status"] == "ok", (res.get("condition"), sorted(res))
+    assert res["info"]["plan"] == {
+        "method": "relaxed",
+        "why": "infeasible",
+        "gap": None,
+    }, res["info"]
