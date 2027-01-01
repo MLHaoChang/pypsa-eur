@@ -6,9 +6,10 @@ Read on master 951c152ff79c. `F/` is `pypsa-gui/frontend/src/`. Nothing is unpus
 ## Where it stands
 
 - **On master:** 3654, 3658, 3669, 3674, 3678, 3682, 3691, 3693, 3696, 3700, 3702 (Codex B), 3703. All new work starts from master, not from the old `claude/design-*` branches.
-- **Open, both tests only, reported ready to the merge lead:**
+- **Open, all three tests only, reported ready to the merge lead:**
   - #3745 `claude/test-locks-own-db` @b503d7d7b13845237d38ae7f0b7b6e6994a52a8c: GK app OK on this head, prepush PASS. Missing: the full test of its batch.
   - #3747 `claude/test-siblings-own-db` @55780699493a2072ccc36fb4c28ea11b687585df: the same.
+  - #3751 `claude/test-load-record-share` @0cb058d00f2f02aa7d1d1d609bdedbf98a7ad907: the same. Batches 95 and 96 need it together with #3186.
 - **Needs its owner:** #3709 (Codex B) still has the base `claude/design-table-props`. That branch has landed, so its base should become `master`.
 - **See it:** start the app with `VITE_NEW_FRAME=1` (`F/frame/frameSwitch.ts`). Without it the old frame shows.
 

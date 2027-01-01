@@ -1,6 +1,6 @@
 # Merge lead (7), session_01G7qCujeeqpxzhbrTjaevGt
 
-As of 1 January 2027, 00:10Z. Role: merges every PR, in batches, after the reviewers' OKs on the exact heads. Batches so far: `.scratch/merge-batches/LIST.md`. News: `.scratch/news/NEWS.md`.
+As of 1 January 2027, 01:05Z. Role: merges every PR, in batches, after the reviewers' OKs on the exact heads. Batches so far: `.scratch/merge-batches/LIST.md`. News: `.scratch/news/NEWS.md`.
 
 ## Live
 Master is batch 92, see below. Before it: c0985aa5 = batch 90 (#3697), 17:45Z.
@@ -8,19 +8,17 @@ Master is batch 92, see below. Before it: c0985aa5 = batch 90 (#3697), 17:45Z.
 - Batch 93 (#3739), 23:58Z, c8aecf96. Batch 94 (#3743), 00:05Z on 1 January, master 951c152ff79c247e385006d5490f8d6867f6bd3f.
 
 ## Next, all approved, no clash, in this order (each built on the one before)
-- 95 is open: #3746 @3261c676 (branch -183), on 94's exact head: #3745 @b503d7d7, #3224 @2158d0e3, #3186 @4c57ef23, #3666 @f285baf6, #3653 @dcc9481c, #3694 @2caedfad, #3649 @6d0ca920, #3723 @5860aa0c.
-- 96 is open: #3749 @0c2138c7 (branch -184), on 95's exact head: #3747 @55780699, #3710 @3277ce6d, #3715 @651e9204, #3608 @624492bf, #3613 @e406d15d, #3714 @54128d16, #3707 @d58344b5, #3719 @71e24bc8, #3699 @449ebeb8, #3708 @af205e48. One reviewer line for #3613 is asked.
+- 95 is open: #3752 @f48a3433 (branch -185), on master 951c152f: #3751 @0cb058d0, #3724 @000954eb, #3745 @b503d7d7, #3224 @2158d0e3, #3186 @4c57ef23, #3666 @f285baf6, #3653 @dcc9481c, #3649 @6d0ca920, #3723 @5860aa0c.
+- 96 opens on 95's exact head when the old run of #3749 has ended (close #3749 then): #3747 @55780699, #3710 @3277ce6d, #3715 @651e9204, #3608 @624492bf, #3613 @e406d15d, #3714 @54128d16, #3707 @d58344b5, #3719 @1bd3cf57 (Security and second pass renew), #3699 @449ebeb8, #3708 @af205e48. Removal line for #3613 (shapes.py) is needed again there.
 - 97, all approved: #3692 @dcc9005e, #3677 @c38a0868 (revision 18), #3256 @ae9cd374, #3606 @d6f92acc, #3604 @3864ede7, #3617 @2006a220, #3272 @b6cb6a35, #3690 @a4f135e4, #3736 @b77a3251, #3665 @7aa66a9a, #3731 @a3a3b1b1, #3734 @62034ed1 and #3735 @0dbf9b47 (base must be master first), #3689 @ea4eefa0, #3634 @60f08916.
-- 98, library: #3741 @cac4f396, #3730 @35c90e98, #3713 @de57da8d, #3733 @bc7124a2, #3720 @abb02b1f, #3742 @287a2170, #3721 @d9f5ce9c, #3738 @14571f0a, #3728 @4b086df0.
-- 99: #3667 @e91ada04 (GK A2 missing), #3680 @295c0375, #3716 @99d65f4e, #3392 (after one merge of #3690 and #3604).
-- Later: #3712 @82805907 (after #3709). #3296 takes rule number 7 once #3680 is live.
-- Behind the two missing library routes: #3722 @37fa22b1, #3725 @1ba92bf7, #3737 @354627da.
-- Before opening: Guards steps, route check, generated files, complete frontend tests, guard tests.
+- 98, library: #3741 @cac4f396, #3730 @35c90e98, #3713 @de57da8d, #3733 @bc7124a2, #3720 @abb02b1f, #3742 @287a2170, #3721 @d9f5ce9c, #3709 @3f446e44, #3712 @82805907, #3722 @37fa22b1, #3725 @1ba92bf7, #3744 @de04deb7, #3737 @354627da. Bases of #3730, #3733, #3742 go to master before it lands.
+- 99: #3748 @3af7c4ac (only after #3730 is live), #3738 @14571f0a, #3728 @4b086df0, #3667 @e91ada04, #3680 @295c0375, #3716 @99d65f4e, #3670 @4bf99ac4, #3705 @3f9faea9, #3706 @98150391.
+- Later: #3750 @ddd51fb1, #3392 (after one merge of #3690 and #3604), #3694 (new head), #3650 and #3629 (merge master 951c152f). #3296 takes rule number 7 once #3680 is live. #3416 joins #3695 and needs FINANCE again.
+- Before opening: Guards steps, route check, generated files, complete frontend tests, guard tests, and two collections of all backend tests with equal names.
 - After: #3601 @4bc584b4, #3615 @34b60eca, #3632 @1d506119 (together), #3640, #3644, #3642, #3622 @4851ff3a, #3620 @2b3aaa68, #3626 @e739251f, #3627 @7bf0d0ae, #3605 @c110c7d5, #3671 @d8afdc04, #3314 @a2b5055d, #3328 @4c60dc85, #3331 @d4ade06c, #3633 @fef1226a.
 
 ## Waiting for a fix
 - #3224 @2158d0e3 is the fixed head, approved. #3256, #3606, #3604, #3617, #3272, #3690 (in this order), #3668 and #3560 join it; ..offYqe pushes each once #3224 is approved.
-- #3689 @e23ea37b and #3692 @2f13be35 each fail a guard test of master; #3706 @84e7a917 has an open point.
 - #3560 @84f10adf holds #3635 and #3695; joins #3692 after batch 95. After it #3416; then #3628, #3269.
 - #3408 and #3296 join #3635 @70105d20. #3238 joins #3272, #3617, #3383.
 - #3650 waits for the design batch, then merges master once; #3629 @ec76f2ae lands with it (tsconfig.node.json).
