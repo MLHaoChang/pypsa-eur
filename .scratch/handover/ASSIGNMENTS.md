@@ -139,7 +139,7 @@ In work: 0. Waiting in the queue: 27.
 
 ## CODEX-D: Codex (`gridspine-codex-d`)
 
-In work: 0. Waiting in the queue: 15.
+In work: 0. Waiting in the queue: 16.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -158,6 +158,7 @@ In work: 0. Waiting in the queue: 15.
 | CX-139-r1 | The data table test waits for its scroll timer | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-140-r1 | does the exported grid file hold the design it says it holds? | 59 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-141-r1 | A time series from twelve months and a typical day | 47 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
+| CX-142-r1 | Prove the control strategy's tests with planted faults | - | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
 
 ## Details
 
@@ -2192,3 +2193,19 @@ In work: 0. Waiting in the queue: 15.
 - **Depends on:** nothing
 - **Tests and mutants:** "month by UTC despite a time zone", "peak scaled as mean", "cap clips and misses the mean", "holiday ignored".
 - **Reviewers outside Codex:** GK A2 (energy, clock), second pass.
+
+### CX-142-r1: Prove the control strategy's tests with planted faults
+
+- **Team:** CODEX-D, session `gridspine-codex-d`
+- **Specification:** `.scratch/dc-template-review-2026-11-24/issues/17-control-strategy-mutants-and-known-gaps-ceiling.md` (first of its two points)
+- **Accepted when:**
+  - A table in the PR: function, faults tried, noticed, new test, no difference, not tried. Nothing is called tried that a time limit ended.
+  - The new file runs in under 90 seconds alone and needs no campus run.
+  - Tests check what a user or a file gets (state, sentence, written values with "assumed"), not calls between functions.
+  - No change in `control_strategy.py`. A real fault goes into the channel with the steps to see it.
+- **Allowed files:** `pypsa-gui/backend/tests/test_control_strategy_mutants.py`, `doc/release-notes.d/codex-cx-142-control-strategy-tests.md`
+- **Not allowed:** everything else. Shared by many and never in a package: the tool catalogue and its inventories (`harness/catalogue*`, `services/chat_tools*.py`, `services/not_via_chat.d`), route lists, generated API types, schema snapshots, migrations, dependency files. If a check asks you to change one: BLOCKED, with its name.
+- **Branch and base:** `codex/cx-142-control-strategy-tests` from `5f46227c2f5cc4bb6df3a01febe9cee66d1567a4`
+- **Depends on:** nothing
+- **Tests and mutants:** the planted faults of this offer are the tests; every one that no test noticed is listed.
+- **Reviewers outside Codex:** GK A2. Tests only.

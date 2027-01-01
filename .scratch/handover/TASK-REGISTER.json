@@ -1,5 +1,5 @@
 {
- "written": "01 January 2027, 05:37 UTC",
+ "written": "01 January 2027, 05:38 UTC",
  "master": "5f46227c2f5cc4bb6df3a01febe9cee66d1567a4",
  "driver": "Claude coordinates; Codex is an additional team (owner, HYBRID-TEAM-1)",
  "status_meaning": {
@@ -4639,6 +4639,37 @@
    "validation": "\"month by UTC despite a time zone\", \"peak scaled as mean\", \"cap clips and misses the mean\", \"holiday ignored\".",
    "reviewers": "GK A2 (energy, clock), second pass.",
    "offer": "posted"
+  },
+  {
+   "id": "CX-142-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 0,
+   "part": "control strategy, proof by planted faults",
+   "title": "Prove the control strategy's tests with planted faults",
+   "branch": "codex/cx-142-control-strategy-tests",
+   "files": [
+    "pypsa-gui/backend/tests/test_control_strategy_mutants.py",
+    "doc/release-notes.d/codex-cx-142-control-strategy-tests.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T05:37Z",
+   "start": "queue",
+   "next": "CODEX-D: check, then ACK or BLOCKED",
+   "team": "CODEX-D",
+   "session": "gridspine-codex-d",
+   "base": "5f46227c2f5cc4bb6df3a01febe9cee66d1567a4",
+   "specification": "`.scratch/dc-template-review-2026-11-24/issues/17-control-strategy-mutants-and-known-gaps-ceiling.md` (first of its two points)",
+   "acceptance": [
+    "A table in the PR: function, faults tried, noticed, new test, no difference, not tried. Nothing is called tried that a time limit ended.",
+    "The new file runs in under 90 seconds alone and needs no campus run.",
+    "Tests check what a user or a file gets (state, sentence, written values with \"assumed\"), not calls between functions.",
+    "No change in `control_strategy.py`. A real fault goes into the channel with the steps to see it."
+   ],
+   "not_allowed": "everything else. Shared by many and never in a package: the tool catalogue and its inventories (`harness/catalogue*`, `services/chat_tools*.py`, `services/not_via_chat.d`), route lists, generated API types, schema snapshots, migrations, dependency files. If a check asks you to change one: BLOCKED, with its name.",
+   "validation": "the planted faults of this offer are the tests; every one that no test noticed is listed.",
+   "reviewers": "GK A2. Tests only."
   }
  ],
  "task_counts": {
