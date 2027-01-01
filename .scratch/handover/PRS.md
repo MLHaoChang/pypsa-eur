@@ -1,6 +1,6 @@
 # Open pull requests
 
-Written by `tools/register.py` on 01 January 2027, 10:41 UTC; don't edit by hand. 106 open, 17 old drafts. PR_SUBMITTED 76, IN_REVIEW 11, CHANGES_REQUESTED 11, AWAITING_CI 5, APPROVED 3.
+Written by `tools/register.py` on 01 January 2027, 10:53 UTC; don't edit by hand. 108 open, 17 old drafts. PR_SUBMITTED 78, IN_REVIEW 11, CHANGES_REQUESTED 11, AWAITING_CI 5, APPROVED 3.
 
 In the order they are planned to land. **Reviews**: ok = approved on this version; old ok = approved on an earlier one, look again; - = not read. **Missing** is what the merge check asks for. "own tests skipped" means that the batch's full test counts. **Waits for** = must land first. **Who** = builder now (end of the session's id, note in `work/`). Hand-kept: `data/assignments.json`.
 
@@ -86,7 +86,7 @@ In the order they are planned to land. **Reviews**: ok = approved on this versio
 | [#3761](https://github.com/MLHaoChang/pypsa-eur/pull/3761) | Name planning fields for assistive technology | `codex/cx-077-fields-have-names` @e2f1e3a51a | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3763](https://github.com/MLHaoChang/pypsa-eur/pull/3763) | The app starts with fresh data after a change of user | `claude/fresh-data-new-user` @bbd7cba39d | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3766](https://github.com/MLHaoChang/pypsa-eur/pull/3766) | Exclude stopped solves from reliability study comparisons | `codex/cx-092-stopped-solves-in-studies` @8848416ff0 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
-| [#3770](https://github.com/MLHaoChang/pypsa-eur/pull/3770) | Explain decision availability and show the latest run outcome (draft) | `codex/cx-131-wait-reason-and-last-run` @14d6650bee | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
+| [#3770](https://github.com/MLHaoChang/pypsa-eur/pull/3770) | Explain decision availability and show the latest run outcome | `codex/cx-131-wait-reason-and-last-run` @14d6650bee | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3771](https://github.com/MLHaoChang/pypsa-eur/pull/3771) | Plan scenario runs before queueing | `codex/cx-127-scenario-runs-plan` @fe4239de1c | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3772](https://github.com/MLHaoChang/pypsa-eur/pull/3772) | Calculate site land for large equipment groups | `codex/cx-128-land-of-many-units` @4b0c843cc9 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3774](https://github.com/MLHaoChang/pypsa-eur/pull/3774) | Cover solve-time figures and interrupted study records | `codex/cx-129-owed-tests` @b77c09a69d | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
@@ -112,6 +112,8 @@ In the order they are planned to land. **Reviews**: ok = approved on this versio
 | [#3798](https://github.com/MLHaoChang/pypsa-eur/pull/3798) | Merge batch 101: project list and start, new battery defaults, report versions, keyboard access | `claude/batch-1228-195` @8636d092d2 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3799](https://github.com/MLHaoChang/pypsa-eur/pull/3799) | Add the Guided Years planner and load chart (draft) | `codex/cx-060-guided-years` @5ab09c6d3b, base `codex/cx-059-guided-place` | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3800](https://github.com/MLHaoChang/pypsa-eur/pull/3800) | Normalize numbers typed and pasted into shared tables (draft) | `codex/cx-121-one-number-reader` @c49c14310f | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
+| [#3801](https://github.com/MLHaoChang/pypsa-eur/pull/3801) | Calculate fuel endurance and delivery timing (draft) | `codex/cx-153-fuel-days` @5a91b4a538 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
+| [#3802](https://github.com/MLHaoChang/pypsa-eur/pull/3802) | Calculate cooling gaps during supply transfers (draft) | `codex/cx-152-cooling-gap` @d26334d58f | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 
 ## Old drafts: check, then close
 

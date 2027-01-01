@@ -1,5 +1,5 @@
 {
- "written": "01 January 2027, 10:41 UTC",
+ "written": "01 January 2027, 10:53 UTC",
  "master": "2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f",
  "driver": "Claude coordinates; Codex is an additional team (owner, HYBRID-TEAM-1)",
  "status_meaning": {
@@ -2161,7 +2161,8 @@
     "pypsa-gui/frontend/src/pages/economics/AssetCostsTable.keyboard.test.tsx",
     "pypsa-gui/frontend/src/pages/TimeSeriesManager.tsx",
     "pypsa-gui/frontend/src/pages/TimeSeriesManager.keyboard.test.tsx",
-    "doc/release-notes.d/codex-cx-076-tables-by-keyboard.md"
+    "doc/release-notes.d/codex-cx-076-tables-by-keyboard.md",
+    "pypsa-gui/frontend/src/pages/results/FmeaTab.tsx"
    ],
    "state": "OFFERED",
    "last_update": "2026-12-31T12:08:27Z",
@@ -2181,7 +2182,10 @@
    "not_allowed": "everything else. The five result pages that use `SortHeader` are read only; `BottomPanel.tsx`, `Economics.tsx` and `BranchLoading.tsx` belong to open pull requests. ",
    "validation": "the hook as a table of cases, `SortHeader` by keyboard, both row tables by keyboard, written first. Mutants: \"empty values first when descending\", \"the row acts twice\", \"`setSortDir` back inside the updater\" (killed by the StrictMode test), \"`aria-sort` on the button\". Commands from `pypsa-gui/frontend`: your files, then `npx vitest run src/pages/results/CapacityExpansion.test.tsx src/pages/results/LostLoadTab.test.tsx src/pages/results/StorageCycling.test.tsx src/pages/economics src/pages/TimeSeriesManager` and every `FmeaTab.*` and `Dispatch*` test, and the type check.",
    "reviewers": "UX (focus ring, no change of look), GK app. The coordinator calls them.",
-   "offer": "posted"
+   "offer": "posted",
+   "released": {
+    "pypsa-gui/frontend/src/pages/results/FmeaTab.tsx": "the two Guided SortHeader calls"
+   }
   },
   {
    "id": "CX-077-r1",
@@ -5165,8 +5169,8 @@
    "reviewers": "GK app, GK A2, Security with second pass, UX for the texts",
    "offer": "posted",
    "released": {
-    "pypsa-gui/backend/services/run_profiles.py": "new functions, and the step list of the Guided reliability stage",
-    "pypsa-gui/backend/harness/run_loops.py": "new functions, and the place where a loop ends without reaching the goal and the next step is chosen",
+    "pypsa-gui/backend/services/run_profiles.py": "new functions, and the step list of the Guided reliability stage; the envelope's runs entry of _eh_microgrid (keep the plan only when the goal is met)",
+    "pypsa-gui/backend/harness/run_loops.py": "new functions, and the place where a loop ends without reaching the goal and the next step is chosen; start_engine and card_engine, for the step that is pending",
     "pypsa-gui/backend/services/run_gates.py": "new functions, and the gate that decides whether the run goes on after the loop"
    }
   },
@@ -5249,7 +5253,8 @@
     "pypsa-gui/backend/tools/assistant_live_scenarios.json",
     "pypsa-gui/backend/tests/test_live_spend.py",
     "pypsa-gui/backend/tests/test_run_assistant_live.py",
-    ".scratch/assistant-live-tests/**"
+    ".scratch/assistant-live-tests/**",
+    "pypsa-gui/backend/tools/assistant_live/codex-c.json"
    ],
    "state": "OFFERED",
    "last_update": "2027-01-01T10:41:28Z",
@@ -5279,7 +5284,8 @@
    "title": "The Expert conversations on OpenAI",
    "branch": "codex/cx-160-assistant-expert-openai",
    "files": [
-    ".scratch/assistant-live-tests/openai-expert.md"
+    ".scratch/assistant-live-tests/openai-expert.md",
+    "pypsa-gui/backend/tools/assistant_live/codex-a.json"
    ],
    "state": "OFFERED",
    "last_update": "2027-01-01T10:41:19Z",
@@ -5309,7 +5315,8 @@
    "branch": "codex/cx-161-assistant-in-browser",
    "files": [
     "pypsa-gui/frontend/scripts/assistant-live.mjs",
-    ".scratch/assistant-live-tests/browser.md"
+    ".scratch/assistant-live-tests/browser.md",
+    "pypsa-gui/backend/tools/assistant_live/codex-b.json"
    ],
    "state": "OFFERED",
    "last_update": "2027-01-01T10:41:24Z",
@@ -5340,7 +5347,8 @@
    "branch": "codex/cx-162-assistant-hard-cases",
    "files": [
     "pypsa-gui/backend/tests/test_openai_live_shapes.py",
-    ".scratch/assistant-live-tests/hard-cases.md"
+    ".scratch/assistant-live-tests/hard-cases.md",
+    "pypsa-gui/backend/tools/assistant_live/codex-d.json"
    ],
    "state": "OFFERED",
    "last_update": "2027-01-01T10:41:33Z",
@@ -5359,6 +5367,37 @@
    "validation": "the new test file; no paid call in it; Guards",
    "reviewers": "GK app, Security with second pass",
    "offer": "posted"
+  },
+  {
+   "id": "CX-163-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 114,
+   "part": "design agent",
+   "title": "The plan for a first design agent: a goal goes in, one checked design comes out",
+   "branch": "codex/cx-163-design-agent-plan",
+   "files": [
+    ".scratch/design-agent/plan.md",
+    ".scratch/design-agent/issues/**"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T10:52Z",
+   "start": "queue",
+   "next": "CODEX-C: check, then ACK or BLOCKED",
+   "team": "CODEX-C",
+   "session": "gridspine-codex-c",
+   "base": "2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f",
+   "specification": "`pypsa-gui/backend/harness/README.md` with its docs on durable tasks, `.scratch/integrated-tool-2026-12-31/plan.md` on claude/merge-batches-list, and the owner's words below",
+   "acceptance": [
+    "At most 250 lines, plain sentences, no wish list.",
+    "Each claim about today's app names the file and the function.",
+    "One worked example for the hybrid microgrid from start to result, one where the goal can't be reached.",
+    "CODEX-0 or another team reads it critically first and its points are answered in the text."
+   ],
+   "not_allowed": "everything else",
+   "validation": "none, a document",
+   "reviewers": "GK app, Security (limits and rights), GK A2 (the chain and the check); then the owner"
   }
  ],
  "task_counts": {
@@ -5949,6 +5988,7 @@
     "pypsa-gui/frontend/src/pages/TimeSeriesManager.tsx",
     "pypsa-gui/frontend/src/pages/TimeSeriesManager.keyboard.test.tsx",
     "doc/release-notes.d/codex-cx-076-tables-by-keyboard.md",
+    "pypsa-gui/frontend/src/pages/results/FmeaTab.tsx",
     "pypsa-gui/frontend/src/pages/modelHorizon/StepYears.tsx",
     "pypsa-gui/frontend/src/pages/modelHorizon/StepPeriodEconomics.tsx",
     "pypsa-gui/frontend/src/pages/modelHorizon/StepWindow.tsx",
@@ -10273,6 +10313,58 @@
  ],
  "pull_requests": [
   {
+   "id": "#3802",
+   "kind": "open-change",
+   "title": "Calculate cooling gaps during supply transfers",
+   "tasks": [],
+   "status": "PR_SUBMITTED",
+   "platform": "codex",
+   "assignment_id": "CX-152-r1",
+   "last_update": "2027-01-01T10:50:42Z",
+   "assigned_to": "",
+   "branch": "codex/cx-152-cooling-gap",
+   "sha": "d26334d58f0273901b23771c7e0f0eac27438161",
+   "base": "master",
+   "draft": true,
+   "batch": "",
+   "verdicts": {},
+   "missing": "reviews of this version not read yet",
+   "waits_for": "",
+   "next_step": "see what is missing",
+   "overlap": "",
+   "landing_place": 1000,
+   "files_changed": 3,
+   "codex": "CONTINUE",
+   "codex_why": "Codex's own assignment",
+   "if_handed_on": "continue from its branch, never write it again"
+  },
+  {
+   "id": "#3801",
+   "kind": "open-change",
+   "title": "Calculate fuel endurance and delivery timing",
+   "tasks": [],
+   "status": "PR_SUBMITTED",
+   "platform": "codex",
+   "assignment_id": "CX-153-r1",
+   "last_update": "2027-01-01T10:47:05Z",
+   "assigned_to": "",
+   "branch": "codex/cx-153-fuel-days",
+   "sha": "5a91b4a538609d32d148b0732b1ad0e347025a01",
+   "base": "master",
+   "draft": true,
+   "batch": "",
+   "verdicts": {},
+   "missing": "reviews of this version not read yet",
+   "waits_for": "",
+   "next_step": "see what is missing",
+   "overlap": "",
+   "landing_place": 1000,
+   "files_changed": 3,
+   "codex": "CONTINUE",
+   "codex_why": "Codex's own assignment",
+   "if_handed_on": "continue from its branch, never write it again"
+  },
+  {
    "id": "#3800",
    "kind": "open-change",
    "title": "Normalize numbers typed and pasted into shared tables",
@@ -10306,7 +10398,7 @@
    "status": "PR_SUBMITTED",
    "platform": "codex",
    "assignment_id": "CX-060-r1",
-   "last_update": "2027-01-01T10:36:29Z",
+   "last_update": "2027-01-01T10:51:05Z",
    "assigned_to": "",
    "branch": "codex/cx-060-guided-years",
    "sha": "5ab09c6d3b83a02f4329703a3be5ff25de3a4663",
@@ -10644,7 +10736,7 @@
    "status": "PR_SUBMITTED",
    "platform": "codex",
    "assignment_id": "CX-137-r1",
-   "last_update": "2027-01-01T10:20:28Z",
+   "last_update": "2027-01-01T10:51:00Z",
    "assigned_to": "",
    "branch": "codex/cx-137-stricter-checks-for-every-change",
    "sha": "be6ca9fbb11097985a28a1433b353cf39f164346",
@@ -10722,7 +10814,7 @@
    "status": "PR_SUBMITTED",
    "platform": "codex",
    "assignment_id": "CX-032-r1",
-   "last_update": "2027-01-01T10:36:29Z",
+   "last_update": "2027-01-01T10:51:25Z",
    "assigned_to": "",
    "branch": "codex/cx-032-found-values",
    "sha": "ba5db47d19d1f85247f4b60df47ea6c0ccd5d2c7",
@@ -10878,7 +10970,7 @@
    "status": "PR_SUBMITTED",
    "platform": "codex",
    "assignment_id": "CX-128-r1",
-   "last_update": "2027-01-01T10:03:56Z",
+   "last_update": "2027-01-01T10:51:01Z",
    "assigned_to": "",
    "branch": "codex/cx-128-land-of-many-units",
    "sha": "4b0c843cc96607e6346a232d95f46cecbacd0d49",
@@ -10930,12 +11022,12 @@
    "status": "PR_SUBMITTED",
    "platform": "codex",
    "assignment_id": "CX-131-r1",
-   "last_update": "2027-01-01T10:28:43Z",
+   "last_update": "2027-01-01T10:51:51Z",
    "assigned_to": "",
    "branch": "codex/cx-131-wait-reason-and-last-run",
    "sha": "14d6650bee5e1e2e12d25f0a9727aabe80629cbe",
    "base": "master",
-   "draft": true,
+   "draft": false,
    "batch": "",
    "verdicts": {},
    "missing": "reviews of this version not read yet",

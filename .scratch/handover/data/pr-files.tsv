@@ -1,4 +1,10 @@
 pr	file
+#3802	doc/release-notes.d/codex-cx-152-cooling-gap.md
+#3802	gridspine/static/cooling_gap.py
+#3802	tests/gridspine/test_cooling_gap.py
+#3801	doc/release-notes.d/codex-cx-153-fuel-days.md
+#3801	pypsa-gui/backend/services/fuel_days.py
+#3801	pypsa-gui/backend/tests/test_fuel_days.py
 #3800	doc/release-notes.d/codex-cx-121-one-number-reader.md
 #3800	pypsa-gui/frontend/src/texts/parts/number.ts
 #3800	pypsa-gui/frontend/src/texts/parts/table.ts

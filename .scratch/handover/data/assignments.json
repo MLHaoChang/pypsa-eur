@@ -801,6 +801,15 @@
    "last_update": "2026-12-31T19:30Z",
    "remaining": "the rest stays with Claude and waits for what the issue names",
    "if_handed_on": "-"
+  },
+  "114": {
+   "status": "RESERVED_CODEX",
+   "platform": "codex",
+   "codex": "RESERVED",
+   "why": "CX-163-r1 (The plan for a first design agent: a goal goes in, one checked design comes out) reserved for CODEX-C",
+   "last_update": "2027-01-01T10:52Z",
+   "remaining": "the rest stays with Claude and waits for what the issue names",
+   "if_handed_on": "-"
   }
  },
  "prs": {
@@ -6767,6 +6776,37 @@
    "validation": "the new test file; no paid call in it; Guards",
    "reviewers": "GK app, Security with second pass",
    "offer": "posted"
+  },
+  {
+   "id": "CX-163-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 114,
+   "part": "design agent",
+   "title": "The plan for a first design agent: a goal goes in, one checked design comes out",
+   "branch": "codex/cx-163-design-agent-plan",
+   "files": [
+    ".scratch/design-agent/plan.md",
+    ".scratch/design-agent/issues/**"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T10:52Z",
+   "start": "queue",
+   "next": "CODEX-C: check, then ACK or BLOCKED",
+   "team": "CODEX-C",
+   "session": "gridspine-codex-c",
+   "base": "2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f",
+   "specification": "`pypsa-gui/backend/harness/README.md` with its docs on durable tasks, `.scratch/integrated-tool-2026-12-31/plan.md` on claude/merge-batches-list, and the owner's words below",
+   "acceptance": [
+    "At most 250 lines, plain sentences, no wish list.",
+    "Each claim about today's app names the file and the function.",
+    "One worked example for the hybrid microgrid from start to result, one where the goal can't be reached.",
+    "CODEX-0 or another team reads it critically first and its points are answered in the text."
+   ],
+   "not_allowed": "everything else",
+   "validation": "none, a document",
+   "reviewers": "GK app, Security (limits and rights), GK A2 (the chain and the check); then the owner"
   }
  ]
 }

@@ -93,7 +93,7 @@ In work: 0. Waiting in the queue: 25.
 
 ## CODEX-C: Codex (`gridspine-codex-c`)
 
-In work: 0. Waiting in the queue: 23.
+In work: 0. Waiting in the queue: 24.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -146,6 +146,7 @@ In work: 0. Waiting in the queue: 23.
 | CX-155-r1 | One way to write a date and time, in the reader's own time zone, used in eight places | 13 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-156-r1 | Guided adds equipment by itself when tightening alone does not reach the goal | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-159-r1 | The assistant test for any provider, and the Guided conversations on OpenAI | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-163-r1 | The plan for a first design agent: a goal goes in, one checked design comes out | 114 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
 
 ## CODEX-D: Codex (`gridspine-codex-d`)
 
@@ -2516,3 +2517,19 @@ In work: 0. Waiting in the queue: 22.
 - **Depends on:** nothing
 - **Tests and mutants:** the new test file; no paid call in it; Guards
 - **Reviewers outside Codex:** GK app, Security with second pass
+
+### CX-163-r1: The plan for a first design agent: a goal goes in, one checked design comes out
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** `pypsa-gui/backend/harness/README.md` with its docs on durable tasks, `.scratch/integrated-tool-2026-12-31/plan.md` on claude/merge-batches-list, and the owner's words below
+- **Accepted when:**
+  - At most 250 lines, plain sentences, no wish list.
+  - Each claim about today's app names the file and the function.
+  - One worked example for the hybrid microgrid from start to result, one where the goal can't be reached.
+  - CODEX-0 or another team reads it critically first and its points are answered in the text.
+- **Allowed files:** `.scratch/design-agent/plan.md`, `.scratch/design-agent/issues/**`
+- **Not allowed:** everything else
+- **Branch and base:** `codex/cx-163-design-agent-plan` from `2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f`
+- **Depends on:** nothing
+- **Tests and mutants:** none, a document
+- **Reviewers outside Codex:** GK app, Security (limits and rights), GK A2 (the chain and the check); then the owner
