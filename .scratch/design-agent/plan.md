@@ -50,11 +50,14 @@ applies it, and provides undo. The chat gap is
 
 The model turns user words into the typed goal, asks a bounded question, and
 explains native results. It never proposes units, computes figures, runs a
-grid check, or adopts a design. Initially the reliability study used by `eh_microgrid@1` judges the goal.
-The integrated-design engine supplies the search and grid checks where supported.
-Its reliability evaluator supplies a second native calculation on the fixed
-design. A disagreement or unavailable independent evidence leaves the result
-undecided. The optional reviewer (`harness/reviewer.py:19-79`) reviews wording.
+grid check, or adopts a design. Initially the reliability and result gate used by `eh_microgrid@1` judge
+the goal. `run_eh.evidence` reads that run's own study. Run it on the base
+first, then on a fixed copy of the exact candidate `engine.design` selected.
+The integrated evaluator's rank is advisory until both native checks agree.
+`engine._compliance` checks the selected row. If that grid check or either
+reliability check rejects it, stop and report the reason and inspected-set
+count. This first package has no automatic retry of the next candidate.
+The optional reviewer (`harness/reviewer.py:19-79`) reviews wording.
 
 ## Typed grant, stages, and limits
 
@@ -110,8 +113,10 @@ baseline identity. Solve, grid check and publication match exact candidate and
 artifact; drift blocks publication. A new approved candidate revision gets new
 receipts; same-scenario/different-artifact and stale-grid-receipt pairs reject.
 
-The second study re-solves the exact fixed sizes and runs new draws. Its code
-calculates first and reads the first result afterwards. Compare the same
+Use the existing `normal_operation` solve path with the selected sizes
+fixed, then the integrated-design `engine.Judge` with new draws. A native
+worker gets the exact artifact and effective settings. Its calculation
+finishes before it reads the first study result. Compare the same
 horizon and cost basis. Propose a 0.05 h/yr difference in estimated lost-load
 hours and max(€1, 0.1%) for investment and yearly cost, subject to engineering
 validation. Both studies must decide that the threshold is met. Otherwise
@@ -144,7 +149,11 @@ Existing page words should be plain: start “I’ll check this site first and t
 Package 1 (roughly 300–450 lines): extend `harness/catalogue.py`,
 `services/run_profiles.py` and the existing integrated-design job/store and
 run view. A chat goal and one grant lead to the existing checked result page.
-Apply both native checks before showing a design as reached. Test rights,
+Before offering a grant, require an existing profile with a native reliability
+gate and an integrated-design-supported template and electrical-hours goal.
+The first verified case is single-period LOLE in h/yr for an interruption of
+any length. `engine.refuse/not_judged` reject staged and unsupported requests
+before dispatch. Apply both checks before showing a design as reached. Test rights,
 caps, close/reopen, deadline incumbent and exact page text. Readers: GK app,
 GK A2 and Security.
 
@@ -156,8 +165,12 @@ known failed attempts with fresh authorization. Readers: GK A2 and Security.
 Package 3 (roughly 100–200 lines): link the existing `integrated_design/take.py` action. On the owner’s separate
 click, it takes the existing project lock, rebuilds the plan and fresh preview,
 checks the `seen` revision, pushes undo, writes the network/settings and saves,
-then records the receipt. A restart reconciles or stops; it never claims an
-atomic file/DB transaction. Rights loss or concurrent edit blocks. Test two
+then records the receipt. A restart before any write needs fresh confirmation.
+If any write is partial, use the verified undo state under the lock or stop
+for repair when it cannot be proved. A completed save with a missing receipt
+is recorded only after verifying the stored change ID and exact resulting
+files. An uncertain write blocks another apply. Rights loss or an unexpected
+difference blocks. Test two
 tabs, two users, fresh review, undo, and stop-after-settlement. Readers: UX and Security.
 
 ## AGENT-1–3 points and evidence
