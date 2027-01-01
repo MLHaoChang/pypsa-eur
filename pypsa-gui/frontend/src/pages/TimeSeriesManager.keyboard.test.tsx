@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import { useUIStore } from '../store/uiStore'
@@ -14,6 +14,8 @@ vi.mock('../api/network', async original => ({
 
 const initial = useUIStore.getState()
 afterEach(() => {
+  // A project reset while the editor is mounted can refetch the last selected profile.
+  cleanup()
   useUIStore.setState(initial)
   readProfile.mockClear()
 })
