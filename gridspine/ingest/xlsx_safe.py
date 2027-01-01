@@ -304,12 +304,12 @@ class _Part:
             self.in_cell = True
             ref = attrs.get("r")
             row, self.col = _coordinates(ref) if ref else (self.row, self.col + 1)
-            if row != self.row:
-                self.invalid_sheet()
             self.cells_seen += 1
             _limit("cells", self.cells_seen)
             if row > self.height or self.col > self.width:
                 self.bounds(row, self.col)
+            if row != self.row:
+                self.invalid_sheet()
             if self.formulas is not None:
                 self.cell = (row, self.col)
         elif qualified == self.prefix + "is" and self.depth == 5 and self.in_cell:
