@@ -133,13 +133,15 @@ export function YearPlot({ label, unit, points, other, years, today, stageYears,
           const visibleMark = noPublished || kind === 'published' || kind === 'measured' || kind === 'yours' || editable
           const x = scale.toX(year)
           const y = scale.toY(value)
+          const title = <title>{`${year}: ${value} ${unit} (${words})`}</title>
           return (
             <g key={year}>
-              <circle data-year={year} data-kind={kind} cx={x} cy={y} r={visibleMark ? 4 : 0}
-                fill={kind === 'published' ? 'var(--color-bg)' : stroke} stroke={stroke}
-                strokeWidth={2} aria-hidden={editable || !visibleMark}>
-                <title>{`${year}: ${value} ${unit} (${words})`}</title>
-              </circle>
+              {kind === 'assumed'
+                ? <path data-year={year} data-kind={kind} d={`M ${x} ${y - 5} l 5 5 -5 5 -5 -5 Z`}
+                    fill="var(--color-bg)" stroke={stroke} strokeWidth={2} aria-hidden={editable}>{title}</path>
+                : <circle data-year={year} data-kind={kind} cx={x} cy={y} r={visibleMark ? 4 : 0}
+                    fill={kind === 'published' ? 'var(--color-bg)' : stroke} stroke={stroke}
+                    strokeWidth={2} aria-hidden={editable || !visibleMark}>{title}</circle>}
               {editable && <circle cx={x} cy={y} r={11} fill="transparent" stroke="transparent"
                 className="cursor-ns-resize focus-visible:stroke-ring"
                 role="slider" tabIndex={0} aria-label={yearText.edit(label, year)}

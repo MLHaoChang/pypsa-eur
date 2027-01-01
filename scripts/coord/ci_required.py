@@ -39,9 +39,15 @@ has that check too. A cancelled check of another workflow stays until it passes.
 A skipped run never stands in for one that ran, and a failure is never dropped.
 
     python3 scripts/coord/ci_required.py --label-skip < runs.tsv
+
+The independent Quick checks must both pass if the exact head has their workflow.
+An older member may be ready, but the head that lands it must have the workflow
+and both successful jobs. An unreadable head always blocks.
 """
 
+import argparse
 import re
+import subprocess
 import sys
 
 CHANGES = "Changes"
@@ -52,6 +58,60 @@ SHARD = re.compile(r"GUI backend shard (\d+)/(\d+)")
 GRIDSPINE_SHARD = re.compile(r"Gridspine shard (\d+)/(\d+)")
 # How test.yaml's name starts, now and on heads from before CI-FULL-1.
 RAW_BACKEND = ("needs.changes.outputs.full ", "needs.changes.outputs.gui_backend ")
+QUICK_WORKFLOW = ".github/workflows/quick-checks.yaml"
+QUICK_CHECKS = ("Quick checks: app build", "Quick checks: lists")
+
+
+def head_has_quick_workflow(head, remote=None):
+    """Read the exact tree, fetching that object if the CI watcher lacks it."""
+    if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", head):
+        raise ValueError(f"invalid check-run head: {head}")
+    cmd = [
+        "git",
+        "--no-replace-objects",
+        "ls-tree",
+        "--full-tree",
+        head,
+        "--",
+        QUICK_WORKFLOW,
+    ]
+    result = subprocess.run(cmd, capture_output=True, text=True)
+    if result.returncode and remote:
+        fetched = subprocess.run(
+            [
+                "git",
+                "fetch",
+                "--quiet",
+                "--no-tags",
+                "--no-write-fetch-head",
+                "--",
+                remote,
+                head,
+            ],
+            capture_output=True,
+        )
+        if fetched.returncode == 0:
+            result = subprocess.run(cmd, capture_output=True, text=True)
+    if result.returncode:
+        raise ValueError(f"cannot read the workflow tree at {head}")
+    if result.stdout and not result.stdout.startswith(("100644 blob ", "100755 blob ")):
+        raise ValueError(f"{QUICK_WORKFLOW} at {head} is not a regular file")
+    return bool(result.stdout)
+
+
+def quick_checks_needed(runs, *, has_workflow, landing):
+    """Required workflow or jobs still outstanding on the supplied head."""
+    if not has_workflow:
+        return [QUICK_WORKFLOW] if landing else []
+    latest = {}
+    for status, conclusion, name, run_id in runs:
+        if name in QUICK_CHECKS and run_id > latest.get(name, (-1, ""))[0]:
+            latest[name] = (run_id, (status, conclusion))
+    return [
+        name
+        for name in QUICK_CHECKS
+        if latest.get(name, (-1, ""))[1] != ("completed", "success")
+    ]
 
 
 def check_name(name):
@@ -152,13 +212,49 @@ def label_skip(runs):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--label-skip", action="store_true")
+    mode.add_argument("--quick-checks", choices=("own", "landing"))
+    parser.add_argument("--head")
+    parser.add_argument("--remote")
+    parser.add_argument(
+        "--adopted-base",
+        help="require the workflow at landing after a scaffold repository adopts it",
+    )
+    args = parser.parse_args()
     rows = [line.rstrip("\n").split("\t") for line in sys.stdin if line.strip()]
-    if sys.argv[1:] == ["--label-skip"]:
+    if args.label_skip:
         drop, untested = label_skip((*r[:3], r[-1]) for r in rows if len(r) >= 4)
         for run_id in sorted(drop):
             print(f"drop {run_id}")
         if untested:
             print("untested")
+        return
+    if args.quick_checks:
+        if not args.head:
+            parser.error("--quick-checks requires --head")
+        try:
+            has_workflow = head_has_quick_workflow(args.head, args.remote)
+            landing = args.quick_checks == "landing"
+            if landing and not has_workflow and args.adopted_base:
+                landing = head_has_quick_workflow(args.adopted_base)
+                base_status = "has" if landing else "also lacks"
+                decision = "landing blocked" if landing else "landing allowed"
+                print(
+                    f"Quick checks: candidate {args.head} lacks {QUICK_WORKFLOW} and "
+                    f"base {args.adopted_base} {base_status} it. {decision}.",
+                    file=sys.stderr,
+                )
+            outstanding = quick_checks_needed(
+                ((*r[:3], int(r[-1])) for r in rows if len(r) >= 4),
+                has_workflow=has_workflow,
+                landing=landing,
+            )
+        except (ValueError, OSError) as error:
+            sys.exit(f"Quick checks: {error}")
+        for name in outstanding:
+            print(name)
         return
     for name in missing(r for r in rows if len(r) >= 3):
         print(name)

@@ -452,6 +452,45 @@ it('matches all global fit pages to shelf IDs and leaves unreported answers unkn
   }
 })
 
+it('announces fit reads, explains transient failure and lets the user retry', async () => {
+  let rejectFit!: (reason: Error) => void
+  const fit = vi.spyOn(shelvesApi, 'fit')
+    .mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectFit = reject }))
+    .mockResolvedValueOnce({ first: 'yes' })
+  try {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const read = vi.fn().mockResolvedValue(data)
+    render(<QueryClientProvider client={queryClient}><MemoryRouter>
+      <Shelf scope="example" parts={parts} shelf="equipment" project={{ id: 'example-project' }}
+        read={read} onNavigate={vi.fn()} onOpenEntry={vi.fn()} />
+    </MemoryRouter></QueryClientProvider>)
+    expect(await screen.findByText('Checking which entries fit this project…')).toBeTruthy()
+    rejectFit(new Error('Example fit failure'))
+    expect(await screen.findByText('What fits this project could not be read.')).toBeTruthy()
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(fit).toHaveBeenCalledTimes(2))
+    expect((await screen.findAllByText('Fits this project')).length).toBeGreaterThan(1)
+    expect(guided().getAllByText('Fit not known')).toHaveLength(2)
+  } finally {
+    fit.mockRestore()
+  }
+})
+
+it('shows the deterministic fit limit without offering a retry', async () => {
+  const large: Shelves = { ...data, counts: { ...data.counts,
+    equipment: { ...data.counts.equipment, total: 1001 } } }
+  const fit = vi.spyOn(shelvesApi, 'fit')
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={queryClient}><MemoryRouter>
+    <Shelf scope="example" parts={parts} shelf="equipment" project={{ id: 'example-project' }}
+      read={vi.fn().mockResolvedValue(large)} onNavigate={vi.fn()} onOpenEntry={vi.fn()} />
+  </MemoryRouter></QueryClientProvider>)
+  expect(await screen.findByText('The library is too large to check what fits.')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+  expect(fit).not.toHaveBeenCalled()
+  fit.mockRestore()
+})
+
 it.each([
   { entries: manyEntries.slice(50), left_out: 1 },
   { entries: manyEntries.slice(50), left_out: 2 },

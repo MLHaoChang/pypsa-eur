@@ -2594,3 +2594,38 @@ def test_a_held_part_with_one_reader_needs_no_row_of_its_own(monkeypatch):
     )
     assert batch_check.reviews_at(1, "abc1234", "m", "tree9") == ("GK", None)
     assert seen[0][-1] == "tree9"
+
+
+@pytest.mark.parametrize("lists", [None, "skipped", "success"])
+def test_premerge_requires_quick_checks_from_the_exact_head(repos, lists):
+    remote, clone = repos
+    head = publish_pr(
+        remote, {".github/workflows/quick-checks.yaml": "name: Quick checks\n"}
+    )
+    runs = [*GREEN, ("completed", "success", "Quick checks: app build", "51")]
+    if lists is not None:
+        runs.append(("completed", lists, "Quick checks: lists", "52"))
+    comments = [
+        f"{who} OK @{head}: checked" for who in ("GK", "SECURITY", "SECOND PASS")
+    ]
+    result = run(clone, runs=runs, comments=comments)
+    assert result.returncode == (READY if lists == "success" else 1), result.stdout
+    if lists != "success":
+        assert "Quick checks: lists" in result.stdout
+
+
+def test_premerge_rejects_a_batch_tree_without_the_quick_workflow(repos):
+    remote, clone = repos
+    head = publish_pr(remote, {"docs/page.md": "content\n"})
+    batch = {
+        "state": "open",
+        "base": {"ref": "master"},
+        "head": {
+            "ref": "claude/batch-987",
+            "sha": head,
+            "repo": {"full_name": "MLHaoChang/pypsa-eur"},
+        },
+    }
+    result = run(clone, pr=batch, comments=[])
+    assert result.returncode == 1, result.stdout
+    assert ".github/workflows/quick-checks.yaml" in result.stdout

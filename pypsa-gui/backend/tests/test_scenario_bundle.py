@@ -868,7 +868,8 @@ def test_the_bundle_keys_move_no_template_fingerprint(tmp_path, tid, monkeypatch
 # gained the campus lives and the earlier declining-balance windows (with the old pack: f62e7423 and 118c8c49).
 # The rule `end_value` (END-VALUE-1) alone moved them on, from 4dfb41f3 and 6c66d783.
 MASTER_IC_DIGESTS = {
-    "eh_datacenter": "bb1a640ddfd7624ec5c1004f11953fb5",
+    # DC-LOSSES-1 adds losses_on_the_way only for the single-year template.
+    "eh_datacenter": "098a97ee94b8565dfc937cb258efade9",
     "eh_datacenter_staged": "c13279df008eabd96e91c977beaecbe4",
 }
 

@@ -26,13 +26,15 @@ from tests.gridspine.test_voltage_control import _profile
 WHY = "the campus file gives no build year for “NEWC”, which the project has in some periods only"
 
 
-def feeder_run(tmp_path, stated, dp_up=(2.0, 2.0, 40.0), **kw):
+def feeder_run(tmp_path, stated, dp_up=(2.0, 2.0, 40.0), genset=1.0, **kw):
     """
     The battery behind NEWC. ``stated``: the campus file has its build year; else the run knows that the project
-    has it later, as ``prepare_campus`` writes it.
+    has it later, as ``prepare_campus`` writes it. ``genset``: its size as a multiple of 10 MW; at 1 the trip of
+    the battery fails every hour.
     """
     s = campus_spec()
     c = s["campus"]
+    c["units"]["GEN1"].update(p_mw=t(10.0 * genset), s_mva=t(12.5 * genset))
     c["buses"]["MV3"] = {"vn_kv": 20.0}
     c["cables"]["NEWC"] = {
         **c["cables"]["CB1"],
@@ -95,10 +97,12 @@ def test_an_idle_battery_behind_a_later_feeder_supports_no_island(tmp_path):
 
 
 def test_without_the_build_year_no_event_of_the_period_passes(tmp_path):
-    plain = fails_at_hour_2(feeder_run(tmp_path / "plain", stated=False))
+    # a genset that holds the island when the battery trips, so that hours 0 and 1 pass
+    kw = {"stated": False, "genset": 1.8}
+    plain = fails_at_hour_2(feeder_run(tmp_path / "plain", **kw))
     (plain / D.BRANCH_YEARS_JSON).unlink()
     before = D.island_frequency_campus(plain)
-    run = fails_at_hour_2(feeder_run(tmp_path, stated=False))
+    run = fails_at_hour_2(feeder_run(tmp_path, **kw))
     summary = D.island_frequency_campus(run)
     for name, column in (
         (D.FREQ_EVENTS_CSV, "ok"),

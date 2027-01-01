@@ -2,6 +2,16 @@
   "limitations": [
     {"method": "GET", "path": "/api/library/shelves", "reason": "held-by-spec", "issue": ".scratch/library-pages/issues/01-the-assistant-reads-the-library.md"},
     {"method": "GET", "path": "/api/library/shelves/search", "reason": "held-by-spec", "issue": ".scratch/library-pages/issues/01-the-assistant-reads-the-library.md"},
-    {"method": "GET", "path": "/api/library/shelves/fit/{project_id}", "reason": "held-by-spec", "issue": ".scratch/library-pages/issues/01-the-assistant-reads-the-library.md"}
+    {"method": "GET", "path": "/api/library/shelves/fit/{project_id}", "reason": "held-by-spec", "issue": ".scratch/library-pages/issues/01-the-assistant-reads-the-library.md"},
+    {"method": "GET", "path": "/api/library/shelves/{entry_id}/years", "reason": "held-by-spec", "issue": ".scratch/library-pages/issues/01-the-assistant-reads-the-library.md"},
+    {"method": "GET", "path": "/api/library/regions/{technology}", "reason": "held-by-spec", "issue": ".scratch/library-pages/issues/01-the-assistant-reads-the-library.md"}
+  ],
+  "acknowledged_shadows": [
+    {
+      "method": "GET",
+      "url": "/api/library/shelves/{}/years",
+      "shadows": ["/api/library/shelves/fit/{project_id}"],
+      "reason": "The literal fit route keeps its dispatch priority. Library entry IDs use catalogue prefixes and never equal fit."
+    }
   ]
 }

@@ -211,14 +211,19 @@ def test_the_fewest_units_more_come_first_whichever_genset_they_belong_to():
 def test_the_rebuilt_events_of_a_genset_of_several_units_reproduce_the_study(tie_open):
     s, rows = one_unit_holds()
     camp, st = study(s, rows, tie_open=tie_open)
-    assert base(st).at["E3", "trips"] == (
+    assert st.unit_trips.set_index("unit").at["GEN1", "trips"] == (
         "1 of 3 units trips"
         if tie_open
         else "1 of 3 units carrying the output trips · 4 units run in all"
     )
     hourly = rows.assign(period=HOUR[0], hour=HOUR[1])
     ctx = {}
-    for event, r in base(st).iterrows():
+    # E3: the genset's trip, whichever source's trip decides the hour
+    rebuilt = [
+        *((e, r) for e, r in base(st).iterrows() if e != "E3"),
+        ("E3", st.unit_trips[st.unit_trips["unit"] == "GEN1"].iloc[0]),
+    ]
+    for event, r in rebuilt:
         row = r.rename(None).to_dict() | {"event": event}
         args = (camp, hourly, None, row, ctx, (1e-3, 20.0), (5e-3, 10.0))
         units, run, (_, t_end) = F._event_run(*args, tie_open=set(tie_open))
@@ -314,8 +319,10 @@ def test_the_source_that_loses_most_in_one_trip_is_chosen_not_the_largest_total(
 
 
 def e3(st):
-    b = base(st).loc["E3"]
-    return b, st.whole_genset
+    """The genset's trip, one of those E3 tries (``unit_trips``), and the whole genset's."""
+    trips = st.unit_trips
+    assert base(st).at["E3", "unit"] in set(trips["unit"])
+    return trips[trips["unit"] == "GEN1"].iloc[0], st.whole_genset
 
 
 def test_the_study_trips_one_unit_and_shows_the_whole_genset_beside_it():
@@ -403,23 +410,30 @@ def test_the_loss_of_the_whole_genset_decides_nothing(tmp_path):
     run = driver_run(tmp_path / "run", s, rows)
     out = D.island_frequency_campus(run)
     events = pd.read_csv(run / D.FREQ_EVENTS_CSV)
-    unit = events[events["event"] == "E3"].iloc[0]
-    assert (unit["unit"], unit["trips"]) == ("GEN1", "1 of 3 units trips") and F.passed(
-        unit["ok"]
-    )
+    unit = events[events["event"] == "E3"].set_index("hour")
+    # with the tie closed the trip of one unit is the worst of the two sources' trips, and it passes
+    for hour in (1, 2):
+        assert (unit.at[hour, "unit"], unit.at[hour, "trips"]) == (
+            "GEN1",
+            "1 of 3 units carrying the output trips · 4 units run in all",
+        ) and F.passed(unit.at[hour, "ok"])
+        assert unit.at[hour, "tried"] == "fails for 0 of 2 sources"
     whole = pd.read_csv(run / D.FREQ_WHOLE_GENSET_CSV)
     open_ = whole[whole["hour"] == 0]
     assert open_["trips"].tolist() == ["whole genset trips, 3 units"]
-    assert F.failed(open_["ok"].iloc[0])
     # with the tie closed every built unit counts
     assert set(whole[whole["hour"] > 0]["trips"]) == {"whole genset trips, 4 units"}
-    # the hour passes: no list, no cut and no "keep running" knows of the separate case
-    assert (
-        out["failing_hours"] == []
-        and out["keep_running"] == []
-        and out["not_viable_hours"] == []
+    assert whole["ok"].map(F.failed).all()
+    # those hours pass: no list, no cut and no "keep running" knows of the separate case.
+    # The open hour fails on the trip of the battery, a case of E3 itself.
+    assert (unit.at[0, "unit"], unit.at[0, "tried"]) == (
+        "BESS1",
+        "fails for 1 of 2 sources",
     )
-    assert D.cuts_campus(run).empty
+    assert out["failing_hours"] == [[2030, 0]] and out["not_viable_hours"] == []
+    assert [k[:2] for k in out["keep_running"]] == [[2030, 0]]
+    cuts = D.cuts_campus(run)
+    assert set(cuts["hour"]) == {0} and set(cuts["event"]) == {"E3"}
 
 
 # ── no hour drops out ───────────────────────────────────────────────────────
@@ -576,9 +590,9 @@ def _q8_reruns_fail(monkeypatch):
     real = F._start_events
 
     def failing(*a, **k):
-        base_, reruns, traces = real(*a, **k)
+        base_, reruns, traces, trips = real(*a, **k)
         assert reruns or a[-1] == ()  # the advice asks for none
-        return base_, [{**r, "ok": False} for r in reruns], traces
+        return base_, [{**r, "ok": False} for r in reruns], traces, trips
 
     monkeypatch.setattr(F, "_start_events", failing)
 
