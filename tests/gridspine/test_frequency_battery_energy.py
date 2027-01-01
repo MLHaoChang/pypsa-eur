@@ -574,12 +574,15 @@ def test_a_row_records_how_long_its_battery_must_last(monkeypatch, settles_s):
     assert r["ok"] is True and r["must_last_s"] == settles_s
 
 
-def _found(losses, times):
+def _found(losses, times, trips=()):
     from types import SimpleNamespace
 
     return SimpleNamespace(
         losses=pd.DataFrame(losses, columns=["period", "hour", "losses_mw"]),
         events=pd.DataFrame(times, columns=["event", "i_max_pu", "must_last_s"]),
+        unit_trips=pd.DataFrame(
+            trips, columns=["event", "i_max_pu", "must_last_s"], dtype=object
+        ),
     )
 
 

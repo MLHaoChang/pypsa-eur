@@ -123,7 +123,12 @@ ALL_PERIODS = {
     "drivers/campus_study.py": {"campus_rerun", "_planning_hour"},
     "handoff/test_battery.py": {"plant_ratings"},
     "static/campus_invest.py": {"_study_hour", "study_from"},
-    "static/frequency.py": {"campus_frequency_study", "e1_every_hour", "propose_cuts"},
+    "static/frequency.py": {
+        "campus_frequency_study",
+        "e1_every_hour",
+        "every_trip",
+        "propose_cuts",
+    },
     "static/governor.py": {"frequency_notes", "screen"},
     "static/harmonic_scan.py": {"campus_cases"},
     "static/island_hours.py": {"island_static_study"},
