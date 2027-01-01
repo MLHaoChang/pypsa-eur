@@ -217,7 +217,7 @@ def set_monthly(
             or not isinstance(month, Integral)
             or not 1 <= month <= 12
         ):
-            raise CalendarShapeError(f"month {month!r} must be an integer from 1 to 12")
+            raise CalendarShapeError(f"month {month} must be an integer from 1 to 12")
         checked[int(month)] = _nonnegative(target, f"month {month}: target")
 
     values, clock = _hourly_values(series, timezone)
