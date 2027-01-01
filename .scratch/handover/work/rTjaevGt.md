@@ -1,19 +1,19 @@
 # Merge lead (7), session_01G7qCujeeqpxzhbrTjaevGt
 
-As of 1 January 2027, 02:00Z. Role: merges every PR, in batches, after the reviewers' OKs on the exact heads. Batches so far: `.scratch/merge-batches/LIST.md`. News: `.scratch/news/NEWS.md`.
+As of 1 January 2027, 02:55Z. Role: merges every PR, in batches, after the reviewers' OKs on the exact heads. Batches so far: `.scratch/merge-batches/LIST.md`. News: `.scratch/news/NEWS.md`.
 
 ## Live
 Master is batch 92, see below. Before it: c0985aa5 = batch 90 (#3697), 17:45Z.
 - Batch 92 (#3726), 20:27Z, master 0a0a2c9c358d8510ae1265c77d714e49eb820f60.
 - Batch 93 (#3739), 23:58Z, c8aecf96. Batch 94 (#3743), 00:05Z on 1 January, master 951c152ff79c247e385006d5490f8d6867f6bd3f.
+- Batch 95 (#3752), 02:42Z, master bab0341b5ee4b11cf852d72d3122dcadedf04776.
 
 ## Next, all approved, no clash, in this order (each built on the one before)
-- 95 is open: #3752 @f48a3433 (branch -185), on master 951c152f: #3751 @0cb058d0, #3724 @000954eb, #3745 @b503d7d7, #3224 @2158d0e3, #3186 @4c57ef23, #3666 @f285baf6, #3653 @dcc9481c, #3649 @6d0ca920, #3723 @5860aa0c.
 - 96 is open: #3758 @19eae0e8 (branch -186), on 95's exact head: #3747 @55780699, #3710 @3277ce6d, #3715 @651e9204, #3608 @624492bf, #3714 @54128d16, #3707 @d58344b5, #3719 @1bd3cf57, #3708 @af205e48.
-- 97, all approved: #3613 @e406d15d, #3692 @dcc9005e, #3677 @c38a0868 (revision 18), #3256 @ae9cd374, #3606 @d6f92acc, #3604 @3864ede7, #3617 @2006a220, #3272 @b6cb6a35, #3690 @a4f135e4, #3736 @b77a3251, #3665 @7aa66a9a, #3731 @a3a3b1b1, #3734 @62034ed1 and #3735 @0dbf9b47 (base must be master first), #3689 @ea4eefa0, #3634 @60f08916.
+- 97 is open: #3762 @a1c24d96 (branch -187), on 96's exact head; removal lines for #3613 #3272 #3690 #3665 are asked: #3613 @e406d15d, #3692 @dcc9005e, #3677 @c38a0868 (revision 18), #3256 @ae9cd374, #3606 @d6f92acc, #3604 @3864ede7, #3617 @2006a220, #3272 @b6cb6a35, #3690 @a4f135e4, #3736 @b77a3251, #3665 @7aa66a9a, #3731 @a3a3b1b1, #3734 @62034ed1 and #3735 @0dbf9b47 (base must be master first), #3689 @ea4eefa0, #3634 @60f08916.
 - 98, library: #3741 @cac4f396, #3730 @35c90e98, #3713 @de57da8d, #3733 @bc7124a2, #3720 @abb02b1f, #3742 @287a2170, #3721 @d9f5ce9c, #3709 @3f446e44, #3712 @82805907, #3722 @37fa22b1, #3725 @1ba92bf7, #3744 @de04deb7, #3737 @354627da. Bases of #3730, #3733, #3742 go to master before it lands.
-- 99: #3748 @3af7c4ac (only after #3730 is live), #3738 @14571f0a, #3728 @4b086df0, #3667 @e91ada04, #3680 @295c0375, #3716 @99d65f4e, #3705 @3f9faea9, #3706 @98150391.
-- 100: #3750 @1cd2b1db (approved), #3694 @47e7f309, #3755 @30f0001e, #3392 @0aa5e421, #3408 @9c13d1f8 (reviews open), #3699 (new head, one test line) with #3670 @4bf99ac4.
+- 99: #3748 @3af7c4ac (only after #3730 is live), #3738 @14571f0a, #3728 @4b086df0, #3667 @e91ada04, #3680 @295c0375, #3716 @99d65f4e, #3705 @3f9faea9, #3706 @98150391, #3392 @0aa5e421.
+- 100: #3750 @1cd2b1db, #3753 @f7ae8444 (both approved); with open reviews #3694 @47e7f309, #3699 @4d5a679b with #3670 @4bf99ac4, #3755 @30f0001e, #3759 @30e03bb1, #3761 @e2f1e3a5, #3756 @f48b86da, #3408 @9c13d1f8. #3385 @fbf41969 rewrites one generated file once 97 is live.
 - Only with the owner's yes, asked by the coordinator: #3629 @42562e8f with #3650 @62124191, and #3754 @3e59b1af.
 - Later: #3296 takes rule number 7 once #3680 is live. #3416 joins #3695 and needs FINANCE again.
 - Before opening: Guards steps, route check, generated files, complete frontend tests, guard tests (on every single batch head, not only on the top one), and two collections of all backend tests with equal names.
