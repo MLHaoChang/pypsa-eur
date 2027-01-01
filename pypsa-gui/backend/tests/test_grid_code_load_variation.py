@@ -93,7 +93,37 @@ def test_pre_existing_keys_are_unchanged():
     frozen = yaml.safe_load((Path(__file__).parent / "data" / "grid_codes_before_as08.yaml").read_text())["profiles"]
     for name, before in frozen.items():
         after = {k: v for k, v in G.load_grid_code(name, raw=True).items() if k not in NEW_KEYS}
+        if name == "eu_rfg_dcc_ce":
+            after = _without_the_scope_sentences(after)
         assert after == {k: v for k, v in before.items()}, name
+
+
+#: Added to the EU profile's clauses by #3604 (library review G3, G4): whom the DCC binds, and that the RfG leaves
+#: storage out. The frozen file stays as it was; these two sentences and the profile's ``notes`` are taken out
+#: here, so every value and every other word stays pinned against it.
+_SCOPE = ("; the DCC binds new sites connected to the transmission system (Art. 3(1)); on a distribution grid the "
+          "value is indicative and the national rule decides")
+#: On the three limits that rest on the RfG too, the sentence that the one before is the demand side.
+_RFG_SIDE = ("; that is the demand side: the RfG binds generating modules from type A on any grid (Art. 13(1)(a))",
+             "; that is the demand side: the RfG binds type D generating modules on any grid (Art. 16(2)(a))")
+_STORAGE = ("; for PV; the RfG leaves storage out (Art. 3(2)(d), except pump storage), so for the battery the national "
+            "rule decides and this is the nearest analogue")
+
+
+def _without_the_scope_sentences(profile: dict) -> dict:
+    def strip(v):
+        if isinstance(v, dict):
+            return {k: strip(x) for k, x in v.items()}
+        if isinstance(v, list):
+            return [strip(x) for x in v]
+        if isinstance(v, str):
+            for sentence in (*_RFG_SIDE, _SCOPE, _STORAGE):
+                v = v.removesuffix(sentence)
+        return v
+
+    seen = str(profile).count(_SCOPE), str(profile).count(_STORAGE), *(str(profile).count(s) for s in _RFG_SIDE)
+    assert seen == (4, 3, 1, 2), seen  # exactly the seven clauses of #3604
+    return strip({k: v for k, v in profile.items() if k != "notes"})
 
 
 def test_raw_names_1_asset_names_helper():

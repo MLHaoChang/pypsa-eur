@@ -23,7 +23,7 @@
   "requirement": "Reactive power range at the PoC",
   "limit": 19.2,
   "unit": "Mvar",
-  "source": "EU RfG (2016/631) and DCC (2016/1388), Continental Europe: DCC Art. 15(1)(a): not wider than 48 percent of the larger of the maximum import or export capacity (0,9 power factor); the relevant TSO specifies the actual range. Needed 0.48 × 40 MW import = 19.2 Mvar; offered 1.315 Mvar (rooftop_pv 1.31) as P × tan(acos rated power factor), an assumed capability at rated power from the units offering voltage control (a unit the island study does not credit counts zero)",
+  "source": "EU RfG (2016/631) and DCC (2016/1388), Continental Europe: DCC Art. 15(1)(a): not wider than 48 percent of the larger of the maximum import or export capacity (0,9 power factor); the relevant TSO specifies the actual range; the DCC binds new sites connected to the transmission system (Art. 3(1)); on a distribution grid the value is indicative and the national rule decides. Needed 0.48 × 40 MW import = 19.2 Mvar; offered 1.315 Mvar (rooftop_pv 1.31) as P × tan(acos rated power factor), an assumed capability at rated power from the units offering voltage control (a unit the island study does not credit counts zero)",
   "project_value": 1.3147,
   "verdict": "unknown",
   "assumed": true,
