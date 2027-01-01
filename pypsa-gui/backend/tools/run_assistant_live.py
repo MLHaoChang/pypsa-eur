@@ -753,9 +753,10 @@ def main() -> int:
         for case in scenarios:
             print(case["id"], case["template"], case["step"])
         return 0
-    if not args.count:
+    if not args.count and (args.provider, args.model) != ("openai", "gpt-6-luna"):
         parser.error(
-            "Paid assistant runs are on hold. Use --list or the offline tests."
+            "Paid assistant runs are on hold outside OpenAI gpt-6-luna. "
+            "Use --list or the offline tests."
         )
     try:
         path = spend_file()
