@@ -530,7 +530,8 @@ def test_a_summary_of_an_earlier_rule_says_so(saved, summary):
      "takes only what it has stored at the start or the end of the hour, whichever is less. The start from a dead bus picks "
      "up the critical load of its own hour, in the order of the pickup blocks and with the last one cut to what is left, so "
      "the first blocks are the larger steps. All genset units left are synchronised first, one after the other. A load that "
-     "rises during a long outage is judged at its own hour."),
+     "rises during a long outage is judged at its own hour. The unit trip is tried for every source that "
+     "answers the frequency, one after the other, and the worst outcome is shown. The loss of all PV is its own event."),
     (None, "This run used an earlier rule for how an event is judged. Run the campus study again.")])
 def test_the_summary_says_how_the_rate_of_change_is_read(saved, rule, words):
     _freq(_run_dir(saved), summary={"event_rule": rule} if rule else {})
