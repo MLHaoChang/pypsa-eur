@@ -3,12 +3,12 @@
 Owner decision ASSISTANT-TEST-1. Manual only, never a merge gate. A script
 plays the user (fixed questions, fixed card decisions); every model request
 goes through tools/live_spend.py, so one dollar cap holds across runs. The key
-comes from the established Anthropic probe slot or the app's OpenAI preset.
+comes from PROBE_ANTHROPIC_KEY or GridSpine_API_KEY, respectively.
 Credentials are never written to the evidence.
 
     python tools/run_assistant_live.py --count                 # free: token counts only
     python tools/run_assistant_live.py --list
-    python tools/run_assistant_live.py --provider openai --cap-usd <usd> --only ID
+    python tools/run_assistant_live.py --provider openai --model gpt-6-luna --share-usd 1.10 --only ID
 
 Transcripts go to the folder of the spend file, outside the repository.
 """
@@ -31,12 +31,12 @@ sys.path.insert(0, str(BACKEND))
 from harness.providers.usage import usage_from  # noqa: E402
 from services import llm_config  # noqa: E402
 from tools.live_spend import (  # noqa: E402
+    DEFAULT_FILE,
     OPENAI_CONTEXT_TOKENS,
     PRICE_CHANGING,
     CapReached,
     Ledger,
     MeteredClient,
-    spend_file,
     worst_cost,
 )
 
@@ -53,6 +53,8 @@ TABLES = (
     "transformers",
 )
 LIMIT = 6000
+TEAM_SHARE_USD = 1.10
+OPENAI_RUNNER_KEY_ENV = "GridSpine_API_KEY"
 
 
 def _read_scenarios(legacy=SCENARIOS, teams=TEAM_SCENARIOS):
@@ -130,13 +132,33 @@ def _live_profile(preset_id: str, model: str | None) -> llm_config.LLMProfile:
     return profile
 
 
-def _live_provider(profile: llm_config.LLMProfile, client):
+@contextmanager
+def _factory_key_slot(name: str | None, key: str | None):
+    """Expose a runner credential only for the app factory invocation."""
+    if key is None:
+        yield
+        return
+    if name is None:
+        raise ValueError("the selected provider has no credential slot")
+    previous = os.environ.get(name)
+    os.environ[name] = key
+    try:
+        yield
+    finally:
+        if previous is None:
+            os.environ.pop(name, None)
+        else:
+            os.environ[name] = previous
+
+
+def _live_provider(profile: llm_config.LLMProfile, client, *, openai_key=None):
     """Keep the app's provider construction and substitute the metered client."""
     from harness.providers import wiring
 
-    provider, reason = wiring._provider_for_profile(
-        profile, client=client if profile.wire == "anthropic" else None
-    )
+    with _factory_key_slot(profile.key_env, openai_key):
+        provider, reason = wiring._provider_for_profile(
+            profile, client=client if profile.wire == "anthropic" else None
+        )
     if provider is None:
         raise ValueError(f"provider {profile.preset} cannot be built: {reason}")
     if profile.wire == "openai":
@@ -146,33 +168,19 @@ def _live_provider(profile: llm_config.LLMProfile, client):
     return provider
 
 
-@contextmanager
-def _report_provider_context(profile: llm_config.LLMProfile, provider, report_meter=None):
-    """Route the report route's runtime factory to one offline QA provider.
+def _metered_for_profile(profile, sdk, ledger, case, count_only):
+    if profile.wire == "anthropic":
+        meter = _CountOnly if count_only else MeteredClient
+        return meter(sdk, ledger, case=case)
+    return _MeteredOpenAI(sdk, ledger, case)
 
-    Report generation resolves ``services.chat_service._provider_for_profile``
-    when the route runs, rather than accepting a provider from the runner.  A
-    live QA run may therefore bind that exact seam for its pinned profile, but
-    must refuse a profile drift or any alternate factory arguments.  The
-    original module attribute is restored even when report setup fails.
-    """
+
+@contextmanager
+def _report_provider_context(profile: llm_config.LLMProfile, report_provider):
+    """Bind the scenario's report provider without allowing profile fallback."""
     from services import chat_service
 
     original = chat_service._provider_for_profile
-    report_provider = provider
-    base_client = getattr(provider, "_client", None)
-    if report_meter is None and isinstance(base_client, MeteredClient):
-        report_meter = MeteredClient(
-            base_client._client,
-            base_client.ledger,
-            case=f"{base_client.case}:report",
-            count=base_client._count,
-        )
-        report_provider = _live_provider(profile, report_meter)
-    elif report_meter is None and isinstance(getattr(provider, "_http", None), _MeteredOpenAI):
-        base_http = provider._http
-        report_meter = _MeteredOpenAI(base_http._client, base_http._ledger, f"{base_http._case}:report")
-        report_provider = _live_provider(profile, report_meter)
 
     def pinned(candidate, *args, **kwargs):
         if candidate != profile or args or kwargs:
@@ -181,7 +189,7 @@ def _report_provider_context(profile: llm_config.LLMProfile, provider, report_me
 
     chat_service._provider_for_profile = pinned
     try:
-        yield report_meter
+        yield
     finally:
         chat_service._provider_for_profile = original
 
@@ -218,15 +226,8 @@ def _probe_anthropic_client(profile: llm_config.LLMProfile, key: str):
     """
     from harness.providers import wiring
 
-    previous = os.environ.get("ANTHROPIC_API_KEY")
-    os.environ["ANTHROPIC_API_KEY"] = key
-    try:
+    with _factory_key_slot("ANTHROPIC_API_KEY", key):
         client, reason = wiring._anthropic_client_for_profile(profile)
-    finally:
-        if previous is None:
-            os.environ.pop("ANTHROPIC_API_KEY", None)
-        else:
-            os.environ["ANTHROPIC_API_KEY"] = previous
     if client is None:
         raise ValueError(f"Anthropic client cannot be built: {reason}")
     with_options = getattr(client, "with_options", None)
@@ -309,7 +310,9 @@ class _MeteredOpenAI:
     @contextmanager
     def stream(self, method, url, *, json, headers):
         try:
-            with self._stream_checked(method, url, json=json, headers=headers) as response:
+            with self._stream_checked(
+                method, url, json=json, headers=headers
+            ) as response:
                 yield response
         except CapReached as exc:
             # harness.loop turns provider exceptions into error frames. Keep a
@@ -473,6 +476,7 @@ def play(
     record: dict,
     *,
     profile: llm_config.LLMProfile | None = None,
+    openai_key: str | None = None,
 ) -> None:
     # Standalone runs initialize the QA sandbox before starting the web app.
     # Importing the runner for offline tests does not change app settings.
@@ -495,20 +499,18 @@ def play(
     profile = profile or _live_profile("anthropic", model)
     # qa_support owns this temporary profile store for the synthetic project;
     # reports resolve the active profile independently of the chat session.
-    if profile.wire == "anthropic":
-        metered = (_CountOnly if count_only else MeteredClient)(
-            sdk, ledger, case=scenario["id"]
-        )
-    else:
-        metered = _MeteredOpenAI(sdk, ledger, scenario["id"])
-    provider = _live_provider(profile, metered)
+    metered = _metered_for_profile(profile, sdk, ledger, scenario["id"], count_only)
+    report_meter = _metered_for_profile(
+        profile, sdk, ledger, f"{scenario['id']}:report", count_only
+    )
+    provider = _live_provider(profile, metered, openai_key=openai_key)
+    report_provider = _live_provider(profile, report_meter, openai_key=openai_key)
     session = chat_service.ChatSession(model=model)
     _bind_qa_profile(profile, session)
     binding = PyPSAService.bind_request_context(qa_support.session_context())
     cell = PyPSAService.bind_turn_cell()
     chat_tools.set_acting_user(qa_support.user().id)
     chat_tools.set_chat_session(session)
-    report_meter = None
     record.update(
         {
             "id": scenario["id"],
@@ -566,8 +568,7 @@ def play(
             record["turns"].append(out)
             started = time.monotonic()
             first_request = len(metered.offered)
-            with _report_provider_context(profile, provider, report_meter) as routed_report_meter:
-                report_meter = routed_report_meter or report_meter
+            with _report_provider_context(profile, report_provider):
                 for event, data in chat_service.run_turn(
                     session,
                     turn["say"],
@@ -582,7 +583,9 @@ def play(
                     else:
                         out["events"].append([event, _short(data)])
                     if event == "tool_pending_confirmation":
-                        session.record_decision(data["confirmation_token"], out["decide"])
+                        session.record_decision(
+                            data["confirmation_token"], out["decide"]
+                        )
                     if event == "turn_done":
                         usage = data.get("usage") or {}
                         out["usage"] = {
@@ -604,8 +607,10 @@ def play(
     finally:
         record["turn_api_usage"] = list(metered.reported)
         record["report_job_status"] = _drain_report_job()
-        record["report_api_usage"] = list(report_meter.reported) if report_meter else []
-        record["report_refusal"] = str(report_meter.blocked) if report_meter and report_meter.blocked else None
+        record["report_api_usage"] = list(report_meter.reported)
+        record["report_refusal"] = (
+            str(report_meter.blocked) if report_meter.blocked else None
+        )
         record["api_usage"] = record["turn_api_usage"] + record["report_api_usage"]
         chat_tools.set_chat_session(None)
         PyPSAService._turn_cell.reset(cell)
@@ -635,10 +640,18 @@ def main() -> int:
         "--count", action="store_true", help="free token counts of each first request"
     )
     parser.add_argument(
-        "--cap-usd", type=float, default=0.0, help="hard cap over the whole spend file"
+        "--share-usd",
+        type=float,
+        default=TEAM_SHARE_USD,
+        help="fixed team share for the persistent spend file (maximum 1.10 USD)",
     )
     parser.add_argument(
-        "--provider", default="anthropic", help="app provider preset ID"
+        "--cap-usd", type=float, help="optional smaller cap over the same spend file"
+    )
+    parser.add_argument(
+        "--provider",
+        default="anthropic",
+        help=f"app provider preset ID; OpenAI uses {OPENAI_RUNNER_KEY_ENV}",
     )
     parser.add_argument("--model", help="override the preset's suggested model")
     parser.add_argument("--only", nargs="*", help="scenario IDs")
@@ -649,6 +662,11 @@ def main() -> int:
     )
     parser.add_argument("--tag", default=time.strftime("%m%d%H%M%S", time.gmtime()))
     args = parser.parse_args()
+    cap = args.share_usd if args.cap_usd is None else args.cap_usd
+    if not 0 < cap <= args.share_usd <= TEAM_SHARE_USD:
+        parser.error(
+            "spending limit must be positive and at most the fixed share (1.10 USD)"
+        )
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", args.tag):
         parser.error("tag must contain letters, numbers, dashes or underscores")
     try:
@@ -675,6 +693,7 @@ def main() -> int:
         parser.error(str(exc))
     if args.count and profile.wire != "anthropic":
         parser.error("--count uses the Anthropic token-count endpoint")
+    openai_key = None
     if profile.wire == "anthropic":
         key = os.environ.get("PROBE_ANTHROPIC_KEY")
         if not key:
@@ -692,13 +711,16 @@ def main() -> int:
             worst_cost(profile.model, OPENAI_CONTEXT_TOKENS, LIMIT, wire="openai")
         except CapReached as exc:
             parser.error(str(exc))
-        if not profile.key_env or not os.environ.get(profile.key_env):
-            parser.error(f"{profile.key_env} is not set")
+        openai_key = os.environ.get(OPENAI_RUNNER_KEY_ENV)
+        if not openai_key:
+            parser.error(f"{OPENAI_RUNNER_KEY_ENV} is not set")
         import httpx
 
-        sdk_context = closing(httpx.Client(timeout=120))
-    ledger = Ledger(args.cap_usd or 0.01)
-    out_dir = spend_file().parent / "runs" / args.tag
+        sdk_context = closing(
+            httpx.Client(timeout=120, transport=httpx.HTTPTransport(retries=0))
+        )
+    ledger = Ledger(cap, path=DEFAULT_FILE)
+    out_dir = ledger.path.parent / "runs" / args.tag
     out_dir.mkdir(parents=True, exist_ok=True)
     with sdk_context as sdk:
         for scenario in scenarios:
@@ -713,6 +735,7 @@ def main() -> int:
                     args.tag,
                     record,
                     profile=profile,
+                    openai_key=openai_key,
                 )
             except CapReached as stop:
                 print(f"STOP before send: {stop}")
@@ -722,7 +745,10 @@ def main() -> int:
                     json.dumps(record, indent=1, default=str)
                 )
             report_status = record.get("report_job_status")
-            if report_status not in (None, "done") or record.get("report_refusal"):
+            if record.get("report_refusal"):
+                print("STOP: a report request was refused by the spending guard")
+                return 3
+            if report_status not in (None, "done"):
                 print(f"STOP: report job did not complete ({report_status})")
                 return 3
             if args.count:

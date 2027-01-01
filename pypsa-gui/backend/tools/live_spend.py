@@ -28,7 +28,8 @@ RATES: dict[str, tuple[int, int, int, int, int]] = {
     # Prompts up to 100,000 tokens; a longer prompt is refused (other prices).
     "claude-haiku-5-5": (100, 125, 200, 10, 500),
 }
-# Standard rates, USD nanodollars per token. Official model pages checked 2027-01-01.
+# Standard rates, USD nanodollars per token. Read 2027-01-01 on the official
+# https://developers.openai.com/api/docs/models/<model> pages listed below.
 # Each row is uncached input, cache writes, cached input, output.
 OPENAI_RATES = {
     "gpt-6-astra": (10_000, 12_500, 1_000, 50_000),
@@ -324,7 +325,10 @@ class MeteredClient:
                     f"request field changes the price list: {changed or 'extra_*'}"
                 )
             reservation = self.ledger.reserve(
-                kwargs["model"], self._count(kwargs), int(kwargs["max_tokens"]), self.case
+                kwargs["model"],
+                self._count(kwargs),
+                int(kwargs["max_tokens"]),
+                self.case,
             )
         except CapReached as exc:
             self.blocked = exc
