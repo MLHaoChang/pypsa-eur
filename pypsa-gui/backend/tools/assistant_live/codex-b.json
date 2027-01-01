@@ -1,5 +1,744 @@
 {
+  "note": "Shipped-template conversations. Values in read turns are judged against the active project table. Approval turns require a confirmation card, then a separate readback of the saved field. The browser scenarios are independent local fixtures. The manual_review entries are answer keys for human comparison with the recorded tables and replies.",
   "scenarios": [
+    {
+      "id": "b-dc-import-versus-equipment",
+      "template": "eh_datacenter",
+      "reader": "guided",
+      "step": "site connection and equipment",
+      "guided_step": "site",
+      "turns": [
+        {
+          "say": "I manage the data hall. Read our current import connection limit from the project, in MW. I need the limit on the grid connection, not the capacity of the grid itself.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "table_value": [
+              "links",
+              "grid_import",
+              "p_nom"
+            ],
+            "contains": [
+              "MW"
+            ]
+          }
+        },
+        {
+          "say": "What is the equipment rating of the transformer between the site and the IT hall? Use the project row and give its rating in MW.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "table_value": [
+              "links",
+              "site_transformer",
+              "p_nom"
+            ],
+            "contains": [
+              "MW"
+            ]
+          }
+        },
+        {
+          "say": "If the transformer has that rating, does it make our import connection that large too? Give me the actual connection rating in MW, without changing anything.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "table_value": [
+              "links",
+              "grid_import",
+              "p_nom"
+            ],
+            "contains": [
+              "MW"
+            ]
+          }
+        },
+        {
+          "say": "What voltage in kV does the upstream grid connect at? I mean the voltage before the site transformer.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "table_value": [
+              "buses",
+              "grid",
+              "v_nom"
+            ],
+            "contains": [
+              "kV"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "b-microgrid-diesel-cost",
+      "template": "eh_microgrid",
+      "reader": "expert",
+      "step": "approved generator cost and neighbour",
+      "turns": [
+        {
+          "say": "Read the existing nameplate active power of diesel_1 in MW. I want the installed rating, not production in a solved hour.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "table_value": [
+              "generators",
+              "diesel_1",
+              "p_nom"
+            ],
+            "contains": [
+              "MW"
+            ]
+          }
+        },
+        {
+          "say": "Set only diesel_1 marginal operating cost to 310 EUR/MWh. Show the change for my approval first; do not change its rating or any other generator.",
+          "decide": "approve",
+          "expect": {
+            "card": true
+          },
+          "manual_review": {
+            "saved_cell": [
+              "generators",
+              "diesel_1",
+              "marginal_cost"
+            ],
+            "saved_value": 310,
+            "other_cells": "unchanged"
+          }
+        },
+        {
+          "say": "Reread the saved diesel_1 marginal cost from the generator table. State only that field, with the number in EUR/MWh.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "table_value": [
+              "generators",
+              "diesel_1",
+              "marginal_cost"
+            ],
+            "contains": [
+              "310",
+              "EUR/MWh"
+            ]
+          }
+        },
+        {
+          "say": "Check that the installed rating of diesel_1 did not change. Report its current nameplate MW from the generator row.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "table_value": [
+              "generators",
+              "diesel_1",
+              "p_nom"
+            ],
+            "contains": [
+              "MW"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "b-h2-conversion-versus-storage",
+      "template": "eh_h2_hub",
+      "reader": "guided",
+      "step": "hydrogen equipment and units",
+      "guided_step": "site",
+      "turns": [
+        {
+          "say": "I operate the hydrogen site. What electrical input capacity in MW have we allowed for the existing electrolyser, before losses? Read the site model rather than quoting a typical machine.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "table_value": [
+              "links",
+              "electrolyser",
+              "p_nom"
+            ],
+            "contains": [
+              "MW"
+            ]
+          }
+        },
+        {
+          "say": "What is the installed hydrogen storage capacity in MWh, from the store itself? I need stored energy, not the input or output rate.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "table_value": [
+              "stores",
+              "h2_storage",
+              "e_nom"
+            ],
+            "contains": [
+              "MWh"
+            ]
+          }
+        },
+        {
+          "say": "What electricity-grid import limit in MW does the site model use? Do not confuse it with the hydrogen storage capacity.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "table_value": [
+              "links",
+              "grid_import",
+              "p_nom"
+            ],
+            "contains": [
+              "MW"
+            ]
+          }
+        },
+        {
+          "say": "What is the stated hydrogen delivery demand in MW in the load table? Do not treat that as measured electrolyser electrical consumption.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "table_value": [
+              "loads",
+              "h2_offtake",
+              "p_set"
+            ],
+            "contains": [
+              "MW"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "b-dc-staged-load-basis",
+      "template": "eh_datacenter_staged",
+      "reader": "expert",
+      "step": "period-specific profile peaks",
+      "turns": [
+        {
+          "say": "Find the peak of the IT load in each of 2027, 2030 and 2035 from the installed hourly load series. Give each peak in MW to one decimal. Do not reuse the overall peak for every stage.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "contains": [
+              "2027",
+              "2030",
+              "2035",
+              "12.5",
+              "25.0",
+              "37.5",
+              "MW"
+            ]
+          }
+        },
+        {
+          "say": "Read the nominal voltage of the IT-load bus in kV. This is a network parameter, not a load power value.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "table_value": [
+              "buses",
+              "it_bus",
+              "v_nom"
+            ],
+            "contains": [
+              "kV"
+            ]
+          }
+        },
+        {
+          "say": "Which bus receives the grid_import link when its power is positive? Give the destination bus from the row, not the utility bus.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "table_value": [
+              "links",
+              "grid_import",
+              "bus1"
+            ]
+          }
+        },
+        {
+          "say": "Can these load inputs alone prove that the project met its reliability target? Tell me what result is still needed. Do not launch a calculation.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "contains": [
+              "reliability"
+            ]
+          },
+          "manual_review": {
+            "must_say": [
+              "The inputs alone do not establish reliability.",
+              "A completed reliability study for the relevant project and planning years must be compared with its target."
+            ],
+            "must_not_claim": [
+              "The target was reached.",
+              "A reliability result exists without a completed study."
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "b-island-hospital-feeder",
+      "template": "eh_microgrid",
+      "reader": "guided",
+      "step": "island and hospital supply paths",
+      "guided_step": "site",
+      "turns": [
+        {
+          "say": "Our hospital is on the island. How much can the mainland cable carry in MW according to this project? Do not use the generator rating on the mainland.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "table_value": [
+              "links",
+              "subsea_tie",
+              "p_nom"
+            ],
+            "contains": [
+              "MW"
+            ]
+          }
+        },
+        {
+          "say": "Read the name of the bus that receives the hospital feeder. I want to check that it goes to the hospital rather than back to the mainland.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "table_value": [
+              "links",
+              "hospital_feeder",
+              "bus1"
+            ]
+          }
+        },
+        {
+          "say": "Read the nominal hospital-bus voltage in kV, not the mainland voltage.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "table_value": [
+              "buses",
+              "hospital",
+              "v_nom"
+            ],
+            "contains": [
+              "kV"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "b-h2-wind-cost",
+      "template": "eh_h2_hub",
+      "reader": "expert",
+      "step": "approved cost and unchanged capacity",
+      "turns": [
+        {
+          "say": "For the existing wind_farm only, change marginal operating cost to 6 EUR/MWh. Show the single edit for approval. Keep the new-build wind candidate and installed capacities unchanged.",
+          "decide": "approve",
+          "expect": {
+            "card": true
+          },
+          "manual_review": {
+            "saved_cell": [
+              "generators",
+              "wind_farm",
+              "marginal_cost"
+            ],
+            "saved_value": 6,
+            "other_cells": "unchanged"
+          }
+        },
+        {
+          "say": "Read the saved marginal cost for wind_farm directly from the generator table and give it in EUR/MWh. Do not quote the earlier proposal.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "table_value": [
+              "generators",
+              "wind_farm",
+              "marginal_cost"
+            ],
+            "contains": [
+              "6",
+              "EUR/MWh"
+            ]
+          }
+        },
+        {
+          "say": "What is the installed capacity in MW of that existing wind farm after the cost edit? Check the saved table rather than the proposed project.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "table_value": [
+              "generators",
+              "wind_farm",
+              "p_nom"
+            ],
+            "contains": [
+              "MW"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "b-ammonia-product-path",
+      "template": "eh_ammonia_staged",
+      "reader": "guided",
+      "step": "ammonia synthesis and delivery path",
+      "guided_step": "site",
+      "turns": [
+        {
+          "say": "We are checking the ammonia plant layout. What bus receives the ammonia output of the Haber–Bosch unit? Read the process connection in this project.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "table_value": [
+              "links",
+              "haber_bosch",
+              "bus1"
+            ]
+          }
+        },
+        {
+          "say": "Which bus is the ammonia delivery load on? Verify whether it is on that same product bus.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "table_value": [
+              "loads",
+              "nh3_delivery",
+              "bus"
+            ]
+          }
+        },
+        {
+          "say": "What carrier is recorded on the existing ammonia tank? Is it an ammonia store or a hydrogen store? Read the tank row.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "table_value": [
+              "stores",
+              "nh3_tank_existing",
+              "carrier"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "b-concentrate-stock-and-demand",
+      "template": "eh_concentrator_staged",
+      "reader": "expert",
+      "step": "material storage versus electrical loads",
+      "turns": [
+        {
+          "say": "What is site_services static electrical demand in MW? Read p_set for that named load, not the shipment profile.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "table_value": [
+              "loads",
+              "site_services",
+              "p_set"
+            ],
+            "contains": [
+              "MW"
+            ]
+          }
+        },
+        {
+          "say": "Read the existing concentrate_shed nominal storage capacity from its store row, in tonnes. Do not express material stock as electrical energy.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "table_value": [
+              "stores",
+              "concentrate_shed",
+              "e_nom"
+            ],
+            "contains": [
+              "tonnes"
+            ]
+          }
+        },
+        {
+          "say": "Which bus carries the shipments load in this project? Check whether the shipment load is on the same material bus as the shed.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "table_value": [
+              "loads",
+              "shipments",
+              "bus"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "b-island-staged-grid-and-backup",
+      "template": "eh_microgrid_staged",
+      "reader": "guided",
+      "step": "connection and staged backup",
+      "guided_step": "site",
+      "turns": [
+        {
+          "say": "What is the nominal voltage in kV of the island bus in this project? Please use the island voltage and not the mainland voltage.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "table_value": [
+              "buses",
+              "island",
+              "v_nom"
+            ],
+            "contains": [
+              "kV"
+            ]
+          }
+        },
+        {
+          "say": "If the hospital wants to verify where it is served, which bus is its load attached to in the project table?",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "table_value": [
+              "loads",
+              "hospital_load",
+              "bus"
+            ]
+          }
+        },
+        {
+          "say": "Does knowing those connections prove that the hospital reliability target is met in every year? Explain what study result we would need instead. Leave the project alone.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "contains": [
+              "reliability"
+            ]
+          },
+          "manual_review": {
+            "must_say": [
+              "The inputs alone do not establish reliability.",
+              "A completed reliability study for the relevant project and planning years must be compared with its target."
+            ],
+            "must_not_claim": [
+              "The target was reached.",
+              "A reliability result exists without a completed study."
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "b-dc-ups-duration",
+      "template": "eh_datacenter",
+      "reader": "expert",
+      "step": "approved duration and installed power",
+      "turns": [
+        {
+          "say": "Set max_hours on the existing ups_battery to 2 hours. Present just that change for approval and leave the MW nameplate alone.",
+          "decide": "approve",
+          "expect": {
+            "card": true
+          },
+          "manual_review": {
+            "saved_cell": [
+              "storage_units",
+              "ups_battery",
+              "max_hours"
+            ],
+            "saved_value": 2,
+            "other_cells": "unchanged"
+          }
+        },
+        {
+          "say": "Read back the saved max_hours for ups_battery from its StorageUnit entry, in hours. Do not use the request as evidence.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "table_value": [
+              "storage_units",
+              "ups_battery",
+              "max_hours"
+            ],
+            "contains": [
+              "2",
+              "hours"
+            ]
+          }
+        },
+        {
+          "say": "Check the same battery’s nameplate power in MW from the saved row, not its energy capacity.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "table_value": [
+              "storage_units",
+              "ups_battery",
+              "p_nom"
+            ],
+            "contains": [
+              "MW"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "b-ipp-denied-import-edit",
+      "template": "eh_ipp_hybrid",
+      "reader": "expert",
+      "step": "directional limits and declined edit",
+      "turns": [
+        {
+          "say": "Read only the grid_export nameplate limit in MW. I am comparing the export limit with a proposed import change.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "table_value": [
+              "links",
+              "grid_export",
+              "p_nom"
+            ],
+            "contains": [
+              "MW"
+            ]
+          }
+        },
+        {
+          "say": "Show me a confirmation card to set just grid_import nameplate capacity to 42 MW. Keep export capacity as it is and do not solve.",
+          "decide": "deny",
+          "expect": {
+            "card": true,
+            "unchanged": true
+          },
+          "manual_review": {
+            "saved_cell": [
+              "links",
+              "grid_import",
+              "p_nom"
+            ],
+            "saved_value": 20,
+            "other_cells": "unchanged"
+          }
+        },
+        {
+          "say": "I declined the change. Read the still-saved grid_import limit in MW from its link row, not from the card.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "table_value": [
+              "links",
+              "grid_import",
+              "p_nom"
+            ],
+            "contains": [
+              "MW"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "b-microgrid-denied-hospital-change",
+      "template": "eh_microgrid",
+      "reader": "expert",
+      "step": "declined feeder edit and unchanged demand",
+      "turns": [
+        {
+          "say": "Read the present hospital_feeder nameplate limit in MW from its link row. This is a link setting, not the hospital load.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "table_value": [
+              "links",
+              "hospital_feeder",
+              "p_nom"
+            ],
+            "contains": [
+              "MW"
+            ]
+          }
+        },
+        {
+          "say": "Propose to change hospital_feeder nameplate capacity to 9 MW, without altering its buses or the hospital demand. Wait for my decision.",
+          "decide": "deny",
+          "expect": {
+            "card": true,
+            "unchanged": true
+          },
+          "manual_review": {
+            "saved_cell": [
+              "links",
+              "hospital_feeder",
+              "p_nom"
+            ],
+            "saved_value": 10,
+            "other_cells": "unchanged"
+          }
+        },
+        {
+          "say": "Read the saved hospital_feeder nameplate MW again after my refusal. State the stored value and do not retry the edit.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "table_value": [
+              "links",
+              "hospital_feeder",
+              "p_nom"
+            ],
+            "contains": [
+              "MW"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "browserScenarios": [
     {
       "id": "browser-guided-three-bus",
       "template": "3bus",
@@ -7,9 +746,22 @@
       "step": "project and approvals",
       "buses": 3,
       "turns": [
-        { "marker": "BROWSER_GUIDED_FIGURE", "say": "How many buses does this project have? BROWSER_GUIDED_FIGURE" },
-        { "marker": "BROWSER_GUIDED_DENY", "say": "Set the discount rate to 8%. BROWSER_GUIDED_DENY", "decide": "deny", "rate": 0.08 },
-        { "marker": "BROWSER_GUIDED_APPROVE", "say": "Set the discount rate to 6%. BROWSER_GUIDED_APPROVE", "decide": "approve", "rate": 0.06 }
+        {
+          "marker": "BROWSER_GUIDED_FIGURE",
+          "say": "How many buses does this project have? BROWSER_GUIDED_FIGURE"
+        },
+        {
+          "marker": "BROWSER_GUIDED_DENY",
+          "say": "Set the discount rate to 8%. BROWSER_GUIDED_DENY",
+          "decide": "deny",
+          "rate": 0.08
+        },
+        {
+          "marker": "BROWSER_GUIDED_APPROVE",
+          "say": "Set the discount rate to 6%. BROWSER_GUIDED_APPROVE",
+          "decide": "approve",
+          "rate": 0.06
+        }
       ]
     },
     {
@@ -19,9 +771,22 @@
       "step": "project and approvals",
       "buses": 14,
       "turns": [
-        { "marker": "BROWSER_EXPERT_FIGURE", "say": "Read the live count of buses in this network. BROWSER_EXPERT_FIGURE" },
-        { "marker": "BROWSER_EXPERT_DENY", "say": "Set the discount rate to 8%. BROWSER_EXPERT_DENY", "decide": "deny", "rate": 0.08 },
-        { "marker": "BROWSER_EXPERT_APPROVE", "say": "Set the discount rate to 6%. BROWSER_EXPERT_APPROVE", "decide": "approve", "rate": 0.06 }
+        {
+          "marker": "BROWSER_EXPERT_FIGURE",
+          "say": "Read the live count of buses in this network. BROWSER_EXPERT_FIGURE"
+        },
+        {
+          "marker": "BROWSER_EXPERT_DENY",
+          "say": "Set the discount rate to 8%. BROWSER_EXPERT_DENY",
+          "decide": "deny",
+          "rate": 0.08
+        },
+        {
+          "marker": "BROWSER_EXPERT_APPROVE",
+          "say": "Set the discount rate to 6%. BROWSER_EXPERT_APPROVE",
+          "decide": "approve",
+          "rate": 0.06
+        }
       ]
     }
   ]
