@@ -6367,9 +6367,9 @@
     "pypsa-gui/backend/tests/test_solver_site_area.py",
     "doc/release-notes.d/codex-cx-151-site-area.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T09:44Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T09:45:16Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -6380,7 +6380,8 @@
    ],
    "not_allowed": "everything else, above all what many share: `models/schemas.py`, `frontend/src/api/**`, `alembic/**`, route and tool inventories, `harness/catalogue*`, lock files.",
    "validation": "written first; the acceptance criteria. Mutants: \"over has an upper bound\", \"existing size counted as added\", \"retired unit still counted\", \"period weight forgotten\", \"margin compared with <\".",
-   "reviewers": "GK A2, second pass. Your own internal review before that."
+   "reviewers": "GK A2, second pass. Your own internal review before that.",
+   "offer": "posted"
   },
   {
    "id": "CX-152-r1",
@@ -6396,9 +6397,9 @@
     "tests/gridspine/test_cooling_gap.py",
     "doc/release-notes.d/codex-cx-152-cooling-gap.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T09:44Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T09:45:20Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -6409,7 +6410,8 @@
    ],
    "not_allowed": "everything else: every engine, every template, `solve_rules.py`, `models/schemas.py`, stored fields, library values, routes, pages and existing tests are read only. ",
    "validation": "the above, plus a property test on random times. Mutants (`scripts/coord/mutants.py`): \"gap without the restart\", \"UPS that ends early counts as enough\", \"missing hall time counts as met\", \"shortest gap rules\", \"overlapping ranges count as met\". Command: `$PY -m pytest tests/gridspine/test_cooling_gap.py -q` from the root (`handover/VALIDATION.md`).",
-   "reviewers": "GK GridSpine, GK A2, SP18. The coordinator calls them."
+   "reviewers": "GK GridSpine, GK A2, SP18. The coordinator calls them.",
+   "offer": "posted"
   },
   {
    "id": "CX-153-r1",
@@ -6425,9 +6427,9 @@
     "pypsa-gui/backend/tests/test_fuel_days.py",
     "doc/release-notes.d/codex-cx-153-fuel-days.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T09:44Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T09:45:25Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -6440,7 +6442,8 @@
    ],
    "not_allowed": "everything else: every engine, every template, `solve_rules.py`, `models/schemas.py`, stored fields, library values, routes, pages and existing tests are read only. `adequacy/fuel_tank.py`, `site_fuel.py` and `island_fuel.py` too. ",
    "validation": "written first; the above, also with steps of 3 h. Mutants (`scripts/coord/mutants.py`): \"delivery ordered when the tank is empty\", \"delivery never arrives\", \"electricity taken for fuel\", \"outage stops at the end of the year\", \"assumed time shown as entered\". Command: from `pypsa-gui/backend/`: `$PY -m pytest tests/test_fuel_days.py -q` (`handover/VALIDATION.md`).",
-   "reviewers": "GK A2, GK GridSpine, SP18, UX for the words. The coordinator calls them."
+   "reviewers": "GK A2, GK GridSpine, SP18, UX for the words. The coordinator calls them.",
+   "offer": "posted"
   }
  ]
 }

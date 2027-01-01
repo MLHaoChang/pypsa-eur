@@ -24,13 +24,13 @@ pypsa-gui/backend/tests/test_run_profile_microgrid.py	23	#3314	#3314 #3328 #3331
 pypsa-gui/frontend/src/pages/hubDesign/cards/ResultsCard.tsx	23	#3497	#3497 #3276 #3324 #3317 #3390 #3437 #3343 #3391 #3508 #3401 #3447 #3547 #3430 #3269 #3594 #3439 #3455 #3243 #3404 #3231 #3157 #3335 #3667
 pypsa-gui/frontend/src/pages/results/LoopPanel.tsx	23	#3314	#3314 #3328 #3331 #3497 #3276 #3317 #3390 #3437 #3343 #3391 #3508 #3170 #3401 #3447 #3269 #3439 #3455 #3243 #3404 #3231 #3157 #3335 #3766
 pypsa-gui/frontend/src/pages/results/MarginLoopPanel.tsx	23	#3314	#3314 #3328 #3331 #3497 #3276 #3317 #3390 #3437 #3343 #3391 #3508 #3170 #3401 #3447 #3269 #3439 #3455 #3243 #3404 #3231 #3157 #3335 #3766
+pypsa-gui/backend/routers/projects.py	22	#3497	#3497 #3276 #3508 #3401 #3601 #3615 #3632 #3439 #3455 #3243 #3231 #3335 #3392 #3794 #3789 #3748 #3744 #3694 #3671 #3668 #3667 #3663
 pypsa-gui/backend/services/adequacy/mc_zonal.py	22	#3314	#3314 #3328 #3331 #3473 #3497 #3304 #3324 #3390 #3437 #3343 #3391 #3508 #3279 #3401 #3447 #3547 #3269 #3439 #3455 #3385 #3404 #3231
 pypsa-gui/backend/services/solver/solve_rules.py	22	#3314	#3314 #3328 #3331 #3276 #3560 #3401 #3447 #3547 #3269 #3416 #3408 #3296 #3601 #3615 #3632 #3594 #3439 #3455 #3243 #3231 #3335 #3692
 pypsa-gui/backend/services/validation_service.py	22	#3314	#3314 #3328 #3331 #3473 #3276 #3317 #3390 #3437 #3401 #3447 #3547 #3269 #3601 #3615 #3632 #3439 #3455 #3243 #3404 #3231 #3335 #3667
 pypsa-gui/backend/tests/test_adequacy_coupling_endpoint.py	22	#3314	#3314 #3328 #3331 #3497 #3276 #3324 #3317 #3390 #3437 #3343 #3391 #3508 #3170 #3401 #3447 #3269 #3243 #3385 #3404 #3231 #3157 #3335
 pypsa-gui/frontend/src/pages/results/LoopPanel.test.tsx	22	#3314	#3314 #3328 #3331 #3497 #3276 #3317 #3390 #3437 #3343 #3391 #3508 #3170 #3401 #3447 #3269 #3243 #3404 #3231 #3157 #3335 #3766 #3667
 pypsa-gui/backend/models/schemas.py	21	#3276	#3276 #3317 #3390 #3437 #3401 #3447 #3547 #3430 #3269 #3416 #3594 #3439 #3455 #3243 #3385 #3404 #3231 #3335 #3629 #3667 #3650
-pypsa-gui/backend/routers/projects.py	21	#3497	#3497 #3276 #3508 #3401 #3601 #3615 #3632 #3439 #3455 #3243 #3231 #3335 #3392 #3789 #3748 #3744 #3694 #3671 #3668 #3667 #3663
 pypsa-gui/backend/services/adequacy/critical_feeders.py	21	#3314	#3314 #3328 #3331 #3497 #3276 #3317 #3390 #3437 #3343 #3391 #3508 #3401 #3447 #3269 #3439 #3455 #3243 #3404 #3231 #3157 #3335
 pypsa-gui/backend/services/adequacy/lole_verdict.py	21	#3314	#3314 #3328 #3331 #3497 #3276 #3317 #3390 #3437 #3343 #3391 #3508 #3401 #3447 #3269 #3439 #3243 #3385 #3404 #3231 #3335 #3667
 pypsa-gui/backend/services/adequacy/range_certificate.py	21	#3314	#3314 #3328 #3331 #3497 #3276 #3324 #3317 #3390 #3437 #3508 #3401 #3447 #3269 #3439 #3455 #3243 #3385 #3404 #3231 #3335 #3667
@@ -2943,6 +2943,7 @@ pypsa-gui/backend/tests/test_product_system.py	2	#3439	#3439 #3231
 pypsa-gui/backend/tests/test_profile_gen_atlite_source.py	2	#3276	#3276 #3243
 pypsa-gui/backend/tests/test_profile_gen_cutout_cache.py	2	#3276	#3276 #3243
 pypsa-gui/backend/tests/test_project_contents.py	2	#3455	#3455 #3392
+pypsa-gui/backend/tests/test_project_create_only.py	2	#3794	#3794 #3789
 pypsa-gui/backend/tests/test_project_edit_requests.py	2	#3789	#3789 #3716
 pypsa-gui/backend/tests/test_project_lookup_refusal.py	2	#3276	#3276 #3243
 pypsa-gui/backend/tests/test_project_weather_provenance.py	2	#3276	#3276 #3243

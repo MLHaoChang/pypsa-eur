@@ -1,8 +1,8 @@
 # Task register
 
-Written by `tools/register.py` on 01 January 2027, 09:44 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `1bd6e6a07307`.
+Written by `tools/register.py` on 01 January 2027, 09:45 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `1bd6e6a07307`.
 
-**112 tasks**, and 100 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
+**112 tasks**, and 101 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
 **Ready does not mean free.** Only UNASSIGNED_READY is free. "Who" is the end of the session's id; its note is `work/<id>.md`. No reservation ends by itself: silence frees nothing.
 
@@ -148,9 +148,9 @@ Written by `tools/register.py` on 01 January 2027, 09:44 UTC; don't edit by hand
 | CX-148-r1 | 34 the pure part | `codex/cx-148-existing-unit-options` | `pypsa-gui/backend/services/existing_unit_options.py`, `pypsa-gui/backend/tests/test_existing_unit_options.py`, `doc/release-notes.d/codex-cx-148-existing-unit-options.md` | OFFERED |
 | CX-149-r1 | 90 the pure part of PR 1 and PR 2 | `codex/cx-149-electrolyser-curve` | `pypsa-gui/backend/services/electrolyser_curve.py`, `pypsa-gui/backend/tests/test_electrolyser_curve.py`, `doc/release-notes.d/codex-cx-149-electrolyser-curve.md` | OFFERED |
 | CX-150-r1 | 0 landing | `codex/cx-150-real-starts-corrections` | `pypsa-gui/backend/tests/test_catalogue_settings.py`, `pypsa-gui/backend/tests/test_energization_extendable.py`, `pypsa-gui/backend/tests/test_hourly_assumption_audit.py`, `pypsa-gui/backend/tests/test_switched_off_on_off_units.py`, `pypsa-gui/backend/tests/test_window_state.py` | OFFERED |
-| CX-151-r1 | 40 the limit itself, not switched on | `codex/cx-151-site-area` | `pypsa-gui/backend/services/solver/site_area.py`, `pypsa-gui/backend/tests/test_solver_site_area.py`, `doc/release-notes.d/codex-cx-151-site-area.md` | RESERVED_CODEX |
-| CX-152-r1 | 86 part 1: the gap in cooling, as a pure rule with sourced times | `codex/cx-152-cooling-gap` | `gridspine/static/cooling_gap.py`, `tests/gridspine/test_cooling_gap.py`, `doc/release-notes.d/codex-cx-152-cooling-gap.md` | RESERVED_CODEX |
-| CX-153-r1 | 82 part 1: how long the fuel lasts, and in which month it is shortest | `codex/cx-153-fuel-days` | `pypsa-gui/backend/services/fuel_days.py`, `pypsa-gui/backend/tests/test_fuel_days.py`, `doc/release-notes.d/codex-cx-153-fuel-days.md` | RESERVED_CODEX |
+| CX-151-r1 | 40 the limit itself, not switched on | `codex/cx-151-site-area` | `pypsa-gui/backend/services/solver/site_area.py`, `pypsa-gui/backend/tests/test_solver_site_area.py`, `doc/release-notes.d/codex-cx-151-site-area.md` | OFFERED |
+| CX-152-r1 | 86 part 1: the gap in cooling, as a pure rule with sourced times | `codex/cx-152-cooling-gap` | `gridspine/static/cooling_gap.py`, `tests/gridspine/test_cooling_gap.py`, `doc/release-notes.d/codex-cx-152-cooling-gap.md` | OFFERED |
+| CX-153-r1 | 82 part 1: how long the fuel lasts, and in which month it is shortest | `codex/cx-153-fuel-days` | `pypsa-gui/backend/services/fuel_days.py`, `pypsa-gui/backend/tests/test_fuel_days.py`, `doc/release-notes.d/codex-cx-153-fuel-days.md` | OFFERED |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 

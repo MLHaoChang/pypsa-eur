@@ -1,4 +1,8 @@
 pr	file
+#3794	doc/release-notes.d/codex-cx-122-create-only-and-shown-delete.md
+#3794	pypsa-gui/backend/routers/projects.py
+#3794	pypsa-gui/backend/tests/test_project_create_only.py
+#3794	pypsa-gui/backend/tests/test_project_delete_shown.py
 #3793	.scratch/cx-051/expert-dark.small.png
 #3793	.scratch/cx-051/expert-light.small.png
 #3793	.scratch/cx-051/guided-dark.small.png
