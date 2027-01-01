@@ -313,13 +313,19 @@ _PF_VALUE = re.compile(
 def _line_value(body):
     """Choose a quantity context, then parse only its explicitly bound endpoints.
 
-    The offer's bare Hz range with unlimited duration is itself a complete
-    withstand interval. Otherwise a named supported quantity is required.
-    Unsupported signs/decimal commas are left for review, never parsed in part.
+    A single timed Hz/pu expression can identify its quantity without a name.
+    Percent still requires named context. Recognized complete range separators
+    are distinct from unsupported standalone signs or partial boundaries.
     """
-    if re.search(r"±|(?<!\w)[+−-]\s*(?:\d|\.\d)|\d\s*,\s*\d", body) or re.search(
+    if re.search(r"±|\d\s*,\s*\d", body) or re.search(
         r"\bnominal\s+frequency\b", body, re.I
     ):
+        return None
+    measurements = list(_MEASUREMENT.finditer(body))
+    # Mask only complete recognized measurements: their range separators are
+    # valid, while any remaining numeric sign cannot be represented safely.
+    remainder = _MEASUREMENT.sub(" ", body)
+    if re.search(r"[+−-]\s*(?:\d|\.\d)", remainder):
         return None
     pf = _POWER_FACTOR.search(body)
     if pf:
@@ -343,13 +349,9 @@ def _line_value(body):
             continue
         group = context
         if group is None:
-            if not (
-                unit == "hz"
-                and match["second"]
-                and re.search(r"\bunlimited\b", body, re.I)
-            ):
+            if len(measurements) != 1 or unit not in {"hz", "pu", "p.u."}:
                 continue
-            group = "frequency"
+            group = "frequency" if unit == "hz" else "voltage"
         if unit not in _UNITS[group]:
             continue
         # Do not turn one end of an unsupported range into a scalar proposal.

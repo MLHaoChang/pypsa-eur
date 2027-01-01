@@ -351,3 +351,26 @@ def test_template_fills_are_not_new_code_statements_and_quote_page_is_honest():
         "thd_limit_pct"
     ]
     assert wrapped == before
+
+
+def test_unambiguous_unit_only_withstand_fallback_and_range_separators():
+    accepted = [
+        ("4.2 47.5 Hz to 51.5 Hz for 30 s", "frequency", [47.5, 51.5]),
+        ("4.2 0.85 pu for 150 ms", "voltage", 0.85),
+        ("4.2 The plant shall withstand 49–51 Hz for 30 s", "frequency", [49.0, 51.0]),
+        ("4.2 The plant shall withstand 1.10 p.u. for 10 s", "voltage", 1.1),
+        ("4.2 Frequency 49 - 51 Hz for 30 s", "frequency", [49.0, 51.0]),
+    ]
+    for text, group, value in accepted:
+        rows = from_pages([text], {})["candidates"]
+        assert len(rows) == 1, text
+        assert (rows[0]["group"], rows[0]["value"]) == (group, value), text
+    for text in [
+        "4.2 The plant shall withstand 110% for 10 s",
+        "4.2 At 50 Hz stay at .9 pu for 10 s",
+        "4.2 The nominal frequency is 50 Hz for 10 s",
+        "4.2 -0.9 pu for 10 s",
+        "4.2 voltage .9 pu to -1.1 pu for 10 s",
+    ]:
+        result = from_pages([text], {})
+        assert not result["candidates"] and result["left_out"], text

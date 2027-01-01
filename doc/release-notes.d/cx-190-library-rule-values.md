@@ -33,3 +33,8 @@ review. Incidental nominal frequency and efficiency text does not propose
 limits. Template-filled draft values are shown as not stated, with synthetic
 clauses removed; quote checks expose both claimed and found file pages.
 Future adoption text does not establish an edition as in force.
+
+A single unambiguous timed Hz or per-unit expression can also propose a
+withstand candidate without a repeated quantity name. Percent still needs a
+named context. Complete spaced hyphen ranges are distinguished from standalone
+unsupported signs.
