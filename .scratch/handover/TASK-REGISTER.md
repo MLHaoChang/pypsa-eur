@@ -1,6 +1,6 @@
 # Task register
 
-Written by `tools/register.py` on 01 January 2027, 14:04 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `e09511f58484`.
+Written by `tools/register.py` on 01 January 2027, 14:05 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `e09511f58484`.
 
 **112 tasks**, and 82 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
@@ -190,8 +190,8 @@ Written by `tools/register.py` on 01 January 2027, 14:04 UTC; don't edit by hand
 | CX-184-r1 | 69 the parts as data, before the template | `codex/cx-184-new-template-parts-by-hand` | `pypsa-gui/backend/tests/fixtures/new_templates/port_shore_power.json`, `pypsa-gui/backend/tests/fixtures/new_templates/truck_charging.json`, `pypsa-gui/backend/tests/new_template_parts.py`, `pypsa-gui/backend/tests/test_new_template_parts_by_hand.py`, `doc/release-notes.d/codex-cx-184-new-template-parts-by-hand.md` | OFFERED |
 | CX-185-r1 | 72 the script, first three templates | `codex/cx-185-start-to-report-script` | `pypsa-gui/backend/smoke/start_to_report.py`, `pypsa-gui/backend/tests/test_start_to_report.py`, `.scratch/proof-runs/README.md`, `.scratch/proof-runs/first-run.md`, `doc/release-notes.d/codex-cx-185-start-to-report-script.md` | OFFERED |
 | CX-193-r1 | 23 assistant | `codex/cx-193-answers-in-the-users-words` | `pypsa-gui/backend/harness/prompts/style_guidance.md`, `pypsa-gui/backend/harness/plain_names.py`, `pypsa-gui/backend/tests/test_plain_names.py` | OFFERED |
-| CX-194-r1 | 26 repair of #3601 | `codex/cx-194-list-of-solve-calls` | `pypsa-gui/backend/tests/test_energization_extendable.py` | RESERVED_CODEX |
-| CX-195-r1 | 58 follow-up of CX-116 | `codex/cx-195-copied-text-one-cell` | `pypsa-gui/frontend/src/utils/clipboardTsv.test.ts`, `pypsa-gui/frontend/src/utils/clipboardTsv.ts` | RESERVED_CODEX |
+| CX-194-r1 | 26 repair of #3601 | `codex/cx-194-list-of-solve-calls` | `pypsa-gui/backend/tests/test_energization_extendable.py` | OFFERED |
+| CX-195-r1 | 58 follow-up of CX-116 | `codex/cx-195-copied-text-one-cell` | `pypsa-gui/frontend/src/utils/clipboardTsv.test.ts`, `pypsa-gui/frontend/src/utils/clipboardTsv.ts` | OFFERED |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 

@@ -1,5 +1,5 @@
 {
- "written": "01 January 2027, 14:04 UTC",
+ "written": "01 January 2027, 14:05 UTC",
  "master": "e09511f58484c1ab521938e575b4664cf1648e01",
  "driver": "Claude coordinates; Codex is an additional team (owner, HYBRID-TEAM-1)",
  "status_meaning": {
@@ -6395,9 +6395,9 @@
    "files": [
     "pypsa-gui/backend/tests/test_energization_extendable.py"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T14:04Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T14:05:12Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-D: check, then ACK or BLOCKED",
    "team": "CODEX-D",
    "session": "gridspine-codex-d",
@@ -6406,7 +6406,8 @@
    "acceptance": [],
    "not_allowed": "everything else",
    "validation": "this file, listtests.sh once on the top of the stack",
-   "reviewers": "GK A2, second pass (changed lines)"
+   "reviewers": "GK A2, second pass (changed lines)",
+   "offer": "posted"
   },
   {
    "id": "CX-195-r1",
@@ -6421,9 +6422,9 @@
     "pypsa-gui/frontend/src/utils/clipboardTsv.test.ts",
     "pypsa-gui/frontend/src/utils/clipboardTsv.ts"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T14:04Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T14:05:07Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -6432,7 +6433,8 @@
    "acceptance": [],
    "not_allowed": "everything else",
    "validation": "each case above with one deliberate fault; copy and paste inside the app gives the same values back; the full npx vitest run",
-   "reviewers": "Security, GK app, second pass"
+   "reviewers": "Security, GK app, second pass",
+   "offer": "posted"
   }
  ],
  "task_counts": {
@@ -11824,7 +11826,7 @@
    "status": "PR_SUBMITTED",
    "platform": "codex",
    "assignment_id": "CX-060-r1",
-   "last_update": "2027-01-01T14:03:42Z",
+   "last_update": "2027-01-01T14:05:15Z",
    "assigned_to": "",
    "branch": "codex/cx-060-guided-years",
    "sha": "01a8205c05148670a348d172d73d4951f20a510e",
