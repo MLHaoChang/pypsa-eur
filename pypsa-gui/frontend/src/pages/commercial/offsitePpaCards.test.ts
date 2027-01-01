@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import TABLE from './offsitePpaCases.json'
 import type { CommercialContract } from '../../api/types'
-import { boardParty, CARD_FIELDS, cardLabel, offsiteCards, offsiteKind } from './offsitePpas'
+import { boardParty, CARD_FIELDS, cardLabel, offsiteCards, offsiteKind } from './offsitePpaCards'
 
 describe('offsiteKind', () => {
   for (const c of TABLE.cases) {

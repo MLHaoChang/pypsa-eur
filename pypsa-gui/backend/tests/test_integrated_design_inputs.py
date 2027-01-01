@@ -102,6 +102,9 @@ _OWN_STUDY = "the project's own study: its files, queue, page or export, which a
 _FOLDER = "names or opens the folder; the design's is private"
 CHANGES_NO_FIGURE = {
     "harness.guards": {"fingerprint": "makes the digest itself"},
+    "services.user_timeseries": {
+        "averaged_load_note": "writes a note beside the figures; no figure reads it"
+    },
     "routers.projects": {
         "_drop_unopened_staged_flow": _OWN_STUDY,
         "_solver_config_from_dict": "reads the stored settings, whose values are pinned",

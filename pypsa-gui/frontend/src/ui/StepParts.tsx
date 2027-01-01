@@ -6,6 +6,9 @@ import { Button, MainButton, TextLink } from './Button'
 import { ClosedRow } from './ClosedRow'
 import type { AskLinksProps, ExpertValuesProps, NeededLineProps, StepEndProps } from './contracts'
 
+/** More names than this make the line longer than the values themselves. */
+const NAMES = 5
+
 export function NeededLine({ needed, onGo, onUseDefaults }: NeededLineProps) {
   if (!needed.length) {
     return <p className="text-ui font-semibold text-chosen">Nothing is needed from you here.{onUseDefaults && ' All values have defaults you can change.'}</p>
@@ -14,7 +17,7 @@ export function NeededLine({ needed, onGo, onUseDefaults }: NeededLineProps) {
     <div className="flex flex-wrap items-center gap-x-5 text-ui">
       <p className="font-semibold text-chosen">
         {needed.length === 1 ? '1 value' : `${needed.length} values`} needed from you:{' '}
-        {needed.map((name, i) => (
+        {needed.slice(0, NAMES).map((name, i) => (
           <span key={name}>
             {i > 0 && ', '}
             {onGo
@@ -22,17 +25,18 @@ export function NeededLine({ needed, onGo, onUseDefaults }: NeededLineProps) {
               : name}
           </span>
         ))}
-        .{onUseDefaults && ' The rest has defaults.'}
+        {needed.length > NAMES && ` and ${needed.length - NAMES} more`}.{onUseDefaults && ' The rest has defaults.'}
       </p>
       {onUseDefaults && <TextLink label="Use the defaults and go on" onClick={onUseDefaults} />}
     </div>
   )
 }
 
-export function ExpertValues({ count, assumed, open, onToggle, children }: ExpertValuesProps) {
+export function ExpertValues({ count, assumed, fault, open, onToggle, children }: ExpertValuesProps) {
   if (!count) return null
   return (
     <ClosedRow
+      fault={fault}
       onToggle={onToggle}
       open={open}
       quiet

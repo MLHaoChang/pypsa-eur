@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 // SPDX-License-Identifier: MIT
 // The first shared parts: each state, and each by keyboard alone.
-import { useState } from 'react'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { Dialog } from '../components/Dialog'
 import { Button, IconButton, MainButton, TextLink } from './Button'
@@ -44,6 +44,22 @@ describe('buttons', () => {
     await userEvent.keyboard('{Enter} ')
     await userEvent.click(button)
     expect(onClick).not.toHaveBeenCalled()
+  })
+
+  it('one that becomes unusable and usable again keeps the keyboard focus', async () => {
+    function Save() {
+      const [saving, setSaving] = useState(false)
+      return <><Button disabled={saving ? 'Saving' : undefined} label="Save" onClick={() => setSaving(true)} /><p onClick={() => setSaving(false)}>saved</p></>
+    }
+    render(<Save />)
+    await userEvent.tab()
+    const button = screen.getByRole('button', { name: 'Save' })
+    await userEvent.keyboard('{Enter}')
+    expect(description(button)).toBe('Saving')
+    expect(document.activeElement).toBe(button)
+    fireEvent.click(screen.getByText('saved'))
+    expect(button.getAttribute('aria-disabled')).toBeNull()
+    expect(document.activeElement).toBe(button)
   })
 
   it('one that cannot be used does not send its form', async () => {
@@ -167,7 +183,7 @@ describe('Field', () => {
     expect(screen.getByRole<HTMLSelectElement>('combobox').selectedOptions[0].textContent).toBe('Not in the list any more. Choose again.')
     cleanup()
     field({ input: { type: 'yesNo' }, value: 'old', readOnly: 'View only' })
-    expect(screen.getByRole<HTMLSelectElement>('combobox').selectedOptions[0].textContent).toBe('Not in the list any more')
+    expect(screen.getByLabelText<HTMLInputElement>('Peak load').value).toBe('Not in the list any more')
   })
 
   it('a choice is stored at once, and leaving the field does not store it again', async () => {
@@ -201,6 +217,30 @@ describe('Field', () => {
     expect(onChange).not.toHaveBeenCalled()
     expect(onCommit).not.toHaveBeenCalled()
     expect(screen.queryByRole('button')).toBeNull()
+  })
+
+  it.each([
+    ['choice', { type: 'select' as const, options: [{ id: 'a', label: 'One' }, { id: 'b', label: 'Two' }] }, 'b', 'Two'],
+    ['yes or no', { type: 'yesNo' as const }, 'no', 'no'],
+  ])('read only: a %s is reached by keyboard, shows its word and cannot be changed', async (_, input, value, word) => {
+    const onChange = vi.fn(), onCommit = vi.fn()
+    field({ input, value, readOnly: 'Someone else is editing', onChange, onCommit })
+    await userEvent.tab()
+    const box = screen.getByLabelText<HTMLInputElement>('Peak load')
+    expect(document.activeElement).toBe(box)
+    expect(box.value).toBe(word)
+    expect(description(box)).toBe('Someone else is editing')
+    await userEvent.keyboard('{ArrowUp}x{Enter}')
+    await userEvent.tab()
+    expect(onChange).not.toHaveBeenCalled()
+    expect(onCommit).not.toHaveBeenCalled()
+  })
+
+  it('a read-only value has one text colour, the grey one', () => {
+    field({ readOnly: 'View only' })
+    const classes = screen.getByLabelText('Peak load').className.split(' ')
+    expect(classes).toContain('text-ink-600')
+    expect(classes).not.toContain('text-text')
   })
 
   it('an own value can be undone', async () => {

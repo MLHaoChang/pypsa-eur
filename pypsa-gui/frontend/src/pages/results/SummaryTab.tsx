@@ -420,6 +420,12 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
                 <button type="button" onClick={() => onOpenTab('lostload')}
                   className="self-start text-[10.5px] text-link underline underline-offset-2 hover:text-accent">{UNSERVED_PENALTY}, not in the total: see Lost load</button>
               )}
+              {/* With investment periods the Overview tab says it, below its operating costs. */}
+              {!cost?.by_period?.length && cost?.commercial?.demand_charge_note && (
+                <p className="mt-2 text-[11px] text-muted" data-testid="demand-charge-note">
+                  {cost.commercial.demand_charge_note}
+                </p>
+              )}
             </>
           ) : <Absent>{unreadable('cost_breakdown') ? unreadableText('The cost breakdown')
             : resultsOutOfDate ? OUT_OF_DATE_TEXT : 'No cost breakdown for this solve.'}</Absent>}

@@ -28,11 +28,11 @@ from services import campus_island_verdict as civ
 from services.solver import held_reserves
 
 try:
-    from gridspine.static.separation import separation
+    from gridspine.static.separation import separations
 except (
     ImportError
 ):  # pragma: no cover - a build without gridspine answers 503 before this
-    separation = None
+    separations = None
 
 #: The scenarios in which the grid is lost, not left on purpose.
 SUDDEN = ("seamless", "ups_bridged")
@@ -148,16 +148,26 @@ def judge_loss(run, outages) -> dict:
     covers = _COVERS[checked]
     try:
         campus = ce.cs.load_run_campus(run)
-        lost = [separation(campus, o) for o in outages]
+        periods = sorted({int(p) for p in pd.read_csv(run / ce.cs.PCC_CSV)["period"]})
+        lost = [separations(campus, o, periods) for o in outages]
     except ce.ContractError:  # a campus the earthing check cannot read
         return answer("fails", covers) if found.fails else answer("gaps")
     if found.fails:  # a fail stays a fail, also of a loss that the check is not for
         return answer(
-            "fails_part" if all(s.grid_side for s in lost) else "fails", covers
+            "fails_part"
+            if all(s.grid_side for each in lost for s in each)
+            else "fails",
+            covers,
         )
     for cause, found_at in (
-        ("part", [o for o, s in zip(outages, lost) if s.grid_side]),
-        ("earthing", [o for o, s in zip(outages, lost) if s.unearthed]),
+        (
+            "part",
+            [o for o, each in zip(outages, lost) if any(s.grid_side for s in each)],
+        ),
+        (
+            "earthing",
+            [o for o, each in zip(outages, lost) if any(s.unearthed for s in each)],
+        ),
     ):
         if found_at:
             out = answer(cause)
