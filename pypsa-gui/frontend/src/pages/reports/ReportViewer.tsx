@@ -270,7 +270,7 @@ export function ReportViewer({
   })
 
   const exporting = exportDocx.isPending || exportPdf.isPending
-  const versions = recentReportVersions(meta.latest_version)
+  const versions = recentReportVersions(meta.latest_version, meta.available_versions)
   const selectedVersion = version ?? meta.latest_version
   const selectedInList = versions.includes(selectedVersion)
 
@@ -302,7 +302,7 @@ export function ReportViewer({
         }
         right={
           <div className="flex items-center gap-2">
-            {meta.latest_version > 1 && (
+            {versions.length > 1 && (
               <div className="grid gap-1 text-[11px] text-muted">
                 <label className="inline-flex items-center gap-1.5">
                   Version
@@ -321,7 +321,7 @@ export function ReportViewer({
                     ))}
                   </select>
                 </label>
-                {meta.latest_version > versions.length && <span>{REPORT_VERSION_LIMIT_NOTICE}</span>}
+                {(meta.has_older_versions ?? (meta.latest_version > versions.length)) && <span>{REPORT_VERSION_LIMIT_NOTICE}</span>}
               </div>
             )}
             {meta.latest_version > 1 && (
@@ -388,11 +388,13 @@ export function ReportViewer({
         )}
       </PageSection>
 
-      {diffOpen && meta.latest_version > 1 && (
+      {diffOpen && versions.length > 1 && (
         <VersionDiffView
           project={project}
           reportId={meta.report_id}
           latestVersion={meta.latest_version}
+          availableVersions={meta.available_versions}
+          hasOlderVersions={meta.has_older_versions}
           onClose={() => setDiffOpen(false)}
         />
       )}

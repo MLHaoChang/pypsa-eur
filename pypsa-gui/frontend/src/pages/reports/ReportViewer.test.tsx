@@ -343,7 +343,21 @@ describe('ReportViewer', () => {
     expect(options).toHaveLength(200)
     expect(options[0]?.textContent).toBe('v205 (latest)')
     expect(options[199]?.textContent).toBe('v6')
-    expect(screen.getByText('Showing the latest 200 versions.')).toBeTruthy()
+    expect(screen.getByText('Older versions are kept. Only the latest 200 are listed.')).toBeTruthy()
+  })
+
+  it('uses sparse published versions and honors the explicit older-version flag', async () => {
+    api.getReport.mockResolvedValue({ ...FIXTURE, version: 4 })
+    renderViewer({ ...META, latest_version: 4, available_versions: [4, 1], has_older_versions: false })
+    const select = await screen.findByLabelText('Version') as HTMLSelectElement
+    expect(Array.from(select.options).map(o => o.value)).toEqual(['4', '1'])
+    expect(screen.queryByText(/older versions are kept/i)).toBeNull()
+    expect(screen.getByTestId('report-compare')).toBeTruthy()
+  })
+
+  it('shows the older-version notice when the server says older files exist', () => {
+    renderViewer({ ...META, latest_version: 4, available_versions: [4, 1], has_older_versions: true })
+    expect(screen.getByText('Older versions are kept. Only the latest 200 are listed.')).toBeTruthy()
   })
 
   it('shows a report_not_found refusal as text rather than a blank page', async () => {

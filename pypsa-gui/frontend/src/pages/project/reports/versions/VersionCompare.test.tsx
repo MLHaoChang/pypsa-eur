@@ -64,7 +64,7 @@ it('keeps a readable status for a section with an unfamiliar change', async () =
 it('lists the latest 200 versions in both menus and keeps the pinned comparison', async () => {
   vi.mocked(getVersionDiff).mockResolvedValue({ a: 2, b: 205, sections: [] })
   mount(2, 205)
-  expect(screen.getByText('Showing the latest 200 versions.')).toBeTruthy()
+  expect(screen.getByText('Older versions are kept. Only the latest 200 are listed.')).toBeTruthy()
   for (const name of ['Compare from', 'Compare with']) {
     const options = within(screen.getByRole('combobox', { name })).getAllByRole('option', { name: /^Version / })
     expect(options).toHaveLength(200)
@@ -72,4 +72,29 @@ it('lists the latest 200 versions in both menus and keeps the pinned comparison'
     expect(options[199].textContent).toBe('Version 6')
   }
   expect(getVersionDiff).toHaveBeenCalledWith(projectId, reportId, 2, 205)
+})
+
+it('compares only published sparse versions and honors an explicit false older flag', async () => {
+  vi.mocked(getVersionDiff).mockResolvedValue({ a: 1, b: 4, sections: [] })
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}>
+    <VersionCompare projectId={projectId} reportId={reportId} a={1} b={4}
+      availableVersions={[4, 1]} hasOlderVersions={false} />
+  </QueryClientProvider>)
+  for (const name of ['Compare from', 'Compare with']) {
+    const select = screen.getByRole('combobox', { name }) as HTMLSelectElement
+    expect(Array.from(select.options).map(option => option.value)).toEqual(['4', '1'])
+  }
+  expect(screen.queryByText(/older versions are kept/i)).toBeNull()
+  expect(getVersionDiff).toHaveBeenCalledWith(projectId, reportId, 1, 4)
+})
+
+it('normalizes stale compare selections to published versions before fetching', async () => {
+  vi.mocked(getVersionDiff).mockResolvedValue({ a: 1, b: 4, sections: [] })
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}>
+    <VersionCompare projectId={projectId} reportId={reportId} a={3} b={4} availableVersions={[4, 1]} />
+  </QueryClientProvider>)
+  expect(getVersionDiff).toHaveBeenCalledWith(projectId, reportId, 1, 4)
+  expect(screen.getByRole('combobox', { name: 'Compare from' })).toHaveProperty('value', '1')
 })

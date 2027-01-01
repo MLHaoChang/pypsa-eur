@@ -262,7 +262,7 @@ it('lists only the latest 200 versions while reading and downloading a pinned ol
   vi.mocked(api.getReport).mockResolvedValue({ ...report, version: 2 })
   vi.mocked(api.exportReport).mockRejectedValue(new Error('Example export refusal'))
   const { user } = mount({ version: 2 })
-  await screen.findByText('Showing the latest 200 versions.')
+  await screen.findByText('Older versions are kept. Only the latest 200 are listed.')
   const select = screen.getByRole('combobox', { name: 'Report version' })
   const options = within(select).getAllByRole('option', { name: /^Version / })
   expect(options).toHaveLength(200)
@@ -271,6 +271,16 @@ it('lists only the latest 200 versions while reading and downloading a pinned ol
   expect(screen.getByText('Version 2', { selector: 'span' })).toBeTruthy()
   await user.click(screen.getByRole('button', { name: 'Download Word' }))
   expect(api.exportReport).toHaveBeenCalledWith(projectId, reportId, { version: 2, format: 'docx' })
+})
+
+it('uses sparse published versions and the explicit older-version flag in the report actions', async () => {
+  vi.mocked(api.listReports).mockResolvedValue([{ ...meta, latest_version: 4, available_versions: [4, 1], has_older_versions: false }])
+  vi.mocked(api.getReport).mockResolvedValue({ ...report, version: 4 })
+  mount()
+  const select = await screen.findByRole('combobox', { name: 'Report version' })
+  expect(Array.from((select as HTMLSelectElement).options).map(option => option.value)).toEqual(['4', '1'])
+  expect(screen.queryByText(/older versions are kept/i)).toBeNull()
+  expect(screen.getByRole('button', { name: 'Compare versions' })).toBeTruthy()
 })
 
 it('keeps surrounding Markdown and audit marks when capping a 501-row Markdown table', async () => {

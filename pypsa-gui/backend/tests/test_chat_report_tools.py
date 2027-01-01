@@ -341,6 +341,13 @@ def test_no_evidence_and_seam_errors_pass_through(project, monkeypatch):
 
 # ── reading ─────────────────────────────────────────────────────────────────
 
+def test_chat_report_list_keeps_the_summary_without_the_ui_inventory(project):
+    document = _big_doc()
+    store.create_report(project, document)
+
+    assert T.list_reports() == [store.load_meta(project, document.report_id).model_dump()]
+
+
 def test_get_report_with_no_reports_names_generate_report(project):
     assert T.list_reports() == []
     with pytest.raises(HTTPException) as exc:

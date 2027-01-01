@@ -123,6 +123,10 @@ export interface ReportMeta {
   created_at: string
   updated_at: string
   latest_version: number
+  /** Published versions retained by the server, newest first (when supported). */
+  available_versions?: number[]
+  /** Whether older published versions exist beyond `available_versions`. */
+  has_older_versions?: boolean
   mode: ReportMode
   evidence_hash: string
   profile_id?: string | null
