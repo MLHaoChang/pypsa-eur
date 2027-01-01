@@ -250,7 +250,7 @@ const beats = [
 const finishMinutes = beats.at(-1).at;
 const initial = {
   mode:'guided', theme:'light', page:'assistant', task:null, draft:initialDraft, history:[], prompt:'',
-  project:{baseBatteryHours:4,battery:null}, undo:null, nextId:1, scenario:null
+  project:{baseBatteryHours:4,battery:null}, undo:null, nextId:1, scenario:null, scenarioDraft:null
 };
 const finished = {
   checked:'Checked design', missed:'Goal not reached', undecided:'Not decided', deadline:'Time ran out',
@@ -273,7 +273,13 @@ let restored = false;
 let runTimer;
 try {
   const saved = JSON.parse(localStorage.getItem(storageKey));
-  if (saved && knownPages.has(saved.page) && ['guided','expert'].includes(saved.mode) && ['light','dark'].includes(saved.theme)) state = saved;
+  if (saved && knownPages.has(saved.page) && ['guided','expert'].includes(saved.mode) && ['light','dark'].includes(saved.theme)) {
+    state = saved;
+    if (state.scenario && !state.scenario.approved) {
+      if (state.page === 'scenario-review') state.scenarioDraft = state.scenario;
+      state.scenario = null;
+    }
+  }
 } catch {}
 const main = document.querySelector('main');
 const rail = document.querySelector('#rail');
@@ -313,6 +319,7 @@ function lifecycle(phase) {
   else render(false);
 }
 function show(page, focus = true) {
+  if (state.page === 'scenario-review' && page !== 'scenario-review') state.scenarioDraft = null;
   state.page = page;
   changesOpen = false;
   showUse = false;
@@ -605,7 +612,7 @@ function historyPage() {
     <div>${btn('Review a new check','new-check')}</div>`;
 }
 function scenarioApproval() {
-  const { order, mode } = state.scenario;
+  const { order, mode } = state.scenarioDraft;
   return `<form class="card stack" id="scenario-approval">
     <h2>Approve three battery scenarios</h2><p>Battery duration in the base case stays at ${state.project.baseBatteryHours} h.</p>
     <fieldset class="stack"><legend>Run the scenarios</legend>
@@ -646,7 +653,7 @@ function updateRail() {
     ? `<div class="rail-status"><strong>${finished[task.phase] || 'Design check working'}</strong>
         <p class="small muted">${hText(goalHours(task.reliability))} without supply at most</p>
         <button type="button" class="link" data-action="open-task">Open design check</button></div>` : '';
-  const compare = state.scenario?.approved && state.page !== 'scenario-result' && state.page !== 'scenario-review'
+  const compare = state.scenario?.approved && state.page !== 'scenario-result'
     ? '<button type="button" class="link" data-nav="scenario-result">Open scenario comparison</button>' : '';
   const undo = state.undo && state.page !== 'adopted' ? btn('Undo last use','undo') : '';
   rail.innerHTML = panelContent()+entry+compare+undo;
@@ -743,7 +750,7 @@ document.addEventListener('click', event => {
   }
   if (move != null) {
     const index = Number(move), to = index+Number(direction);
-    const order = state.scenario.order;
+    const order = state.scenarioDraft.order;
     [order[index],order[to]] = [order[to],order[index]];
     render(false);
     const handle = rail.querySelector(`[data-move="${to}"][data-direction="${direction}"]:not(:disabled)`);
@@ -766,7 +773,7 @@ document.addEventListener('click', event => {
 document.addEventListener('input', event => {
   const form = event.target.form;
   if (form?.id === 'ask') state.prompt = event.target.value;
-  if (form?.id === 'scenario-approval') state.scenario.mode = event.target.value;
+  if (form?.id === 'scenario-approval') state.scenarioDraft.mode = event.target.value;
   if (form?.id === 'approval') {
     state.draft[event.target.name] = event.target.value;
     const goalError = goalHours(state.draft.reliability) == null;
@@ -788,13 +795,13 @@ document.addEventListener('submit', event => {
   event.preventDefault();
   if (form.id === 'approval') return start();
   if (form.id === 'scenario-approval') {
-    state.scenario.approved = true;
+    state.scenario = {...state.scenarioDraft, approved:true};
     return show('scenario-result');
   }
   const request = form.elements.request.value.trim();
   if (!request) return;
   if (scopeWords(request) === scopeWords(scenarioPrompt)) {
-    state.scenario = { order:[2,6,8], mode:'ordered', approved:false };
+    state.scenarioDraft = { order:[2,6,8], mode:'ordered' };
     return show('scenario-review');
   }
   if (taskIsActive()) return openTask();
