@@ -11,4 +11,11 @@ export const guidedLoadText = {
   noKnownDependents: 'No dependents were found in the checked project data.',
   knownDependents: (names: readonly string[]) => `This load is used by: ${names.join(', ')}.`,
   removalQuestion: (name: string) => `Remove ${name}?`,
+  neverStop: 'What must stay on',
+  bar: (critical: number, total: number, unit: string, format: (value: number) => string) => `${format(critical)} of ${format(total)} ${unit}`,
+  yearUnavailable: 'Critical load not set for this year.',
+  orderTitle: 'Which goes first?',
+  first: (name: string) => `${name} goes first.`,
+  orderNotSet: 'Load order not set.',
+  orderReadOnly: 'Load order is shown for information and cannot be changed here because it is not stored for native loads.',
 }
