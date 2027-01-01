@@ -3,6 +3,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import toast from 'react-hot-toast'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import client from '../../../api/client'
@@ -10,6 +11,7 @@ import { networkApi } from '../../../api/network'
 import { projectsApi } from '../../../api/projects'
 import type { ProjectInfo } from '../../../api/types'
 import { getPostLoginPath } from '../../../auth/resume'
+import { useDesignGoalStore } from '../../../store/designGoalStore'
 import { useUIStore } from '../../../store/uiStore'
 import * as projectActions from '../../../utils/projectActions'
 import { ProjectsPage } from './ProjectsPage'
@@ -53,7 +55,26 @@ beforeEach(() => {
   useUIStore.setState({ lastProjectId: null, currentProject: null })
   mode.authEnabled = false
 })
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  useDesignGoalStore.setState({ edits: {} })
+  vi.restoreAllMocks()
+})
+
+async function openProjectAction(name: string, action: 'Delete' | 'Rename') {
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('button', { name }))
+  await user.click(screen.getByRole('menuitem', { name: action }))
+}
+
+function sharedGoalDraft() {
+  const name = 'Example shared goal'
+  const selected = project(name, { id: 'selected', owner_email: 'editor@invalid.test' })
+  const other = project(name, { id: 'other', owner_email: 'viewer@invalid.test', my_access: 'view' })
+  const edits = { [name]: { minimise: 'total_cost' } }
+  useDesignGoalStore.setState({ edits })
+  useUIStore.setState({ currentProject: name, lastProjectId: 'other' })
+  return { selected, other, edits }
+}
 
 describe('ProjectsPage', () => {
   it('renders one heading and offers the first new project in an empty workspace', async () => {
@@ -390,6 +411,82 @@ describe('ProjectsPage', () => {
     expect(await screen.findByRole('link', { name: 'Open Example renamed' })).toBeTruthy()
     expect(post.mock.calls[0][0]).toMatch(/selected\/rename$/)
     expect(useUIStore.getState().currentProject).toBe(active.name)
+  })
+
+  it('review regression: delete leaves the other owner’s same-name goal draft', async () => {
+    const { selected, other, edits } = sharedGoalDraft()
+    list().mockResolvedValue([other])
+    const remove = vi.spyOn(projectActions, 'deleteProjectStoppingItsRun')
+      .mockResolvedValue({ deleted: [selected.name], failed: [] })
+    show({}, [selected, other])
+    await openProjectAction('More for Example shared goal, editor@invalid.test', 'Delete')
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(remove.mock.calls).toEqual([['selected', false, false]])
+    expect(useDesignGoalStore.getState().edits).toEqual(edits)
+  })
+
+  it('review regression: rename leaves the other owner’s same-name goal draft', async () => {
+    const { selected, other, edits } = sharedGoalDraft()
+    const renamed = { ...selected, name: 'Example goal renamed' }
+    list().mockResolvedValue([renamed, other])
+    const post = vi.spyOn(client, 'post').mockResolvedValue({ data: renamed })
+    show({}, [selected, other])
+    await openProjectAction('More for Example shared goal, editor@invalid.test', 'Rename')
+    const input = screen.getByRole('textbox', { name: 'New name for Example shared goal' })
+    fireEvent.change(input, { target: { value: renamed.name } })
+    fireEvent.submit(input.closest('form')!)
+    expect(await screen.findByRole('link', { name: 'Open Example goal renamed' })).toBeTruthy()
+    expect(post.mock.calls[0][0]).toMatch(/selected\/rename$/)
+    expect(useDesignGoalStore.getState().edits).toEqual(edits)
+  })
+
+  it('review regression: names the children left after a partial cascade', async () => {
+    const root = project('Example root')
+    const failed = ['Example first child', 'Example second child']
+    const notify = vi.spyOn(toast, 'error').mockImplementation(() => '')
+    vi.spyOn(projectActions, 'deleteProjectStoppingItsRun')
+      .mockRejectedValueOnce({ response: { status: 409, data: { detail: {
+        error_kind: 'descendants_exist', descendants: failed,
+      } } } })
+      .mockResolvedValueOnce({ deleted: [root.name], failed })
+    show({}, [root])
+    await openProjectAction('More for Example root', 'Delete')
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete all' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(notify).toHaveBeenCalledExactlyOnceWith('Could not delete Example first child, Example second child.')
+  })
+
+  it('review regression: refetches the list after a successful delete', async () => {
+    const deleted = project('Example removed')
+    const remaining = project('Example remaining')
+    list().mockResolvedValue([remaining])
+    vi.spyOn(projectActions, 'deleteProjectStoppingItsRun')
+      .mockResolvedValue({ deleted: [deleted.name], failed: [] })
+    show({}, [deleted, remaining])
+    await openProjectAction('More for Example removed', 'Delete')
+    expect(list()).not.toHaveBeenCalled()
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(list()).toHaveBeenCalledOnce()
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Open Example removed' })).toBeNull())
+    expect(screen.getByRole('link', { name: 'Open Example remaining' })).toBeTruthy()
+  })
+
+  it('review regression: sends one delete for two confirmations before a reply', async () => {
+    const row = project('Example pending', { id: 'pending' })
+    let resolveDelete!: (result: { deleted: string[]; failed: string[] }) => void
+    const reply = new Promise<Parameters<typeof resolveDelete>[0]>(resolve => { resolveDelete = resolve })
+    const remove = vi.spyOn(projectActions, 'deleteProjectStoppingItsRun').mockReturnValue(reply)
+    show({}, [row])
+    await openProjectAction('More for Example pending', 'Delete')
+    const button = within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' })
+    // Both events arrive before React renders the disabled pending button.
+    await act(async () => { button.click(); button.click() })
+    const calls = remove.mock.calls.slice()
+    await act(async () => resolveDelete({ deleted: [row.name], failed: [] }))
+    expect(calls).toEqual([['pending', false, false]])
   })
 
   it('hands Copy the selected project identity and uses the shared download action', async () => {
