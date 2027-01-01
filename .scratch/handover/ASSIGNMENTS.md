@@ -2,7 +2,7 @@
 
 Written by `tools/assignments.py` from `data/assignments.json`. Don't edit by hand. Where each one stands on GitHub: `tools/resume.py`.
 
-## CODEX-A (`gridspine-pilot-root`)
+## CODEX-A: Codex (`gridspine-pilot-root`)
 
 In work: 4. Waiting in the queue: 27.
 
@@ -40,7 +40,7 @@ In work: 4. Waiting in the queue: 27.
 | CX-094-r1 | Runs that go side by side share their helper processes instead of opening one set each | 106 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-095-r1 | The time limit on the search for invalid characters measures the search, not the garbage collector | 113 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 
-## CODEX-B (`gridspine-codex-b`)
+## CODEX-B: Codex (`gridspine-codex-b`)
 
 In work: 0. Waiting in the queue: 39.
 
@@ -86,7 +86,7 @@ In work: 0. Waiting in the queue: 39.
 | CX-116-r1 | A copied text stays a text | 31 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-121-r1 | One shared reader for typed numbers | - | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 
-## CODEX-C (`gridspine-codex-c`)
+## CODEX-C: Codex (`gridspine-codex-c`)
 
 In work: 0. Waiting in the queue: 39.
 

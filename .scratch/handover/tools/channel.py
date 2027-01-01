@@ -15,6 +15,7 @@ import subprocess
 import sys
 import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from urllib.parse import urlencode
 
 EVENTS = ("OFFER", "ACK", "STATUS", "BLOCKED", "HANDOFF", "RELEASE", "WITHDRAW")
@@ -22,8 +23,9 @@ FIELD = re.compile(r"^\*{0,2}([A-Z][A-Za-z /]+?)\*{0,2}:\*{0,2}\s*(.*)$")
 NEXT = {"OFFER": "offered, not acknowledged", "ACK": "acknowledged, in work", "BLOCKED": "blocked",
         "HANDOFF": "handed over for review", "RELEASE": "ended", "WITHDRAW": "ended"}
 
-# team -> the session that leads it and sends its ACKs (HYBRID-TEAM-4)
-TEAMS = {"CODEX-A": "gridspine-pilot-root", "CODEX-B": "gridspine-codex-b", "CODEX-C": "gridspine-codex-c"}
+# The one list of teams: who fills each place and which session leads it and sends its ACKs (HYBRID-TEAM-4, TEAM-SWAP-1)
+TEAM_LIST = json.loads((Path(__file__).resolve().parents[1] / "data/teams.json").read_text())
+TEAMS = {team: row["lead"] for team, row in TEAM_LIST.items()}
 BROADCAST = re.compile(r"^all(?:\s+(?:codex(?:\s+teams?)?|teams?))?(?:$|[,;])", re.I)
 NAMED_FROM = "2026-12-31T09:15:00Z"  # before this there was one team, and nobody named it
 
@@ -31,7 +33,7 @@ NAMED_FROM = "2026-12-31T09:15:00Z"  # before this there was one team, and nobod
 def teams_in(text):
     """The teams a text names, by team or by the session that leads it. Unknown ones come back too."""
     found = set(re.findall(r"CODEX-[A-Z]\b", text.upper()))
-    return found | {t for t, session in TEAMS.items() if session in text.lower()}
+    return found | {t for t, row in TEAM_LIST.items() if any(s.lower() in text.lower() for s in (row["lead"], *row["earlier_leads"]))}
 
 
 def add_teams(out):

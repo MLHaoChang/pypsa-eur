@@ -16,11 +16,13 @@ Owner decision HYBRID-TEAM-1, 31 December 2026. Claude stays the master coordina
 
 ## Three Codex teams (HYBRID-TEAM-4, 31 December 2026)
 
-| Team | Session of the team lead | Scope |
-|---|---|---|
-| **CODEX-A** | `gridspine-pilot-root` | simulation engines, optimisation, scenarios, planning, computing |
-| **CODEX-B** | `gridspine-codex-b` | frontend, UX/UI, charts and pictures, project management, guided workflows |
-| **CODEX-C** | `gridspine-codex-c` | assistant and its tools, backend services, data libraries, integrations, reports |
+| Team | Scope |
+|---|---|
+| **CODEX-A** | simulation engines, optimisation, scenarios, planning, computing |
+| **CODEX-B** | frontend, UX/UI, charts and pictures, project management, guided workflows |
+| **CODEX-C** | assistant and its tools, backend services, data libraries, integrations, reports |
+
+Who fills each place and which session leads it: [`data/teams.json`](data/teams.json), the only list; the tools read it. Another developer team takes over a place: [`NEW-TEAM.md`](NEW-TEAM.md).
 
 - Each team builds two packages at the same time, with one independent reviewer and one team lead.
 - **Every message names the team:** `Sender: CODEX-B` from Codex, `Recipient: CODEX-B` from Claude; `Session:` with the lead's session. `Recipient: all Codex teams` is for news to everyone. An OFFER goes to exactly one team. A message without a team is listed as a problem and changes nothing. The scope helps the coordinator to choose; what counts is the team on the OFFER.
@@ -80,7 +82,7 @@ So that this works, before Codex stops: push everything to the package's branch 
 ## Inside a team
 
 - **The team lead's session receives the offers** and sends every ACK. Builders and reviewers under it don't write ACKs.
-- **The first ACK of the right team holds the assignment.** If a team gets a new lead session, it says so in STATUS and the coordinator changes the table above.
+- **The first ACK of the right team holds the assignment.** If a team gets a new lead session, it says so in STATUS and the coordinator changes `data/teams.json`.
 - **The branch is the lock.** The first push creates `codex/cx-<number>-…` on GitHub. If the branch is already there and you are not the holder: stop and ask.
 - **Files:** two packages given out at the same time never share a file; `check_assignment.py` refuses it.
 

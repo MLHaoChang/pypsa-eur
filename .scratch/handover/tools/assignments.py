@@ -11,6 +11,8 @@ import json
 import sys
 from pathlib import Path
 
+import channel
+
 HERE = Path(__file__).resolve().parents[1]
 NEEDED = ("id", "team", "session", "title", "task", "part", "state", "next", "branch", "base", "files", "not_allowed", "specification", "acceptance", "validation", "reviewers", "depends")
 OPEN = ("RESERVED_CODEX", "OFFERED", "IN_DEVELOPMENT", "IN_REVIEW")
@@ -25,7 +27,7 @@ def board(rows):
     for team in sorted({r["team"] for r in rows}):
         mine = [r for r in rows if r["team"] == team]
         busy = sum(r["state"] == "IN_DEVELOPMENT" for r in mine)
-        out += [f"## {team} (`{mine[0]['session']}`)", "", f"In work: {busy}. Waiting in the queue: {sum(r['state'] in ('OFFERED', 'RESERVED_CODEX') for r in mine)}.", "",
+        out += [f"## {team}: {channel.TEAM_LIST[team]['who']} (`{channel.TEAMS[team]}`)", "", f"In work: {busy}. Waiting in the queue: {sum(r['state'] in ('OFFERED', 'RESERVED_CODEX') for r in mine)}.", "",
                 "| Assignment | Package | Task | State | Next step |", "|---|---|---|---|---|"]
         out += [f"| {r['id']} | {r['title']} | {r['task'] or '-'} | {r['state']} | {r['next']} |" for r in mine] + [""]
     out += ["## Details", ""]
