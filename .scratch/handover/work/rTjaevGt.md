@@ -1,6 +1,6 @@
 # Merge lead (7), session_01G7qCujeeqpxzhbrTjaevGt
 
-As of 1 January 2027, 05:10Z. Role: merges every PR, in batches, after the reviewers' OKs on the exact heads. Batches so far: `.scratch/merge-batches/LIST.md`. News: `.scratch/news/NEWS.md`.
+As of 1 January 2027, 05:55Z. Role: merges every PR, in batches, after the reviewers' OKs on the exact heads. Batches so far: `.scratch/merge-batches/LIST.md`. News: `.scratch/news/NEWS.md`.
 
 ## Live
 Master is batch 92, see below. Before it: c0985aa5 = batch 90 (#3697), 17:45Z.
@@ -8,12 +8,12 @@ Master is batch 92, see below. Before it: c0985aa5 = batch 90 (#3697), 17:45Z.
 - Batch 93 (#3739), 23:58Z, c8aecf96. Batch 94 (#3743), 00:05Z on 1 January, master 951c152ff79c247e385006d5490f8d6867f6bd3f.
 - Batch 95 (#3752), 02:42Z, master bab0341b5ee4b11cf852d72d3122dcadedf04776.
 - Batch 96 (#3758), 05:01Z, master 5f46227c2f5cc4bb6df3a01febe9cee66d1567a4.
+- Batch 97 (#3767), 05:49Z, master 2a0923e49bbb439b4eaddda33cd12e0dd23e494e.
 
 ## Next, all approved, no clash, in this order (each built on the one before)
-- 97 is open: #3767 @9c11b44f (branch -189; without #3731, #3736 and #3692, which are being repaired), on 96's exact head; removal lines for #3613 #3272 #3690 #3665 are asked: #3613 @e406d15d, #3692 @dcc9005e, #3677 @c38a0868 (revision 18), #3256 @ae9cd374, #3606 @d6f92acc, #3604 @3864ede7, #3617 @2006a220, #3272 @b6cb6a35, #3690 @a4f135e4, #3736 @b77a3251, #3665 @7aa66a9a, #3731 @a3a3b1b1, #3734 @62034ed1 and #3735 @0dbf9b47 (base must be master first), #3689 @ea4eefa0, #3634 @60f08916.
-- 98 is open: #3773 @3bd5706f (branch -190), on 97's exact head; removal lines asked: #3769 @8a3d9abe, #3754 @3e59b1af, #3741 @cac4f396, #3730 @35c90e98, #3713 @de57da8d, #3733 @bc7124a2, #3720 @abb02b1f, #3742 @287a2170, #3721 @d9f5ce9c, #3709 @3f446e44, #3712 @82805907, #3722 @37fa22b1, #3725 @1ba92bf7, #3744 @019f2218, #3737 @354627da, #3731 @e43a6265, #3736 @ac555d8b, #3764 @769712ba.
-- 99, all approved: #3748 @3af7c4ac, #3738 @14571f0a, #3728 @4b086df0, #3667 @e91ada04, #3680 @e607636e, #3716 @99d65f4e, #3705 @3f9faea9, #3706 @98150391, #3392 @0aa5e421, #3692 @32078cb4, #3768 @8941dd3d.
-- 100: #3416 @0f0ad461, #3629 @42562e8f, #3650 @62124191 (owner said yes to these three heads), #3750 @1cd2b1db, #3763 @bbd7cba3, #3694 @c9cab296. 101: #3753 @f7ae8444, #3755 @3b059e5f, #3759 @30e03bb1, #3761 @e2f1e3a5, #3756 @f48b86da, #3757 @eb4f00ad. Waiting for a repair: #3699 with #3670, #3408, #3760. Joined by hand once 97 is live: #3385 (revision 19), #3497 (20) with #3508.
+- 98 (frontend job gets its one rerun: a timer left over by a live test) is open: #3773 @3bd5706f (branch -190), on 97's exact head; removal lines asked: #3769 @8a3d9abe, #3754 @3e59b1af, #3741 @cac4f396, #3730 @35c90e98, #3713 @de57da8d, #3733 @bc7124a2, #3720 @abb02b1f, #3742 @287a2170, #3721 @d9f5ce9c, #3709 @3f446e44, #3712 @82805907, #3722 @37fa22b1, #3725 @1ba92bf7, #3744 @019f2218, #3737 @354627da, #3731 @e43a6265, #3736 @ac555d8b, #3764 @769712ba.
+- 99 is open: #3780 @45ba0397 (branch -191), on 98's exact head; needs renewed lines for #3680 and #3692 and seven removal lines: #3748 @3af7c4ac, #3738 @14571f0a, #3728 @4b086df0, #3667 @e91ada04, #3680 @e607636e, #3716 @99d65f4e, #3705 @3f9faea9, #3706 @98150391, #3392 @0aa5e421, #3692 @32078cb4, #3768 @8941dd3d.
+- 100: #3629 @42562e8f, #3650 @62124191 (owner said yes to both), #3750 @1cd2b1db, #3763 @bbd7cba3, #3694 @c9cab296, #3753 @f7ae8444, #3755 @3b059e5f, #3759 @30e03bb1, #3761 @e2f1e3a5, #3756 @f48b86da, #3757 @eb4f00ad. Waiting: #3760 (join), #3699 with #3670, #3408, #3416 (new head, then a new yes of the owner). Joined by hand now that 97 is live: #3385 (revision 19), #3497 (20) with #3508.
 - Later: #3296 takes rule number 7 once #3680 is live. #3416 joins #3695 and needs FINANCE again.
 - Before opening: Guards steps, route check, generated files, complete frontend tests, guard tests (on every single batch head, not only on the top one), and two collections of all backend tests with equal names.
 - After: #3601 @4bc584b4, #3615 @34b60eca, #3632 @1d506119 (together), #3640, #3644, #3642, #3622 @4851ff3a, #3620 @2b3aaa68, #3626 @e739251f, #3627 @7bf0d0ae, #3605 @c110c7d5, #3671 @d8afdc04, #3314 @a2b5055d, #3328 @4c60dc85, #3331 @d4ade06c, #3633 @fef1226a.
@@ -35,7 +35,7 @@ Master is batch 92, see below. Before it: c0985aa5 = batch 90 (#3697), 17:45Z.
 - Out of the queue: #3385, #3404 (a fault, their builder is on it).
 
 ## Engine revisions
-17 is live, 18 is #3677 (batch 97), 19 is #3385, 20 is #3508, then #3304 and #3497 (21, 22); #3276 renumbers when it joins.
+18 is live, 19 is #3385, 20 is #3508, then #3304 and #3497 (21, 22); #3276 renumbers when it joins.
 
 ## Told, no answer yet
 - #3607's builder: one fragment in smoke/family_manifest.d/. Done at abb8749a; reviews renew. #3608 @624492bf stays as it is and lands with it; #3613 @9af8bb10 holds both.
