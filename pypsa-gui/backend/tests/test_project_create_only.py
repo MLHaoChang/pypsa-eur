@@ -307,3 +307,37 @@ def test_create_only_failure_after_binding_returns_recoverable_project(
         simulated.setattr(projects, "_write_meta", original_write_meta)
         retry = client.post("/api/projects/Bound Save")
     assert retry.status_code == 200, retry.text
+
+
+def test_create_only_session_pointer_failure_reports_recoverable_project(
+    client, session_ctx, _auth_db, monkeypatch
+):
+    _, session_local = _auth_db
+    ctx = session_ctx(client)
+    ctx.network.add("Bus", "Pointer draft")
+    from fastapi import HTTPException
+
+    original_set_active_project = projects.active_project.set_active_project
+    calls = []
+
+    def fail_once(db, session, project):
+        calls.append(project.id)
+        if len(calls) == 1:
+            raise HTTPException(500, {"error_kind": "pointer_failure", "message": "Simulated session pointer failure"})
+        return original_set_active_project(db, session, project)
+
+    with monkeypatch.context() as simulated:
+        simulated.setattr(projects.active_project, "set_active_project", fail_once)
+        response = client.post(
+            "/api/projects/Pointer Save", params={"create_only": "true"}
+        )
+
+    assert response.status_code == 500, response.text
+    detail = response.json()["detail"]
+    assert detail["error_kind"] == "pointer_failure"
+    assert detail["created"] is True
+    project = _project(session_local, "Pointer Save")
+    assert detail["project_id"] == str(project.id)
+    assert _binding(session_local, client) == project.id
+    assert session_ctx(client) is ctx
+    assert len(calls) == 2
