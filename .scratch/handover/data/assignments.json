@@ -8165,9 +8165,9 @@
    "files": [
     ".scratch/library-review-2026-12-31/second-check-1.tsv"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T15:03Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T15:04:34Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-D: check, then ACK or BLOCKED",
    "team": "CODEX-D",
    "session": "gridspine-codex-d",
@@ -8178,7 +8178,8 @@
    ],
    "not_allowed": "everything else. matrix.tsv itself isn't changed: I put the results in.",
    "validation": "a count that no row of your part is missing or double",
-   "reviewers": "GK A2 repeats twenty rows, chosen by A2"
+   "reviewers": "GK A2 repeats twenty rows, chosen by A2",
+   "offer": "posted"
   },
   {
    "id": "CX-203-r1",
@@ -8192,9 +8193,9 @@
    "files": [
     ".scratch/library-review-2026-12-31/second-check-2.tsv"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T15:03Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T15:04:30Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-B: check, then ACK or BLOCKED",
    "team": "CODEX-B",
    "session": "gridspine-codex-b",
@@ -8205,7 +8206,8 @@
    ],
    "not_allowed": "everything else. matrix.tsv itself isn't changed: I put the results in.",
    "validation": "a count that no row of your part is missing or double",
-   "reviewers": "GK A2 repeats twenty rows, chosen by A2"
+   "reviewers": "GK A2 repeats twenty rows, chosen by A2",
+   "offer": "posted"
   }
  ]
 }

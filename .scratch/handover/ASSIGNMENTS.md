@@ -100,7 +100,7 @@ In work: 0. Waiting in the queue: 27.
 | CX-187-r1 | Guided steps 9 and 10: what must never be exceeded, and how clean it must be | 51 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-188-r1 | Guided step 11: how much may it cost | 51 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-200-r1 | A clickable mock-up: try a value at several others and compare with the base case | 110 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
-| CX-203-r1 | The second look at the collected library values against their sources, part 2 of 2 | 76 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
+| CX-203-r1 | The second look at the collected library values against their sources, part 2 of 2 | 76 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 
 ## CODEX-C: Codex (`gridspine-codex-c`)
 
@@ -218,7 +218,7 @@ In work: 0. Waiting in the queue: 26.
 | CX-194-r1 | The list of all solve calls follows #3601 | 26 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-196-r1 | What changes when the calculation also chooses a battery's hours: measured on every template | 30 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-198-r1 | In which order, how many together, ready when | 107 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
-| CX-202-r1 | The second look at the collected library values against their sources, part 1 of 2 | 76 | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
+| CX-202-r1 | The second look at the collected library values against their sources, part 1 of 2 | 76 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 
 ## Details
 
