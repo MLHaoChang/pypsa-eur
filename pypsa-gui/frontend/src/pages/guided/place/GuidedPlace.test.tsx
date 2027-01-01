@@ -279,6 +279,36 @@ it('requires both weather choices and writes them in one request', async () => {
   await waitFor(() => expect(profilesApi.saveWeather).toHaveBeenCalledExactlyOnceWith('Example', { source: 'atlite', year: 2020 }))
 })
 
+it('review: counts the assumed weather and grid choices together', async () => {
+  view()
+  expect(await screen.findByRole('button', { name: /climate and grid rules.*2 assumed/i })).toBeTruthy()
+})
+
+it.each([['manual', 'Yours'], ['geocode', 'Source'], ['example', 'Template']] as const)(
+  'review: renders stored %s provenance from a fresh read',
+  async (source, badge) => {
+    vi.mocked(siteSceneApi.getAnchor).mockResolvedValue({ ...original, anchor: { lat: 41, lng: -112, confirmed: true, source } })
+    view({ anchorSource: undefined })
+    expect(await screen.findAllByText(badge, { exact: true })).toHaveLength(2)
+  },
+)
+
+it.each(['deferred', 'unavailable', 'pending'] as const)('review: saves grid and proceeds with %s flow', async state => {
+  if (state === 'deferred') vi.mocked(getProjectFlow).mockResolvedValue({ ...flow('fresh'), deferred: true })
+  else if (state === 'unavailable') vi.mocked(getProjectFlow).mockRejectedValue(new Error('Example offline'))
+  else vi.mocked(getProjectFlow).mockImplementation(() => new Promise(() => {}))
+  vi.mocked(campusApi.setGridCodeSetting).mockResolvedValue({ ...exampleCode, id: 'other', source: 'set' })
+  const next = view()
+  fireEvent.click(await screen.findByRole('button', { name: /climate and grid rules/i }))
+  fireEvent.change(await screen.findByLabelText('Grid code'), { target: { value: 'other' } })
+  fireEvent.change(latitude(), { target: { value: '42' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+  await waitFor(() => expect(campusApi.setGridCodeSetting).toHaveBeenCalledExactlyOnceWith('Example', 'other'))
+  expect(siteSceneApi.putAnchor).toHaveBeenCalledTimes(1)
+  expect(siteSceneApi.putAnchor.mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(campusApi.setGridCodeSetting).mock.invocationCallOrder[0])
+  await waitFor(() => expect(next).toHaveBeenCalledTimes(1))
+})
+
 it('checks freshness after an accepted edit without displaying the old result verdict', async () => {
   let resolve!: (value: ProjectFlow) => void
   vi.mocked(getProjectFlow).mockImplementationOnce(() => new Promise(r => { resolve = r }))

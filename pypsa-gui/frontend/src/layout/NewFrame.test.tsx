@@ -117,6 +117,69 @@ describe('steps.ts', () => {
 })
 
 describe('the app in the new frame', () => {
+  it('review: keeps Place and its visit across identity enrichment and rename', async () => {
+    useUIStore.setState({ lastProjectId: 'Demo', openTabs: [{ name: 'Demo', lastInteractedAt: 1 }] })
+    vi.spyOn(siteSceneApi, 'getAnchor').mockResolvedValue({
+      version: 1, revision: 7, anchor: { lat: 41, lng: -112, confirmed: true, source: 'manual' },
+    })
+    await renderSteps()
+    fireEvent.click(within(steps()!).getByRole('button', { name: /Place/ }))
+    const latitude = await screen.findByLabelText<HTMLInputElement>('Latitude')
+    fireEvent.change(latitude, { target: { value: '42' } })
+    act(() => useUIStore.getState().setLastProjectId('demo-project-id'))
+    expect(screen.getByLabelText<HTMLInputElement>('Latitude').value).toBe('42')
+    expect(useLookedAtStore.getState().visits['demo-project-id']?.place).toBeTruthy()
+    expect(useLookedAtStore.getState().visits.Demo?.place).toBeUndefined()
+    act(() => useUIStore.getState().renameProject('Demo', 'Renamed'))
+    expect((await screen.findByLabelText<HTMLInputElement>('Latitude')).value).toBe('42')
+    expect(useLookedAtStore.getState().visits['demo-project-id']?.place).toBeTruthy()
+    act(() => useUIStore.getState().setCurrentProject('Different', 'different-project-id'))
+    expect(screen.queryByRole('heading', { name: 'Where is it?' })).toBeNull()
+    expect(useLookedAtStore.getState().visits['different-project-id']?.place).toBeUndefined()
+  })
+
+  it('review: keeps the draft after leaving Place and reports a detached refusal', async () => {
+    useUIStore.setState({ lastProjectId: 'demo-project-id' })
+    vi.spyOn(siteSceneApi, 'getAnchor').mockResolvedValue({
+      version: 1, revision: 7, anchor: { lat: 41, lng: -112, confirmed: true, source: 'manual' },
+    })
+    let refuse!: (error: Error) => void
+    const put = vi.spyOn(siteSceneApi, 'putAnchor').mockImplementation(() => new Promise((_resolve, reject) => { refuse = reject }))
+    await renderSteps()
+    const open = (name: string | RegExp) => fireEvent.click(within(steps()!).getByRole('button', { name }))
+    open(/Place/)
+    fireEvent.change(await screen.findByLabelText('Latitude'), { target: { value: '42' } })
+    open('Years and load')
+    open(/Place/)
+    expect((await screen.findByLabelText<HTMLInputElement>('Latitude')).value).toBe('42')
+    expect(put).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    open('Years and load')
+    await act(async () => refuse(new Error('Example connection failed')))
+    expect(await screen.findByText('The place was not saved.')).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'Where is it?' })).toBeNull()
+    open(/Place/)
+    expect((await screen.findByLabelText<HTMLInputElement>('Latitude')).value).toBe('42')
+    expect(put).toHaveBeenCalledTimes(1)
+  })
+
+  it('review: a readable template or missing anchor does not complete Place', async () => {
+    const read = vi.spyOn(siteSceneApi, 'getAnchor').mockResolvedValue({
+      version: 1, revision: 7, anchor: { lat: 41, lng: -112, confirmed: true, source: 'example' },
+    })
+    await renderSteps()
+    const place = () => within(steps()!).getByRole('button', { name: /Place/ })
+    fireEvent.click(place())
+    await screen.findByLabelText('Latitude')
+    expect(within(place()).queryByRole('img', { name: 'done' })).toBeNull()
+    expect(within(place()).getByText(/assumed/i)).toBeTruthy()
+    read.mockResolvedValue({ version: 1, revision: 0, anchor: null })
+    act(() => useUIStore.getState().setCurrentProject('Other', 'different-project-id'))
+    act(() => openStep('place', 'guided'))
+    expect(await screen.findByText('No place is set yet.')).toBeTruthy()
+    expect(within(place()).queryByRole('img', { name: 'done' })).toBeNull()
+  })
+
   it('opens the rebuilt Place through Steps and keeps the draft across modes', async () => {
     useUIStore.setState({ lastProjectId: 'demo-scenario' })
     const anchor = vi.spyOn(siteSceneApi, 'getAnchor').mockResolvedValue({
