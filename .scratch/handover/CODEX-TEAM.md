@@ -184,6 +184,10 @@ A result belongs to a **tree** (`git rev-parse HEAD^{tree}`). Same tree, same re
 
 77 reviews of the first 48 pull requests said no, with about 125 asks. About half were odd inputs, states and rules without a real test, although the rules above existed. So each handover now carries the proof; without it the coordinator sends it back unread. It applies to code; text and pictures need none.
 
+**Covers every later delivery:** packages in work, packages already waiting in the queue, and corrections of pull requests handed over before 1 January (there for the corrected code). An offer written before 1 January may not name the facts a figure has to carry or the states to try: the team then names them itself in its ACK or first STATUS. Only a pull request handed over before and not touched again needs nothing.
+
+The PR text has the heading `## Quality proof` with the parts "Odd inputs", "Rules taken out", "Real data" and, after a "not OK", "Asks". The coordinator's reader of the channel looks for it at each HANDOFF.
+
 1. **Odd inputs tried:** a short table in the PR text: input or state, what the code did. Every row of points 1 and 2 above that can reach the change; "can't occur" with the reason counts.
 2. **Each new rule has a test that fails without it.** Take each new guard, condition and formula out once (or flip it) and run its test. List what survived and why that is right. By hand until the script of CX-120 is live, then with the script.
 3. **Real data:** whatever shows or reads library values, results or files is tested with a real answer of the server, a shipped library entry or a shipped template, never only with made-up rows. The offer names what each figure has to carry.
