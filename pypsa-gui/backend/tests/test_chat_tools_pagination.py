@@ -218,3 +218,96 @@ def test_list_all_timeseries_paginates_the_same_way(install_network):
     assert out["total_count"] == len(out["items"])
     assert out["offset"] == 0
     assert out["has_more"] is False
+
+
+# ── ALT-06: a cut page still shows the whole class in brief ──────────────────
+
+
+@pytest.fixture
+def seven_generators(install_network):
+    """The data-centre template's shape: seven generators, about 1,000
+    characters a row, so a page holds three and the candidate is on the third."""
+    n = pypsa.Network()
+    n.add("Bus", "site")
+    n.add("Generator", "grid_supply", bus="site", carrier="grid", p_nom=500.0)
+    for i in range(1, 5):
+        n.add("Generator", f"genset_{i}", bus="site", carrier="gas", p_nom=10.0)
+    n.add("Generator", "rooftop_pv", bus="site", carrier="solar", p_nom=4.0)
+    n.add("Generator", "genset_new", bus="site", carrier="gas", p_nom=0.0,
+          p_nom_extendable=True, p_nom_max=40.0)
+    n.c.generators.static.loc["genset_new", "p_nom_opt"] = 36.667
+    install_network(n, name="SevenGen")
+    return n
+
+
+def test_a_cut_page_names_every_row_of_the_class_with_its_size(seven_generators):
+    """The live test: the assistant read two of three pages and answered
+    "there is no buildable gas engine". The first page now carries one short
+    line per row of the whole class, the built size among them."""
+    import json
+
+    from harness.results import _truncate_result
+
+    out = chat_tools.list_components("Generator")
+
+    assert out["has_more"] is True and out["returned"] < 7
+    brief = {r["name"]: r for r in out["whole_class_brief"]}
+    assert len(brief) == out["total_count"] == 7
+    assert brief["genset_new"] == {"name": "genset_new", "carrier": "gas", "p_nom": 0.0,
+                                   "p_nom_extendable": True, "p_nom_max": 40.0,
+                                   "p_nom_opt": 36.667}
+    assert brief["genset_4"]["p_nom"] == 10.0
+    # The whole answer still reaches the model as JSON, not as a preview string.
+    assert "_truncated" not in _truncate_result(out)
+    assert len(json.dumps(out, default=str)) <= 4000
+
+
+def test_a_page_that_holds_the_whole_class_carries_no_brief(install_network):
+    n = pypsa.Network()
+    n.add("Bus", "B1")
+    n.add("Generator", "g", bus="B1", p_nom=1.0)
+    install_network(n, name="OneGen")
+
+    assert "whole_class_brief" not in chat_tools.list_components("Generator")
+
+
+def test_a_class_too_wide_for_a_brief_gets_none_and_keeps_its_page(wide_network):
+    from routers.network import _get_component
+
+    out = chat_tools.list_components("Bus")
+
+    assert "whole_class_brief" not in out
+    assert out["returned"] == chat_tools._paginate(_get_component("Bus", "buses"), 0, None)["returned"]
+
+
+def test_walking_the_pages_with_a_brief_still_reaches_every_row(seven_generators):
+    seen, offset = [], 0
+    while True:
+        out = chat_tools.list_components("Generator", offset=offset)
+        seen += [r["name"] for r in out["items"]]
+        offset += out["returned"]
+        if not out["has_more"]:
+            break
+    assert len(seen) == len(set(seen)) == 7
+
+
+def test_the_brief_is_on_the_first_page_only(seven_generators, monkeypatch):
+    def walk():
+        pages, offset = [], 0
+        while True:
+            out = chat_tools.list_components("Generator", offset=offset)
+            pages.append(out)
+            offset += out["returned"]
+            if not out["has_more"]:
+                return pages
+
+    pages = walk()
+    assert [("whole_class_brief" in p) for p in pages] == [True] + [False] * (len(pages) - 1)
+
+    monkeypatch.setattr(chat_tools, "MAX_BRIEF_CHARS", 0)
+    without = walk()
+    # The brief costs at most the rows it displaces from the first page.
+    assert len(pages) <= len(without) + 1
+    second = pages[1]
+    start = pages[0]["returned"]
+    assert second["items"] == chat_tools.list_components("Generator", offset=start)["items"]
