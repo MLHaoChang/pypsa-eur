@@ -310,7 +310,9 @@ class _MeteredOpenAI:
     @contextmanager
     def stream(self, method, url, *, json, headers):
         try:
-            with self._stream_checked(method, url, json=json, headers=headers) as response:
+            with self._stream_checked(
+                method, url, json=json, headers=headers
+            ) as response:
                 yield response
         except CapReached as exc:
             # harness.loop turns provider exceptions into error frames. Keep a
@@ -581,7 +583,9 @@ def play(
                     else:
                         out["events"].append([event, _short(data)])
                     if event == "tool_pending_confirmation":
-                        session.record_decision(data["confirmation_token"], out["decide"])
+                        session.record_decision(
+                            data["confirmation_token"], out["decide"]
+                        )
                     if event == "turn_done":
                         usage = data.get("usage") or {}
                         out["usage"] = {
@@ -604,7 +608,9 @@ def play(
         record["turn_api_usage"] = list(metered.reported)
         record["report_job_status"] = _drain_report_job()
         record["report_api_usage"] = list(report_meter.reported)
-        record["report_refusal"] = str(report_meter.blocked) if report_meter.blocked else None
+        record["report_refusal"] = (
+            str(report_meter.blocked) if report_meter.blocked else None
+        )
         record["api_usage"] = record["turn_api_usage"] + record["report_api_usage"]
         chat_tools.set_chat_session(None)
         PyPSAService._turn_cell.reset(cell)
@@ -658,7 +664,9 @@ def main() -> int:
     args = parser.parse_args()
     cap = args.share_usd if args.cap_usd is None else args.cap_usd
     if not 0 < cap <= args.share_usd <= TEAM_SHARE_USD:
-        parser.error("spending limit must be positive and at most the fixed share (1.10 USD)")
+        parser.error(
+            "spending limit must be positive and at most the fixed share (1.10 USD)"
+        )
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", args.tag):
         parser.error("tag must contain letters, numbers, dashes or underscores")
     try:
@@ -708,7 +716,9 @@ def main() -> int:
             parser.error(f"{OPENAI_RUNNER_KEY_ENV} is not set")
         import httpx
 
-        sdk_context = closing(httpx.Client(timeout=120, transport=httpx.HTTPTransport(retries=0)))
+        sdk_context = closing(
+            httpx.Client(timeout=120, transport=httpx.HTTPTransport(retries=0))
+        )
     ledger = Ledger(cap, path=DEFAULT_FILE)
     out_dir = ledger.path.parent / "runs" / args.tag
     out_dir.mkdir(parents=True, exist_ok=True)

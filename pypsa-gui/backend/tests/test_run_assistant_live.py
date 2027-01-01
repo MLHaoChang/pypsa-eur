@@ -283,9 +283,7 @@ def test_runner_re_raises_cap_swallowed_by_harness_error_frame(tmp_path):
     ledger = Ledger(1.0, tmp_path / "spend.json")
     client = MeteredClient(object(), ledger, case="offline", count=lambda _: 10)
     with pytest.raises(CapReached, match="confirmed"):
-        client.messages.create(
-            model="unpriced", max_tokens=10, messages=[]
-        )
+        client.messages.create(model="unpriced", max_tokens=10, messages=[])
     with pytest.raises(CapReached, match="confirmed"):
         _raise_if_blocked(client)
 
@@ -329,7 +327,9 @@ def test_report_factory_context_routes_the_pinned_profile_to_the_metered_provide
 
 
 @pytest.mark.parametrize("preset", ["anthropic", "openai"])
-def test_report_context_reuses_metered_report_wrapper_across_turns(tmp_path, monkeypatch, preset):
+def test_report_context_reuses_metered_report_wrapper_across_turns(
+    tmp_path, monkeypatch, preset
+):
     from routers import report_jobs
     from tools import run_assistant_live as runner
     from tools.live_spend import CapReached, Ledger
@@ -398,19 +398,23 @@ def test_qa_profile_binding_persists_and_binds_both_wires(monkeypatch, preset):
     assert (session.profile_id, session.bound_wire) == (profile.id, profile.wire)
 
 
-def test_report_job_drain_waits_for_terminal_status_and_leaves_unknown_blocked(monkeypatch):
+def test_report_job_drain_waits_for_terminal_status_and_leaves_unknown_blocked(
+    monkeypatch,
+):
     from tools import run_assistant_live
 
-    states = iter([
-        {"report_job": {"status": "running"}},
-        {"report_job": {"status": "done"}},
-    ])
-    monkeypatch.setattr(
-        "routers.report_jobs._state", lambda: next(states)
+    states = iter(
+        [
+            {"report_job": {"status": "running"}},
+            {"report_job": {"status": "done"}},
+        ]
     )
+    monkeypatch.setattr("routers.report_jobs._state", lambda: next(states))
     assert run_assistant_live._drain_report_job(timeout=1) == "done"
 
-    monkeypatch.setattr("routers.report_jobs._state", lambda: {"report_job": {"status": "mystery"}})
+    monkeypatch.setattr(
+        "routers.report_jobs._state", lambda: {"report_job": {"status": "mystery"}}
+    )
     assert run_assistant_live._drain_report_job(timeout=1) == "mystery"
 
 
@@ -445,7 +449,9 @@ def test_offline_report_start_receives_the_same_metered_provider(monkeypatch, tm
         lambda **kwargs: seen.update(kwargs) or "offline-report",
     )
     monkeypatch.setattr(report_jobs, "_state", lambda: {})
-    monkeypatch.setattr(report_jobs.PyPSAService, "get_solver_state_lock", lambda: object())
+    monkeypatch.setattr(
+        report_jobs.PyPSAService, "get_solver_state_lock", lambda: object()
+    )
     project = SimpleNamespace(
         name="offline-project", directory=tmp_path, uuid="offline-project-id"
     )
@@ -465,10 +471,13 @@ def test_offline_report_start_receives_the_same_metered_provider(monkeypatch, tm
     assert seen["profile"] is profile
 
 
-
-@pytest.mark.parametrize("flag,value", [("--share-usd", "1.11"), ("--share-usd", "nan"),
-                                        ("--cap-usd", "1.11")])
-def test_runner_refuses_limits_that_exceed_the_fixed_share(monkeypatch, capsys, flag, value):
+@pytest.mark.parametrize(
+    "flag,value",
+    [("--share-usd", "1.11"), ("--share-usd", "nan"), ("--cap-usd", "1.11")],
+)
+def test_runner_refuses_limits_that_exceed_the_fixed_share(
+    monkeypatch, capsys, flag, value
+):
     import sys
 
     from tools import run_assistant_live
@@ -476,7 +485,10 @@ def test_runner_refuses_limits_that_exceed_the_fixed_share(monkeypatch, capsys, 
     monkeypatch.setattr(sys, "argv", ["run_assistant_live.py", flag, value])
     with pytest.raises(SystemExit, match="2"):
         run_assistant_live.main()
-    assert "spending limit must be positive and at most the fixed share" in capsys.readouterr().err
+    assert (
+        "spending limit must be positive and at most the fixed share"
+        in capsys.readouterr().err
+    )
 
 
 def test_openai_runner_key_reaches_pinned_preset_without_persisting(monkeypatch):
@@ -519,8 +531,12 @@ def test_openai_report_retry_and_broken_connection_book_every_send(tmp_path):
         bookings.append(ledger.summary()["booked_usd"])
         assert ledger.summary()["own_unsettled"] == 1
         if len(payloads) == 1:
-            parameter = next(key for key in ("max_tokens", "max_completion_tokens") if key in payload)
-            return httpx.Response(400, json={"error": f"unsupported_parameter: {parameter}"})
+            parameter = next(
+                key for key in ("max_tokens", "max_completion_tokens") if key in payload
+            )
+            return httpx.Response(
+                400, json={"error": f"unsupported_parameter: {parameter}"}
+            )
         if len(payloads) == 2:
             return httpx.Response(
                 200,
@@ -540,13 +556,17 @@ def test_openai_report_retry_and_broken_connection_book_every_send(tmp_path):
     )
     with httpx.Client(transport=httpx.MockTransport(remote)) as sdk:
         turn_meter = runner._metered_for_profile(profile, sdk, ledger, "turn", False)
-        report_meter = runner._metered_for_profile(profile, sdk, ledger, "report", False)
+        report_meter = runner._metered_for_profile(
+            profile, sdk, ledger, "report", False
+        )
         provider = runner._live_provider(profile, report_meter, openai_key="test-slot")
         for index in range(2):
             with runner._report_provider_context(profile, provider):
                 routed = report_jobs._provider_or_400(profile)
                 if index == 0:
-                    assert any(event.type == "message_done" for event in routed.stream(request))
+                    assert any(
+                        event.type == "message_done" for event in routed.stream(request)
+                    )
                 else:
                     with pytest.raises(ProviderError):
                         list(routed.stream(request))

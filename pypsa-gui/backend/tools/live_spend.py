@@ -325,7 +325,10 @@ class MeteredClient:
                     f"request field changes the price list: {changed or 'extra_*'}"
                 )
             reservation = self.ledger.reserve(
-                kwargs["model"], self._count(kwargs), int(kwargs["max_tokens"]), self.case
+                kwargs["model"],
+                self._count(kwargs),
+                int(kwargs["max_tokens"]),
+                self.case,
             )
         except CapReached as exc:
             self.blocked = exc
