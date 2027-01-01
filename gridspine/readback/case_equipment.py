@@ -1,10 +1,9 @@
 # SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/PyPSA/pypsa-eur>
 # SPDX-License-Identifier: MIT
 """
-Compare a written RAW or DGS case with equipment from the selected design.
+Compare parsed RAW or DGS with an independently selected equipment list.
 
-The caller makes the design list independently and parses the file. Power is
-the scaled setpoint, even offline. RAW only identifies equipment by bus and ID.
+Power is the scaled setpoint, even offline. RAW identifies units by bus and ID.
 DGS compares the writer's sanitized 40-character labels, refusing collisions.
 """
 
@@ -113,11 +112,9 @@ def _status(value, where):
 
 def _records(tables, key, columns, *, optional=False):
     table = tables.get(key)
-    if table is None and optional:
-        return {}
-    if table is None:
+    if table is None and not optional:
         raise ValueError(f"{key}: missing table")
-    if len(table.index) == 0:
+    if table is None or len(table.index) == 0:
         return {}
     missing = set(columns) - set(table.columns)
     if missing:
@@ -149,15 +146,13 @@ def _distinct_labels(names, label, description):
 def equipment_of_raw(case: RawCase) -> Equipment:
     """Read complete parsed tables. Refuse an ambiguous app-written grid source."""
     tolerance = RAW_POWER_TOLERANCE_MW
-    unmapped = tuple(
-        sorted(
-            f"{label}: {reason}"
-            for label, reason in case.unmapped
-            if label.casefold().startswith(_RAW_UNMAPPED)
-        )
+    unmapped = sorted(
+        f"{label}: {reason}"
+        for label, reason in case.unmapped
+        if label.casefold().startswith(_RAW_UNMAPPED)
     )
     if unmapped:
-        return Equipment((), tolerance, raw=True, undecided=unmapped)
+        return Equipment((), tolerance, raw=True, undecided=tuple(unmapped))
     rows, sources, source_candidates = [], [], []
     try:
         buses, swing, offline = {}, set(), set()
@@ -246,14 +241,22 @@ def equipment_of_dgs(tables: DgsTables) -> Equipment:
                 raise ValueError(
                     f"DGS {key}: {len(data[key])} equipment records not mapped"
                 )
+        terminal_rows = _records(data, "ElmTerm", ("loc_name",), optional=True)
         terminals = {
-            uid: _name(row["loc_name"], f"ElmTerm {uid}.loc_name")
-            for uid, row in _records(
-                data, "ElmTerm", ("loc_name",), optional=True
-            ).items()
+            uid: _name(row["loc_name"], f"ElmTerm {uid}")
+            for uid, row in terminal_rows.items()
         }
-        if len(terminals) != len(set(terminals.values())):
+        labels = set(terminals.values())
+        if len(terminals) != len(labels):
             raise ValueError("DGS file has duplicate terminal labels")
+        for label in sorted(labels):
+            family = re.fullmatch(r"(.+)~(?:[2-9]|[1-9][0-9]+)", label)
+            if family:
+                stem = family[1]
+                width = len(stem) if len(label) == 40 else 40
+                bases = {other[:width].rstrip() for other in labels - {label}}
+                if stem.rstrip() in bases:
+                    raise ValueError(f"DGS ambiguous suffixed terminal label {label!r}")
         cubicles = _records(data, "StaCubic", ("obj_id", "fold_id"), optional=True)
         terminals_of = defaultdict(list)
         for cubicle in cubicles.values():
@@ -276,9 +279,8 @@ def equipment_of_dgs(tables: DgsTables) -> Equipment:
                         f"{label} {name!r}: needs one cubicle to an ElmTerm"
                     )
                 bus = terminals[terminal_ids[0]]
-                mw = _number(row[power], f"{label}.{power}") * _number(
-                    row["scale0"], f"{label}.scale0"
-                )
+                scale = _number(row["scale0"], f"{label}.scale0")
+                mw = _number(row[power], f"{label}.{power}") * scale
                 mw = _number(mw, f"{label}.scaled MW")
                 online = not _status(row["outserv"], f"{label}.outserv")
                 rating = None
@@ -306,21 +308,16 @@ def _design(expected, raw):
         if name in seen:
             raise ValueError(f"design repeated unit name {name!r}")
         seen.add(name)
-        if item.kind not in ("machine", "load") or not isinstance(
-            item.in_service, bool
-        ):
-            raise ValueError(
-                f"design {name!r}: needs machine/load kind and boolean status"
-            )
+        kind, status = item.kind, item.in_service
+        if kind not in ("machine", "load") or not isinstance(status, bool):
+            raise ValueError(f"design {name!r}: needs machine/load and boolean status")
         _number(item.mw, f"design {name}.mw")
         if item.mva is not None:
             _rating(item.mva, f"design {name}.mva")
     label, fmt = (_raw_bus, "RAW") if raw else (_dgs_label, "DGS")
     _distinct_labels((item.bus for item in expected), label, f"{fmt} design bus")
     if not raw:
-        _distinct_labels(
-            (item.name for item in expected), label, "DGS design equipment"
-        )
+        _distinct_labels((item.name for item in expected), label, "DGS design unit")
 
 
 def _close(left, right, tolerance):

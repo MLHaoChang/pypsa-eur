@@ -285,6 +285,13 @@ def test_dgs_applies_writer_labels_and_refuses_collisions(design, tmp_path):
         Expected("extra", bus + " next", "load", None, 3, True),
     ):
         assert compare((*wanted, other), found).undecided
+    other_bus = bus + " next"
+    right = pp.create_bus(net, 20, name=other_bus)
+    wanted = (*wanted[:-1], replace(wanted[-1], bus=other_bus))
+    for location in (spare, right):
+        net.load.loc[0, "bus"] = location
+        result = compare(wanted, _written(net, "dgs", tmp_path))
+        assert not result.ok and "terminal" in result.undecided[0]
 
 
 def test_duplicate_dgs_terminal_label_cannot_hide_a_move(design, tmp_path):
