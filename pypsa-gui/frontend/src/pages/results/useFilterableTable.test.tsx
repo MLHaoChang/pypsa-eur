@@ -89,8 +89,8 @@ it('keeps a Term tooltip independently reachable without sorting', async () => {
   const user = userEvent.setup()
   const sort = vi.fn()
   render(<table><thead><tr>
-    <SortHeader columnKey="value" label={<Term k="fmea_severity">Severity</Term>}
-      sortKey={null} sortDir={null} onClick={sort} title="Sort severity" />
+    <SortHeader columnKey="value" label="Severity"
+      wrapButton={button => <Term k="fmea_severity">{button}</Term>} sortKey={null} sortDir={null} onClick={sort} title="Sort severity" />
   </tr></thead></table>)
   const button = screen.getByRole('button', { name: 'Severity' })
   expect(screen.getByTitle('Sort severity')).toBe(button)

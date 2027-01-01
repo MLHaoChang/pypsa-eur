@@ -378,9 +378,9 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
                 <SortHeader label="What fails" columnKey="name" sortKey={sortKey} sortDir={sortDir} onClick={onSortClick("name")} />
                 <th className="py-1 pr-2">Kind</th>
                 <SortHeader label="Occurrence (/yr)" columnKey="occurrence_per_year" sortKey={sortKey} sortDir={sortDir} onClick={onSortClick("occurrence_per_year")} />
-                <SortHeader label={<Term k="fmea_severity">Severity (€)</Term>} columnKey="severity_eur" sortKey={sortKey} sortDir={sortDir} onClick={onSortClick("severity_eur")} />
+                <SortHeader label="Severity (€)" wrapButton={button => <Term k="fmea_severity">{button}</Term>} columnKey="severity_eur" sortKey={sortKey} sortDir={sortDir} onClick={onSortClick("severity_eur")} />
                 <th className="py-1 pr-2">Notes</th>
-                <SortHeader label={<Term k="fmea_criticality">Yearly risk (€/yr)</Term>} columnKey="criticality_eur_per_year" sortKey={sortKey} sortDir={sortDir} onClick={onSortClick("criticality_eur_per_year")} />
+                <SortHeader label="Yearly risk (€/yr)" wrapButton={button => <Term k="fmea_criticality">{button}</Term>} columnKey="criticality_eur_per_year" sortKey={sortKey} sortDir={sortDir} onClick={onSortClick("criticality_eur_per_year")} />
               </tr>
             </thead>
             <tbody>

@@ -1,5 +1,4 @@
-import { cloneElement, isValidElement, useMemo, useState, useCallback } from 'react'
-import { Term } from '../hubDesign/shared/Term'
+import { useMemo, useState, useCallback } from 'react'
 import { Search, ChevronUp, ChevronDown } from 'lucide-react'
 
 // ── Reusable filter+sort plumbing for result tables ─────────────────────────
@@ -142,6 +141,7 @@ export function TableSearchBox(props: {
 export function SortHeader<K extends string>(props: {
   columnKey: K
   label: React.ReactNode
+  wrapButton?: (button: React.ReactElement) => React.ReactNode
   sortKey: K | null
   sortDir: SortDirection
   onClick: () => void
@@ -156,19 +156,12 @@ export function SortHeader<K extends string>(props: {
   const alignClass = props.align === 'right'  ? 'text-right'
                    : props.align === 'center' ? 'text-center'
                    : 'text-left'
-  const button = (label: React.ReactNode) => (
+  const button = (
     <button type="button" onClick={props.onClick} title={props.title ?? 'Click to sort'}
       className={`w-full py-1 ${alignClass} cursor-pointer after:absolute after:inset-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-focus)]`}>
-      <span className="inline-flex items-center gap-1">{label}{arrow}</span>
+      <span className="inline-flex items-center gap-1">{props.label}{arrow}</span>
     </button>
   )
-  // Term wraps its children beside a focusable help icon. Keep that control
-  // outside the sort button so it remains an independent tab stop.
-  const label = props.label
-  const content = isValidElement<{ children: React.ReactNode }>(label)
-    && label.type === Term
-    ? cloneElement(label, {}, button(label.props.children))
-    : button(label)
   return (
     <th
       className={`relative ${alignClass} font-medium select-none hover:text-text transition-colors ${props.className ?? ''}`}
@@ -178,7 +171,7 @@ export function SortHeader<K extends string>(props: {
         : 'none'
       }
     >
-      {content}
+      {props.wrapButton ? props.wrapButton(button) : button}
     </th>
   )
 }
