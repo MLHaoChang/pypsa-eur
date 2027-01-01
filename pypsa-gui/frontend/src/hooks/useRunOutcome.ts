@@ -5,6 +5,12 @@ import { useHubStudy } from '../pages/hubDesign/useHubData'
 import { isActive } from '../api/solveQueue'
 import { outcomeFromJob, outcomeFromStudy, studyKey, type RunOutcome } from '../utils/runStatus'
 
+// The queue and study APIs emit epoch seconds. Also accept serialized date-times.
+function finishMs(value: unknown): number | null {
+  const ms = typeof value === 'number' ? value * 1000 : typeof value === 'string' ? Date.parse(value) : NaN
+  return Number.isFinite(ms) ? ms : null
+}
+
 /**
  * How the last run of the project on screen ended, kept until the user
  * dismisses it, a new run starts or the project changes (run progress slice
@@ -29,19 +35,29 @@ export function useRunOutcome(): { outcome: RunOutcome | null; dismiss: () => vo
   useEffect(() => {
     if (!project) return
     let ended: RunOutcome | null = null
+    let jobFinish: number | null = null
     let running = false
     for (const job of queue?.jobs ?? []) {
       if (job.project_id !== project) continue
       if (isActive(job)) { seen.current.add(job.id); running = true; continue }
       if (!seen.current.has(job.id)) continue
       seen.current.delete(job.id)
-      ended = outcomeFromJob(job) ?? ended
+      const o = outcomeFromJob(job)
+      if (o) {
+        ended = o
+        jobFinish = finishMs(job.finished_at)
+      }
     }
     const sKey = studyKey(study)
     if (sKey && study?.status === 'running') { seen.current.add(sKey); running = true }
     else if (sKey && seen.current.has(sKey)) {
       const o = outcomeFromStudy(study)
-      if (o) { seen.current.delete(sKey); ended = o }
+      if (o) {
+        seen.current.delete(sKey)
+        const studyFinish = finishMs(study?.finished_at)
+        // Preserve study precedence when timestamps are equal or cannot be compared.
+        if (jobFinish === null || studyFinish === null || studyFinish >= jobFinish) ended = o
+      }
     }
     if (running) setOutcome(null)
     else if (ended) setOutcome(ended)
