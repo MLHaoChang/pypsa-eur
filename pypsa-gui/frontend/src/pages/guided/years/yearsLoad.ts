@@ -143,6 +143,34 @@ function splitTenths(total: number, weights: readonly number[]): number[] {
   return quantities
 }
 
+/** Project a carrier's known quantities to display precision without writing
+ * those rounded rows back as independent solver inputs. */
+export function roundLoadDisplay(table: YearsLoad): YearsLoad {
+  const rows = table.rows.map(row => ({ ...row, years: { ...row.years } }))
+  const groups = new Map<string, typeof rows>()
+  for (const row of rows) {
+    const key = JSON.stringify([row.energyType, row.unit])
+    const group = groups.get(key)
+    if (group) group.push(row)
+    else groups.set(key, [row])
+  }
+  for (const group of groups.values()) {
+    for (const year of [null, ...table.years]) {
+      const values = group.map(row => amount(row, year))
+      if (!values.every((value): value is number => value !== null && validLoad(value))) continue
+      const tenths = inTenths(values.reduce((sum, value) => sum + value, 0))
+      if (!Number.isSafeInteger(tenths)) continue
+      const rounded = tenths === 0 ? values.map(() => 0) : splitTenths(tenths, values)
+      group.forEach((row, index) => {
+        const value = rounded[index]
+        if (year === null) row.today = value
+        else row.years[year] = { ...row.years[year], value }
+      })
+    }
+  }
+  return { ...table, rows }
+}
+
 export function editTotal(table: YearsLoad, group: LoadGroup, year: number, total: number): YearsLoadEdit {
   if (!table.years.includes(year)) return refuse(table, 'invalidYear')
   if (!validLoad(total)) return refuse(table, 'invalidLoad')

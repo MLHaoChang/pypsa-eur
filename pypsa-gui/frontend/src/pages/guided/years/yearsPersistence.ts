@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 import type { SolverConfig } from '../../../api/types'
 import { loadGrowthEdit, loadGrowthProblem, loadScalerEdit } from '../../modelHorizonModel'
-import { changeYears, type LoadGroup, type YearsLoad } from './yearsLoad'
+import { changeYears, roundLoadDisplay, type LoadGroup, type YearsLoad } from './yearsLoad'
 
 export type YearsConfig = Partial<Pick<SolverConfig, 'investment_periods' | 'multi_investment_periods'
   | 'load_scalers' | 'load_scalers_by_carrier' | 'load_scalers_derived'
@@ -35,6 +35,10 @@ export function effectiveFactor(config: YearsConfig, carrier: string, year: numb
 }
 
 export function loadTable(data: YearsData, locks: readonly string[]): YearsLoad {
+  return roundLoadDisplay(rawLoadTable(data, locks))
+}
+
+export function rawLoadTable(data: YearsData, locks: readonly string[]): YearsLoad {
   const years = effectiveYears(data)
   return {
     years,

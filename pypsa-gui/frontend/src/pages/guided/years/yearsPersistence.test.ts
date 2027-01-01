@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/PyPSA/pypsa-eur>
 // SPDX-License-Identifier: MIT
 import { describe, expect, it } from 'vitest'
-import { effectiveYears, effectiveFactor, planAmount, planGrowth, planPeriods, type YearsData } from './yearsPersistence'
+import { effectiveYears, effectiveFactor, loadTable, planAmount, planGrowth, planPeriods, type YearsData } from './yearsPersistence'
+
+import { yearTotals } from './yearsLoad'
 
 const electrical = { energyType: 'electrical', unit: 'MW' }
 const data: YearsData = {
@@ -66,4 +68,17 @@ describe('years requests', () => {
     })
     expect(planGrowth(data, 'electrical', -100)).toMatchObject({ kind: 'refused', reason: 'invalidGrowth' })
   })
+})
+
+
+it('round-trips a carrier total while its raw load shares stay in the persisted factor', () => {
+  const tenLoads: YearsData = { ...data, loads: Array.from({ length: 10 }, (_, index) => ({
+    id: `Example load ${index}`, ...electrical, solverKey: 'electrical', base: 1,
+  })) }
+  const request = planAmount(tenLoads, electrical, 2030, 0.6, [])
+  expect(request).toMatchObject({ kind: 'config', body: { load_scalers_by_carrier: { electrical: { 2030: 0.06 } } } })
+  if (request.kind !== 'config') throw new Error('Expected a carrier factor')
+  const refreshed = loadTable({ ...tenLoads, config: { ...tenLoads.config, ...request.body } }, [])
+  expect(refreshed.rows.map(row => row.years[2030].value)).toEqual([0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0, 0, 0, 0])
+  expect(yearTotals(refreshed, 2030)).toEqual([{ ...electrical, value: 0.6 }])
 })

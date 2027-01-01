@@ -10,6 +10,7 @@ import { Field } from '../../../ui/Field'
 import { SourceMark } from '../../../ui/SourceMark'
 import { Failed } from '../../../ui/states/Failed'
 import { Loading } from '../../../ui/states/Loading'
+import { blockerMessage } from '../../../utils/blockerMessage'
 import { GuidedStep } from '../shell/GuidedStep'
 import { useLookedAt } from '../shell/lookedAt'
 import { useStepDraft } from '../shell/stepDraft'
@@ -114,7 +115,7 @@ export function GuidedYears({ onNext, onBack, onOpenLoad, onCalculationSettings,
         <p>{words.timeCost}</p>
       </section>
       {table.rows.length ? <>
-        <p>{words.loadedBasis}</p>
+        <p>{words.loadedBasis} {words.displayPrecision}</p>
         <LoadTable table={table} data={data} disabled={readonlyReason} onOpenLoad={onOpenLoad}
           onLock={changeLocks}
           onCommit={(group, year, value, rowId) => apply({ kind: 'amount', group, year, value, locks, rowId })} />

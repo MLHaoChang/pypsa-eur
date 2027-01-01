@@ -19,7 +19,7 @@ const config = {
   multi_investment_periods: true,
   load_scalers: { 2035: 1.25 },
   load_scalers_by_carrier: { hydrogen: { 2040: 1.2 } },
-} as Awaited<ReturnType<typeof simulationApi.getSolverConfig>>
+} as unknown as Awaited<ReturnType<typeof simulationApi.getSolverConfig>>
 const load = (name: string, p_set: number) => ({ name, bus: 'Example bus', carrier: 'AC', p_set, q_set: 0, sign: -1 })
 
 beforeEach(() => {
@@ -201,4 +201,13 @@ it('makes a locked singleton row and its total read-only', async () => {
   expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Example IT, 2035, MW' }).readOnly).toBe(true)
   expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Total electricity, 2035, MW' }).readOnly).toBe(true)
   expect(simulationApi.updateSolverConfig).not.toHaveBeenCalled()
+})
+
+it('shows the project read failure and retries using the shared error state', async () => {
+  vi.mocked(networkApi.getInvestmentPeriods).mockRejectedValueOnce(new Error('Example periods unavailable'))
+  const { user } = open()
+  expect(await screen.findByText('Example periods unavailable')).toBeTruthy()
+  await user.click(screen.getByRole('button', { name: 'Try again' }))
+  expect((await screen.findByRole<HTMLInputElement>('textbox', { name: 'Total electricity, 2035, MW' })).value).toBe('12.5')
+  expect(networkApi.setInvestmentPeriods).not.toHaveBeenCalled()
 })

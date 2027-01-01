@@ -9,7 +9,7 @@ import { guidedYearsText as words } from '../../../texts/pages/guidedYears'
 import { blockerMessage } from '../../../utils/blockerMessage'
 import { nk } from '../../../utils/queryKeys'
 import { useDraftSessionActive, useStepDraft } from '../shell/stepDraft'
-import { effectiveFactor, effectiveYears, loadTable, planAmount, planGrowth, planPeriods, type YearsData } from './yearsPersistence'
+import { effectiveFactor, effectiveYears, rawLoadTable, planAmount, planGrowth, planPeriods, type YearsData } from './yearsPersistence'
 import type { LoadGroup } from './yearsLoad'
 
 type Edit =
@@ -50,7 +50,7 @@ function matchesEdit(before: YearsData, fresh: YearsData, edit: Edit): boolean {
   if (edit.kind === 'periods') {
     const removed = effectiveYears(before).filter(year => !edit.years.includes(year))
     if (!removed.length) return true
-    const affected = (data: YearsData) => loadTable(data, []).rows.flatMap(row => removed.flatMap(year => {
+    const affected = (data: YearsData) => rawLoadTable(data, []).rows.flatMap(row => removed.flatMap(year => {
       const value = row.years[year]?.value
       return value == null ? [] : [JSON.stringify([row.id, row.unit, year, value])]
     })).sort()

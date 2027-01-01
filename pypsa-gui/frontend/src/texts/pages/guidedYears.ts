@@ -32,6 +32,7 @@ export const guidedYearsText = {
   beforeSave: 'The settings changed while this edit was open. Review the current values and try again.',
   projectChanged: 'The open project changed. Open its planning years and try again.',
   loadedBasis: 'Year values are shown when the project has a known constant load and unit.',
+  displayPrecision: 'The table shows tenths. Rounding is shared between rows, and shares use unrounded values.',
   sharedFactor: 'This energy type has one multiplier for all its loads. Edit the total to scale them together.',
   unknownFactor: 'This value cannot be saved without a known load, unit and solver energy type for every affected row.',
   overrideYears: 'Calculation settings specify the investment years. Change them there.',
