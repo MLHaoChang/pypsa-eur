@@ -103,7 +103,7 @@ it('does not offer an off-grid example for a grid-connected microgrid', async ()
   await user.click(within(choice).getByRole('radio', { name: 'No' }))
   expect(screen.getByRole('button', { name: 'Take the example' })).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Build it myself' })).toBeNull()
-  expect(screen.getByText('Not available yet for a site without a grid.')).toBeTruthy()
+  expect(screen.getByText('Not yet available for a site without a grid.')).toBeTruthy()
 })
 
 it('validates own-site input and sends the exact existing site request body', async () => {
