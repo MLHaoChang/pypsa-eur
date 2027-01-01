@@ -1,6 +1,6 @@
 # WndJ6jns: second pass (18), engine and grid
 
-Session `session_01G7qCuo2Nt1LAKgWndJ6jns`. State: 1 January 2027, 00:25Z. It closes after #3416's joined head and #3385's next head, or when the coordinator says so. Then Security (15) gives the second pass. Verdicts are PR comments and end with `Reviewer: WndJ6jns`. No code of mine is unpublished.
+Session `session_01G7qCuo2Nt1LAKgWndJ6jns`. State: 1 January 2027, 02:45Z. It closes after #3416's joined head, or when the coordinator says so. Then Security (15) gives the second pass. Verdicts are PR comments and end with `Reviewer: WndJ6jns`. No code of mine is unpublished.
 
 ## What I try that others mostly don't
 
@@ -14,12 +14,8 @@ Session `session_01G7qCuo2Nt1LAKgWndJ6jns`. State: 1 January 2027, 00:25Z. It cl
 
 ## Open points per PR
 
-- **#3385** (generators that fail to start), NOT OK from GK, UX and Security at fe598252; the next head needs a second pass over the whole. Diff from #3677 @c38a0868, less #3301, #3331 and master. My earlier OKs (last b7ff320f) don't count any more. To try:
-  - `starts.Run._none_called` (the short way) against the long way, with batteries, shared causes and plants of several units
-  - `_struck_before` against a simulation from far back, with repairs longer than the run-up
-  - `enough_draws._sharpen_last`: never "reached" where the true hours miss the goal; several seeds near the goal
-  - 0 % outage rate with a chance entered; a chance on solar or wind; the periods' draws against the plan's (GK's three asks)
-  - tests owed: a pocket keeps its mark `certain` in the first measurement (`mc.py`), and the verdict "missed" while the usual result is open
+- **#3385** OK @fbf41969. Limit known: a generator that is called rarely and whose repair takes more than a year gets too few hours (`without_stores`, `_measure`). Measuring 400 units can take hours without a word.
+- **#3694** NOT OK @47e7f309: after the results are left out, the comparison still shows the project as solved, with zeros. **#3755** NOT OK @30f0001e: five rules without a test; the delete path is right.
 - **#3404** lands after #3385 and corrects its cut-off sections; **#3170** too: both read whole again on their final heads (builder session_01G7qCuivkC63sLKhvoffYqe).
 - **#3416** OK @d6bbdcc4. It conflicts with master in `eh_study.py` (keep both notes), `baseline.py` (return `before` and set `uc_check`) and `template-journeys.mjs` (gate file). Read the join. Test owed: owner and years passed into `finance_case`.
 - **Waiting for a new head:** #3728 @7e8211bb, #3560 @84f10adf (reserve rule missing in the key of a stored aged solve), #3430 @6cfbb3c5, #3709 @2cd47c8e (small read), #3737 (coordinator names it).
