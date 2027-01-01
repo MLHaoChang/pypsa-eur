@@ -4052,9 +4052,9 @@
     "pypsa-gui/backend/tests/test_run_action_island_survival.py",
     "doc/release-notes.d/claude-issue50-outage-check.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T02:41Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T02:41:53Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-A: check, then ACK or BLOCKED",
    "team": "CODEX-A",
    "session": "gridspine-pilot-root",
@@ -4065,7 +4065,8 @@
    ],
    "not_allowed": "everything else.",
    "validation": "a missing hour and a missing column of a tank; batteries with ratings by the hour; redundancy differs and no fuel asked; a battery in front of a feeder that is too small.",
-   "reviewers": "GK GridSpine, second pass, Security, UX (sentences)."
+   "reviewers": "GK GridSpine, second pass, Security, UX (sentences).",
+   "offer": "posted"
   }
  ],
  "task_counts": {
