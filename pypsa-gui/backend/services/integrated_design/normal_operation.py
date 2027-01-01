@@ -237,6 +237,10 @@ def plain_reason(told: str) -> str:
         return (
             f"These units do not meet a limit for running without the grid. {_ANOTHER}"
         )
+    from services.solver import island_site
+
+    if island_site.cannot_serve(told):  # the sentence is in the user's words already
+        return (told[0].upper() + told[1:]).rstrip(". ")
     logger.info("integrated design: the rule for running without the grid: %s", told)
     lead, link = guided_refusal(refusal_line(f"{_REFUSED}{told}"))
     # The pages of the design call these settings by one name.
@@ -253,7 +257,11 @@ def _not_kept(found: Normal) -> tuple[str, bool]:
     if not found.ended.startswith(_REFUSED):
         return "The optimisation that keeps a reserve for running without the grid ended without an answer", False  # fmt: skip
     told = found.ended.removeprefix(_REFUSED)
-    return plain_reason(told), _SHORT.match(told) is not None
+    from services.solver import island_site
+
+    return plain_reason(told), _SHORT.match(
+        told
+    ) is not None or island_site.cannot_serve(told)
 
 
 def _own(cfg, rule: bool):

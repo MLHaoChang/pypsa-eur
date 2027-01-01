@@ -194,11 +194,13 @@ CHANGES_NO_FIGURE = {
     "services.solver": {
         "firm_power": "a sizing setting, which no design runs",
         "held_reserves": "marks what a dispatch holds; a design's holds the reserves itself",
+        "run_deadline": "ends a run at its time limit; a run that is ended gives no figure",
     },
     "services.solver.dc_curtailment": {"IT_LOAD": "the name of a load of the network"},
     "services.solver.held_reserves": {
         "said_of_run": "the sentence beside an answer on what the dispatch holds"
     },
+    "services.solver.margin_flow": {"quoted": "writes names into a sentence"},
     "services.solver.partial_dispatch": {
         "FINGERPRINTS": "the names of a solve's record of its project, which is no figure"
     },
@@ -621,6 +623,7 @@ def test_the_rules_hold_the_whole_campus_study():
     "gridspine.static.campus_compliance", "gridspine.schema.campus", "services.integrated_design.grid_checks",
     "services.integrated_design.search", "services.campus_electrical_service", "services.adequacy.board_faults",
     "services.adequacy.island_survival", "services.solver.island", "services.solver.island_fuel",
+    "services.solver.island_site",
     "services.campus_island_verdict",
     "services.adequacy.island_config", "services.site_facts", "services.solver.periodized_costs",
     "services.asset_schema.derive",

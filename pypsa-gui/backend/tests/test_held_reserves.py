@@ -546,3 +546,21 @@ def _solve_outdated(folder, n, cfg):
         }
         patch.setattr(solve_rules, "RULES", only)
         return compare._solve_outdated(folder, n)
+
+
+@pytest.mark.parametrize("feeder, says", [(8.0, "at most 8 MW can reach bus “hall”"), (None, "can reach the critical load “crit”")])  # fmt: skip
+def test_a_critical_load_that_the_fixed_sizes_cannot_reach_solves_without_the_reserves_and_says_so(solved, feeder, says):  # fmt: skip
+    """Gatekeeper on #3408: the load stands behind a feeder that is too small, or behind none. Nothing this solve
+    can size changes that, so it runs once more without the reserves and gives the site's own sentence as the reason."""
+    n = site()
+    n.add("Bus", "hall", carrier="AC")
+    n.loads.loc["crit", "bus"] = "hall"
+    n.add("Generator", "grid-2", bus="hall", p_nom=1000.0, marginal_cost=10.0)
+    if feeder is not None:
+        n.add("Link", "feeder", bus0="site", bus1="hall", p_nom=feeder)
+    status, _, tries, _ = solved(n)
+    mark = n.meta[H.META_KEY]
+    assert status in ("ok", "optimal") and tries == [True, False]
+    assert mark["state"] == H.NOT_HELD
+    assert mark["why"].startswith("In the island, ") and says in mark["why"]
+    assert mark["why"].endswith(H.FIRST_FOUND)

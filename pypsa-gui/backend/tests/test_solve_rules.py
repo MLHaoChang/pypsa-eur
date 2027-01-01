@@ -172,6 +172,7 @@ def test_no_merge_drops_a_rule():
         "margin_counts_reach",
         "margin_branch_limits",
         "margin_rings",
+        "island_serves_over_its_own_network",
         "margin_battery_control",
         "hourly_removal_unpaid",
         "smoothing_per_period",
