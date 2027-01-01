@@ -150,10 +150,11 @@ const reasons = {
 
 export function useYearsData(readOnly?: string) {
   const project = useUIStore(state => state.currentProject)
+  const switchingProject = useUIStore(state => state.projectSwitchInProgress)
   const readonlyReason = useUIStore(state => state.readOnly) ? words.viewOnly : undefined
   const key = nk(project, 'guidedYears')
   const client = useQueryClient()
-  const result = useQuery({ queryKey: key, queryFn: readYears, enabled: !!project })
+  const result = useQuery({ queryKey: key, queryFn: readYears, enabled: !!project && !switchingProject })
   const sessionActive = useDraftSessionActive()
   const running = useRef(false)
   const [busy, setBusy] = useStepDraft('years.busy', false)

@@ -417,7 +417,7 @@ it('does not request peaks for the old load list while the project switches', as
   vi.mocked(networkApi.getTimeseries).mockResolvedValue(hourlySeries(['Example IT'], periods, [[3], [4], [5]]))
   let finish!: (response: { periods: number[]; weightings: [] }) => void
   vi.mocked(networkApi.getInvestmentPeriods).mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
-  const { user } = open()
+  open()
   await waitFor(() => expect(networkApi.getInvestmentPeriods).toHaveBeenCalledOnce())
   await act(async () => {
     useUIStore.setState({ projectSwitchInProgress: true })
@@ -426,9 +426,31 @@ it('does not request peaks for the old load list while the project switches', as
   expect(networkApi.getTimeseries).not.toHaveBeenCalled()
   expect(await screen.findByText(/the open project changed/i)).toBeTruthy()
   act(() => useUIStore.setState({ projectSwitchInProgress: false }))
-  await user.click(screen.getByRole('button', { name: 'Try again' }))
   const peak = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Example IT, 2030, MW' })
   expect(peak.value).toBe('3')
+})
+
+it('loads the target project automatically after its delayed switch completes', async () => {
+  open()
+  expect(await screen.findByRole('button', { name: 'Example IT' })).toBeTruthy()
+
+  vi.mocked(networkApi.getLoads).mockResolvedValue([load('Target pumps', 0)])
+  vi.mocked(networkApi.getLoadProfiles).mockResolvedValue({ 'Target pumps': hourlyProfile(3) })
+  vi.mocked(networkApi.getTimeseries).mockResolvedValue(hourlySeries(['Target pumps'], periods, [[6], [7], [8]]))
+  await act(async () => {
+    useUIStore.setState({ projectSwitchInProgress: true, currentProject: 'Target site', lastProjectId: 'target-id' })
+  })
+  expect(await screen.findByRole('region', { name: /loading planning years and loads/i })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Example IT' })).toBeNull()
+  expect(networkApi.getInvestmentPeriods).toHaveBeenCalledOnce()
+  expect(networkApi.getTimeseries).not.toHaveBeenCalled()
+
+  act(() => useUIStore.setState({ projectSwitchInProgress: false }))
+  const peak = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Target pumps, 2030, MW' })
+  expect(peak.value).toBe('6')
+  expect(networkApi.getInvestmentPeriods).toHaveBeenCalledTimes(2)
+  expect(networkApi.getTimeseries).toHaveBeenCalledExactlyOnceWith('loads', 'p_set', ['Target pumps'])
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
 })
 
 it.each([false, true])('discards a staged peak response after the active project ID changes (returns to original: %s)', async returns => {
