@@ -190,7 +190,8 @@ def test_a_broken_region_leaves_a_diagnostic_column(
         manifest["sources"] = 42
         (directory / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
 
-    def load(*, region=None):
+    def load(version=None, *, region=None):
+        assert version == ("2026-12-20" if region else None)
         if region == "uk":
             if failure == "loader error":
                 raise loader.DefaultsPackError("a synthetic corrupt pack")
@@ -245,7 +246,7 @@ def test_null_and_zero_are_distinguished_and_unknown_region_id_is_preserved(
     monkeypatch.setattr(
         loader,
         "load_defaults_pack",
-        lambda *, region=None: custom if region else packs["eu"],
+        lambda version=None, *, region=None: custom if region else packs["eu"],
     )
     answer = by_region("onwind")
     assert answer["regions"][1]["name"] == "new_region"
@@ -273,7 +274,7 @@ def test_unknown_european_fallback_still_names_its_source_pack(monkeypatch, pack
     monkeypatch.setattr(
         loader,
         "load_defaults_pack",
-        lambda *, region=None: custom if region else packs["eu"],
+        lambda version=None, *, region=None: custom if region else packs["eu"],
     )
     cell = cells_by_key(by_region(fallback.technology))[fallback.key]["uk"]
     assert cell["basis"] == "none" and cell["value"] is None
