@@ -1,6 +1,6 @@
 # Merge lead (7), session_01G7qCujeeqpxzhbrTjaevGt
 
-As of 1 January 2027, 09:45Z. Role: merges every PR, in batches, after the reviewers' OKs on the exact heads. Batches so far: `.scratch/merge-batches/LIST.md`. News: `.scratch/news/NEWS.md`.
+As of 1 January 2027, 10:02Z. Role: merges every PR, in batches, after the reviewers' OKs on the exact heads. Batches so far: `.scratch/merge-batches/LIST.md`. News: `.scratch/news/NEWS.md`.
 
 ## Live
 Master is batch 92, see below. Before it: c0985aa5 = batch 90 (#3697), 17:45Z.
@@ -10,11 +10,12 @@ Master is batch 92, see below. Before it: c0985aa5 = batch 90 (#3697), 17:45Z.
 - Batch 96 (#3758), 05:01Z, master 5f46227c2f5cc4bb6df3a01febe9cee66d1567a4.
 - Batch 97 (#3767), 05:49Z, master 2a0923e49bbb439b4eaddda33cd12e0dd23e494e.
 - Batch 98 (#3785), 09:29Z, master 1bd6e6a07307a74e3e87d003f3e33f897d01c488.
+- Batch 99 (#3789), 09:54Z, master 2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f.
 
 ## Next, all approved, no clash, in this order (each built on the one before)
-- 99 is open: #3789 @d4b35d2d (branch -193), on 98's exact head, no removal lines: #3760 @95a5f2e6, #3777 @aed163b9, #3738 @14571f0a, #3728 @4b086df0, #3716 @99d65f4e, #3705 @3f9faea9, #3706 @98150391, #3392 @0aa5e421, #3768 @8941dd3d.
 - 100 is open: #3795 @a06385fe (branch -194), on 99's exact head; removal lines for #3744 and #3750 are asked: #3692 @9d18abbe, #3699 @eb2b1ea1, #3670 @4bf99ac4, #3408 @f7f936c6, #3667 @a41b8374, #3680 @26d9c66d, #3721 @d9f5ce9c, #3725 @7466622d, #3744 @a30c1d9c, #3722 @37fa22b1, #3737 @354627da, #3750 @1cd2b1db.
-- 101, approved: #3741 @ba53d8c9, #3748 @19de56de, #3629 @42562e8f, #3650 @62124191 (owner said yes to both), #3763 @bbd7cba3, #3694 @c9cab296, #3753 @f7ae8444, #3755 @3b059e5f, #3759 @30e03bb1, #3761 @e2f1e3a5, #3756 @f48b86da, #3757 @eb4f00ad.
+- 101, all approved, next branch -195, on 100's exact head: #3741 @ba53d8c9, #3778 @6809e169, #3629 @42562e8f, #3650 @62124191 (owner said yes to both), #3763 @bbd7cba3, #3694 @c9cab296, #3753 @f7ae8444, #3755 @3b059e5f, #3759 @30e03bb1, #3761 @e2f1e3a5, #3756 @f48b86da, #3757 @eb4f00ad.
+- 102, so far: #3766 @8848416f complete; #3748 @19de56de and #3790 @d13e624c need a UX line; #3776, #3775, #3791, #3774 to be checked with gates.py.
 - Later: #3416 (one correction after 100 is live, then a new yes of the owner); #3296 (after #3680); #3560 (after #3692). #3385, #3497, #3508 wait for the owner's decision.
 - Later: #3296 takes rule number 7 once #3680 is live. #3416 joins #3695 and needs FINANCE again.
 - Before opening: Guards steps, route check, generated files, complete frontend tests, guard tests (on every single batch head, not only on the top one), and two collections of all backend tests with equal names.
