@@ -1053,7 +1053,9 @@ def test_k1_a_final_re_solve_that_raises_is_reported(
         assert body["base_restore_status"] == "raised: boom"
         assert body["final"] is None and body["nearest"] is None
         assert body["lever_star"] is None
-        assert body["verdict"] == "The last calculation failed, results are out of date."
+        assert (
+            body["verdict"] == "The last calculation failed, results are out of date."
+        )
         assert _cfg(client)[field] == before[field]
         return
     assert body["status"] == "met", body

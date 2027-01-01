@@ -22,7 +22,6 @@ def test_rejected_final_margin_apply_reverts_only_its_setting_and_marks_stale(
     _install_stubs(monkeypatch, stubs)
     _setup(client, install_network, reserve_margin=0.10)
     base = client.get("/api/simulation/solver_config").json()
-    real_run = solver_mod.run_simulation
     ctx = session_ctx(client)
     network = ctx.network
     network.meta["test_live_plan"] = "prior"
@@ -37,7 +36,8 @@ def test_rejected_final_margin_apply_reverts_only_its_setting_and_marks_stale(
             from dataclasses import replace
 
             ctx.solver_state["solver_config"] = replace(
-                ctx.solver_state["solver_config"], voll=7777.0)
+                ctx.solver_state["solver_config"], voll=7777.0
+            )
         return "error", "validation_failed"
 
     monkeypatch.setattr(solver_mod, "run_simulation", fail_final)
@@ -50,7 +50,9 @@ def test_rejected_final_margin_apply_reverts_only_its_setting_and_marks_stale(
     assert body["confident"] is False, body
     assert body["base_restored"] is False, body
     assert len(calls) == 1
-    assert calls[0] == pytest.approx(max(row["lever_value"] for row in body["iterations"]))
+    assert calls[0] == pytest.approx(
+        max(row["lever_value"] for row in body["iterations"])
+    )
     assert stubs.restore_cfgs == []
     current = client.get("/api/simulation/solver_config").json()
     assert current["reserve_margin"] == pytest.approx(base["reserve_margin"])
@@ -81,6 +83,7 @@ def test_concurrent_margin_change_is_not_overwritten_after_final_failure(
     client, install_network, session_ctx, monkeypatch
 ):
     import services.solver_service as solver_mod
+
     stubs = _Stubs(lole_fn=lambda margin: 0.2)
     _install_stubs(monkeypatch, stubs)
     _setup(client, install_network, reserve_margin=0.10)
@@ -96,7 +99,8 @@ def test_concurrent_margin_change_is_not_overwritten_after_final_failure(
             from dataclasses import replace
 
             ctx.solver_state["solver_config"] = replace(
-                ctx.solver_state["solver_config"], reserve_margin=0.25)
+                ctx.solver_state["solver_config"], reserve_margin=0.25
+            )
         return "error", "validation_failed"
 
     monkeypatch.setattr(solver_mod, "run_simulation", fail_final_after_user_margin_edit)
