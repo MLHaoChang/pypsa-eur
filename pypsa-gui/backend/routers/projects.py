@@ -2444,6 +2444,10 @@ def create_from_template(
     MUST be registered before `POST /{name}` so FastAPI does not interpret
     `from_template` as a value for the `name` path parameter of save_project.
     """
+    if template_id == "blank":
+        PyPSAService.refuse_if_study_running("create a blank project")
+        return _create_blank_project(name, params, db, user, session)
+
     # ★ Precheck BEFORE any destructive work (Phase 11 review).
     # The guard inside `reset_network` fires too late here: by then this
     # route has already committed the project row and written its files. Worse, the retry the
@@ -2480,6 +2484,109 @@ def create_from_template(
         active_project.set_active_project(db, session, _created_project)
 
     return _finish_created_project(made, db, user, session)
+
+
+def _create_blank_project(
+    name: str | None,
+    params: dict | None,
+    db: DBSession,
+    user: User | None,
+    session: SessionRow | None,
+) -> dict:
+    """Build an empty saved project without resetting the user's open context."""
+    from datetime import UTC
+
+    from services import project_registry
+
+    user = project_registry.require_user(user)
+    if params is not None:
+        raise HTTPException(422, {
+            "error_kind": "template_params_invalid",
+            "message": "Blank projects take no parameters.",
+        })
+    requested = (name or "").strip()
+    if not requested:
+        raise HTTPException(422, {
+            "error_kind": "project_name_required",
+            "message": "Enter a name for the blank project.",
+        })
+
+    exists = {
+        "error_kind": "project_exists",
+        "message": "A project with this name already exists.",
+    }
+    # Reject both taken names and IDs that would shadow the new name.
+    if project_registry.find_project(db, user, requested) is not None:
+        raise HTTPException(409, exists)
+    ctx = PyPSAService.build_context()
+    try:
+        project = project_registry.create_root(db, user, requested)
+    except HTTPException as exc:
+        if exc.status_code == 409:
+            raise HTTPException(409, exists) from exc
+        raise
+
+    owned_dir_stat = None
+    try:
+        dest = project_registry.project_dir(project)
+        dest.mkdir(parents=True)
+        owned_dir_stat = dest.lstat()
+        network = ctx.network
+        network.name = project.name
+        with PyPSAService.get_netcdf_io_lock():
+            _atomic_write_with(
+                dest / "network.nc",
+                lambda path: PyPSAService.export_network_to_netcdf(network, path),
+            )
+        stamp = datetime.now(UTC).isoformat()
+        summary = ImportSummary(
+            buses=0, generators=0, lines=0, links=0, storage_units=0,
+            stores=0, loads=0, transformers=0, snapshots=len(network.snapshots),
+        )
+        _write_meta(dest, {
+            "created_at": stamp,
+            "last_saved": stamp,
+            "bus_count": summary.buses,
+            "snapshot_count": summary.snapshots,
+            "objective": None,
+            "has_results": False,
+            "condition": None,
+            "solve_time": None,
+            "user_ts_count": 0,
+            "network_revision": 0,
+            "parent_project": None,
+            "scenario_description": None,
+            **_real_rate_birth_mark(ctx.solver_state["solver_config"]),
+        })
+        project_registry.bind_context(ctx, project)
+        if session is not None:
+            active_project.set_active_project(db, session, project)
+    except Exception:
+        # Keep the reservation until cleanup and never remove a directory
+        # that existed before or replaced the one this request created.
+        if owned_dir_stat is not None:
+            try:
+                if os.path.samestat(owned_dir_stat, dest.lstat()):
+                    shutil.rmtree(dest)
+            except FileNotFoundError:
+                pass
+            except OSError:
+                logger.exception("Could not remove the failed blank project's directory")
+        try:
+            db.rollback()
+            project_registry.delete_project_row(db, project)
+        except Exception:
+            logger.exception("Could not release the failed blank project reservation")
+        raise
+
+    # Register while the old request context is still active so that
+    # the resident cap cannot evict it as part of creating this project.
+    PyPSAService.register(ctx.registry_key, ctx)
+    PyPSAService.activate_context(ctx)
+    change_log_service.log(
+        "import", "Project", network.name, f"Created blank project '{network.name}'"
+    )
+    return {"imported": network.name, "summary": summary, "solver_config_issues": []}
 
 
 class _Materialised(NamedTuple):

@@ -1,0 +1,8 @@
+{
+  "kinds": {
+    "project_name_required": {
+      "surface": "inline",
+      "why": "Creating a blank project requires a name. The form can show the request next to the name field so the user can enter it and retry."
+    }
+  }
+}
