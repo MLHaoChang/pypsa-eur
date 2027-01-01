@@ -40,6 +40,7 @@ export function StepWeights({
       {/* Apply-to-all row */}
       <div className="flex items-center gap-2 mb-2">
         <input
+          aria-label="Weight for all snapshots"
           type="number"
           step="0.1"
           min={0}
@@ -130,6 +131,7 @@ export function StepWeightsAdvanced({
           title="Upload edited CSV to overwrite weights"
         ><Upload size={11} /> Upload CSV</button>
         <input
+          aria-label="Upload snapshot weights as CSV"
           ref={csvUploadRef}
           type="file"
           accept=".csv,text/csv"
@@ -167,6 +169,7 @@ export function StepWeightsAdvanced({
                 <td className="px-2 py-1 font-mono text-[11px] whitespace-nowrap">{row.iso}</td>
                 <td className="px-2 py-1 text-right">
                   <input
+                    aria-label={`Objective weight, ${row.period ? row.period + ', ' : ''}${row.iso}`}
                     key={`sw-${row.key}-${row.objective}`}
                     type="number"
                     step="0.1"
