@@ -6458,9 +6458,9 @@
     "pypsa-gui/backend/smoke/one_model_futures.py",
     ".scratch/integrated-tool-2026-12-31/research/one-model-for-several-futures.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T09:46Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T09:47:01Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -6474,7 +6474,8 @@
    ],
    "not_allowed": "everything else. No product code at all: nothing under `services/`, `routers/`, `models/`, `frontend/`.",
    "validation": "none in the product; the two checks above are in the script and their output is in the HANDOFF. No mutants.",
-   "reviewers": "GK A2, second pass, finance for the cost comparison."
+   "reviewers": "GK A2, second pass, finance for the cost comparison.",
+   "offer": "posted"
   },
   {
    "id": "CX-155-r1",
@@ -6499,9 +6500,9 @@
     "pypsa-gui/frontend/src/components/SourceRunLine.tsx",
     "doc/release-notes.d/codex-cx-155-one-date-format.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T09:46Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T09:47:05Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -6514,7 +6515,8 @@
    ],
    "not_allowed": "everything else, in particular `projectActions.ts`, `readableTime.ts`, `runWhen.ts` and every page not named. ",
    "validation": "the module as a table; `whenPlaces.test.tsx` shows each of the eight places with one fixed moment, a missing and an unreadable one, the last two written first against today's behaviour. Mutants: \"the day in UTC\", \"seconds taken as milliseconds\", \"a calendar day moved by the zone\". Then: the present tests of the eight files, `src/pages/results/fmeaSourceWords.test.ts`, `src/pages/hubDesign/cards/PlantResult.test.tsx`, `src/uiCopyGuard.test.ts` and the type check.",
-   "reviewers": "UX (the form and the hover text), GK app. The coordinator calls them. Picture in the PR: the project list and the memory history before and after, small files."
+   "reviewers": "UX (the form and the hover text), GK app. The coordinator calls them. Picture in the PR: the project list and the memory history before and after, small files.",
+   "offer": "posted"
   }
  ]
 }

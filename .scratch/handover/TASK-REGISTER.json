@@ -1,5 +1,5 @@
 {
- "written": "01 January 2027, 09:46 UTC",
+ "written": "01 January 2027, 09:47 UTC",
  "master": "1bd6e6a07307a74e3e87d003f3e33f897d01c488",
  "driver": "Claude coordinates; Codex is an additional team (owner, HYBRID-TEAM-1)",
  "status_meaning": {
@@ -5058,9 +5058,9 @@
     "pypsa-gui/backend/smoke/one_model_futures.py",
     ".scratch/integrated-tool-2026-12-31/research/one-model-for-several-futures.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T09:46Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T09:47:01Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -5074,7 +5074,8 @@
    ],
    "not_allowed": "everything else. No product code at all: nothing under `services/`, `routers/`, `models/`, `frontend/`.",
    "validation": "none in the product; the two checks above are in the script and their output is in the HANDOFF. No mutants.",
-   "reviewers": "GK A2, second pass, finance for the cost comparison."
+   "reviewers": "GK A2, second pass, finance for the cost comparison.",
+   "offer": "posted"
   },
   {
    "id": "CX-155-r1",
@@ -5099,9 +5100,9 @@
     "pypsa-gui/frontend/src/components/SourceRunLine.tsx",
     "doc/release-notes.d/codex-cx-155-one-date-format.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T09:46Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T09:47:05Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -5114,7 +5115,8 @@
    ],
    "not_allowed": "everything else, in particular `projectActions.ts`, `readableTime.ts`, `runWhen.ts` and every page not named. ",
    "validation": "the module as a table; `whenPlaces.test.tsx` shows each of the eight places with one fixed moment, a missing and an unreadable one, the last two written first against today's behaviour. Mutants: \"the day in UTC\", \"seconds taken as milliseconds\", \"a calendar day moved by the zone\". Then: the present tests of the eight files, `src/pages/results/fmeaSourceWords.test.ts`, `src/pages/hubDesign/cards/PlantResult.test.tsx`, `src/uiCopyGuard.test.ts` and the type check.",
-   "reviewers": "UX (the form and the hover text), GK app. The coordinator calls them. Picture in the PR: the project list and the memory history before and after, small files."
+   "reviewers": "UX (the form and the hover text), GK app. The coordinator calls them. Picture in the PR: the project list and the memory history before and after, small files.",
+   "offer": "posted"
   }
  ],
  "task_counts": {
@@ -10166,7 +10168,7 @@
    "status": "PR_SUBMITTED",
    "platform": "codex",
    "assignment_id": "CX-116-r1",
-   "last_update": "2027-01-01T09:38:10Z",
+   "last_update": "2027-01-01T09:46:39Z",
    "assigned_to": "",
    "branch": "codex/cx-116-copied-cells",
    "sha": "d13e624c7cab0df6e2d3883d6948f536a7362b20",
@@ -10426,7 +10428,7 @@
    "status": "PR_SUBMITTED",
    "platform": "codex",
    "assignment_id": "CX-135-r1",
-   "last_update": "2027-01-01T09:40:39Z",
+   "last_update": "2027-01-01T09:46:41Z",
    "assigned_to": "",
    "branch": "codex/cx-135-grid-study-helpers-end",
    "sha": "6809e169d1b6651f4b532c1acc786d51a4aeb3c4",
@@ -10478,7 +10480,7 @@
    "status": "PR_SUBMITTED",
    "platform": "codex",
    "assignment_id": "CX-132-r1",
-   "last_update": "2027-01-01T09:40:38Z",
+   "last_update": "2027-01-01T09:46:54Z",
    "assigned_to": "",
    "branch": "codex/cx-132-statcom-on-a-later-board",
    "sha": "183b8b1a2c1125e333d6cc91902bd5d86cc35d1d",

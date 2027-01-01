@@ -1,6 +1,6 @@
 # Task register
 
-Written by `tools/register.py` on 01 January 2027, 09:46 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `1bd6e6a07307`.
+Written by `tools/register.py` on 01 January 2027, 09:47 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `1bd6e6a07307`.
 
 **112 tasks**, and 102 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
@@ -151,8 +151,8 @@ Written by `tools/register.py` on 01 January 2027, 09:46 UTC; don't edit by hand
 | CX-151-r1 | 40 the limit itself, not switched on | `codex/cx-151-site-area` | `pypsa-gui/backend/services/solver/site_area.py`, `pypsa-gui/backend/tests/test_solver_site_area.py`, `doc/release-notes.d/codex-cx-151-site-area.md` | OFFERED |
 | CX-152-r1 | 86 part 1: the gap in cooling, as a pure rule with sourced times | `codex/cx-152-cooling-gap` | `gridspine/static/cooling_gap.py`, `tests/gridspine/test_cooling_gap.py`, `doc/release-notes.d/codex-cx-152-cooling-gap.md` | OFFERED |
 | CX-153-r1 | 82 part 1: how long the fuel lasts, and in which month it is shortest | `codex/cx-153-fuel-days` | `pypsa-gui/backend/services/fuel_days.py`, `pypsa-gui/backend/tests/test_fuel_days.py`, `doc/release-notes.d/codex-cx-153-fuel-days.md` | OFFERED |
-| CX-154-r1 | 112 whole task (script and note) | `codex/cx-154-one-model-futures` | `pypsa-gui/backend/smoke/one_model_futures.py`, `.scratch/integrated-tool-2026-12-31/research/one-model-for-several-futures.md` | RESERVED_CODEX |
-| CX-155-r1 | 13 dates and times | `codex/cx-155-one-date-format` | `pypsa-gui/frontend/src/utils/when.ts`, `pypsa-gui/frontend/src/utils/when.test.ts`, `pypsa-gui/frontend/src/utils/whenPlaces.test.tsx`, `pypsa-gui/frontend/src/components/ProjectPicker.tsx`, `pypsa-gui/frontend/src/components/memory/MemoryDialog.tsx`, `pypsa-gui/frontend/src/components/memory/MemoryHistory.tsx`, `pypsa-gui/frontend/src/pages/reports/ReportViewer.tsx`, `pypsa-gui/frontend/src/pages/reports/TemplatePicker.tsx`, `pypsa-gui/frontend/src/pages/decision/ReportStep.tsx`, `pypsa-gui/frontend/src/pages/admin/liveFetchWords.ts`, `pypsa-gui/frontend/src/components/SourceRunLine.tsx`, `doc/release-notes.d/codex-cx-155-one-date-format.md` | RESERVED_CODEX |
+| CX-154-r1 | 112 whole task (script and note) | `codex/cx-154-one-model-futures` | `pypsa-gui/backend/smoke/one_model_futures.py`, `.scratch/integrated-tool-2026-12-31/research/one-model-for-several-futures.md` | OFFERED |
+| CX-155-r1 | 13 dates and times | `codex/cx-155-one-date-format` | `pypsa-gui/frontend/src/utils/when.ts`, `pypsa-gui/frontend/src/utils/when.test.ts`, `pypsa-gui/frontend/src/utils/whenPlaces.test.tsx`, `pypsa-gui/frontend/src/components/ProjectPicker.tsx`, `pypsa-gui/frontend/src/components/memory/MemoryDialog.tsx`, `pypsa-gui/frontend/src/components/memory/MemoryHistory.tsx`, `pypsa-gui/frontend/src/pages/reports/ReportViewer.tsx`, `pypsa-gui/frontend/src/pages/reports/TemplatePicker.tsx`, `pypsa-gui/frontend/src/pages/decision/ReportStep.tsx`, `pypsa-gui/frontend/src/pages/admin/liveFetchWords.ts`, `pypsa-gui/frontend/src/components/SourceRunLine.tsx`, `doc/release-notes.d/codex-cx-155-one-date-format.md` | OFFERED |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 

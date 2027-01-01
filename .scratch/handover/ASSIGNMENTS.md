@@ -139,8 +139,8 @@ In work: 0. Waiting in the queue: 25.
 | CX-151-r1 | the site's area as a soft limit in the least-cost calculation | 40 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-152-r1 | Cooling that stops in a transfer: the gap, by hand and with sources | 86 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-153-r1 | Fuel on site: days without a delivery, shortest month, one long outage by hand | 82 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
-| CX-154-r1 | One design for several futures as one model: prototype and note | 112 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
-| CX-155-r1 | One way to write a date and time, in the reader's own time zone, used in eight places | 13 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-154-r1 | One design for several futures as one model: prototype and note | 112 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-155-r1 | One way to write a date and time, in the reader's own time zone, used in eight places | 13 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 
 ## CODEX-D: Codex (`gridspine-codex-d`)
 
