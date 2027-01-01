@@ -243,6 +243,23 @@ unstated), so it comes from the EU row, flagged `eu_fallback`. Mapping caveat: t
 gas engine from version 2026-12-25 on, and the regional rows still are the sources' simple-cycle turbines (CER simple cycle, DESNZ
 OCGT 300 MW at 30 % load factor, EIA 419 MW H-class), which are larger plants.
 
+
+### The region of a value (LIBRARY-REGION-1, LIBRARY-FALLBACK-1)
+
+`region.py` is the one place that says which pack a site's region reads and where a value comes from;
+`regions.json` lists the regions (Europe, the United Kingdom, the US, Canada today) as data.
+
+- `pack_for_site(site_region, version)` loads the region's pack. No region, or `europe`, is the European
+  pack: what every project read before regions existed. Nothing infers a site's region.
+- `value_region(pack, key)` answers `(region, stand_in, words)`: a regional pack's own row is "from the US";
+  a row it takes from the European base is `europe`, a stand-in, and reads "European value, used because the site's region has none".
+- Pricing from a regional pack records `region` on each provenance stamp, beside `fallback`. A stamp of
+  the European pack carries no region (it is byte for byte what it was) and reads as Europe.
+- Replaces, in "Explicit selection" above: "how a project picks its region is a later wiring decision".
+  The choice is now `pack_for_site`; the project setting that feeds it is a separate change.
+- Unchanged: a money row the region does not carry is refused (`MissingRegionalRow`), because the
+  European row is in another currency. Converting it and marking it a stand-in is not built here.
+
 ## Units
 
 Every value row is transcribed in the catalogue's own unit, in `original_value` and

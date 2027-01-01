@@ -123,6 +123,10 @@ datas = [
     # module (collected by import), its data files are not.
     (str(BACKEND / "services" / "library" / "defaults_pack" / "versions"),
      "services/library/defaults_pack/versions"),
+    # Which pack a site's region reads (LIBRARY-REGION-1): `defaults_pack/region.py` reads
+    # `regions.json` beside itself; without it `pack_for_site` fails, also for Europe.
+    (str(BACKEND / "services" / "library" / "defaults_pack" / "regions.json"),
+     "services/library/defaults_pack"),
     # The shipped (common) Library items (GS-EU P2d): `services/library/common.py`
     # reads `Path(__file__).with_name("common_items")`, a data folder beside the module.
     (str(BACKEND / "services" / "library" / "common_items"),
