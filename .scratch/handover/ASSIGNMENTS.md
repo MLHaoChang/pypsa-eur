@@ -46,8 +46,8 @@ In work: 0. Waiting in the queue: 21.
 | CX-164-r1 | Four export tests with the new island rule of #3408 | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-170-r1 | Hourly values of two loads can be read together when only one of them differs by year | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-201-r1 | A value in a scenario is held to the same limits as a value typed in the editor | 105 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
-| CX-197-r1 | "Also try 2, 6, 8": from one value to a list of checked differences | 105 | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
-| CX-199-r1 | Which value matters most (tornado data) | 109 | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
+| CX-197-r1 | "Also try 2, 6, 8": from one value to a list of checked differences | 105 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-199-r1 | Which value matters most (tornado data) | 109 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 
 ## CODEX-B: Codex (`gridspine-codex-b`)
 
@@ -216,7 +216,7 @@ In work: 0. Waiting in the queue: 25.
 | CX-185-r1 | One command takes a template from a new project to a written report, with no paid service | 72 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-194-r1 | The list of all solve calls follows #3601 | 26 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-196-r1 | What changes when the calculation also chooses a battery's hours: measured on every template | 30 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
-| CX-198-r1 | In which order, how many together, ready when | 107 | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
+| CX-198-r1 | In which order, how many together, ready when | 107 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 
 ## Details
 
