@@ -193,7 +193,7 @@ def test_a_run_from_before_the_island_record_gives_that_reason_everywhere(
         ("island_config.json", '{"requirements": {"genset_redundancy_n": 2}}'),
         (
             "island_cuts.json",
-            '{"cuts": [{"period": 2027, "hour": 5, "kind": "headroom_up", "required": 0.02}], "trials": []}',
+            '{"cuts": [{"period": 2027, "hour": 5, "scenario": "planned", "kind": "headroom_up", "required": 0.02}], "trials": []}',
         ),
         ("campus_electrical/campus_input.yaml", "campus: {f_hz: 60.0}"),
     ],
