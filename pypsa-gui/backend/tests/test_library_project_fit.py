@@ -32,12 +32,67 @@ def test_equipment_needs_only_the_voltages_it_uses(entry_voltages, expected):
     assert reason
 
 
-@pytest.mark.parametrize(("entry_kv", "site_kv"), [(400, 380), (380, 400)])
-def test_five_percent_tolerance_uses_the_smaller_voltage(entry_kv, site_kv):
+@pytest.mark.parametrize(
+    ("entry_kv", "site_kv"),
+    [(400, 380), (380, 400), ("400", 380), (380, "400"), (380.0, 400.0)],
+)
+def test_380_and_400_kv_are_one_level_in_either_direction(entry_kv, site_kv):
     entry = SimpleNamespace(voltages_kv=(entry_kv,), country=None, unreadable=False)
     state, reason = project_fit.fit(entry, voltages_kv=(site_kv,), country=None)
+    assert state == "yes"
+    assert reason
+
+
+@pytest.mark.parametrize(
+    ("entry_kv", "site_kv", "expected"),
+    [
+        (400, 379, "no"),
+        (400, 380, "yes"),
+        (400, 381, "yes"),
+        (401, 380, "no"),
+        (380, 400, "yes"),
+        (420, 380, "no"),
+        (220, 230, "yes"),
+        (132, 150, "no"),
+        (110, 132, "no"),
+    ],
+)
+def test_special_pair_does_not_change_other_voltage_tolerance(
+    entry_kv, site_kv, expected
+):
+    entry = SimpleNamespace(voltages_kv=(entry_kv,), country=None, unreadable=False)
+    assert project_fit.fit(entry, voltages_kv=(site_kv,), country=None)[0] == expected
+
+
+def test_two_voltage_entry_still_requires_each_level():
+    entry = SimpleNamespace(voltages_kv=(400, 110), country=None, unreadable=False)
+    assert project_fit.fit(entry, voltages_kv=(380, 110), country=None)[0] == "yes"
+    state, reason = project_fit.fit(entry, voltages_kv=(380, 20), country=None)
     assert state == "no"
-    assert "380" in reason and "400" in reason
+    assert "110 kV" in reason
+
+
+def test_380_and_400_match_even_with_an_unrated_project_bus():
+    entry = SimpleNamespace(voltages_kv=(400,), country=None, unreadable=False)
+    assert (
+        project_fit.fit(
+            entry, voltages_kv=(380,), country=None, has_unrated_bus=True
+        )[0]
+        == "yes"
+    )
+
+
+def test_all_standard_voltage_pairs_change_only_for_380_and_400():
+    levels = (10, 20, 33, 66, 110, 132, 150, 220, 230, 275, 380, 400, 420, 500)
+    for entry_kv in levels:
+        for site_kv in levels:
+            baseline = max(entry_kv, site_kv) / min(entry_kv, site_kv) <= 1.05
+            expected = baseline or {entry_kv, site_kv} == {380, 400}
+            entry = SimpleNamespace(
+                voltages_kv=(entry_kv,), country=None, unreadable=False
+            )
+            actual = project_fit.fit(entry, voltages_kv=(site_kv,), country=None)[0]
+            assert (actual == "yes") is expected, (entry_kv, site_kv, actual)
 
 
 def test_country_can_refuse_with_unknown_voltage_and_unreadable_always_unknown():
