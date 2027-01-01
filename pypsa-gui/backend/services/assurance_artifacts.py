@@ -420,7 +420,9 @@ def parse_table(fmt, data):
         rows = list(csv.reader(io.StringIO(data.decode("utf-8"), newline="")))
         return {"sheets": [{"name": None, "rows": rows}]}
     from openpyxl import load_workbook
+    from gridspine.ingest.xlsx_safe import check_excel
 
+    check_excel(data)
     book = load_workbook(io.BytesIO(data), read_only=True, data_only=False)
     try:
         return {"sheets": [{"name": sheet.title,

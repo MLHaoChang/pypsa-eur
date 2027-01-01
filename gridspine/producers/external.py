@@ -193,6 +193,10 @@ def _read_frame(path: Path, sheet: str | None = None) -> pd.DataFrame:
             f"expected one of {sorted(_CSV_SUFFIXES | _EXCEL_SUFFIXES)}"
         )
     try:
+        if suffix in _EXCEL_SUFFIXES:
+            from gridspine.ingest.xlsx_safe import check_excel
+
+            check_excel(path)
         frame = reader(path, **kwargs)
     except Exception as exc:  # noqa: BLE001 — any reader failure is one refusal
         where = path.name if sheet is None else f"{path.name} sheet {sheet!r}"

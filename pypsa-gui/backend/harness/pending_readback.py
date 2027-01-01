@@ -174,6 +174,10 @@ def _file_points(args: dict, loads: list[str]) -> set[str] | None:
             proj.name, file_id, project_dir=proj.directory
         )
         excel = str(meta.filename).lower().endswith((".xlsx", ".xls"))
+        if excel:
+            from gridspine.ingest.xlsx_safe import check_excel_header
+
+            check_excel_header(path)
         frame = pd.read_excel(path, nrows=0) if excel else pd.read_csv(path, nrows=0)
         return {str(c) for c in frame.columns} & set(loads)
     except Exception:  # noqa: BLE001 - an unreadable file leaves the points open

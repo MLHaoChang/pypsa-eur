@@ -50,6 +50,9 @@ _MAX_XML_NAME_BYTES = 256
 _MAX_STYLES = 100_000
 _MAX_OTHER_ELEMENTS = 1_000_000
 _MAX_SHARED_TEXTS = 5_000_000
+_MAX_XML_ATTRIBUTES = 2_000_000
+_MAX_XML_ATTRIBUTE_BYTES = 64 * 1024 * 1024
+_MAX_MERGED_RANGES = 100_000
 _PACKAGE_NS = "http://schemas.openxmlformats.org/package/2006/"
 _RELATIONSHIP_NAMESPACES = (
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
@@ -143,6 +146,8 @@ class _XmlBudget:
         self.namespaces: set[str] = set()
         self.other_elements = 0
         self.shared_texts = 0
+        self.attributes = 0
+        self.attribute_bytes = 0
 
 
 class _Part:
@@ -171,6 +176,7 @@ class _Part:
         self.row = self.col = self.height = self.width = 0
         self.cells_seen = 0
         self.rows_seen = 0
+        self.merged_ranges = 0
         self.cell: tuple[int, int] | None = None
         self.formulas: set[tuple[int, int]] | None = set() if formulas else None
         self.sheet_data = self.in_row = self.in_cell = False
@@ -213,6 +219,14 @@ class _Part:
         for key in attrs:
             if key not in self.names:
                 self.name(key)
+        self.budget.attributes += len(attrs)
+        self.budget.attribute_bytes += sum(
+            len(key.encode("utf-8")) + len(value.encode("utf-8"))
+            for key, value in attrs.items()
+        )
+        _bounded("xml_attributes", self.budget.attributes, _MAX_XML_ATTRIBUTES)
+        _bounded("xml_attribute_bytes", self.budget.attribute_bytes,
+                 _MAX_XML_ATTRIBUTE_BYTES)
         if self.depth == 1:
             ns, _, tag = qualified.rpartition("|")
             if ns in _SHEET_NAMESPACES:
@@ -267,6 +281,9 @@ class _Part:
         raise L.ImportFormatError("The workbook contains an invalid worksheet.")
 
     def worksheet_element(self, qualified: str, attrs: dict[str, str]) -> None:
+        if qualified == self.prefix + "mergeCell":
+            self.merged_ranges += 1
+            _bounded("merged_ranges", self.merged_ranges, _MAX_MERGED_RANGES)
         if self.depth == 4 and self.in_row and qualified != self.prefix + "c":
             self.invalid_sheet()
         if qualified == self.prefix + "sheetData" and self.depth == 2:
@@ -634,7 +651,13 @@ def _check_archive(
                 found[name] = part.formulas
 
     header_values = ()
-    if header is not None and (sheet := worksheets.get(header)) is not None:
+    header_sheet = (
+        next(iter(worksheets.values()), None) if header == "*"
+        else worksheets.get(header) if header is not None
+        else None
+    )
+    if header_sheet is not None:
+        sheet = header_sheet
         part = _scan(archive, files[sheet], budget, sheet=True, header_only=True)
         if part.header_row is not None:
             from openpyxl.reader.strings import read_string_table
@@ -689,6 +712,40 @@ def check_xlsx(
     """Bound package and worksheet work before a native workbook reader opens it."""
     found, _, _ = _checked_workbook(source, formulas=formulas)
     return found
+
+
+def check_excel(source: str | pathlib.Path | bytes) -> None:
+    """Apply the shared XLSX package limits when ``source`` is a ZIP workbook.
+
+    Pandas also accepts legacy binary XLS files. Keep that compatibility while
+    ensuring every OOXML workbook is checked before a native reader opens it.
+    """
+    if isinstance(source, bytes):
+        is_zip = source.startswith(b"PK")
+    else:
+        try:
+            with pathlib.Path(source).open("rb") as stream:
+                is_zip = stream.read(4).startswith(b"PK")
+        except (OSError, TypeError):
+            # Let the established reader produce its caller-specific error.
+            return
+    if is_zip:
+        check_xlsx(source)
+
+
+def check_excel_header(source: str | pathlib.Path | bytes) -> None:
+    """Check an XLSX package and the first sheet header for a header-only read."""
+    if isinstance(source, bytes):
+        is_zip = source.startswith(b"PK")
+    else:
+        try:
+            with pathlib.Path(source).open("rb") as stream:
+                is_zip = stream.read(4).startswith(b"PK")
+        except (OSError, TypeError):
+            return
+    if not is_zip:
+        return
+    _checked_workbook(source, recognize=True, header="*")
 
 
 def recognize_workbook(path, *, header: str | None = None) -> tuple[set[str], tuple]:

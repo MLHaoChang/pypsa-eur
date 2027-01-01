@@ -176,6 +176,9 @@ def _map_xlsx_strings(path, fn, data_only: bool = False) -> None:
     import passes `data_only`: a workbook saved by Excel keeps each formula's
     cached value, as PyPSA's own reader would see it."""
     import openpyxl
+    from gridspine.ingest.xlsx_safe import check_excel
+
+    check_excel(path)
     wb = openpyxl.load_workbook(str(path), data_only=data_only)
     for ws in wb.worksheets:
         for row in ws.iter_rows():
