@@ -1,0 +1,262 @@
+"""One dollar cap for paid Claude calls, shared by every process of a live run.
+
+Owner decision ASSISTANT-TEST-1. Every request is reserved against one spend
+file before it is sent, at the worst price it could cost, and settled to the
+usage the API reports. A request that would pass the cap is refused before
+send. The file lives outside the repository and holds no key and no text.
+
+Prices: https://platform.claude.com/docs/en/about-claude/pricing (read
+2026-12-31), USD per million tokens = nanodollars per token * 1000.
+"""
+
+from __future__ import annotations
+
+import fcntl
+import json
+import os
+import time
+import uuid
+from contextlib import contextmanager
+from pathlib import Path
+
+# nanodollars per token: input, 5-minute cache write, 1-hour cache write, cache read, output
+RATES: dict[str, tuple[int, int, int, int, int]] = {
+    "claude-sonnet-5": (2000, 2500, 4000, 200, 10000),
+    "claude-sonnet-5-6": (2000, 2500, 4000, 100, 10000),
+    "claude-opus-5": (5000, 6250, 10000, 500, 25000),
+    "claude-opus-5-6": (4000, 5000, 8000, 200, 20000),
+    # Prompts up to 100,000 tokens; a longer prompt is refused (other prices).
+    "claude-haiku-5-5": (100, 125, 200, 10, 500),
+}
+HAIKU_PROMPT_LIMIT = 100_000
+SEARCH_NANO = 10_000_000  # web search: 10 USD per 1,000
+# Request fields that change the price list; none is used by the app's chat.
+PRICE_CHANGING = ("speed", "inference_geo", "service_tier")
+REPO = Path(__file__).resolve().parents[3]
+DEFAULT_FILE = Path.home() / ".local/share/assistant-live-tests/spend.json"
+
+
+class CapReached(RuntimeError):
+    """The request was not sent: it could have passed the cap."""
+
+
+def spend_file() -> Path:
+    path = Path(os.environ.get("ASSISTANT_LIVE_SPEND", DEFAULT_FILE)).resolve()
+    if path.is_relative_to(REPO):
+        raise ValueError("the spend file must be outside the repository")
+    return path
+
+
+def worst_cost(model: str, input_tokens: int, max_tokens: int) -> int:
+    """Upper bound for one request: every input token written to the 1-hour cache."""
+    if model not in RATES:
+        raise CapReached(f"no confirmed price for model {model}")
+    if model == "claude-haiku-5-5" and input_tokens > HAIKU_PROMPT_LIMIT:
+        raise CapReached(
+            "prompt over 100,000 tokens on Haiku 5.5 is priced differently"
+        )
+    rate = RATES[model]
+    return input_tokens * max(rate[:4]) + max_tokens * rate[4]
+
+
+def actual_cost(model: str, usage: dict) -> int:
+    rate = RATES[model]
+    split = usage.get("cache_creation") or {}
+    write_1h = int(split.get("ephemeral_1h_input_tokens") or 0)
+    write_5m = int(usage.get("cache_creation_input_tokens") or 0) - write_1h
+    server = usage.get("server_tool_use") or {}
+    return (
+        int(usage.get("input_tokens") or 0) * rate[0]
+        + write_5m * rate[1]
+        + write_1h * rate[2]
+        + int(usage.get("cache_read_input_tokens") or 0) * rate[3]
+        + int(usage.get("output_tokens") or 0) * rate[4]
+        + int(server.get("web_search_requests") or 0) * SEARCH_NANO
+    )
+
+
+class Ledger:
+    """The spend file. Every change happens under an exclusive file lock."""
+
+    def __init__(self, cap_usd: float, path: Path | None = None):
+        if cap_usd <= 0:
+            raise ValueError("a positive cap is required")
+        self.cap = int(round(cap_usd * 1e9))
+        self.path = path or spend_file()
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+
+    @contextmanager
+    def _locked(self):
+        with open(self.path.with_suffix(".lock"), "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            state = (
+                json.loads(self.path.read_text())
+                if self.path.exists()
+                else {"requests": []}
+            )
+            yield state
+            tmp = self.path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(state))
+            os.replace(tmp, self.path)
+
+    @staticmethod
+    def total(state: dict) -> int:
+        return sum(r["nano"] for r in state["requests"])
+
+    def reserve(self, model: str, input_tokens: int, max_tokens: int, case: str) -> str:
+        cost = worst_cost(model, input_tokens, max_tokens)
+        with self._locked() as state:
+            spent = self.total(state)
+            if spent + cost > self.cap:
+                raise CapReached(
+                    f"cap {self.cap / 1e9:.2f} USD: {spent / 1e9:.4f} booked, "
+                    f"this request could cost {cost / 1e9:.4f}"
+                )
+            rid = uuid.uuid4().hex
+            state["requests"].append(
+                {
+                    "id": rid,
+                    "case": case,
+                    "model": model,
+                    "nano": cost,
+                    "reserved_nano": cost,
+                    "settled": False,
+                    "pid": os.getpid(),
+                    "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                }
+            )
+        return rid
+
+    def settle(self, rid: str, usage: dict | None) -> None:
+        """Usage from the API replaces the reservation; None means the API
+        refused the request unbilled (an error status before any output)."""
+        with self._locked() as state:
+            row = next(r for r in state["requests"] if r["id"] == rid)
+            if row["settled"]:
+                return
+            row.update(
+                settled=True,
+                usage=usage or {},
+                nano=actual_cost(row["model"], usage) if usage else 0,
+            )
+
+    def summary(self) -> dict:
+        with self._locked() as state:
+            rows = state["requests"]
+        keys = (
+            "input_tokens",
+            "cache_creation_input_tokens",
+            "cache_read_input_tokens",
+            "output_tokens",
+        )
+        return {
+            "cap_usd": self.cap / 1e9,
+            "booked_usd": sum(r["nano"] for r in rows) / 1e9,
+            "requests": len(rows),
+            "unsettled": sum(not r["settled"] for r in rows),
+            "tokens": {
+                k: sum(int(r.get("usage", {}).get(k) or 0) for r in rows) for k in keys
+            },
+        }
+
+
+def _usage_dict(message) -> dict:
+    usage = getattr(message, "usage", None)
+    return usage.model_dump(exclude_none=True) if usage is not None else {}
+
+
+class _MeteredStream:
+    def __init__(self, owner, kwargs):
+        self.owner, self.kwargs, self.rid, self.manager, self.stream = (
+            owner,
+            kwargs,
+            None,
+            None,
+            None,
+        )
+
+    def __enter__(self):
+        self.rid = self.owner._reserve(self.kwargs)
+        try:
+            self.manager = self.owner._client.messages.stream(**self.kwargs)
+            self.stream = self.manager.__enter__()
+        except Exception as exc:
+            self.owner._refused(self.rid, exc)
+            raise
+        return self.stream
+
+    def __exit__(self, *exc_info):
+        try:
+            return self.manager.__exit__(*exc_info)
+        finally:
+            # A cut stream keeps the whole reservation booked: until the message
+            # has ended its usage is `message_start`'s, with almost no output.
+            try:
+                snapshot = self.stream.current_message_snapshot
+                usage = _usage_dict(snapshot) if snapshot.stop_reason else {}
+            except Exception:  # noqa: BLE001 — no message arrived
+                usage = {}
+            if usage:
+                self.owner.ledger.settle(self.rid, usage)
+                self.owner.reported.append({"case": self.owner.case, **usage})
+
+
+class _Messages:
+    def __init__(self, owner):
+        self._owner = owner
+
+    def stream(self, **kwargs):
+        return _MeteredStream(self._owner, kwargs)
+
+    def create(self, **kwargs):
+        owner = self._owner
+        rid = owner._reserve(kwargs)
+        try:
+            message = owner._client.messages.create(**kwargs)
+        except Exception as exc:
+            owner._refused(rid, exc)
+            raise
+        usage = _usage_dict(message)
+        if usage:
+            owner.ledger.settle(rid, usage)
+            owner.reported.append({"case": owner.case, **usage})
+        return message
+
+    def count_tokens(self, **kwargs):  # free
+        return self._owner._client.messages.count_tokens(**kwargs)
+
+
+class MeteredClient:
+    """Stands where the SDK client stands (`AnthropicProvider(client)`): the
+    same `messages.stream/create/count_tokens`, each paid call behind the cap.
+    Anything else the SDK offers is not reachable through it."""
+
+    def __init__(self, client, ledger: Ledger, case: str = "", count=None):
+        self._client, self.ledger, self.case = client, ledger, case
+        self._count = count or self._count_with_api
+        self.messages = _Messages(self)
+        self.reported: list[dict] = []
+
+    def _count_with_api(self, kwargs) -> int:
+        keep = {
+            k: kwargs[k]
+            for k in ("model", "system", "tools", "messages", "thinking", "tool_choice")
+            if kwargs.get(k)
+        }
+        return int(self._client.messages.count_tokens(**keep).input_tokens * 1.05) + 512
+
+    def _reserve(self, kwargs) -> str:
+        changed = [k for k in PRICE_CHANGING if kwargs.get(k) is not None]
+        if changed or "extra_body" in kwargs or "extra_headers" in kwargs:
+            raise CapReached(
+                f"request field changes the price list: {changed or 'extra_*'}"
+            )
+        return self.ledger.reserve(
+            kwargs["model"], self._count(kwargs), int(kwargs["max_tokens"]), self.case
+        )
+
+    def _refused(self, rid: str, exc: Exception) -> None:
+        # An error status before any output is not billed; anything else stays booked.
+        status = getattr(exc, "status_code", None)
+        if isinstance(status, int) and status >= 400:
+            self.ledger.settle(rid, None)
