@@ -179,3 +179,8 @@ GK app, 31 December 15:50Z: ask only for about 20 cards on the screen at a time;
 - **Owner of the joints since 1 January 2027: CODEX-B** (`ui/contracts.ts`, the index files, `index.css`, `frame/`, `App.tsx`, the switch), in place of the closed foundation session in rule 3. Its note: `.scratch/handover/work/Qz9F9YXk.md`. The undo button needs a small server PR first: `undo/info` says the last step in words.
 
 - **#3705, before a page uses it** (second pass, 1 January): 365 days from mid-month, or two whole years, read "Preview … (8,760 of 8,760 hours)". Say "A full year's length, 15 March to 14 March" or "Two full years" instead of "Preview".
+
+### For the pull request that mounts the start pages (#3753 CX-058, #3755 CX-056; GK app, 1 January)
+
+- "Delete all" also removes a scenario that was added after the question was drawn, without naming it. Today's page does the same. It needs a small server change: the request names the scenarios the user was shown, and the server refuses when there are more.
+- The "Later" points about `onOpened`, slow creates and undo steps are on #3753; the rest are on #3755. Read both before mounting.
