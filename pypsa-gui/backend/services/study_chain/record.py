@@ -405,6 +405,17 @@ def _shown(value: Any) -> Any:
     return value
 
 
+#: What stands for the reason of a stage that failed without one.
+NO_REASON = "The stage failed and gave no reason."
+
+
+def carried(text: str) -> str:
+    """``text`` as an answer can carry it: what ``_shown`` refuses is cut off, or stands as a question mark."""
+    if len(text) > MAX_TEXT:
+        text = text[: MAX_TEXT - 1] + "…"
+    return text.encode(errors="replace").decode()
+
+
 def _text(value: Any, what: str) -> str:
     _need(
         isinstance(value, str) and value.strip() != "",
@@ -819,7 +830,11 @@ def build_attempt(
     next_runs: list[str] | None = None,
     now: _dt.datetime | None = None,
 ) -> dict:
-    """``next_runs``: the stage's run itself went well, and these are what it still needs."""
+    """``next_runs``: the stage's run itself went well, and these are what it still needs. A failed stage reads failed
+    whatever its reason holds (``carried``)."""
+    if status == FAILED:
+        said = isinstance(reason, str) and reason.strip()
+        reason = carried(reason) if said else NO_REASON
     return _shown(
         validate_attempt(
             {"status": status, "reason": reason, "at": _now(now), NEXT_RUNS: next_runs}

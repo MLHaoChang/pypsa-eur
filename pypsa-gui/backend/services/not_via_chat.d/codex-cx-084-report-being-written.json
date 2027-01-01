@@ -1,0 +1,12 @@
+{
+  "entries": [{
+    "id": "project_report_activity",
+    "title": "Check whether a project report is being written",
+    "disposition": "unbuilt",
+    "reason": "This project-wide check is for the Reports page and is not available from chat.",
+    "page": "Reports",
+    "panel": null,
+    "keywords": ["writing"],
+    "routes": [["GET", "/api/projects/{name}/reports/generate/in-use"]]
+  }]
+}

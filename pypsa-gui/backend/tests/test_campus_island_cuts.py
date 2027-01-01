@@ -29,6 +29,7 @@ from gridspine.drivers import campus_study as D
 from gridspine.static import frequency as F
 from services import project_registry
 from services.solver import held_reserves
+from services.solver.island import SETTLED_RULE
 from tests.test_campus_island_service import _config, project, user_and_db  # noqa: F401
 
 
@@ -95,7 +96,7 @@ def _propose(project, rows, events=None, bridge=(), planned=(), losses=(), tie_o
         pd.DataFrame(table, columns=list(columns)).to_csv(run / name, index=False)
     (run / D.FREQ_SUMMARY_JSON).write_text(json.dumps({
         "scenarios": sorted(scenarios), "island_hours": hours[:1], "running_rule": F.RUNNING_RULE, "event_rule": F.EVENT_RULE,
-        "hours_rule": F.every_hour.HOURS_RULE,
+        "hours_rule": F.every_hour.HOURS_RULE, ce.PLAN_RULE_KEY: SETTLED_RULE,
         "hours_judged": len(hours) - left_out, "hours_total": len(hours), "reserve_short": list(reserve_short)}))
     (run / D.CAMPUS_YAML).write_text(json.dumps({"campus": {"island": {      # JSON is YAML
         "pickup_blocks": {"value": list(blocks), "source": "template"}}}}))
@@ -871,6 +872,29 @@ def test_the_stored_energy_of_a_pickup_with_two_values_gives_the_reason(saved):
     assert f"Stored energy of “UPS1” not judged at hour 0 of 2030 because {DIFFER}" in verdict
 
 
+NO_YEAR = "the campus file gives no build year for “NEW”, which the project has in some periods only"
+
+
+def test_a_period_whose_network_is_not_known_is_said_once_whatever_the_check(saved):
+    text = f"{F.NOT_JUDGED}: {NO_YEAR}"
+    events = [{**_event(e, ok=None), "binding": text} for e in ("E1", "E2", "E3")]
+    events += [{**b, "ok": None, "binding": text} for b in _blocks([True, True], hour=0)]
+    later = [_event("E2", period=2040, ok=True), *({**b, "period": 2040} for b in _blocks([True, True], hour=0))]
+    kw = dict(events=[*events, *later], blocks=(5.0, 5.0),
+              ups=[_ups(hour=0, autonomy_ok=None)], bridge=[{"hour": 0, "ok": None}], planned=[{"hour": 0, "feasible": None}])
+    verdict = _differing(saved, [NO_YEAR], **kw)
+    assert verdict == f"everything judged passes. The results that do not fail are not judged at hour 0 of 2030 because {NO_YEAR}"
+
+
+def test_a_failure_in_a_period_whose_network_is_not_known_stays_one(saved):
+    held = {"ok": None, "binding": f"{F.NOT_JUDGED}: {NO_YEAR}"}
+    # the pickup stopped at the second of three blocks, and the load step fails
+    verdict = _differing(saved, [NO_YEAR], events=[*({**b, **held} for b in _blocks([True, True], hour=0)), _event("E2")],
+                         blocks=(5.0, 5.0, 5.0))
+    assert verdict.startswith("fails in 1 hour. No new cut is proposed for: start from a dead bus (E4) stopped after block 2 of 3")
+    assert "load step (E2)" in verdict.split("not judged")[0]
+
+
 def test_a_requirement_no_check_of_the_run_uses_leaves_the_verdict_alone(saved):
     unused = "the island settings and the campus file hold different values for the genset redundancy: 1 and 2"
     assert _differing(saved, [unused], events=[_event("E2", ok=True)]) == "pass"
@@ -1340,6 +1364,19 @@ def test_a_cut_already_met_by_an_applied_one_is_not_added_again(saved):
     assert len(cic.get_cuts(saved)["trials"]) == 2           # the earlier loop's trial is kept
 
 
+def test_cuts_in_force_from_an_older_plan_ask_for_a_new_search(saved):
+    """They were found for hours that the plan now covers itself (issue 49), so a search starts without them."""
+    _propose(saved, [_row(required=25.0)])
+    _loop(saved, Script(saved, proposals=[[]]))
+    assert cic.get_cuts(saved)["new_search"] is False
+    path = cic._cuts_path(saved)
+    data = json.loads(path.read_text())
+    data["found_for"]["rules"].pop(ce.PLAN_RULE_KEY)
+    path.write_text(json.dumps(data))
+    out = cic.get_cuts(saved)
+    assert (out["origin"]["state"], out["origin"]["changed"], out["new_search"]) == ("earlier_site", ["rules"], True)
+
+
 def test_a_stop_ends_the_loop_after_the_trial_in_hand(saved):
     _propose(saved, [_row(required=20.0)])
     stop = threading.Event()
@@ -1420,6 +1457,50 @@ def test_the_job_is_refused_with_nothing_to_apply(saved):
     _propose(saved, [], bridge=[{"hour": 5, "ok": False}])
     with pytest.raises(HTTPException, match="No new cut is proposed for: stored energy of “UPS1” at hour 5 of 2030"):
         cic.start_apply_job(saved, user_id=None)
+
+
+def test_the_cuts_of_a_plan_from_before_a_corrected_solve_are_refused(saved, monkeypatch):
+    """They fix hours that the plan of today may not fail in (issue 49). An edited input is no reason to refuse."""
+    from services import saved_solve
+    from services.provenance_graph import runs
+
+    _propose(saved, [_row()])
+    _ready(saved)
+    monkeypatch.setattr(cic, "_queue_solve", lambda project, user_id, stop: 2000.0)
+    monkeypatch.setattr(cic, "_rerun", lambda project, settings: _propose(project, []))
+
+    def judged(reason):
+        def require(*_):
+            raise saved_solve.out_of_date("Site", reason)
+
+        monkeypatch.setattr(saved_solve, "require", require)
+
+    judged(runs.RULES_CHANGED)
+    with pytest.raises(HTTPException) as exc:
+        cic.start_apply_job(saved, user_id=None)
+    assert exc.value.status_code == 409 and "run the campus study again" in exc.value.detail["message"]
+    assert cic.apply_status(saved) is None and not cic.get_cuts(saved)["applied"]
+    judged(runs.CHANGED)
+    cic.start_apply_job(saved, user_id=None)
+    assert _wait_done(saved)["state"] == "done"
+
+
+def test_the_cuts_of_an_older_run_stay_refused_after_a_new_solve(saved):
+    """The plan is up to date again; the campus run still read the one before it."""
+    _propose(saved, [_row()])
+    _ready(saved)
+    path = ce.campus_dir(saved) / "run" / D.FREQ_SUMMARY_JSON
+    summary = json.loads(path.read_text())
+    for held in ({}, {ce.PLAN_RULE_KEY: "before"}):
+        path.write_text(json.dumps({**{k: v for k, v in summary.items() if k != ce.PLAN_RULE_KEY}, **held}))
+        with pytest.raises(HTTPException) as exc:
+            cic.start_apply_job(saved, user_id=None)
+        assert exc.value.status_code == 422 and exc.value.detail["error_kind"] == "campus_cuts_out_of_date"
+        assert "Run the campus study again" in exc.value.detail["message"]
+    # What the run itself records is taken.
+    ce._record_plan_rule(path.parent)
+    assert json.loads(path.read_text()) == summary
+    assert cic._cuts_to_apply(saved, [])
 
 
 def test_the_job_runs_the_loop_and_records_its_end(saved, monkeypatch):

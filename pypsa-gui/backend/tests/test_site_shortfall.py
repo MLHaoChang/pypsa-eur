@@ -452,6 +452,28 @@ def test_a_loops_plan_holds_the_feeders_hours(client, install_network, loop):
     assert n.links.at["crit_feeder", "p_nom"] > 0
 
 
+@pytest.mark.parametrize("assumed, most", [(True, 64_000), (False, 256_000)])
+@pytest.mark.parametrize("loop", LOOPS)
+def test_a_plan_on_assumed_data_stops_at_a_cases_draws(
+    client, install_network, monkeypatch, loop, assumed, most
+):
+    """As the study and the tab do for one case. A plan without a decision by then doesn't count as one that meets the
+    goal. A site without assumed data keeps the full limit."""
+    asked, draw = [], site_shortfall.draw
+
+    def spy(*args, **kw):
+        asked.append(kw["limit"])
+        return draw(*args, **kw)
+
+    monkeypatch.setattr(site_shortfall, "draw", spy)
+    n = _hub(1e-9)
+    install_network(_assumed(n, "crit_feeder") if assumed else n)
+    _set_goal(voll=1000.0)
+    out = _loop(client, loop, target_lole_h=300.0, max_solves=2)
+    assert set(asked) == {most}
+    assert out["draws_limit"] == most
+
+
 @pytest.mark.parametrize("loop", LOOPS)
 def test_no_search_for_a_goal_the_feeder_keeps_out_of_reach(
     client, install_network, loop
@@ -603,16 +625,58 @@ def test_a_missed_goal_stays_missed_where_feeders_are_only_bounded():
     assert site_shortfall.withheld(site, {"lole_hours": 1.0}, None) == {"lole_hours": 1.0}  # fmt: skip
 
 
-def test_a_refusal_for_an_assumed_rate_says_that_it_is_the_bad_case():
-    n = _hub()
-    n.links.at["crit_feeder", "outage_rate_value"] = float("nan")
-    n.links["outage_range"] = ["own" if x == "crit_feeder" else "" for x in n.links.index]  # fmt: skip
+def _assumed(n, *names):
+    """Those feeders on assumed data: 0.1 x 5 = 0.5 h/yr in the good case and 2 x 50 = 100 h/yr in the bad one."""
+    n.links.loc[list(names), "outage_rate_value"] = float("nan")
+    n.links["outage_range"] = ["own" if x in names else "" for x in n.links.index]
     for col, v in (("failures_per_year_good", 0.1), ("repair_hours_good", 5.0),
                    ("failures_per_year_bad", 2.0), ("repair_hours_bad", 50.0)):  # fmt: skip
         n.links[col] = v
-    assert _refusal(n, 1.0)["message"].endswith(
+    return n
+
+
+def test_a_goal_that_even_the_good_case_misses_is_out_of_reach():
+    refused = _refusal(_assumed(_hub(), "crit_feeder"), 0.4)
+    assert refused["error_kind"] == "goal_out_of_reach"
+    assert "no plan can reach the goal of 0.4 h/yr" in refused["message"]
+    assert refused["message"].endswith(
         "This is for the bad case of the assumed failure data of “crit_feeder”: enter their own data if you have it."
     )
+
+
+@pytest.mark.parametrize("goal", [0.5, 1.0, 99.0])
+def test_a_goal_that_only_the_bad_case_misses_is_not_decided(goal):
+    """GK A2: "no plan can reach the goal" is wrong there. The good case's own 0.5 h/yr reaches it too."""
+    # Two of a kind: 100 x 100 / 8760 = 1.14 h/yr.
+    assert _refusal(_assumed(_hub(), "crit_feeder"), goal) == {
+        "error_kind": "goal_undecided",
+        "message": (
+            "The search did not start. Reliability goal not decided, whatever is built. In the bad case of the assumed "
+            "failure data, outages of “crit_feeder” (100 h/yr) cut off loads that must stay on for longer than the "
+            f"goal of {goal:g} h/yr. In the good case they take 0.5 h/yr, so the goal isn't ruled out. Enter the failure "
+            "data of “crit_feeder” if you have it, or add a second supply path or supply on the load's own side. With "
+            "a second feeder of the same kind, outages of both at once would take 1.1 h/yr, assuming that the two fail "
+            "independently."
+        ),
+    }
+    assert _refusal(_assumed(_hub(), "crit_feeder"), 101.0) is None
+
+
+@pytest.mark.parametrize("solved", [False, True])
+def test_an_entered_feeder_beside_an_assumed_one_counts_in_both_cases(solved):
+    """Each alone is too small for the load. The entered one's 0.5 % are 43.8 h/yr, the good case of the other adds
+    0.5, its bad case 100."""
+    n = _assumed(_two_small_feeders(), "second")
+    if solved:
+        _as_solved(n)
+    entered, good, bad = 0.005, 0.5 / 8760, 100 / 8760
+    low, high = (8760 * (entered + x - entered * x) for x in (good, bad))
+    assert _refusal(n, low * 0.99)["error_kind"] == "goal_out_of_reach"
+    said = _refusal(n, high * 0.99)
+    assert said["error_kind"] == "goal_undecided"
+    assert f"“crit_feeder” and “second” ({high:.3g} h/yr)" in said["message"]
+    assert f"In the good case they take {low:.3g} h/yr" in said["message"]
+    assert "Enter the failure data of “second” if" in said["message"]
 
 
 def test_a_search_asks_for_the_outage_data_of_a_feeder_first():

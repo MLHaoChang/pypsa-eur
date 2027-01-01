@@ -1,0 +1,71 @@
+{
+  "status": "run once by hand on 30 December 2026, not part of the automatic tests",
+  "site": "the demonstration's measured year (Ouessant 2016) at its sizes; totals only, no hourly values",
+  "script": "outside/run_island_no_load.py",
+  "rule": "Microgrids.py commit 289da9f, sim_operation",
+  "optimum": "oemof.solph 0.6.7 with CBC 2.10.11",
+  "window_hours": [
+    2184,
+    2256
+  ],
+  "year_no_running_fuel": {
+    "rule": {
+      "diesel_litres": 401492.2627908574,
+      "diesel_mwh": 1672.8844282952393,
+      "running_hours": 3310.0,
+      "unserved_mwh": 0.0
+    },
+    "oemof_cbc": {
+      "diesel_litres": 401492.26279661333,
+      "diesel_mwh": 1672.8844283192202,
+      "running_hours": 3310.0,
+      "litres_lower_bound": 401492.2628
+    }
+  },
+  "three_days_no_running_fuel": {
+    "rule": {
+      "diesel_litres": 4210.824567999999,
+      "diesel_mwh": 17.545102366666665,
+      "running_hours": 42.0,
+      "unserved_mwh": 0.0
+    },
+    "oemof_cbc": {
+      "diesel_litres": 4210.824568079999,
+      "diesel_mwh": 17.545102367,
+      "running_hours": 42.0,
+      "litres_lower_bound": 4210.824568
+    }
+  },
+  "three_days_no_load_part": {
+    "rule": {
+      "diesel_litres": 5722.824568,
+      "diesel_mwh": 17.545102366666665,
+      "running_hours": 42.0,
+      "unserved_mwh": 0.0
+    },
+    "oemof_cbc": {
+      "diesel_litres": 4833.785952,
+      "diesel_mwh": 18.4907748,
+      "running_hours": 11.0,
+      "litres_lower_bound": 4833.78594063
+    }
+  },
+  "app": {
+    "tool": "the app (outside/run_island_app.py), MIP gap 1e-4",
+    "three_days_no_running_fuel": {
+      "diesel_litres": 4210.824568,
+      "diesel_mwh": 17.545102366666665,
+      "running_hours": 43.0
+    },
+    "three_days_no_load_part": {
+      "diesel_litres": 4833.7859406314965,
+      "diesel_mwh": 18.490774752631236,
+      "running_hours": 11.0
+    },
+    "at_the_app_default_mip_gap_of_1_percent": {
+      "three_days_no_load_part": {
+        "diesel_litres": 4834.3446
+      }
+    }
+  }
+}

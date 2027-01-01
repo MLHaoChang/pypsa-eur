@@ -48,8 +48,8 @@ export function NotifyOptIn() {
   )
 }
 
-/** The PREFERENCES footer's "Browser notifications" setting (UX 2 GO 1, 2). */
-export function BrowserNotifyPref() {
+/** The setting "Browser notifications"; null where the browser has none. */
+export function useBrowserNotify() {
   const permission = useNotifyPermission(s => s.permission)
   const on = useUIStore(s => s.browserNotify)
   const setOn = useUIStore(s => s.setBrowserNotify)
@@ -61,6 +61,14 @@ export function BrowserNotifyPref() {
     else if (permission === 'granted') setOn(true)
     else void askToNotify()
   }
+  return { blocked, enabled, toggle, note: blocked ? BLOCKED : enabled ? PRIVACY_ON : PRIVACY_OFF }
+}
+
+/** The PREFERENCES footer's "Browser notifications" setting (UX 2 GO 1, 2). */
+export function BrowserNotifyPref() {
+  const pref = useBrowserNotify()
+  if (!pref) return null
+  const { blocked, enabled, toggle, note } = pref
   return (
     <div data-testid="browser-notify-pref" className="mt-1 px-1">
       <button type="button" aria-pressed={enabled} disabled={blocked} onClick={toggle}
@@ -70,7 +78,7 @@ export function BrowserNotifyPref() {
         <span className="font-semibold">{enabled ? 'On' : 'Off'}</span>
       </button>
       <p data-testid="browser-notify-note" className="px-1 pt-0.5 text-[9px] text-ink-400">
-        {blocked ? BLOCKED : enabled ? PRIVACY_ON : PRIVACY_OFF}
+        {note}
       </p>
     </div>
   )
