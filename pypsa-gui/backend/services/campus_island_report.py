@@ -127,7 +127,15 @@ def _outcome(v, limits: bool = True) -> tuple[str | None, str | None]:
     """(status, reason) of a variant in the report's words: the reason as full sentences, None when the
     status says it all. ``limits``: False for the baseline, which has none. ``services.solver.island`` owns the rules and the words."""
     from services.solver.island import (
-        INFEASIBLE, NOT_CHECKED, PIPELINE_WORDS, capital, fuel_if_assumed, fuel_shortfall, refusal_words)
+        INFEASIBLE,
+        NOT_CHECKED,
+        PIPELINE_WORDS,
+        capital,
+        fuel_if_assumed,
+        fuel_shortfall,
+        only_in_the_sum_text,
+        refusal_words,
+    )
 
     status, reason = v.get("status"), v.get("reason")
     if status == NOT_CHECKED:
@@ -142,14 +150,18 @@ def _outcome(v, limits: bool = True) -> tuple[str | None, str | None]:
         # Only an unchecked variant has a reason beside its shortfall.
         reason = f"{short}. The rest was not checked: {reason}" if reason else short
         status = "Fuel too small" if status == "ok" else status
-    elif status == "ok" and ((v.get("facts") or {}).get("fuel") or {}).get("status") == "pipeline":
-        reason = reason or PIPELINE_WORDS
-    elif status == "ok" and not reason:
-        why = ((v.get("facts") or {}).get("fuel") or {}).get("why")
-        reason = fuel_if_assumed(v.get("facts"))
-        if reason and not v["facts"]["fuel"]["tank"]["holds"]:
-            status = "Fuel not decided"
-        reason = reason or (f"The fuel is not checked: {why}" if why else None)
+    elif status == "ok":
+        fuel = (v.get("facts") or {}).get("fuel") or {}
+        if fuel.get("status") == "pipeline":
+            reason = reason or PIPELINE_WORDS
+        elif not reason:
+            reason = fuel_if_assumed(v.get("facts"))
+            if reason and not v["facts"]["fuel"]["tank"]["holds"]:
+                status = "Fuel not decided"
+            reason = reason or (f"The fuel is not checked: {fuel['why']}" if fuel.get("why") else None)
+        if in_the_sum := only_in_the_sum_text(v.get("facts")):
+            # both can hold on one variant: the fuel first, each as its own sentence
+            reason = f"{capital(reason).rstrip('.')}. {in_the_sum}" if reason else in_the_sum
     if reason:
         reason = capital(reason)
         reason += "" if reason.endswith(".") else "."

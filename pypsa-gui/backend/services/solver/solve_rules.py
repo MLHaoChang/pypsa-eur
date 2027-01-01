@@ -26,6 +26,7 @@ from services.solver import (
     candidate_start,
     committable_ramp,
     earlier_results,
+    island_site,
     module_units,
     operating_reserve,
     ramp_limits,
@@ -264,6 +265,11 @@ def _margin_rings(n, cfg) -> bool:
     return ring_changes_the_margin(n, cfg)
 
 
+def _island_serves_over_its_own_network(n, cfg) -> bool:
+    """E1-60: the island rows compared sums, without the losses and ratings on the way to the critical loads."""
+    return bool(getattr(cfg, "island_constraints", False)) and island_site.reaches(n)
+
+
 def _margin_battery_control(n, cfg) -> bool:
     """BATTERY-RELIEF: the reserve margin counted a battery in full, also without an automatic control."""
     from services.solver.adequacy import batteries_change_the_margin
@@ -372,6 +378,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "margin_counts_reach": (1, _margin_counts_reach),
     "margin_branch_limits": (1, _margin_branch_limits),
     "margin_rings": (1, _margin_rings),
+    island_site.RULE: (island_site.VERSION, _island_serves_over_its_own_network),
     "margin_battery_control": (1, _margin_battery_control),
     "hourly_removal_unpaid": (1, _hourly_removal_unpaid),
     "smoothing_per_period": (1, _smoothing_per_period),

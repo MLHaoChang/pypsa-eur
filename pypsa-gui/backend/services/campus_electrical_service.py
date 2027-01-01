@@ -3219,11 +3219,30 @@ ISLAND_LOSSES_CHANGED = (
 )
 
 
+@functools.lru_cache(maxsize=32)
+def _spread_site(key: tuple) -> bool:
+    """Whether the island balances reach the saved network ``_file_key`` names (``island_site.reaches``)."""
+    import pypsa
+
+    from services.solver import island_site
+
+    with _netcdf_lock():
+        n = pypsa.Network(key[0])
+    return island_site.reaches(n)
+
+
+ISLAND_SITE_CHANGED = (
+    "this study is from before an app update that counts the losses and ratings between the generators, the "
+    "batteries and the critical loads; run it again"
+)
+
+
 def island_study_outdated(d: Path, study) -> str | None:
     """Why the stored island study is not the one that the project in ``d`` runs today, else None: its solves
-    count line losses when the project's does (E1-58), and before they never did."""
+    count line losses when the project's does (E1-58), and before they never did; and they serve the critical loads
+    over the site's own network (E1-60)."""
     from routers.projects import _solver_config_from_dict
-    from services.solver import line_losses
+    from services.solver import island_site, line_losses
 
     if not isinstance(study, dict):
         return None
@@ -3231,9 +3250,12 @@ def island_study_outdated(d: Path, study) -> str | None:
         path = d / SOLVER_CONFIG_FILE
         cfg = _solver_config_from_dict(json.loads(path.read_text()) if path.is_file() else {})
         now = bool(line_losses.solve_kwargs(cfg)) and _loses_power(_file_key(d / "network.nc"))
+        old = study.get("site_balance") != island_site.VERSION and _spread_site(_file_key(d / "network.nc"))
     except Exception as exc:  # noqa: BLE001 - what can't be read says nothing about the study
-        logger.info("island: whether the study counts line losses could not be read: %s", exc)
+        logger.info("island: what the study counts could not be compared: %s", exc)
         return None
+    if old:
+        return ISLAND_SITE_CHANGED
     then = study.get("line_losses") is True
     if then == now:
         return None
@@ -3663,7 +3685,7 @@ def run_island_study(project, scenarios=None) -> dict:
 
     from services.adequacy.island_config import load_island_config
     from services.atomic_io import atomic_write_text
-    from services.solver import battery_wear, line_losses
+    from services.solver import battery_wear, island_site, line_losses
     from services.solver.island import (
         IslandMultiPeriodRefusal, IslandRefusal, _default_solve, island_study, with_campus,
     )
@@ -3705,6 +3727,7 @@ def run_island_study(project, scenarios=None) -> dict:
     out = json.loads(json.dumps(out, default=_jsonable))
     out["model"] = ("hub LP, plain LOPF (HiGHS) with the island rows; linearised unit commitment "
                     "where the sidecar asks for it; the wear of battery cells is charged and line losses are counted as in the project's own solve")
+    out["site_balance"] = island_site.VERSION
     out["line_losses"] = bool(line_losses.solve_kwargs(cfg)) and line_losses.touches(n, cfg)
     out["scenarios"] = list(scenarios or island["requirements"]["scenarios"])
     atomic_write_text(study_path, json.dumps(out, indent=2))
