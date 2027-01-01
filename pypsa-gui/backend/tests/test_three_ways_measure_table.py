@@ -160,6 +160,34 @@ def test_island_retry_disables_solver_setting(measure, monkeypatch, tmp_path):
     assert measure.solve(cell)["status"] == "warning: stopped before solve"
 
 
+@pytest.mark.parametrize("existing_report", [None, "stale report"])
+def test_resume_repairs_report_from_completed_rows(
+    measure, monkeypatch, tmp_path, existing_report
+):
+    monkeypatch.setattr(measure, "TEMPLATES", ("dc",))
+    monkeypatch.setattr(measure, "WAYS", (("full", None),))
+    monkeypatch.setattr(
+        measure, "limited_cell", lambda cell: measure.empty_row(cell, "unavailable")
+    )
+    path = tmp_path / "results.json"
+    measure.all_cells(path)
+    saved = path.read_bytes()
+    report = path.with_suffix(".md")
+    expected = report.read_bytes()
+    if existing_report is None:
+        report.unlink()
+    else:
+        report.write_text(existing_report)
+
+    def unexpected_solve(cell):
+        pytest.fail(f"completed cell was rerun: {cell}")
+
+    monkeypatch.setattr(measure, "limited_cell", unexpected_solve)
+    measure.all_cells(path)
+    assert path.read_bytes() == saved
+    assert report.read_bytes() == expected
+
+
 def test_resume_accepts_a_report_commit_but_rejects_changed_inputs(
     measure, monkeypatch, tmp_path
 ):
