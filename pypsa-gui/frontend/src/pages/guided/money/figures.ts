@@ -3,10 +3,26 @@
 import { guidedMoney as words } from '../../../texts/pages/guidedMoney'
 import type { GuidedMoneyData } from './shape'
 
-export const MILLION = 1_000_000
+const MILLION = 1_000_000
 
 function decimal(text: string): number {
   return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(text) ? Number(text) : NaN
+}
+
+export function limitInMillions(amount: number): string {
+  // Shift the decimal point in the saved amount's shortest round-trip spelling.
+  const [significand, exponent = '0'] = String(amount).split('e')
+  const [whole, fraction = ''] = significand.split('.')
+  const digits = whole + fraction
+  const point = whole.length + Number(exponent) - 6
+  if (point <= 0) return amount === 0 ? '0' : '0.' + '0'.repeat(-point) + digits.replace(/0+$/, '')
+  if (point >= digits.length) return digits.padEnd(point, '0')
+  const decimalPlaces = digits.slice(point).replace(/0+$/, '')
+  return digits.slice(0, point) + (decimalPlaces ? '.' + decimalPlaces : '')
+}
+
+export function limitInCurrency(millions: string): number {
+  return Number(millions + 'e6')
 }
 
 export function valueFault(id: string, value: string | null, numeric: boolean): string | undefined {
@@ -18,8 +34,11 @@ export function valueFault(id: string, value: string | null, numeric: boolean): 
     case 'tax': return amount >= 0 && amount <= 100 ? undefined : words.taxBounds
     case 'grants':
     case 'yearlyCostLimit':
-    case 'investmentLimit':
       return amount >= 0 && Number.isFinite(amount * MILLION) ? undefined : words.nonnegative
+    case 'investmentLimit': {
+      const limit = limitInCurrency(value)
+      return !Number.isNaN(amount) && limit >= 0 && Number.isFinite(limit) ? undefined : words.nonnegative
+    }
     default: return numeric && !Number.isFinite(amount) ? words.number : undefined
   }
 }

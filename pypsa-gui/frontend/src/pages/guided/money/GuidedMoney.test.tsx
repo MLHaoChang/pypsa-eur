@@ -96,6 +96,31 @@ describe('Guided Money', () => {
     expect(onInvestmentLimit.mock.calls).toEqual([[2030, 0], [2035, null]])
   })
 
+  it('round-trips a saved fractional currency limit in plain decimal millions', async () => {
+    const { onInvestmentLimit } = show({ years: [2030], investmentLimit: { 2030: 0.5 } })
+    await userEvent.click(screen.getByRole('button', { name: /Highest investment by year/ }))
+    const input = field('2030')
+    expect(input.value).toBe('0.0000005')
+    enter(input, '0.0000005')
+    expect(onInvestmentLimit).not.toHaveBeenCalled()
+    enter(input, '0.00000051')
+    expect(onInvestmentLimit).toHaveBeenCalledExactlyOnceWith(2030, 0.51)
+  })
+
+  it('retains the money year with explicitly spelled monetary units', () => {
+    show({
+      currency: 'USD',
+      moneyYear: 2024,
+      main: exampleMoney.main.map(item =>
+        ['grants', 'yearlyCostLimit'].includes(item.id) ? { ...item, unit: 'million dollars' } : item,
+      ),
+    })
+    for (const name of [/^Grants/, /^Highest cost a year/]) {
+      const ids = field(name).getAttribute('aria-describedby')?.split(' ') ?? []
+      expect(ids.map(id => document.getElementById(id)?.textContent)).toContain('million dollars · 2024 prices')
+    }
+  })
+
   it('counts an explicit zero limit and refuses a negative limit', async () => {
     const { onInvestmentLimit } = show({ years: [2030, 2035], investmentLimit: { 2030: 0 } })
     const disclosure = screen.getByRole('button', { name: /Highest investment by year/ })
