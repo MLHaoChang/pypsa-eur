@@ -11,8 +11,11 @@ export type YearLoadSource = LoadGroup & {
   id: string
   solverKey: string | null
   base: number | null
-  /** Display only. Undefined indicates no hourly series, null an unavailable peak. */
-  hourlyPeak?: number | null
+  /** Display only. A null key marks the flat axis, a null value an unavailable peak. */
+  hourly?: {
+    today: number | null
+    peaks?: ReadonlyMap<number | null, number | null>
+  }
   active?: boolean
 }
 export type YearsData = {
@@ -54,13 +57,16 @@ export function rawLoadTable(data: YearsData, locks: readonly string[]): YearsLo
   const years = effectiveYears(data)
   return {
     years,
-    rows: data.loads.map(({ id, energyType, unit, base, solverKey, active, hourlyPeak }) => {
-      const hourly = hourlyPeak !== undefined
-      const today = hourly ? hourlyPeak : base
+    rows: data.loads.map(({ id, energyType, unit, base, solverKey, active, hourly }) => {
       return {
-        id, energyType, unit, active, hourly, locked: locks.includes(id), today,
+        id, energyType, unit, active, hourly: !!hourly, locked: locks.includes(id),
+        today: hourly ? hourly.today : base,
         years: Object.fromEntries(years.map(year => {
-          const value = today === null || solverKey === null ? null : today * effectiveFactor(data.config, solverKey, year)
+          // Solver-only years expand a flat snapshot axis. A staged network
+          // instead needs the actual values for each requested period.
+          const peak = hourly?.peaks?.get(data.periods.length ? year : null)
+          const amount = hourly ? peak ?? null : base
+          const value = amount === null || solverKey === null ? null : amount * effectiveFactor(data.config, solverKey, year)
           const key = String(year)
           const assumed = solverKey && data.config.multi_investment_periods
             && data.config.load_scalers_by_carrier?.[solverKey]?.[key] == null

@@ -32,6 +32,7 @@ beforeEach(() => {
     'Example IT': { has_profile: false, section: 'electricity', bus: 'Example bus' },
     'Example cooling': { has_profile: false, section: 'electricity', bus: 'Example bus' },
   })
+  vi.mocked(networkApi.getTimeseries).mockResolvedValue({ index: [], columns: [], data: [] })
   vi.mocked(networkApi.getBuses).mockResolvedValue([
     { name: 'Example bus', carrier: 'AC', unit: 'MW', v_nom: 10, x: 0, y: 0, country: '', control: '', sub_network: '' },
   ])
@@ -231,6 +232,46 @@ function hourlyProfile(rows: number, bus = 'Example bus') {
   return { has_profile: true, section: 'electricity', bus, rows, start: null, end: null, mean: 0, peak: 0, sum: 0 } as const
 }
 
+function hourlySeries(columns: string[], years: readonly number[], data: (number | null)[][]) {
+  return {
+    index: years.map(() => '2012-01-01T00:00:00'), columns, periods: years, data,
+  } as unknown as Awaited<ReturnType<typeof networkApi.getTimeseries>>
+}
+
+it('uses each staged period’s own hourly peak and leaves a missing year unknown', async () => {
+  vi.mocked(networkApi.getInvestmentPeriods).mockResolvedValue({ periods: [2027, 2030, 2035, 2040], weightings: [] })
+  vi.mocked(simulationApi.getSolverConfig).mockResolvedValue({ ...config, load_scalers: {} })
+  vi.mocked(networkApi.getLoads).mockResolvedValue([{ ...load('it_load', 0), p_set_peak: 37.5 }])
+  vi.mocked(networkApi.getLoadProfiles).mockResolvedValue({ it_load: hourlyProfile(6) })
+  const wire = {
+    columns: ['it_load'], periods: [2027, 2027, 2030, 2030, 2035, 2035],
+    index: ['00', '01', '00', '01', '00', '01'].map(hour => `2012-01-01T${hour}:00:00`),
+    data: [[12], [12.5], [25], [24], [36], [37.5]],
+  }
+  vi.mocked(networkApi.getTimeseries).mockResolvedValue(wire)
+  const { user } = open()
+  const row = (await screen.findByRole('button', { name: 'it_load' })).closest('tr')!
+  expect(within(row).getByText('12.5 MW')).toBeTruthy()
+  for (const [year, peak] of [[2027, '12.5'], [2030, '25'], [2035, '37.5']] as const) {
+    expect(within(row).getByRole<HTMLInputElement>('textbox', { name: `it_load, ${year}, MW` }).value).toBe(peak)
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: `Total electricity, ${year}, MW` }).value).toBe(peak)
+  }
+  const missing = within(row).getByRole<HTMLInputElement>('textbox', { name: 'it_load, 2040, MW' })
+  expect(missing.value).toBe('')
+  expect(missing.placeholder).toBe('Has hourly values')
+  const chart = screen.getByRole('figure', { name: 'Load by planning year for electricity (MW)' })
+  for (const peak of ['12.5 MW', '25 MW', '37.5 MW', 'Has hourly values']) {
+    expect(within(chart).getAllByText(peak).length).toBeGreaterThan(0)
+  }
+  await user.click(screen.getByRole('button', { name: 'Remove 2027' }))
+  const confirmation = screen.getByRole('dialog', { name: 'Remove a planning year?' })
+  expect(within(confirmation).getByText('it_load (highest load), 2027 — 12.5 MW')).toBeTruthy()
+  await user.click(within(confirmation).getByRole('button', { name: 'Cancel' }))
+  await user.click(screen.getByRole('button', { name: 'Remove 2040' }))
+  expect(within(screen.getByRole('dialog')).getByText('it_load (highest load), 2040 — Has hourly values')).toBeTruthy()
+  expect(networkApi.getTimeseries).toHaveBeenCalledExactlyOnceWith('loads', 'p_set', ['it_load'])
+})
+
 it('shows Hospital template peaks with the applicable factor and keeps them read-only', async () => {
   // These bus, load, and profile rows come from the shipped eh_microgrid template.
   const hospital = { ...load('hospital_load', 0), bus: 'hospital', active: true, p_set_peak: 1.7 }
@@ -244,6 +285,9 @@ it('shows Hospital template peaks with the applicable factor and keeps them read
     hospital_load: { ...profile, bus: hospital.bus, mean: 1.5, peak: 1.7, sum: 252 },
     residential: { ...profile, bus: residential.bus, mean: 4.818165014, peak: 7.5, sum: 809.451722352 },
   })
+  vi.mocked(networkApi.getTimeseries).mockResolvedValue(hourlySeries(
+    ['residential', 'hospital_load'], periods, periods.map(() => [7.5, 1.7]),
+  ))
   vi.mocked(simulationApi.getSolverConfig).mockResolvedValue({
     ...config, load_scalers_by_carrier: { electrical: { 2035: 2, 2040: 0 } },
   })
@@ -287,6 +331,9 @@ it.each([
 ])('distinguishes true zero from unavailable hourly peaks ($supplied, $rows samples)', async ({ supplied, rows, shown, today }) => {
   vi.mocked(networkApi.getLoads).mockResolvedValue([{ ...load('Example IT', 0), p_set_peak: supplied }])
   vi.mocked(networkApi.getLoadProfiles).mockResolvedValue({ 'Example IT': hourlyProfile(rows) })
+  vi.mocked(networkApi.getTimeseries).mockResolvedValue(hourlySeries(
+    ['Example IT'], periods, periods.map(() => [supplied ?? null]),
+  ))
   open()
   const row = (await screen.findByRole('button', { name: 'Example IT' })).closest('tr')!
   const input = within(row).getByRole<HTMLInputElement>('textbox', { name: 'Example IT, 2035, MW' })
@@ -309,6 +356,10 @@ it('does not introduce a partial stack when one known hourly peak has no matchin
     { ...load('Example IT', 0), p_set_peak: 3 }, { ...load('Example cooling', 0), p_set_peak: null },
   ])
   vi.mocked(networkApi.getLoadProfiles).mockResolvedValue({ 'Example IT': hourlyProfile(4), 'Example cooling': hourlyProfile(4) })
+  vi.mocked(networkApi.getTimeseries).mockResolvedValue(hourlySeries(
+    ['Example IT', 'Example cooling'], [2030, 2030, 2035, 2035, 2040],
+    [[3, null], [2, null], [4, 1], [3, null], [5, 2]],
+  ))
   open()
   const row = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Example IT, 2030, MW' })
   expect(row.value).toBe('3')
@@ -316,7 +367,34 @@ it('does not introduce a partial stack when one known hourly peak has no matchin
   expect(total.value).toBe('')
   expect(total.placeholder).toBe('Has hourly values')
   const chart = screen.getByRole('figure', { name: 'Load by planning year for electricity (MW)' })
-  expect(chart.querySelector('[data-bar-value], [data-bar-part]')).toBeNull()
+  expect(within(chart).getAllByText('Has hourly values')).toHaveLength(2)
+  expect(within(chart).getByText('7 MW (sum of highest loads)')).toBeTruthy()
+})
+
+it('uses a verified flat profile when the calculator expands it into planning periods', async () => {
+  vi.mocked(networkApi.getInvestmentPeriods).mockResolvedValue({ periods: [], weightings: [] })
+  vi.mocked(simulationApi.getSolverConfig).mockResolvedValue({ ...config, investment_periods: periods })
+  vi.mocked(networkApi.getLoads).mockResolvedValue([{ ...load('Example IT', 0), p_set_peak: 80 }])
+  vi.mocked(networkApi.getLoadProfiles).mockResolvedValue({ 'Example IT': hourlyProfile(2) })
+  vi.mocked(networkApi.getTimeseries).mockResolvedValue({
+    index: ['2012-01-01T00:00:00', '2012-01-01T01:00:00'], columns: ['Example IT'], data: [[6], [8]],
+  })
+  open()
+  const row = (await screen.findByRole('button', { name: 'Example IT' })).closest('tr')!
+  expect(within(row).getByText('8 MW')).toBeTruthy()
+  expect(within(row).getByRole<HTMLInputElement>('textbox', { name: 'Example IT, 2035, MW' }).value).toBe('10')
+})
+
+it('keeps hourly values unavailable when a staged network has no readable period labels', async () => {
+  vi.mocked(networkApi.getLoads).mockResolvedValue([{ ...load('Example IT', 0), p_set_peak: 37.5 }])
+  vi.mocked(networkApi.getLoadProfiles).mockResolvedValue({ 'Example IT': hourlyProfile(1) })
+  vi.mocked(networkApi.getTimeseries).mockResolvedValue({
+    index: ['2030-01-01T00:00:00'], columns: ['Example IT'], data: [[37.5]],
+  })
+  open()
+  const row = (await screen.findByRole('button', { name: 'Example IT' })).closest('tr')!
+  expect(within(row).getByText('Has hourly values')).toBeTruthy()
+  expect(within(row).getByRole<HTMLInputElement>('textbox', { name: 'Example IT, 2030, MW' }).value).toBe('')
 })
 
 it('keeps an hourly switched-off peak out of a constant-only editable total', async () => {

@@ -159,7 +159,8 @@ export function GuidedYears({ onNext, onBack, onOpenLoad, onCalculationSettings,
       <ul>{removal.listed?.map(({ rowId, year, value }) => {
         const row = table?.rows.find(candidate => candidate.id === rowId)
         const label = row?.hourly ? words.namedHighestLoad(rowId) : rowId
-        return <li key={JSON.stringify([rowId, year])}>{words.removeDetail(label, year, shownLoad(value), row?.unit ?? '')}</li>
+        const amount = value === null ? words.hourlyValues : shownLoad(value)
+        return <li key={JSON.stringify([rowId, year])}>{words.removeDetail(label, year, amount, value === null ? '' : row?.unit ?? '')}</li>
       })}</ul>
     </Dialog>}
   </GuidedStep>
