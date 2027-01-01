@@ -82,20 +82,15 @@ Delete, other projects, external tools and adoption are outside this grant.
 A higher limit or wider lever list needs a new card; stop revokes the grant
 immediately.
 
-The approval card shows two limits. The existing profile reserves full
-optimisations separately through `run_envelope.reserve_engine` and
-`settle_engine_solves`, with its existing limit of 20. Package 1 omits the
-profile's change-and-repeat rounds because it leaves project inputs unchanged.
-
-A new entry in `run_envelope` grants one design run. Its own card line names
-the set limit (up to 80 on the microgrid), an eight-hour search limit and
-the remaining time for the independent reliability and grid checks. The
-whole chain has a 12-hour ceiling. The search can dispatch each offered
-set more than once. Count its actual dispatches and those of the independent
-and grid checks on the design receipt, alongside the set and sampling counts.
-Those dispatches use the design run's own limits. Full profile optimisations
-still use the 20 on the card. Reserve both entries before approval, stop each
-when its limit is reached, and test that one cannot extend the other.
+One design search has its own limits on the card: its eight hours and the
+number of sets on offer. The dispatch runs inside it, and those of the
+independent check and the grid check, are counted and shown, but they
+do not use up the 20 solver runs of the grant, which stay for full
+optimisations. This is a new kind of entry in `run_envelope` with its own
+test. The existing profile uses `reserve_engine` and `settle_engine_solves`
+for full optimisations. Package 1 omits change-and-repeat rounds because
+it leaves project inputs unchanged. The card approves one search and
+shows both limits before work starts. The chain deadline remains 12 hours.
 
 Allow one active run per user and project. The approval card explains that
 all users and projects share one design queue and one search can hold it for
