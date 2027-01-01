@@ -5,5 +5,6 @@ export const loadFields = {
   saveName: 'Save name',
   remove: 'Remove this load',
   cancel: 'Keep this load',
+  close: 'Close load',
   mw: (value: number) => `${value} MW`,
 }
