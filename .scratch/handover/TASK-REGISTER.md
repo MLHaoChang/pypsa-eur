@@ -1,8 +1,8 @@
 # Task register
 
-Written by `tools/register.py` on 01 January 2027, 09:45 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `1bd6e6a07307`.
+Written by `tools/register.py` on 01 January 2027, 09:46 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `1bd6e6a07307`.
 
-**112 tasks**, and 101 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
+**112 tasks**, and 102 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
 **Ready does not mean free.** Only UNASSIGNED_READY is free. "Who" is the end of the session's id; its note is `work/<id>.md`. No reservation ends by itself: silence frees nothing.
 
@@ -151,6 +151,8 @@ Written by `tools/register.py` on 01 January 2027, 09:45 UTC; don't edit by hand
 | CX-151-r1 | 40 the limit itself, not switched on | `codex/cx-151-site-area` | `pypsa-gui/backend/services/solver/site_area.py`, `pypsa-gui/backend/tests/test_solver_site_area.py`, `doc/release-notes.d/codex-cx-151-site-area.md` | OFFERED |
 | CX-152-r1 | 86 part 1: the gap in cooling, as a pure rule with sourced times | `codex/cx-152-cooling-gap` | `gridspine/static/cooling_gap.py`, `tests/gridspine/test_cooling_gap.py`, `doc/release-notes.d/codex-cx-152-cooling-gap.md` | OFFERED |
 | CX-153-r1 | 82 part 1: how long the fuel lasts, and in which month it is shortest | `codex/cx-153-fuel-days` | `pypsa-gui/backend/services/fuel_days.py`, `pypsa-gui/backend/tests/test_fuel_days.py`, `doc/release-notes.d/codex-cx-153-fuel-days.md` | OFFERED |
+| CX-154-r1 | 112 whole task (script and note) | `codex/cx-154-one-model-futures` | `pypsa-gui/backend/smoke/one_model_futures.py`, `.scratch/integrated-tool-2026-12-31/research/one-model-for-several-futures.md` | RESERVED_CODEX |
+| CX-155-r1 | 13 dates and times | `codex/cx-155-one-date-format` | `pypsa-gui/frontend/src/utils/when.ts`, `pypsa-gui/frontend/src/utils/when.test.ts`, `pypsa-gui/frontend/src/utils/whenPlaces.test.tsx`, `pypsa-gui/frontend/src/components/ProjectPicker.tsx`, `pypsa-gui/frontend/src/components/memory/MemoryDialog.tsx`, `pypsa-gui/frontend/src/components/memory/MemoryHistory.tsx`, `pypsa-gui/frontend/src/pages/reports/ReportViewer.tsx`, `pypsa-gui/frontend/src/pages/reports/TemplatePicker.tsx`, `pypsa-gui/frontend/src/pages/decision/ReportStep.tsx`, `pypsa-gui/frontend/src/pages/admin/liveFetchWords.ts`, `pypsa-gui/frontend/src/components/SourceRunLine.tsx`, `doc/release-notes.d/codex-cx-155-one-date-format.md` | RESERVED_CODEX |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 
@@ -212,7 +214,7 @@ Written by `tools/register.py` on 01 January 2027, 09:45 UTC; don't edit by hand
 | [108](../../.scratch/integrated-tool-2026-12-31/issues/108-a-scenario-does-not-calculate-again-what-its-change-cannot-reach.md) | A scenario doesn't calculate again what its change can't reach | codex CX-013-r1 | - | - | 28, 37, 107 | the rest of the task stays with Claude and waits for what the issue names | RESERVED: CX-144-r1 (Which stages a scenario can take from its parent) reserved for CODEX-D | - |
 | [109](../../.scratch/integrated-tool-2026-12-31/issues/109-compare-every-scenario-table-charts-differences-export.md) | Compare every scenario: table, charts, differences to the base, export | codex CX-014-r1 | - | - | 12 | the rest of the task stays with Claude and waits for what the issue names | RESERVED: CX-014-r1 (Compare any number of results, with differences to the base) reserved for CODEX-C | - |
 | [110](../../.scratch/integrated-tool-2026-12-31/issues/110-pages-the-scenario-table-also-as-scenario-calculate-all.md) | Pages: the scenario table, "also as scenario", calculate all | codex CX-041-r1 | - | - | 14, 43, 105, 107, 109 | everything; also after 14, 43, 105, 107, 109 | RESERVED: CX-098-r1 (Project pages 4: the scenario table: rows are what differs, columns the scenarios) reserved for CODEX-B | after the yes and its blockers |
-| [112](../../.scratch/integrated-tool-2026-12-31/issues/112-one-design-for-several-futures-as-one-model.md) | One design for several futures, as one model: check and prototype | codex CX-015-r1 | - | - | 104, 25 | the rest of the task stays with Claude and waits for what the issue names | RESERVED: CX-015-r1 (One design for several futures as one model: prototype and note) reserved for CODEX-A | - |
+| [112](../../.scratch/integrated-tool-2026-12-31/issues/112-one-design-for-several-futures-as-one-model.md) | One design for several futures, as one model: check and prototype | codex CX-015-r1 | - | - | 104, 25 | the rest of the task stays with Claude and waits for what the issue names | RESERVED: CX-154-r1 (One design for several futures as one model: prototype and note) reserved for CODEX-C | - |
 
 ## ASSIGNED_WAITING (6)
 

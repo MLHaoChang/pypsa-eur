@@ -90,7 +90,7 @@ In work: 0. Waiting in the queue: 26.
 
 ## CODEX-C: Codex (`gridspine-codex-c`)
 
-In work: 0. Waiting in the queue: 23.
+In work: 0. Waiting in the queue: 25.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -139,6 +139,8 @@ In work: 0. Waiting in the queue: 23.
 | CX-151-r1 | the site's area as a soft limit in the least-cost calculation | 40 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-152-r1 | Cooling that stops in a transfer: the gap, by hand and with sources | 86 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-153-r1 | Fuel on site: days without a delivery, shortest month, one long outage by hand | 82 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-154-r1 | One design for several futures as one model: prototype and note | 112 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-155-r1 | One way to write a date and time, in the reader's own time zone, used in eight places | 13 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
 
 ## CODEX-D: Codex (`gridspine-codex-d`)
 
@@ -2373,3 +2375,34 @@ In work: 0. Waiting in the queue: 22.
 - **Depends on:** nothing
 - **Tests and mutants:** written first; the above, also with steps of 3 h. Mutants (`scripts/coord/mutants.py`): "delivery ordered when the tank is empty", "delivery never arrives", "electricity taken for fuel", "outage stops at the end of the year", "assumed time shown as entered". Command: from `pypsa-gui/backend/`: `$PY -m pytest tests/test_fuel_days.py -q` (`handover/VALIDATION.md`).
 - **Reviewers outside Codex:** GK A2, GK GridSpine, SP18, UX for the words. The coordinator calls them.
+
+### CX-154-r1: One design for several futures as one model: prototype and note
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** `.scratch/integrated-tool-2026-12-31/issues/112-*.md` and section 4 of `scenarios-together.md`, on branch `claude/merge-batches-list`
+- **Accepted when:**
+  - From a clean checkout with the pinned solver the script gives the same table twice, on one data-centre template and one other.
+  - With ONE future the one-model result equals the separate run (sizes and cost within the solver's tolerance): the check that the prototype is built right (`--check`).
+  - A figure checked by hand in the note: for one small case, the objective of the common model equals the investment plus the weighted sum of the running cost in each future.
+  - Every statement about what PyPSA can or can't do names the version and the case that showed it.
+- **Allowed files:** `pypsa-gui/backend/smoke/one_model_futures.py`, `.scratch/integrated-tool-2026-12-31/research/one-model-for-several-futures.md`
+- **Not allowed:** everything else. No product code at all: nothing under `services/`, `routers/`, `models/`, `frontend/`.
+- **Branch and base:** `codex/cx-154-one-model-futures` from `1bd6e6a07307a74e3e87d003f3e33f897d01c488`
+- **Depends on:** nothing
+- **Tests and mutants:** none in the product; the two checks above are in the script and their output is in the HANDOFF. No mutants.
+- **Reviewers outside Codex:** GK A2, second pass, finance for the cost comparison.
+
+### CX-155-r1: One way to write a date and time, in the reader's own time zone, used in eight places
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** none; this offer is complete. Rules for tests: `.scratch/handover/VALIDATION.md` on `claude/merge-batches-list`
+- **Accepted when:**
+  - No result depends on the regional setting: the tests run with `TZ=UTC`, `TZ=Asia/Shanghai` and `TZ=America/Los_Angeles`, and once with `LANG=de_DE.UTF-8`; commands in the HANDOFF.
+  - By hand: 2026-12-31T18:30:00Z is "2027-01-01 02:30" in Shanghai and "2026-12-31 10:30" in Los Angeles; `day` gives 2027-01-01 and 2026-12-31. Clock change in Los Angeles: 2026-11-01T08:30Z and T09:30Z both read 01:30, and `zoneName` tells them apart (UTC-07:00 and UTC-08:00).
+  - No date in the eight files is written with `toLocaleString` or `toLocaleDateString` any more.
+- **Allowed files:** `pypsa-gui/frontend/src/utils/when.ts`, `pypsa-gui/frontend/src/utils/when.test.ts`, `pypsa-gui/frontend/src/utils/whenPlaces.test.tsx`, `pypsa-gui/frontend/src/components/ProjectPicker.tsx`, `pypsa-gui/frontend/src/components/memory/MemoryDialog.tsx`, `pypsa-gui/frontend/src/components/memory/MemoryHistory.tsx`, `pypsa-gui/frontend/src/pages/reports/ReportViewer.tsx`, `pypsa-gui/frontend/src/pages/reports/TemplatePicker.tsx`, `pypsa-gui/frontend/src/pages/decision/ReportStep.tsx`, `pypsa-gui/frontend/src/pages/admin/liveFetchWords.ts`, `pypsa-gui/frontend/src/components/SourceRunLine.tsx`, `doc/release-notes.d/codex-cx-155-one-date-format.md`
+- **Not allowed:** everything else, in particular `projectActions.ts`, `readableTime.ts`, `runWhen.ts` and every page not named. 
+- **Branch and base:** `codex/cx-155-one-date-format` from `1bd6e6a07307a74e3e87d003f3e33f897d01c488`
+- **Depends on:** nothing
+- **Tests and mutants:** the module as a table; `whenPlaces.test.tsx` shows each of the eight places with one fixed moment, a missing and an unreadable one, the last two written first against today's behaviour. Mutants: "the day in UTC", "seconds taken as milliseconds", "a calendar day moved by the zone". Then: the present tests of the eight files, `src/pages/results/fmeaSourceWords.test.ts`, `src/pages/hubDesign/cards/PlantResult.test.tsx`, `src/uiCopyGuard.test.ts` and the type check.
+- **Reviewers outside Codex:** UX (the form and the hover text), GK app. The coordinator calls them. Picture in the PR: the project list and the memory history before and after, small files.

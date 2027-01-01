@@ -1,6 +1,6 @@
 # Open pull requests
 
-Written by `tools/register.py` on 01 January 2027, 09:45 UTC; don't edit by hand. 110 open, 17 old drafts. PR_SUBMITTED 80, IN_REVIEW 11, CHANGES_REQUESTED 11, AWAITING_CI 5, APPROVED 3.
+Written by `tools/register.py` on 01 January 2027, 09:46 UTC; don't edit by hand. 111 open, 17 old drafts. PR_SUBMITTED 81, IN_REVIEW 11, CHANGES_REQUESTED 11, AWAITING_CI 5, APPROVED 3.
 
 In the order they are planned to land. **Reviews**: ok = approved on this version; old ok = approved on an earlier one, look again; - = not read. **Missing** is what the merge check asks for. "own tests skipped" means that the batch's full test counts. **Waits for** = must land first. **Who** = builder now (end of the session's id, note in `work/`). Hand-kept: `data/assignments.json`.
 
@@ -116,6 +116,7 @@ In the order they are planned to land. **Reviews**: ok = approved on this versio
 | [#3792](https://github.com/MLHaoChang/pypsa-eur/pull/3792) | Read draw.io diagrams into bounded grid proposals (draft) | `codex/cx-036-diagram-file` @2c00ffe094 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3793](https://github.com/MLHaoChang/pypsa-eur/pull/3793) | Add time-series views with weighted figures and preserved peaks (draft) | `codex/cx-051-series-over-time` @7b5c64109f | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3794](https://github.com/MLHaoChang/pypsa-eur/pull/3794) | Add opt-in create-only saves and reviewed cascade deletion (draft) | `codex/cx-122-create-only-and-shown-delete` @706d148244 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
+| [#3795](https://github.com/MLHaoChang/pypsa-eur/pull/3795) | Merge batch 100: comparison site losses, staged sizing, island ride-through, library by year and region | `claude/batch-1228-194` @a06385feb0 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 
 ## Old drafts: check, then close
 
