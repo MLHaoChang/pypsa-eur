@@ -1,6 +1,6 @@
 # Task register
 
-Written by `tools/register.py` on 01 January 2027, 05:23 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `5f46227c2f5c`.
+Written by `tools/register.py` on 01 January 2027, 05:24 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `5f46227c2f5c`.
 
 **112 tasks**, and 108 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
@@ -136,7 +136,7 @@ Written by `tools/register.py` on 01 January 2027, 05:23 UTC; don't edit by hand
 | CX-136-r1 | 0 Excel readers | `codex/cx-136-all-excel-readers-one-check` | `gridspine/ingest/xlsx_safe.py`, `gridspine/ingest/excel_import.py`, `gridspine/producers/external.py`, `pypsa-gui/backend/services/chat_tools.py`, `pypsa-gui/backend/services/assistant_tools.py`, `pypsa-gui/backend/routers/io.py`, `pypsa-gui/backend/services/study_chain/data_request.py`, `pypsa-gui/backend/services/assurance_artifacts.py`, `pypsa-gui/backend/harness/pending_readback.py`, `pypsa-gui/backend/harness/series_readback.py`, `pypsa-gui/backend/tests/test_all_excel_readers_share_one_check.py`, `tests/gridspine/test_xlsx_optional_parts.py`, `doc/release-notes.d/codex-cx-136-all-excel-readers-one-check.md` | OFFERED |
 | CX-138-r1 | 0 project fit | `codex/cx-138-380-and-400-kv-one-level` | `pypsa-gui/backend/services/library/project_fit.py`, `pypsa-gui/backend/tests/test_library_project_fit.py`, `doc/release-notes.d/codex-cx-138-380-and-400-kv-one-level.md` | OFFERED |
 | CX-137-r1 | 0 stricter checks | `codex/cx-137-stricter-checks-for-every-change` | `.github/workflows/quick-checks.yaml`, `scripts/coord/ci_required.py`, `templates/agent-coordination/files/scripts/coord/ci_required.py`, `test/test_coord_ci_required.py`, `pypsa-gui/frontend/scripts/template-journeys.mjs`, `pypsa-gui/frontend/scripts/template-journeys-skips.mjs`, `pypsa-gui/frontend/src/pages/hubDesign/journeySkips.test.ts`, `doc/release-notes.d/codex-cx-137-stricter-checks-for-every-change.md` | OFFERED |
-| CX-139-r1 | 0 stable tests | `codex/cx-139-table-test-waits` | `pypsa-gui/frontend/src/ui/table/DataTable.edit.test.tsx` | RESERVED_CODEX |
+| CX-139-r1 | 0 stable tests | `codex/cx-139-table-test-waits` | `pypsa-gui/frontend/src/ui/table/DataTable.edit.test.tsx` | OFFERED |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 

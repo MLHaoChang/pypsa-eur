@@ -155,7 +155,7 @@ In work: 0. Waiting in the queue: 13.
 | CX-135-r1 | Helpers of a grid study end with the study | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-133-r1 | Helper processes of a solve end with the app | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-137-r1 | Every pull request builds the app and runs the tests that hold lists | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
-| CX-139-r1 | The data table test waits for its scroll timer | - | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
+| CX-139-r1 | The data table test waits for its scroll timer | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 
 ## Details
 

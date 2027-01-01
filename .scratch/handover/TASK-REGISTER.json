@@ -1,5 +1,5 @@
 {
- "written": "01 January 2027, 05:23 UTC",
+ "written": "01 January 2027, 05:24 UTC",
  "master": "5f46227c2f5cc4bb6df3a01febe9cee66d1567a4",
  "driver": "Claude coordinates; Codex is an additional team (owner, HYBRID-TEAM-1)",
  "status_meaning": {
@@ -4546,9 +4546,9 @@
    "files": [
     "pypsa-gui/frontend/src/ui/table/DataTable.edit.test.tsx"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T05:23Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T05:24:28Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-D: check, then ACK or BLOCKED",
    "team": "CODEX-D",
    "session": "gridspine-codex-d",
@@ -4559,7 +4559,8 @@
    ],
    "not_allowed": "everything else.",
    "validation": "this file 20 times in a row; the whole folder `src/ui/table` once; `tsc`",
-   "reviewers": "GK app only (test files)."
+   "reviewers": "GK app only (test files).",
+   "offer": "posted"
   }
  ],
  "task_counts": {
