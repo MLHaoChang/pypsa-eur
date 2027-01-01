@@ -6,7 +6,6 @@ import { mkdtempSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } 
 import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { scan as scanApiBindings } from './api-bindings.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const ts = createRequire(join(here, '..', 'package.json'))('typescript')
@@ -64,45 +63,9 @@ function sourceValue(expr, checker, seen = new Set()) {
   return { value: expr.getText(), static: false }
 }
 
-function expressionUrl(expr, viaClient = false) {
-  expr = unwrap(expr)
-  if (!expr) return null
-  let raw = ''
-  if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) raw = expr.text
-  else if (ts.isTemplateExpression(expr)) {
-    raw = expr.head.text
-    for (const span of expr.templateSpans) raw += '{}' + span.literal.text
-  } else if (ts.isBinaryExpression(expr) && expr.operatorToken.kind === ts.SyntaxKind.PlusToken) {
-    const left = expressionUrl(expr.left, false)
-    const right = expressionUrl(expr.right, false) ?? (ts.isIdentifier(unwrap(expr.right)) ? '{}' : null)
-    if (left === null || right === null) return null
-    raw = left + right
-  } else return null
-  raw = raw.split('?')[0].split('#')[0]
-  if (viaClient && !raw.startsWith('/api')) raw = '/api' + (raw.startsWith('/') ? raw : '/' + raw)
-  return raw.replace(/\/{2,}/g, '/').replace(/\/+$/, '') || '/'
-}
-
-function requestCall(node) {
-  if (!ts.isCallExpression(node)) return null
-  const ex = node.expression
-  if (ts.isIdentifier(ex) && ex.text === 'fetch' && node.arguments.length) return { urlArg: node.arguments[0], viaClient: false, method: 'GET' }
-  if (ts.isPropertyAccessExpression(ex) && HTTP_METHODS.has(ex.name.text) && node.arguments.length) {
-    return { urlArg: node.arguments[0], viaClient: true, method: ex.name.text.toUpperCase() }
-  }
-  return null
-}
-
 function scan(srcRoot) {
   srcRoot = resolve(srcRoot)
   const files = walkFiles(srcRoot)
-  const api = scanApiBindings(srcRoot)
-  const apiByFile = new Map()
-  for (const binding of api.bindings) {
-    const list = apiByFile.get(binding.file) ?? []
-    list.push(binding)
-    apiByFile.set(binding.file, list)
-  }
   const program = ts.createProgram(files, {
     allowJs: false, jsx: ts.JsxEmit.Preserve, noEmit: true, skipLibCheck: true,
     target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext,
@@ -113,16 +76,133 @@ function scan(srcRoot) {
   const places = []
   const directRequests = []
   const unresolved = []
+  const apiBindingsByCall = new Map()
   const lineOf = (sf, n) => sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1
   const addUnresolved = (sf, node, reason) => unresolved.push({ file: rel(sf), line: lineOf(sf, node), reason })
+
+  function declarationOf(node) {
+    let symbol = checker.getSymbolAtLocation(node)
+    if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol)
+    return symbol?.valueDeclaration ?? symbol?.declarations?.[0] ?? null
+  }
+  function isGlobal(node) {
+    const decl = declarationOf(node)
+    return !decl || decl.getSourceFile().isDeclarationFile
+  }
+  function isClient(node) {
+    const decl = declarationOf(node)
+    return !!decl && resolve(decl.getSourceFile().fileName) === resolve(join(srcRoot, 'api', 'client.ts'))
+      && ts.isVariableDeclaration(decl) && decl.name.getText() === 'client'
+  }
+  function requestCall(node) {
+    if (!ts.isCallExpression(node)) return null
+    const ex = node.expression
+    if (ts.isIdentifier(ex) && ex.text === 'fetch' && isGlobal(ex) && node.arguments.length) {
+      return { urlArg: node.arguments[0], viaClient: false, method: 'GET' }
+    }
+    if (ts.isPropertyAccessExpression(ex) && HTTP_METHODS.has(ex.name.text) && isClient(ex.expression) && node.arguments.length) {
+      return { urlArg: node.arguments[0], viaClient: true, method: ex.name.text.toUpperCase() }
+    }
+    return null
+  }
+  function functionValue(expr) {
+    expr = unwrap(expr)
+    if (expr && (ts.isArrowFunction(expr) || ts.isFunctionExpression(expr) || ts.isFunctionDeclaration(expr) || ts.isMethodDeclaration(expr))) return expr
+    if (!expr || !(ts.isIdentifier(expr) || ts.isPropertyAccessExpression(expr))) return null
+    const target = ts.isPropertyAccessExpression(expr) ? expr.name : expr
+    const decl = declarationOf(target)
+    if (!decl) return null
+    if (ts.isFunctionDeclaration(decl) || ts.isMethodDeclaration(decl)) return decl
+    if ((ts.isVariableDeclaration(decl) || ts.isPropertyAssignment(decl)) && decl.initializer) return functionValue(decl.initializer)
+    return null
+  }
+  function returnedExpression(fn) {
+    if (!fn.body) return null
+    if (!ts.isBlock(fn.body)) return fn.body
+    const rets = []
+    const visit = n => {
+      if (ts.isReturnStatement(n)) rets.push(n)
+      else if (!ts.isFunctionLike(n)) ts.forEachChild(n, visit)
+    }
+    ts.forEachChild(fn.body, visit)
+    return rets.length === 1 ? rets[0].expression ?? null : null
+  }
+  function bindingUrls(expr, viaClient, depth = 0, seen = new Set()) {
+    expr = unwrap(expr)
+    if (!expr || depth > 8) return null
+    if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) return [expr.text]
+    if (ts.isTemplateExpression(expr)) {
+      let value = expr.head.text
+      for (const span of expr.templateSpans) value += '{}' + span.literal.text
+      return [value]
+    }
+    if (ts.isBinaryExpression(expr) && expr.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+      const left = bindingUrls(expr.left, false, depth + 1, seen)
+      const right = bindingUrls(expr.right, false, depth + 1, seen)
+      return left && right ? left.flatMap(a => right.map(b => a + b)) : null
+    }
+    if (ts.isConditionalExpression(expr)) {
+      const yes = bindingUrls(expr.whenTrue, false, depth + 1, seen)
+      const no = bindingUrls(expr.whenFalse, false, depth + 1, seen)
+      return yes && no ? [...yes, ...no] : null
+    }
+    if (ts.isIdentifier(expr) || ts.isPropertyAccessExpression(expr)) {
+      const target = ts.isPropertyAccessExpression(expr) ? expr.name : expr
+      const decl = declarationOf(target)
+      if (decl && !seen.has(decl) && ts.isVariableDeclaration(decl) && decl.initializer
+        && (ts.getCombinedNodeFlags(decl) & ts.NodeFlags.Const)) {
+        seen.add(decl)
+        return bindingUrls(decl.initializer, false, depth + 1, seen)
+      }
+      return ['{}']
+    }
+    if (ts.isCallExpression(expr)) {
+      const fn = functionValue(expr.expression)
+      const returned = fn && returnedExpression(fn)
+      return returned ? bindingUrls(returned, false, depth + 1, seen) : null
+    }
+    return null
+  }
+  function normalizedBinding(url, viaClient) {
+    url = url.split('?')[0].split('#')[0]
+    if (viaClient && !url.startsWith('/api')) url = '/api' + (url.startsWith('/') ? url : '/' + url)
+    if (url !== '/api' && !url.startsWith('/api/')) return null
+    return url.replace(/\/{2,}/g, '/').replace(/\/+$/, '') || '/'
+  }
+  for (const sf of program.getSourceFiles()) {
+    if (sf.isDeclarationFile || !files.includes(sf.fileName)) continue
+    const visit = node => {
+      const request = requestCall(node)
+      if (request) {
+        const rawUrls = bindingUrls(request.urlArg, request.viaClient)
+        if (!rawUrls) addUnresolved(sf, node, 'API request URL cannot be statically resolved')
+        else {
+          const urls = [...new Set(rawUrls.map(url => normalizedBinding(url, request.viaClient)).filter(Boolean))]
+          if (!urls.length) addUnresolved(sf, node, 'request URL is not an /api/ endpoint')
+          else apiBindingsByCall.set(node, urls.map(url => ({ file: rel(sf), line: lineOf(sf, node), method: request.method, url })))
+        }
+      }
+      ts.forEachChild(node, visit)
+    }
+    visit(sf)
+  }
 
   function queryName(call) {
     const ex = call.expression
     const name = ts.isPropertyAccessExpression(ex) ? ex.name.text : ts.isIdentifier(ex) ? ex.text : ''
     return QUERY_APIS.has(name) ? name : null
   }
-  function keyInfo(query, sf) {
-    const opts = query.arguments[0]
+  function queryEntries(call, name) {
+    if (name !== 'useQueries') return [{ options: call.arguments[0], node: call }]
+    let queries = unwrap(property(call.arguments[0], 'queries')?.initializer)
+    if (ts.isIdentifier(queries)) {
+      const decl = declarationOf(queries)
+      if (decl && ts.isVariableDeclaration(decl)) queries = unwrap(decl.initializer)
+    }
+    if (queries && ts.isArrayLiteralExpression(queries)) return queries.elements.map(node => ({ options: node, node }))
+    return [{ options: null, node: call, unresolved: 'useQueries query list is not statically resolvable' }]
+  }
+  function keyInfo(opts) {
     const keyProp = property(opts, 'queryKey')
     const expr = keyProp?.initializer
     if (!expr) return { root: null, scoped: false, expr: null }
@@ -135,33 +215,16 @@ function scan(srcRoot) {
     const root = arr?.elements[0] ? sourceValue(arr.elements[0], checker) : { static: false }
     return { root: root.static ? String(root.value) : null, scoped: false, expr }
   }
-  function requestUrlsWithin(query, sf) {
+  function requestUrlsWithin(opts, sf) {
     const out = []
-    const queryFn = property(query.arguments[0], 'queryFn')?.initializer
+    const queryFn = property(opts, 'queryFn')?.initializer
     if (!queryFn) return out
     const visitedFunctions = new Set()
-    const functionValue = expr => {
-      expr = unwrap(expr)
-      if (expr && (ts.isArrowFunction(expr) || ts.isFunctionExpression(expr) || ts.isFunctionDeclaration(expr) || ts.isMethodDeclaration(expr))) return expr
-      if (!expr || !(ts.isIdentifier(expr) || ts.isPropertyAccessExpression(expr))) return null
-      const target = ts.isPropertyAccessExpression(expr) ? expr.name : expr
-      let sym = checker.getSymbolAtLocation(target)
-      if (sym && sym.flags & ts.SymbolFlags.Alias) sym = checker.getAliasedSymbol(sym)
-      const decl = sym?.valueDeclaration ?? sym?.declarations?.[0]
-      if (!decl) return null
-      if (ts.isFunctionDeclaration(decl) || ts.isMethodDeclaration(decl)) return decl
-      if (ts.isVariableDeclaration(decl) || ts.isPropertyAssignment(decl)) return functionValue(decl.initializer)
-      return null
-    }
     const walk = n => {
       if (ts.isCallExpression(n)) {
-        const call = requestCall(n)
-        if (call) {
-          const url = expressionUrl(call.urlArg, call.viaClient)
-          const candidateBindings = apiByFile.get(rel(n.getSourceFile())) ?? []
-          const matches = url === null ? [] : candidateBindings.filter(b => b.url === url && b.method === call.method)
-          if (matches.length) out.push(...matches.map(m => m.url))
-          else addUnresolved(n.getSourceFile(), n, 'request URL not matched to a resolved API binding')
+        const bindings = apiBindingsByCall.get(n)
+        if (bindings) {
+          out.push(...bindings.map(b => b.url))
         } else {
           const fn = functionValue(n.expression)
           if (fn) walkFunction(fn)
@@ -188,8 +251,10 @@ function scan(srcRoot) {
     expr = unwrap(expr)
     if (expr && (ts.isArrowFunction(expr) || ts.isFunctionExpression(expr))) {
       let falseReturn = false
+      const hasFalse = n => n?.kind === ts.SyntaxKind.FalseKeyword
       const visit = n => {
-        if (ts.isReturnStatement(n) && n.expression?.kind === ts.SyntaxKind.FalseKeyword) falseReturn = true
+        if (ts.isReturnStatement(n) && hasFalse(n.expression)) falseReturn = true
+        if (ts.isConditionalExpression(n) && (hasFalse(n.whenTrue) || hasFalse(n.whenFalse))) falseReturn = true
         ts.forEachChild(n, visit)
       }
       visit(expr.body)
@@ -197,8 +262,8 @@ function scan(srcRoot) {
     }
     return false
   }
-  function optionValue(query, name) {
-    const init = property(query.arguments[0], name)?.initializer
+  function optionValue(opts, name) {
+    const init = property(opts, name)?.initializer
     if (!init) return { value: '(unspecified)', expr: null }
     const v = sourceValue(init, checker)
     return { value: v.static ? JSON.stringify(v.value) : init.getText(), expr: init }
@@ -208,32 +273,37 @@ function scan(srcRoot) {
     if (sf.isDeclarationFile || !files.includes(sf.fileName)) continue
     const visit = node => {
       if (ts.isCallExpression(node) && queryName(node)) {
-        const key = keyInfo(node, sf)
-        const urls = requestUrlsWithin(node, sf)
-        const stale = optionValue(node, 'staleTime')
-        const interval = optionValue(node, 'refetchInterval')
-        const enabled = optionValue(node, 'enabled')
-        const place = {
-          file: rel(sf), line: lineOf(sf, node), api: queryName(node), keyRoot: key.root,
-          keyThroughNk: key.scoped, urls, staleTime: stale.value,
-          refetchInterval: interval.value, enabled: enabled.value,
-        }
-        places.push({ ...place, _query: node, _keyExpr: key.expr, _intervalExpr: interval.expr, _enabledExpr: enabled.expr })
-        if (!key.root) addUnresolved(sf, key.expr ?? node, 'query key root is not statically resolvable')
-        if (!urls.length) addUnresolved(sf, node, 'query request URL is not statically resolved')
-        if (interval.expr) {
-          const iv = sourceValue(interval.expr, checker)
-          const low = iv.static && typeof iv.value === 'number' && iv.value < 2000
-          const stopped = enabled.expr || intervalCanStop(interval.expr)
-          const disabled = iv.static && iv.value === false
-          if (!disabled && (low || !stopped)) places[places.length - 1]._pollFinding = true
-        }
-        for (const url of urls) {
-          if (/\/projects?\/\{\}/.test(url) && !key.scoped) places[places.length - 1]._projectFinding = true
+        for (const entry of queryEntries(node, queryName(node))) {
+          const key = keyInfo(entry.options)
+          const urls = entry.options ? requestUrlsWithin(entry.options, sf) : []
+          const stale = optionValue(entry.options, 'staleTime')
+          const interval = optionValue(entry.options, 'refetchInterval')
+          const enabled = optionValue(entry.options, 'enabled')
+          const place = {
+            file: rel(sf), line: lineOf(sf, entry.node), api: queryName(node), keyRoot: key.root,
+            keyThroughNk: key.scoped, urls, staleTime: stale.value,
+            refetchInterval: interval.value, enabled: enabled.value,
+          }
+          places.push({ ...place, _query: node, _rangeNode: entry.node, _keyExpr: key.expr, _intervalExpr: interval.expr, _enabledExpr: enabled.expr })
+          if (entry.unresolved) addUnresolved(sf, entry.node, entry.unresolved)
+          if (!key.root) addUnresolved(sf, key.expr ?? entry.node, 'query key root is not statically resolvable')
+          if (!urls.length) addUnresolved(sf, entry.node, 'query request URL is not statically resolved')
+          if (interval.expr) {
+            const iv = sourceValue(interval.expr, checker)
+            const low = iv.static && typeof iv.value === 'number' && iv.value < 2000
+            const enabledValue = enabled.expr ? sourceValue(enabled.expr, checker) : { static: false }
+            const enabledCanStop = !!enabled.expr && !(enabledValue.static && enabledValue.value === true)
+            const stopped = enabledCanStop || intervalCanStop(interval.expr)
+            const disabled = iv.static && iv.value === false
+            if (!disabled && (low || !stopped)) places[places.length - 1]._pollFinding = true
+          }
+          for (const url of urls) {
+            if (/\/projects?\/\{\}/.test(url) && !key.scoped) places[places.length - 1]._projectFinding = true
+          }
         }
       }
-      const req = requestCall(node)
-      if (req) directRequests.push({ sf, node, url: expressionUrl(req.urlArg, req.viaClient) })
+      const reqBindings = apiBindingsByCall.get(node)
+      if (reqBindings) directRequests.push(...reqBindings.map(binding => ({ sf, node, url: binding.url })))
       ts.forEachChild(node, visit)
     }
     visit(sf)
@@ -241,7 +311,7 @@ function scan(srcRoot) {
 
   const findings = []
   const addFinding = (kind, groupedPlaces, reason) => {
-    if (groupedPlaces.length) findings.push({ kind, reason, places: groupedPlaces.map(({ _query, _keyExpr, _intervalExpr, _enabledExpr, ...p }) => p) })
+    if (groupedPlaces.length) findings.push({ kind, reason, places: groupedPlaces.map(({ _query, _rangeNode, _keyExpr, _intervalExpr, _enabledExpr, _pollFinding, _projectFinding, ...p }) => p) })
   }
   const urlGroups = new Map()
   const rootGroups = new Map()
@@ -256,7 +326,8 @@ function scan(srcRoot) {
     }
   }
   for (const [url, group] of [...urlGroups].sort(([a], [b]) => a.localeCompare(b))) {
-    if (new Set(group.map(p => p.keyRoot)).size > 1) addFinding('url_multiple_key_roots', group, `URL pattern ${url} uses multiple query key roots`)
+    const known = group.filter(p => p.keyRoot !== null)
+    if (new Set(known.map(p => p.keyRoot)).size > 1) addFinding('url_multiple_key_roots', known, `URL pattern ${url} uses multiple query key roots`)
   }
   for (const [root, group] of [...rootGroups].sort(([a], [b]) => a.localeCompare(b))) {
     if (new Set(group.map(p => `${p.staleTime}\0${p.refetchInterval}`)).size > 1) addFinding('root_option_drift', group, `key root ${root} has differing staleTime or refetchInterval values`)
@@ -264,7 +335,8 @@ function scan(srcRoot) {
   addFinding('rapid_or_unbounded_poll', places.filter(p => p._pollFinding), 'refetchInterval is below 2000 ms or has no explicit stop condition')
   addFinding('project_key_not_scoped', places.filter(p => p._projectFinding), 'project-specific URL uses a key not produced by nk')
 
-  const queryRanges = places.map(p => ({ sf: p._query.getSourceFile(), start: p._query.getStart(), end: p._query.end }))
+  const queryRanges = places.map(p => ({ sf: p._rangeNode.getSourceFile(), start: p._rangeNode.getStart(), end: p._rangeNode.end }))
+  const outsidePlaces = []
   for (const request of directRequests) {
     if (!request.url || !request.url.startsWith('/api')) continue
     const sf = request.sf
@@ -290,14 +362,13 @@ function scan(srcRoot) {
     if (componentOrEffect) {
       const place = { file: rel(sf), line: lineOf(sf, request.node), api: 'direct request', keyRoot: null, keyThroughNk: false,
         urls: [request.url], staleTime: '(not applicable)', refetchInterval: '(not applicable)', enabled: '(not applicable)' }
-      addFinding('request_outside_react_query', [place], 'API request is issued in a component or an effect without a complete dependency list')
+      outsidePlaces.push(place)
     }
   }
-
-  for (const problem of api.problems) unresolved.push({ file: problem.file, line: null, reason: `API binding unresolved: ${problem.reason}` })
+  addFinding('request_outside_react_query', outsidePlaces, 'API request is issued in a component or an effect without a complete dependency list')
   for (const finding of findings) finding.places.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line)
   findings.sort((a, b) => a.kind.localeCompare(b.kind) || a.places[0].file.localeCompare(b.places[0].file))
-  const cleanPlaces = places.map(({ _query, _keyExpr, _intervalExpr, _enabledExpr, _pollFinding, _projectFinding, ...p }) => p)
+  const cleanPlaces = places.map(({ _query, _rangeNode, _keyExpr, _intervalExpr, _enabledExpr, _pollFinding, _projectFinding, ...p }) => p)
     .sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line)
   return {
     counts: { queryPlaces: cleanPlaces.length, resolvedUrlPlaces: cleanPlaces.filter(p => p.urls.length).length,
@@ -310,13 +381,23 @@ function scan(srcRoot) {
 // and API binding traversal runs against this temporary source tree.
 const SELF_TEST_SOURCE = `
 declare function useQuery(options: any): any
+declare function useQueries(options: any): any
+declare function useInfiniteQuery(options: any): any
 declare function useEffect(callback: () => void, deps?: unknown[]): void
+declare const queryClient: { prefetchQuery(options: any): any; fetchQuery(options: any): any }
 declare const projectId: string
 const sharedA = useQuery({ queryKey: ['alpha'], queryFn: () => fetch('/api/shared') })
 const sharedB = useQuery({ queryKey: ['beta'], queryFn: () => fetch('/api/shared') })
 const staleA = useQuery({ queryKey: ['drift'], staleTime: 100, queryFn: () => fetch('/api/stale-a') })
 const staleB = useQuery({ queryKey: ['drift'], staleTime: 200, queryFn: () => fetch('/api/stale-b') })
 const rapid = useQuery({ queryKey: ['rapid'], refetchInterval: 1000, enabled: true, queryFn: () => fetch('/api/rapid') })
+const enabledTrueIsNotAStop = useQuery({ queryKey: ['enabled-true-negative'], refetchInterval: 3000, enabled: true, queryFn: () => fetch('/api/enabled-true') })
+const enabledGuardStops = useQuery({ queryKey: ['enabled-guard-negative'], refetchInterval: 3000, enabled: Boolean(projectId), queryFn: () => fetch('/api/enabled-guard') })
+const falseReturnStops = useQuery({ queryKey: ['false-return-negative'], refetchInterval: () => projectId ? 3000 : false, queryFn: () => fetch('/api/false-return') })
+const batch = useQueries({ queries: [{ queryKey: ['batch'], queryFn: () => fetch('/api/batch') }] })
+const infinite = useInfiniteQuery({ queryKey: ['infinite'], queryFn: () => fetch('/api/infinite') })
+queryClient.prefetchQuery({ queryKey: ['prefetch'], queryFn: () => fetch('/api/prefetch') })
+queryClient.fetchQuery({ queryKey: ['fetch-query'], queryFn: () => fetch('/api/fetch-query') })
 const unscoped = useQuery({ queryKey: ['manual-project'], queryFn: () => fetch(\`/api/projects/\${projectId}/summary\`) })
 function DirectRequest() {
   useEffect(() => { void fetch('/api/direct') })
@@ -337,8 +418,19 @@ function selfTest() {
       throw new Error(`self-test expected exactly ${EXPECTED_SELF_TEST_FINDINGS.join(', ')}; got ${actual.join(', ') || '(none)'}; unresolved=${JSON.stringify(result.not_resolved)}; queries=${JSON.stringify(result.queries)}`)
     }
     const totalPlaces = result.findings.reduce((n, f) => n + f.places.length, 0)
-    if (totalPlaces !== 7) throw new Error(`self-test expected 7 finding places, got ${totalPlaces}`)
-    process.stdout.write('self-test passed: exactly five finding kinds across seven expected places\n')
+    if (totalPlaces !== 8) throw new Error(`self-test expected 8 finding places including the enabled:true negative control, got ${totalPlaces}`)
+    const pollPlaces = result.findings.find(f => f.kind === 'rapid_or_unbounded_poll')?.places ?? []
+    const pollRoots = pollPlaces.map(p => p.keyRoot).sort()
+    if (JSON.stringify(pollRoots) !== JSON.stringify(['enabled-true-negative', 'rapid'])) {
+      throw new Error(`self-test polling boundary mismatch; expected only rapid and enabled:true, got ${pollRoots.join(', ')}`)
+    }
+    if (result.findings.some(f => f.places.some(p => ['enabled-guard-negative', 'false-return-negative'].includes(p.keyRoot)))) {
+      throw new Error('self-test incorrectly flagged an enabled guard or false-return stop condition')
+    }
+    for (const apiName of ['useQueries', 'useInfiniteQuery', 'prefetchQuery', 'fetchQuery']) {
+      if (!result.queries.some(p => p.api === apiName && p.urls.length === 1)) throw new Error(`self-test did not resolve ${apiName}`)
+    }
+    process.stdout.write('self-test passed: exactly five finding kinds across eight expected places, including poll boundary controls\n')
   } finally { rmSync(root, { recursive: true, force: true }) }
 }
 
