@@ -28,6 +28,7 @@ export interface EnergyYear {
 export interface ResultEnergyData {
   years: number[]
   today: boolean
+  /** Caller supplies electricity loads for the total; the row's unit does not identify its carrier. */
   loads: EnergyRow[]
   equipment: EnergyRow[]
   /** Annual investment in million euros, as in the result table. */

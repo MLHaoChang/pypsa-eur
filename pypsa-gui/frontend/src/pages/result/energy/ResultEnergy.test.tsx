@@ -167,3 +167,32 @@ it('keeps the signed difference between all sources and uses', () => {
   expect(figures?.difference).toBe(0.5)
   expect(figures?.share).toBeCloseTo(696 / 869.5, 12)
 })
+
+it('does not publish a balance or share from invalid directional flow values', () => {
+  const energy = { 2050: {
+    sources: [
+      { id: 'clean', label: 'Clean generation', gwh: 40, carbonFree: true },
+      { id: 'invalid', label: 'Other generation', gwh: -20, carbonFree: false },
+    ],
+    uses: [{ id: 'load', label: 'Load', gwh: 20, carbonFree: false }],
+  } }
+  show({ ...fixture, energy })
+  expect(screen.getByText('Not calculated for this year')).toBeTruthy()
+  expect(screen.queryByText('200 %')).toBeNull()
+  expect(screen.queryByRole('figure', { name: 'Sources' })).toBeNull()
+  const invalidUse = { gwh: Infinity, id: 'load', label: 'Load', carbonFree: false }
+  expect(energyFigures({ ...energy[2050], uses: [invalidUse] })).toBeNull()
+})
+
+it('distinguishes an empty flow record from an explicit zero reading', () => {
+  const energy = { 2050: { sources: [], uses: [] } }
+  const { rerender } = render(<ResultEnergy data={{ ...fixture, energy }} year={2050} onYear={vi.fn()} onOpenAsset={vi.fn()} />)
+  expect(screen.getByText('Not calculated for this year')).toBeTruthy()
+
+  const zero = { id: 'zero', label: 'Reported reading', gwh: 0, carbonFree: false }
+  const measured = { 2050: { sources: [zero], uses: [zero] } }
+  rerender(<ResultEnergy data={{ ...fixture, energy: measured }} year={2050} onYear={vi.fn()} onOpenAsset={vi.fn()} />)
+  expect(screen.getByRole('heading', { name: 'Energy in 2050: 0 GWh' })).toBeTruthy()
+  expect(screen.queryByText(/not accounted for/)).toBeNull()
+  expect(screen.queryByText('0 %')).toBeNull()
+})

@@ -12,6 +12,10 @@ function sum(values: readonly (number | null | undefined)[]): number | null {
 }
 
 export function energyFigures(energy: EnergyYear) {
+  const flows = [...energy.sources, ...energy.uses]
+  // The two lists specify direction. A negative magnitude or no readings is not a balance.
+  if (flows.length === 0 || flows.some(flow => !Number.isFinite(flow.gwh) || flow.gwh < 0)) return null
+
   const sources = sum(energy.sources.map(flow => flow.gwh))
   const uses = sum(energy.uses.map(flow => flow.gwh))
   const clean = sum(energy.sources.filter(flow => flow.carbonFree).map(flow => flow.gwh))
