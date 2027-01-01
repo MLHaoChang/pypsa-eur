@@ -579,8 +579,17 @@ def _check_link_same_carrier_efficiency(n) -> list[Issue]:
             continue
         total = pd.Series(0.0, index=snapshots, dtype=float)
         matched = False
-        for port in range(1, 10):
-            bus_col = f"bus{port}"
+        pmin_series = getattr(links_t, "p_min_pu", None) if links_t is not None else None
+        if pmin_series is not None and name in getattr(pmin_series, "columns", ()):
+            reversible = bool((pd.to_numeric(pmin_series[name], errors="coerce") < 0).any())
+        else:
+            reversible = _is_finite(row.get("p_min_pu", 0.0)) and float(row.get("p_min_pu", 0.0)) < 0
+        ports = sorted(
+            (int(match.group(1)), column)
+            for column in n.links.columns
+            if (match := re.fullmatch(r"bus(\d+)", str(column))) and int(match.group(1)) >= 1
+        )
+        for port, bus_col in ports:
             eff_col = "efficiency" if port == 1 else f"efficiency{port}"
             bus = str(row.get(bus_col, "")).strip()
             if not bus or bus == "nan" or bus not in n.buses.index:
@@ -600,15 +609,17 @@ def _check_link_same_carrier_efficiency(n) -> list[Issue]:
             total = total.add(values.where(values > 0, 0.0).fillna(0.0), fill_value=0.0)
         if not matched:
             continue
-        above = total[total > 1.0 + 1e-9]
-        if not above.empty:
-            peak = float(above.max())
-            snapshot = above.index[above.argmax()]
+        invalid = total[(total > 1.0 + 1e-9) | (reversible & (total < 1.0 - 1e-9))]
+        if not invalid.empty:
+            peak = float(invalid.iloc[0]) if reversible and invalid.iloc[0] < 1 else float(invalid.max())
+            snapshot = invalid.index[0]
             out.append(_err(
-                "link_same_carrier_efficiency_invalid", "Link", str(name),
+                "link_efficiency_invalid", "Link", str(name),
                 f"Link {name!r} delivers {peak:g} times its input on the "
                 f"same carrier ({carrier0!r}) at snapshot {snapshot!s}; "
-                "same-carrier link outputs must total at most 1."
+                + ("a reversible same-carrier link must be lossless (total "
+                   "efficiency must equal 1)." if reversible else
+                   "same-carrier link outputs must total at most 1.")
             ))
     return out
 

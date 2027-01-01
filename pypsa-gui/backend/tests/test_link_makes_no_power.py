@@ -23,7 +23,8 @@ def _network(*, carrier="AC"):
 
 def _same_carrier(n):
     return [i for i in VS.validate_for_run(n, SolverConfig())
-            if i.code == "link_same_carrier_efficiency_invalid"]
+            if i.code == "link_efficiency_invalid"
+            and "same carrier" in i.message]
 
 
 def test_same_carrier_tie_above_one_is_refused_with_name_and_value():
@@ -37,7 +38,8 @@ def test_same_carrier_multiple_outputs_are_summed():
     n = _network()
     n.add("Bus", "out2", carrier="AC")
     n.links.loc["tie", "bus2"] = "out2"
-    n.links.loc["tie", "efficiency2"] = 0.7
+    n.links.loc["tie", "efficiency"] = 0.6
+    n.links.loc["tie", "efficiency2"] = 0.6
     assert _same_carrier(n)
 
 
@@ -51,6 +53,38 @@ def test_bidirectional_same_carrier_tie_is_still_bounded():
     n = _network()
     n.links.loc["tie", "p_min_pu"] = -1
     assert _same_carrier(n)
+
+
+def test_bidirectional_lossy_same_carrier_tie_is_refused():
+    n = _network()
+    n.links.loc["tie", "efficiency"] = 0.8
+    n.links.loc["tie", "p_min_pu"] = -1
+    assert _same_carrier(n)
+
+
+def test_bidirectional_lossless_same_carrier_tie_is_valid():
+    n = _network()
+    n.links.loc["tie", "efficiency"] = 1.0
+    n.links.loc["tie", "p_min_pu"] = -1
+    assert not _same_carrier(n)
+
+
+def test_same_carrier_output_on_high_numbered_port_is_counted():
+    n = _network()
+    n.add("Bus", "out10", carrier="AC")
+    n.links.loc["tie", "bus10"] = "out10"
+    n.links.loc["tie", "efficiency"] = 0.6
+    n.links.loc["tie", "efficiency10"] = 0.6
+    assert _same_carrier(n)
+
+
+def test_negative_same_carrier_inlet_port_is_not_counted_as_output():
+    n = _network()
+    n.add("Bus", "inlet", carrier="AC")
+    n.links.loc["tie", "bus2"] = "inlet"
+    n.links.loc["tie", "efficiency2"] = -0.5
+    n.links.loc["tie", "efficiency"] = 0.8
+    assert not _same_carrier(n)
 
 
 def test_cross_carrier_conversions_remain_valid():
