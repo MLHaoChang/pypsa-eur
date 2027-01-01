@@ -1,9 +1,5 @@
 # One model for several futures
 
-Preliminary prototype. The solve timings and dimensions are measured. The
-per-future cost allocation and missed-load fields still need independent
-verification before they can support a design or product decision.
-
 Prototype measurements for issue 112, using the shipped template builder seam
 (`project_templates.eh_templates.BUILDERS`) and the pinned environment:
 PyPSA 1.1.2, linopy 0.8.0 and HiGHS 1.16.1. The smoke tool is
@@ -22,7 +18,7 @@ corrected run passed.
 The tool scales load, gas/diesel marginal cost, and solar/wind availability in
 deterministic futures. It solves each future separately, then one weighted
 common model. Every solve uses one Highs thread and runs serially. JSON output
-is kept in `/workspace/scratch/154-*`, outside the checkout.
+is kept outside the checkout under a caller-selected scratch directory.
 
 ## Measurements
 
@@ -33,18 +29,30 @@ investment, weighted operating cost, missed load, build/solve seconds and peak
 RSS. The full-year two-future run on the smaller `eh_microgrid` template is
 `154-microgrid-2-year.json`; it completed below the 6 GiB / 60 minute guard.
 
-The common design uses one capacity vector for all futures. Its reported cost
-per future is the common investment plus that future's operating cost; missed
-load is derived from post-solve bus balance. The objective decomposition is
-also recorded as investment plus weighted operating cost. Storage-specific
-objective terms are retained in the authoritative objective residual rather
-than silently dropped from the table.
+The common design uses one capacity vector for all futures. The objective
+oracle independently reconstructs installed-capacity cost and every PyPSA
+1.1.2 linear/quadratic operating term exposed by solved component tables. On
+the microgrid one-future boundary, the hand-counted objective exceeded that
+reconstruction by 4,452.8213 money units; on `eh_datacenter` the residual was
+27,422,095.856 money units. JSON records this as
+`unsupported_objective_terms` with status `deferred`; it is never spread over
+future rows. Per-future operating costs are provisional whenever this residual
+is nonzero. Repeated one-future runs on both templates reproduced the objective
+bit-for-bit under the pinned stack.
+
+Missed load is actual dispatch from a generator whose carrier/name contains
+`shed`, `unserved`, or `ens`; shipped templates have no such component and
+report zero with basis `no load-shedding generator in template`. A two-snapshot
+test-only PyPSA network with a `load_shedding` generator measured 11 MWh and
+11,000 money units; scaling load by 0.5 and 1.5 gave 5.5/5,500 and 16.5/16,500.
 
 ## Limits found and user view
 
-This prototype does not combine the stochastic scenario index with the app's
-multi-period investment-period model, whole-unit commitment, or commercial
-rules. The app's current commercial bindings explicitly reject one-model
+The minimal PyPSA 1.1.2 setup probes accepted `set_scenarios` together with two
+investment periods and accepted the `committable` field; this prototype does
+not claim those combinations are engine failures. They remain unsupported
+here because their objective and unit-commitment semantics were not measured.
+The app's current commercial bindings explicitly reject one-model
 scenario networks at `services/commercial/lp_bindings.py:1910` and `:2111`;
 the relevant site facts and built-rings paths read the scenario flag but do not
 construct such a network. These are app rules on this checkout, not a claim
