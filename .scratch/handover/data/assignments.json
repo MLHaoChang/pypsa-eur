@@ -6828,6 +6828,34 @@
    "validation": "none, a document",
    "reviewers": "GK app, Security (limits and rights), GK A2 (the chain and the check); then the owner",
    "offer": "posted"
+  },
+  {
+   "id": "CX-164-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 0,
+   "part": "batch repair",
+   "title": "Four export tests with the new island rule of #3408",
+   "branch": "codex/cx-164-island-export-tests",
+   "files": [
+    "pypsa-gui/backend/tests/test_network_exports_say_out_of_date.py"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T11:00Z",
+   "start": "queue",
+   "next": "CODEX-A: check, then ACK or BLOCKED",
+   "team": "CODEX-A",
+   "session": "gridspine-pilot-root",
+   "base": "f7f936c6e71731209f972178316d510c55714887",
+   "specification": "pull request #3408 and the failing job \"GUI backend shard 7/8\" of #3795",
+   "acceptance": [
+    "The four tests are red without your change and green with it; each still fails when the thing it guards is broken (show one fault for each).",
+    "The three cases of point 1 stand in the HANDOFF, one line each."
+   ],
+   "not_allowed": "everything else, the files of #3408 included",
+   "validation": "the whole file, the tests of #3408, Guards",
+   "reviewers": "GK A2 for the changed lines and point 1"
   }
  ]
 }

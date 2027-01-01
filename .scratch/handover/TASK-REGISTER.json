@@ -1,5 +1,5 @@
 {
- "written": "01 January 2027, 10:53 UTC",
+ "written": "01 January 2027, 11:01 UTC",
  "master": "2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f",
  "driver": "Claude coordinates; Codex is an additional team (owner, HYBRID-TEAM-1)",
  "status_meaning": {
@@ -4655,7 +4655,8 @@
    "files": [
     "pypsa-gui/backend/services/profile_gen/calendar_shape.py",
     "pypsa-gui/backend/tests/test_profile_gen_calendar_shape.py",
-    "doc/release-notes.d/codex-cx-141-calendar-shape.md"
+    "doc/release-notes.d/codex-cx-141-calendar-shape.md",
+    "pypsa-gui/backend/tests/test_hourly_assumption_audit.py"
    ],
    "state": "OFFERED",
    "last_update": "2027-01-01T05:37:01Z",
@@ -4675,7 +4676,10 @@
    "not_allowed": "everything else. Shared by many and never in a package: the tool catalogue and its inventories (`harness/catalogue*`, `services/chat_tools*.py`, `services/not_via_chat.d`), route lists, generated API types, schema snapshots, migrations, dependency files. If a check asks you to change one: BLOCKED, with its name.",
    "validation": "\"month by UTC despite a time zone\", \"peak scaled as mean\", \"cap clips and misses the mean\", \"holiday ignored\".",
    "reviewers": "GK A2 (energy, clock), second pass.",
-   "offer": "posted"
+   "offer": "posted",
+   "released": {
+    "pypsa-gui/backend/tests/test_hourly_assumption_audit.py": "one line with a reason for profile_gen/calendar_shape.py (1)"
+   }
   },
   {
    "id": "CX-142-r1",
@@ -5148,7 +5152,12 @@
     "pypsa-gui/backend/harness/run_loops.py",
     "pypsa-gui/backend/services/run_gates.py",
     "pypsa-gui/backend/tests/test_run_profile_adds_equipment.py",
-    "doc/release-notes.d/codex-cx-156-guided-adds-equipment.md"
+    "doc/release-notes.d/codex-cx-156-guided-adds-equipment.md",
+    "pypsa-gui/backend/harness/continuation.py",
+    "pypsa-gui/backend/services/run_envelope.py",
+    "pypsa-gui/backend/services/adequacy/margin_loop_runner.py",
+    "pypsa-gui/frontend/src/components/runMonitor/RunMonitor.tsx",
+    "pypsa-gui/frontend/src/components/runMonitor/runWords.ts"
    ],
    "state": "OFFERED",
    "last_update": "2027-01-01T09:52:04Z",
@@ -5171,7 +5180,12 @@
    "released": {
     "pypsa-gui/backend/services/run_profiles.py": "new functions, and the step list of the Guided reliability stage; the envelope's runs entry of _eh_microgrid (keep the plan only when the goal is met)",
     "pypsa-gui/backend/harness/run_loops.py": "new functions, and the place where a loop ends without reaching the goal and the next step is chosen; start_engine and card_engine, for the step that is pending",
-    "pypsa-gui/backend/services/run_gates.py": "new functions, and the gate that decides whether the run goes on after the loop"
+    "pypsa-gui/backend/services/run_gates.py": "new functions, and the gate that decides whether the run goes on after the loop",
+    "pypsa-gui/backend/harness/continuation.py": "settle_engine, the facts it passes on (plateau, chosen plan, cost)",
+    "pypsa-gui/backend/services/run_envelope.py": "reserve_carded, the final hold for exactly this carded run",
+    "pypsa-gui/backend/services/adequacy/margin_loop_runner.py": "the end of a run whose last calculation fails",
+    "pypsa-gui/frontend/src/components/runMonitor/RunMonitor.tsx": "labels and card view of the margin run in Guided",
+    "pypsa-gui/frontend/src/components/runMonitor/runWords.ts": "labels of the margin run in Guided"
    }
   },
   {
@@ -5253,8 +5267,8 @@
     "pypsa-gui/backend/tools/assistant_live_scenarios.json",
     "pypsa-gui/backend/tests/test_live_spend.py",
     "pypsa-gui/backend/tests/test_run_assistant_live.py",
-    ".scratch/assistant-live-tests/**",
-    "pypsa-gui/backend/tools/assistant_live/codex-c.json"
+    "pypsa-gui/backend/tools/assistant_live/codex-c.json",
+    ".scratch/assistant-live-tests/openai-guided.md"
    ],
    "state": "OFFERED",
    "last_update": "2027-01-01T10:41:28Z",
@@ -5272,7 +5286,13 @@
    "not_allowed": "everything else. This package tests; a fault in the app becomes a finding, and its repair a package of its own.",
    "validation": "the two test files, each new rule with one fault that turns it red; no paid call in any test; Guards",
    "reviewers": "GK app, Security with second pass",
-   "offer": "posted"
+   "offer": "posted",
+   "released": {
+    "pypsa-gui/backend/tools/run_assistant_live.py": "taken over from #3633 @fef1226a3b3153e1926a42341e12e32e508f3377",
+    "pypsa-gui/backend/tools/live_spend.py": "taken over from #3633",
+    "pypsa-gui/backend/tools/assistant_live_scenarios.json": "taken over from #3633",
+    "pypsa-gui/backend/tests/test_live_spend.py": "taken over from #3633"
+   }
   },
   {
    "id": "CX-160-r1",
@@ -5399,6 +5419,34 @@
    "validation": "none, a document",
    "reviewers": "GK app, Security (limits and rights), GK A2 (the chain and the check); then the owner",
    "offer": "posted"
+  },
+  {
+   "id": "CX-164-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 0,
+   "part": "batch repair",
+   "title": "Four export tests with the new island rule of #3408",
+   "branch": "codex/cx-164-island-export-tests",
+   "files": [
+    "pypsa-gui/backend/tests/test_network_exports_say_out_of_date.py"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T11:00Z",
+   "start": "queue",
+   "next": "CODEX-A: check, then ACK or BLOCKED",
+   "team": "CODEX-A",
+   "session": "gridspine-pilot-root",
+   "base": "f7f936c6e71731209f972178316d510c55714887",
+   "specification": "pull request #3408 and the failing job \"GUI backend shard 7/8\" of #3795",
+   "acceptance": [
+    "The four tests are red without your change and green with it; each still fails when the thing it guards is broken (show one fault for each).",
+    "The three cases of point 1 stand in the HANDOFF, one line each."
+   ],
+   "not_allowed": "everything else, the files of #3408 included",
+   "validation": "the whole file, the tests of #3408, Guards",
+   "reviewers": "GK A2 for the changed lines and point 1"
   }
  ],
  "task_counts": {
@@ -7478,7 +7526,8 @@
     "doc/release-notes.d/codex-cx-033-calendar-shape.md",
     "pypsa-gui/backend/services/profile_gen/calendar_shape.py",
     "pypsa-gui/backend/tests/test_profile_gen_calendar_shape.py",
-    "doc/release-notes.d/codex-cx-141-calendar-shape.md"
+    "doc/release-notes.d/codex-cx-141-calendar-shape.md",
+    "pypsa-gui/backend/tests/test_hourly_assumption_audit.py"
    ],
    "files_named_in_spec": [],
    "done": "",
@@ -10321,7 +10370,7 @@
    "status": "PR_SUBMITTED",
    "platform": "codex",
    "assignment_id": "CX-152-r1",
-   "last_update": "2027-01-01T10:50:42Z",
+   "last_update": "2027-01-01T11:00:27Z",
    "assigned_to": "",
    "branch": "codex/cx-152-cooling-gap",
    "sha": "d26334d58f0273901b23771c7e0f0eac27438161",
@@ -11855,7 +11904,7 @@
    "status": "PR_SUBMITTED",
    "platform": "claude",
    "assignment_id": null,
-   "last_update": "2026-12-31T12:32:21Z",
+   "last_update": "2027-01-01T10:59:37Z",
    "assigned_to": "session_01G7qCuo9ocqTVCTQhez9caU",
    "branch": "claude/assistant-live-runner",
    "sha": "fef1226a3b3153e1926a42341e12e32e508f3377",

@@ -4,7 +4,7 @@ Written by `tools/assignments.py` from `data/assignments.json`. Don't edit by ha
 
 ## CODEX-A: Codex (`gridspine-pilot-root`)
 
-In work: 1. Waiting in the queue: 17.
+In work: 1. Waiting in the queue: 18.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -43,6 +43,7 @@ In work: 1. Waiting in the queue: 17.
 | CX-124-r1 | The campus study checks that the site lasts the outage asked (replaces #3594) | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-158-r1 | A failed tool server keeps its first reason | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-160-r1 | The Expert conversations on OpenAI | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-164-r1 | Four export tests with the new island rule of #3408 | - | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
 
 ## CODEX-B: Codex (`gridspine-codex-b`)
 
@@ -2533,3 +2534,17 @@ In work: 0. Waiting in the queue: 22.
 - **Depends on:** nothing
 - **Tests and mutants:** none, a document
 - **Reviewers outside Codex:** GK app, Security (limits and rights), GK A2 (the chain and the check); then the owner
+
+### CX-164-r1: Four export tests with the new island rule of #3408
+
+- **Team:** CODEX-A, session `gridspine-pilot-root`
+- **Specification:** pull request #3408 and the failing job "GUI backend shard 7/8" of #3795
+- **Accepted when:**
+  - The four tests are red without your change and green with it; each still fails when the thing it guards is broken (show one fault for each).
+  - The three cases of point 1 stand in the HANDOFF, one line each.
+- **Allowed files:** `pypsa-gui/backend/tests/test_network_exports_say_out_of_date.py`
+- **Not allowed:** everything else, the files of #3408 included
+- **Branch and base:** `codex/cx-164-island-export-tests` from `f7f936c6e71731209f972178316d510c55714887`
+- **Depends on:** nothing
+- **Tests and mutants:** the whole file, the tests of #3408, Guards
+- **Reviewers outside Codex:** GK A2 for the changed lines and point 1
