@@ -26,12 +26,13 @@ const rejected = `stub-no-${randomUUID()}`
 const secrets = [accepted, rejected]
 const visit = ['light', 'dark']
 const assistant = '[data-testid="chat-message"][data-role="assistant"]'
+const fixtureProcessGroup = process.platform !== 'win32'
 let stage = 'start'
 let child, browserLaunch, stub
 
 function fixture() {
   child = spawn(python, [path.join(frontend, 'scripts/composer-fixture.py'), '--storage', storage, '--no-model'],
-    { cwd: repository, stdio: ['ignore', 'pipe', 'ignore'] })
+    { cwd: repository, detached: fixtureProcessGroup, stdio: ['ignore', 'pipe', 'ignore'] })
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('Fixture startup timed out')), 90_000)
     let output = ''
@@ -327,16 +328,37 @@ async function within(operation, ms) {
   }
 }
 
-async function closeFixture() {
-  if (!child?.pid || child.exitCode !== null || child.signalCode !== null) return
-  const exited = once(child, 'exit')
-  child.kill('SIGTERM')
-  const timer = setTimeout(() => child.kill('SIGKILL'), 12_000)
+function killFixtureRemainder() {
+  if (!fixtureProcessGroup) {
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+    return
+  }
+  // The detached fixture owns this group, including its backend subprocess.
   try {
-    await within(exited, 15_000)
+    process.kill(-child.pid, 'SIGKILL')
+  } catch (error) {
+    if (error.code !== 'ESRCH') throw error
+  }
+}
+
+async function closeFixture() {
+  if (!child?.pid) return
+  if (child.exitCode !== null || child.signalCode !== null) {
+    killFixtureRemainder()
+    return
+  }
+  const exited = once(child, 'exit')
+  let timer
+  try {
+    // Give the fixture its normal chance to stop the backend and close logs.
+    child.kill('SIGTERM')
+    await Promise.race([exited, new Promise(resolve => { timer = setTimeout(resolve, 12_000) })])
   } finally {
     clearTimeout(timer)
+    // A fixture exit does not imply that every process in its group exited.
+    killFixtureRemainder()
   }
+  await within(exited, 3_000)
 }
 
 async function closeStub() {
