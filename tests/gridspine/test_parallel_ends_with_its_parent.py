@@ -1,5 +1,6 @@
 """The grid study's spawned workers share the lifetime of the study."""
 
+import errno
 import multiprocessing
 import os
 import selectors
@@ -85,8 +86,13 @@ def test_both_spawned_helpers_end_when_the_study_is_killed(phase):
                     # Elsewhere the socket stays open for the worker's lifetime.
                     handle = connection
                     if hasattr(os, "pidfd_open"):
-                        handle = os.pidfd_open(pid)
-                        resources.callback(os.close, handle)
+                        try:
+                            handle = os.pidfd_open(pid)
+                        except OSError as error:
+                            if error.errno not in (errno.ENOSYS, errno.EPERM, errno.EACCES):
+                                raise
+                        else:
+                            resources.callback(os.close, handle)
                     workers[handle] = pid
                     exits.register(handle, selectors.EVENT_READ)
                 assert len(set(workers.values())) == 2 and study.pid not in workers.values(), workers
