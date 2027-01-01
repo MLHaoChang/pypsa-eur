@@ -252,12 +252,12 @@ def read_holds(body):
     return held, problems
 
 
-def reviews_at(number, sha, master):
+def reviews_at(number, sha, master, tree):
     """``(its reviewers, None)`` when #number's reviews are complete at sha, or why."""
     logins = os.environ.get("PREMERGE_REVIEWER_LOGINS", REPO.split("/")[0]).split()
     try:
         script = str(HERE / "gate_files.py")
-        run = [sys.executable, "-I", script, *own_comparison(sha, master)]
+        run = [sys.executable, "-I", script, *own_comparison(sha, master), tree]
         rows = subprocess.run(run, check=True, capture_output=True, text=True).stdout
         notes = [
             json.dumps({"login": (c["user"] or {}).get("login"), "body": c["body"]})
@@ -275,12 +275,13 @@ def reviews_at(number, sha, master):
     if refused := [who for who in no if no[who] > ok.get(who, 0)]:
         return None, f"{', '.join(refused)} NOT OK on #{number}"
     asked = [row.split("\t")[0] for row in rows.splitlines()]
-    if missing := [who for who in asked if who != "GATE" and who not in ok]:
+    skip = ("GATE", "UNREAD")  # not reviewers
+    if missing := [who for who in asked if who not in skip and who not in ok]:
         return None, f"no {', '.join(missing)} OK @{sha} on #{number}"
     return ", ".join(ok) or "none asked", None
 
 
-def left_out(members, master, body):
+def left_out(members, master, body, tree):
     """
     Problems with open PRs that members hold commits of and the batch lacks.
 
@@ -343,7 +344,7 @@ def left_out(members, master, body):
                         f"@{sha} is not the newest commit of #{o} that is held"
                     )
                     continue
-                who, why = reviews_at(o, sha, master)
+                who, why = reviews_at(o, sha, master, tree)
                 if who:
                     print(
                         f"  {start}{sha}: accepted, reviewed there ({who}): "
@@ -406,12 +407,18 @@ def read_waivers(text, members):
     return {n: "; ".join(entries) for n, entries in out.items()}, problems
 
 
-def reviewed(pr, waiver):
-    """Whether premerge.sh finds the member's reviews complete on this exact head."""
+def reviewed(pr, waiver, tree):
+    """
+    Whether premerge.sh finds the member's reviews complete on this exact head.
+
+    ``tree`` is the batch: a member's new part that the batch uses needs a SECOND PASS
+    again (ONE-READER-1).
+    """
     env = {
         **os.environ,
         "PREMERGE_WAIVE": waiver,
         "PREMERGE_EXPECT_HEAD": pr["head"]["sha"],
+        "PREMERGE_TREE": tree,
     }
     env.pop("PREMERGE_HEAD_REF", None)
     res = subprocess.run(
@@ -504,7 +511,7 @@ def check(number):
             f"  {head} does not hold {BASE} {master}, but its content is the same "
             "and was tested"
         )
-    problems += left_out(members, master, batch.get("body") or "")
+    problems += left_out(members, master, batch.get("body") or "", head)
     problems += unreviewed_gate_files(members, head, master)
     numbers = {pr["number"] for pr in members}
     waivers, wrong = read_waivers(os.environ.get("PREMERGE_WAIVE", ""), numbers)
@@ -522,7 +529,7 @@ def check(number):
                 )
             else:
                 print("  from a fork: accepted by PREMERGE_ALLOW_FORK")
-        if not reviewed(pr, waivers.get(n, "")):
+        if not reviewed(pr, waivers.get(n, ""), head):
             problems.append(f"#{n} is not fully reviewed")
 
     print("\n== full test run")

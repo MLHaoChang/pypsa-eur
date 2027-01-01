@@ -907,9 +907,10 @@ def _solve_in_workers(n, cfg, solver_options: dict, slots: list, workers: int) -
 
 
 def check_workers() -> int:
-    """How many windows the check solves at once: the machine's cores less the one the plan's solver held, at
-    least 1 (a 2-core machine stays serial rather than oversubscribed)."""
-    return max(1, (os.cpu_count() or 1) - 1)
+    """How many windows to check at once, within the run's helper allocation."""
+    from services.helper_share import allowed
+
+    return allowed(max(1, (os.cpu_count() or 1) - 1))
 
 
 def _flag_message(plain: bool) -> str:
