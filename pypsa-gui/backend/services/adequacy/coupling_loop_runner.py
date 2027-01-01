@@ -611,6 +611,8 @@ def start_coupling_loop(
     # that four call sites already read (12e shipped-code review, S1).
     _restore_word: list = [None]
 
+    _final_apply_failed = [False]
+
     def _restore_closing(met: bool, eps_star) -> bool:
         """The closing step — the route's job, on EVERY path (spec §3,
         §1.3's pattern).
@@ -635,12 +637,8 @@ def start_coupling_loop(
         private_stack[0].close()
         final_cfg = dataclasses.replace(base_cfg, ens_cap_permyriad=float(eps_star))
         with shared_lock:
-            # Persisted through the normal config path (read-modify-write
-            # under the solver-state lock, exactly as PUT /solver_config
-            # does) BEFORE the solve: the user asked to hold ε*, and a
-            # restore whose solve fails must still leave the setting they
-            # will re-run with, with `base_restored` reporting the failure.
-            # The gate is read in the same state-lock hold (K1, K3).
+            # Check permission and write the cap under the same state lock.
+            # A failed closing solve rolls back this one setting.
             with PyPSAService.get_solver_state_lock():
                 if not final_apply_allowed(study_ctx, KEY, record, private_revision[0]):
                     _restore_word[0] = FINAL_WITHHELD
@@ -648,6 +646,7 @@ def start_coupling_loop(
                 # Only ε* is held. A RAM floor stays the RAM record's: a
                 # persisted margin would ratchet under never-loosen and
                 # outlive a stale record (GK A (53) on #2690, 1).
+                previous_cap = solver_state["solver_config"].ens_cap_permyriad
                 solver_state["solver_config"] = dataclasses.replace(
                     solver_state["solver_config"], ens_cap_permyriad=float(eps_star)
                 )
@@ -662,38 +661,30 @@ def start_coupling_loop(
                     _queue.SimpleQueue(),
                     state_update=state_update,
                 )
-            except Exception as exc:  # noqa: BLE001
-                logger.exception(
-                    "coupling loop: The final re-solve failed: the network "
-                    "is left on the held cap unsolved and the foreground "
-                    "results do not describe the plan the verdict is about"
-                )
-                _restore_word[0] = f"raised: {exc}"
-                return False
-        # The CONDITION, through the shared predicate — never `status`. This
-        # read `status in ("ok", "optimal")`, and linopy's `SolverStatus.ok`
-        # also covers `time_limit`, `iteration_limit`, `terminated_by_limit`,
-        # `suboptimal` and `imprecise`: a closing re-solve that hit the MIP
-        # time limit (`mip_time_limit_s` is a shipped setting) reported `ok`,
-        # so the panel said "restored" while the foreground was a time-limited
-        # dispatch. The frontier and the contingency sweep had the same bug and
-        # it was found there first (12e shipped-code review, S1); this is the
-        # same defect in the two loops, fixed the same way and through the same
-        # one predicate rather than a fourth copy of the vocabulary.
-        word = str(condition or status)
-        _restore_word[0] = word
-        if not restore_is_clean(word):
-            logger.warning(
-                "coupling loop: the closing re-solve returned %r — it ran but "
-                "did not restore the plan the verdict is about",
-                word,
-            )
-        return restore_is_clean(word)
+            except Exception as exc:  # noqa: BLE001 — report the unverified final calculation
+                logger.exception("coupling loop: the final re-solve failed")
+                word = f"raised: {exc}"
+            else:
+                # The condition distinguishes an optimal solve from a time limit.
+                word = str(condition or status)
+            _restore_word[0] = word
+            if restore_is_clean(word):
+                return True
+            _final_apply_failed[0] = True
+            with PyPSAService.get_solver_state_lock():
+                current = solver_state["solver_config"]
+                if current.ens_cap_permyriad == float(eps_star):
+                    solver_state["solver_config"] = dataclasses.replace(
+                        current, ens_cap_permyriad=previous_cap
+                    )
+            return False
 
     def _verdict_copy(
         status: str, eps_star, rows=None, nearest=None, base_restored: bool = True
     ) -> str:
         _margin_bound = _margin_bound_flag[0]
+        if _final_apply_failed[0]:
+            return "The last calculation failed, results are out of date."
         if status == "not_confident" and nearest is not None:
             # Adequacy loops 04 (D3/D4): never met; the study ran on a copy,
             # so the user's own network was never touched.
@@ -833,6 +824,11 @@ def start_coupling_loop(
             except BaseException:  # noqa: BLE001
                 logger.exception("coupling loop: the restore itself raised")
                 base_restored = False
+            if _final_apply_failed[0]:
+                status = "failed"
+                eps_star = None
+            final = None if _final_apply_failed[0] else (res or {}).get("final")
+            nearest = None if _final_apply_failed[0] else (res or {}).get("nearest")
             # The private study ends here (its copy's topology, its solving
             # context, its sidecar snapshot), BEFORE the record below tells a
             # poller the study is over.
@@ -841,7 +837,7 @@ def start_coupling_loop(
             if iterations is None:
                 iterations = record["iterations"]
             # The plan the study reports, not the one it started from.
-            told = (res or {}).get("final") or (res or {}).get("nearest")
+            told = final or nearest
             missing = (
                 plan_no_data.get(told["eps_permyriad"], no_data) if told else no_data
             )
@@ -870,16 +866,15 @@ def start_coupling_loop(
                 status=status,
                 drawing=None,
                 iterations=iterations,
-                final=(res or {}).get("final"),
-                nearest=(res or {}).get("nearest"),
-                confident=bool((res or {}).get("confident")),
+                final=final,
+                nearest=nearest,
+                confident=not _final_apply_failed[0]
+                and bool((res or {}).get("confident")),
                 # Adequacy loops 04 (D3): the goal verdict's numbers the
                 # gate reads, from the nearest (not-confident) or final
                 # iterate.
-                **goal_fields((res or {}).get("nearest"), (res or {}).get("final")),
-                **plan_batteries_field(
-                    record, (res or {}).get("nearest"), (res or {}).get("final")
-                ),
+                **goal_fields(nearest, final),
+                **plan_batteries_field(record, nearest, final),
                 eps_star=eps_star,
                 solves_used=int((res or {}).get("solves_used") or 0),
                 resolution_floor_h=eval_state["floor"],
@@ -894,10 +889,10 @@ def start_coupling_loop(
                     status,
                     eps_star,
                     (res or {}).get("iterations"),
-                    (res or {}).get("nearest"),
+                    nearest,
                     base_restored=bool(base_restored),
                 )
-                + met_range_text((res or {}).get("final"), nyears)
+                + met_range_text(final, nyears)
                 + share
                 + met_condition(status, missing)
                 + ram_floor_copy(status, record.get("ram")),

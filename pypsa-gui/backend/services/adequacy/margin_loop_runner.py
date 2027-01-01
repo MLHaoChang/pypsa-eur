@@ -876,12 +876,8 @@ def start_margin_loop(
         private_stack[0].close()
         final_cfg = dataclasses.replace(base_cfg, reserve_margin=float(m_star))
         with shared_lock:
-            # Persisted through the normal config path (read-modify-write
-            # under the solver-state lock, exactly as PUT /solver_config does)
-            # BEFORE the solve: the user asked to hold m*, and a restore whose
-            # solve fails must still leave the setting they will re-run with,
-            # with `base_restored` reporting the failure. The gate is read in
-            # the same state-lock hold as the write (K1, K3).
+            # Check permission and write the margin under the same state lock.
+            # A failed closing solve rolls back this one setting.
             with PyPSAService.get_solver_state_lock():
                 if not final_apply_allowed(study_ctx, KEY, record,
                                            private_revision[0]):
