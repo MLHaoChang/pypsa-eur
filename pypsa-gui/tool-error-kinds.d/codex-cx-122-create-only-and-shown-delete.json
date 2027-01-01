@@ -1,0 +1,24 @@
+{
+  "kinds": {
+    "create_only_options_invalid": {
+      "surface": "inline",
+      "why": "A create-only save rejected options intended for an existing project. Start a create-only save with just the new project information."
+    },
+    "project_save_incomplete": {
+      "surface": "inline",
+      "why": "The project was created and the first save stopped partway through. Use the returned project and retry with a regular save."
+    },
+    "scenarios_changed": {
+      "surface": "inline",
+      "why": "The project now has scenarios outside the confirmed list. Show the refreshed list and confirm it before retrying the deletion."
+    },
+    "shown_requires_cascade": {
+      "surface": "inline",
+      "why": "A shown-scenarios list belongs to a cascade confirmation. Request confirmation of the cascade before using that list."
+    },
+    "shown_scenarios_invalid": {
+      "surface": "inline",
+      "why": "The confirmation list contains malformed scenario IDs or exceeds the limit. Refresh the confirmation list before retrying."
+    }
+  }
+}
