@@ -13,10 +13,15 @@ from gridspine.ingest.background_harmonics import (
     save_background,
 )
 from gridspine.schema.contracts import ContractError
-from services import campus_electrical_service, chat_tools
+from services import (
+    campus_electrical_service,
+    chat_tools,
+    project_meta,
+    study_chain,
+)
 from services.adequacy import critical_load, grid_connection, ram_inputs
 from services.commercial import lp_bindings
-from services.study_chain import record
+from services.study_chain import bundle_chain, feedback_store, record
 
 HALF = "\ud800"  # half of a surrogate pair: UTF-8 can't write it
 DEEP = "[" * 200_000 + "]" * 200_000
@@ -291,8 +296,59 @@ def test_a_study_record_with_a_text_no_answer_can_carry_is_refused(odd):
     (row,) = (r for r in rows if r["stage"] == "planning")
     assert row["status"] == record.UNREADABLE
     json.dumps(rows, ensure_ascii=False).encode()
-    with pytest.raises(record.StageRecordError):
-        record.build_attempt("failed", reason=odd)
+    assert record.build_attempt("failed", reason=odd)["reason"].strip()
+
+
+@pytest.mark.parametrize(
+    "reason, shown",
+    [
+        ("no plan", "no plan"),
+        (f"unit {HALF}1 has no size", "unit ?1 has no size"),
+        ("é" * record.MAX_TEXT, "é" * record.MAX_TEXT),
+        ("é" * (record.MAX_TEXT + 1), "é" * (record.MAX_TEXT - 1) + "…"),
+        (HALF * 10**6, "?" * (record.MAX_TEXT - 1) + "…"),
+    ],
+    ids=list("abcde"),
+)
+def test_a_failed_stage_says_why(reason, shown, tmp_path):
+    """Whatever the reason holds, the stage reads failed with it."""
+    study_chain.mark_attempt(tmp_path, "planning", "running")
+    study_chain.mark_attempt(tmp_path, "planning", "failed", reason=reason)
+    attempts = project_meta.read_key(tmp_path, study_chain.META_KEY)["attempts"]
+    rows = record.evaluate({}, [], attempts=attempts)
+    (row,) = (r for r in rows if r["stage"] == "planning")
+    assert (row["status"], row["attempt"]["reason"]) == ("failed", shown)
+    json.dumps(rows, ensure_ascii=False).encode()
+    assert bundle_chain.StepRefused(reason).reason == shown
+
+
+@pytest.mark.parametrize("reason", ["", "  \n", None], ids=list("abc"))
+def test_a_failed_stage_without_a_reason_says_so(reason, tmp_path):
+    study_chain.mark_attempt(tmp_path, "planning", "running")
+    study_chain.mark_attempt(tmp_path, "planning", "failed", reason=reason)
+    stored = project_meta.read_key(tmp_path, study_chain.META_KEY)
+    attempt = stored["attempts"]["planning"]
+    assert attempt["status"] == "failed"
+    assert attempt["reason"] == "The stage failed and gave no reason."
+
+
+def test_a_round_of_a_chain_feedback_run_is_kept_whole():
+    row = {"round": 1, "sizes": {f"unit {k}": float(k) for k in range(5_000)}}
+    assert feedback_store._json(row) == row
+
+
+@pytest.mark.parametrize("reason", [f"unit {HALF}1", "x" * 10**5], ids=list("ab"))
+def test_a_chain_feedback_run_ends_with_its_verdict(reason, tmp_path):
+    feedback_store.start(tmp_path, "r")
+    feedback_store.begin_attempt(tmp_path, "r")
+    out = feedback_store.finish(tmp_path, "r", "failed", reason)
+    assert out["status"] == "failed"
+    assert out["verdict"] == record.carried(reason)
+    attempt = project_meta.read_key(tmp_path, study_chain.META_KEY)["attempts"][
+        "planning"
+    ]
+    assert attempt["status"] == "failed" and len(attempt["reason"]) <= record.MAX_TEXT
+    json.dumps([out, attempt], ensure_ascii=False).encode()
 
 
 # --- stored files that a page reads ---------------------------------------------------------------------------

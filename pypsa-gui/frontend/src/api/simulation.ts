@@ -118,6 +118,9 @@ export interface CostBreakdown {
   }>
   storage_capex_expansion: number | null
   storage_capex_expansion_lifetime: number | null
+  // The commercial terms the solve charged; the note says how a sampled
+  // year's monthly demand charge was taken to twelve months.
+  commercial?: { demand_charge_note?: string } | null
   by_component: Array<{
     component: string
     capex: number
@@ -357,6 +360,8 @@ export interface McGoalVerdict {
   confident: boolean
   settle_draws: number | null
   settle_reason: string | null
+  /** Why no estimate of this project can pass (a critical load below the IT load, E6-04). */
+  withheld?: string
   /** On a miss whose stores reach different loads: the order they were used in. */
   store_order?: string
   /** E4-32: why the goal stayed undecided and what to do, in words; absent when decided. */
@@ -1139,6 +1144,8 @@ export interface EhCertificationPayload {
   critical_pocket_bound_h_per_year?: number | null
   critical_pocket_eue_overlap_bound_mwh?: number | null
   feeder_bound?: EhFeederBound | null
+  /** Why a pass is withheld for a critical load below the IT load (E6-04). */
+  critical_load_note?: string
   rare_outages_held?: EhRareOutagesHeld | null
   /** Why the goal is open where it depends on how full the storage starts. */
   undecided_by_start?: string
@@ -1429,6 +1436,7 @@ export type EhReview =
         batteries?: BatteryResult | null
         verdict?: string | null
         feeder_bound?: EhFeederBound | null
+        critical_load_note?: string
         rare_outages_held?: EhRareOutagesHeld | null
         undecided_by_battery?: boolean
         undecided_by_start?: string

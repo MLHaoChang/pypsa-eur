@@ -1,0 +1,89 @@
+{
+ "_about": "The three yearly series of the Danish Energy Agency that owner decision LIBRARY-DANISH-1 allows in this public repository. Nothing else from these workbooks or from the sources behind them belongs here. This file can be taken out in one step: a path that needs it then refuses, naming this file, and gives no value in its place.",
+ "publisher": "Danish Energy Agency (Energistyrelsen)",
+ "licence": "No licence text is published with the dataset. Yearly values used with the agency and publication named; basis: phone approval to the project owner, 31 December 2026 (LIBRARY-DANISH-1).",
+ "read_on": "2026-12-31",
+ "money": "real, money of 2026",
+ "kind": "projection",
+ "series": {
+  "gas": {
+   "publication": "Analyseforudsætninger til Energinet 2026, data workbook, sheet \"Brændselspriser\", \"An decentralt værk\", row \"Naturgas\"",
+   "url": "https://ens.dk/media/8833/download",
+   "label": "Natural gas delivered to a decentral plant",
+   "unit": "DKK/GJ",
+   "note": "Heating value not stated on the sheet; read as lower heating value.",
+   "values": {
+    "2026": 100.69,
+    "2027": 95.88,
+    "2028": 94.08,
+    "2029": 92.55,
+    "2030": 91.08,
+    "2031": 89.03,
+    "2032": 87.62,
+    "2033": 86.13,
+    "2034": 84.82,
+    "2035": 83.16,
+    "2036": 84.73,
+    "2037": 86.23,
+    "2038": 87.66,
+    "2039": 89.04,
+    "2040": 90.36,
+    "2041": 91.59,
+    "2042": 92.76,
+    "2043": 93.88,
+    "2044": 94.95,
+    "2045": 95.99,
+    "2046": 96.97,
+    "2047": 97.89,
+    "2048": 98.75,
+    "2049": 99.57,
+    "2050": 100.35
+   }
+  },
+  "co2": {
+   "publication": "Analyseforudsætninger til Energinet 2026, data workbook, sheet \"CO2-kvotepris\", row \"ETS1\" (source named there: the Danish Ministry of Finance)",
+   "url": "https://ens.dk/media/8833/download",
+   "label": "ETS1 allowance price",
+   "unit": "DKK/t CO2",
+   "values": {
+    "2026": 664,
+    "2027": 694,
+    "2028": 728,
+    "2029": 760,
+    "2030": 795,
+    "2031": 832,
+    "2032": 871,
+    "2033": 912,
+    "2034": 954,
+    "2035": 999,
+    "2036": 1046,
+    "2037": 1095,
+    "2038": 1147,
+    "2039": 1203,
+    "2040": 1261,
+    "2041": 1322,
+    "2042": 1387,
+    "2043": 1455,
+    "2044": 1527,
+    "2045": 1605,
+    "2046": 1686,
+    "2047": 1772,
+    "2048": 1863,
+    "2049": 1959,
+    "2050": 2061
+   }
+  },
+  "power": {
+   "publication": "AF26 - Elpriser (3 November 2026), sheet \"Elpriser - Nabolande\", row \"Tyskland-Luxembourg\"",
+   "url": "https://ens.dk/media/8869/download",
+   "label": "Spot price Germany-Luxembourg, plain mean, weighted over weather years, rounded to 10 by the agency",
+   "unit": "DKK/MWh",
+   "note": "A model result (RAMSES), which the agency calls very uncertain and not part of its planning assumptions.",
+   "values": {
+    "2030": 620,
+    "2035": 540,
+    "2050": 480
+   }
+  }
+ }
+}

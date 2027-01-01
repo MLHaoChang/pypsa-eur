@@ -60,6 +60,9 @@ CALCULATION_FAILED = (
 )
 NO_FREQUENCY_CHECK = "this campus run has no frequency check"
 OLD_RULE = "an app update changed how the island is checked after this run"
+OLDER_PLAN = (
+    "an app update changed how the plan keeps the frequency in range after this run"
+)
 #: gridspine's notes on an island load flow that does not hold
 #: (``island_flow``), by the full note, in the user's words. The two that
 #: name what breaks a limit (voltage, overload) are shown as they are.
@@ -359,6 +362,24 @@ def old_rule(run) -> bool:
     except (OSError, ValueError):
         return False
     return isinstance(summary, dict) and F.out_of_date(summary)
+
+
+def older_plan(run) -> bool:
+    """Whether the run read a plan that kept the frequency under another rule than today's: what is proposed from it is for
+    hours that a new plan may not fail in, also once the project is solved again. A run that does not say counts as one."""
+    from services.campus_electrical_service import PLAN_RULE_KEY
+    from services.solver.island import SETTLED_RULE
+
+    path = run / cs.FREQ_SUMMARY_JSON
+    if not path.is_file():
+        return (
+            run / cs.FREQ_EVENTS_CSV
+        ).is_file()  # without either there was no check, which is said elsewhere
+    try:
+        summary = json.loads(path.read_text())
+    except (OSError, ValueError, RecursionError):
+        return True
+    return not isinstance(summary, dict) or summary.get(PLAN_RULE_KEY) != SETTLED_RULE
 
 
 def judge(run, proposed=(), new=(), only=None) -> Judgement:

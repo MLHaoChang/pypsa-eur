@@ -22,3 +22,7 @@ A case without a load flow solution no longer passes (`hold_back_unsolved`). A c
 ## Wanted
 
 The row counts cables without a loading, names them, and does not pass beside them. "No cable" stays a pass. The status with measures comes from the state that was solved with them.
+
+## Answer
+
+Fixed on `claude/checks-cable-loading`: a cable in service without a loading figure is named and the row reads "unknown" (a failing cable still fails). Not counted: an open cable, a cable outside the studied years, and a board without supply in that hour. "No cable" stays a pass (issue 35). The status with measures already came from the state solved with them.

@@ -36,8 +36,7 @@ import NewProjectWizard from './NewProjectWizard'
 import ProjectPicker from '../components/ProjectPicker'
 import { evaluateMutation } from '../utils/mutationGuard'
 import { mismatchSentence } from '../utils/projectMismatch'
-import { flushPendingEdgeDeletes } from '../utils/pendingEdgeDeletes'
-import { flushPendingSitesToServer } from '../site3d/sitesStore'
+import { persistProject, raiseOtherProject, readSaveRefusal, useSaveActivity } from '../utils/saveProject'
 import { SItem, SectionHdr, SubHdr } from './sidebar/SidebarRows'
 import { showResultsTab } from './flowNavigation'
 import {
@@ -46,9 +45,9 @@ import {
 import { STEPS, stepsForKind, type Step, type StepId } from './sidebar/steps'
 import { useOpenProjectKind, useOpenProjectKindPending } from '../hooks/useOpenProjectKind'
 import { STUDY_KIND } from '../utils/projectActions'
-import { flushPendingMapLayoutToServer } from '../pages/mapLayoutStore'
 import { BrowserNotifyPref } from '../components/runStatus/NotifyOptIn'
 import { BrandMark } from '../components/BrandMark'
+import { pressed } from '../frame/keys'
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 const SIDEBAR_EXPANDED_W = 240
@@ -453,75 +452,14 @@ function ProjectSectionContent({
     const savingActiveProject = activeProject !== null && name === activeProject && setAsCurrent
     if ((auto || savingActiveProject) && !guardProjectMutation({ silent: auto })) return
     try {
-      // Identity assertion: when this save targets the ACTIVE project (autosave
-      // or explicit Ctrl+S — name === currentProject), pass `expect` so the
-      // backend refuses (409) if its in-memory network was swapped to a
-      // different project. Saving under a DIFFERENT name on purpose (Save a
-      // Copy, or the first save of a brand-new project where currentProject is
-      // still null) omits `expect` so the write is allowed. Read currentProject
-      // fresh — a switch may have completed since this callback was created.
-      // Commit any line/link delete still inside its 5 s undo window BEFORE
-      // serialising. Until it fires, the backend network still holds the edge
-      // the canvas already removed — saving first writes a network.nc that
-      // disagrees with what the user is looking at, and reopening the project
-      // brings the deleted line back. Save means "persist what I see".
-      const drained = await flushPendingEdgeDeletes()
-      if (drained.flushed || drained.failed) {
-        appLog(drained.failed ? 'WARN' : 'INFO',
-          `Committed ${drained.flushed} pending edge delete(s) before saving “${name}”` +
-          (drained.failed ? ` · ${drained.failed} failed` : ''))
-      }
-      const cur = useUIStore.getState().currentProject
-      const expect = name === cur ? name : undefined
       // Rebind when this save makes `name` the active project (setAsCurrent).
       // First-save of a new project and Save (current) both rebind/claim; Save
       // a Copy passes setAsCurrent:false so the binding stays on the original.
       const rebind = setAsCurrent
       // Explicit user saves drop the undo stack (act as a checkpoint).
       // Autosave preserves it so the user can still revert recent edits.
-      const result = await projectsApi.save(name, false, !auto, expect, rebind, auto)
-      // Flush the diagram layout (node positions + edge waypoints) to
-      // layout.json AFTER the project save creates the directory. Without
-      // this, the Sidebar Save path persists network.nc but never updates
-      // layout.json — a freshly dragged bus position would be lost on the
-      // next reload because the canvas reads from the stale on-disk
-      // layout. Mirrors the AppHeader save flow.
-      let layoutFlushResult: 'nothing' | 'server' | 'local' | 'error' = 'nothing'
-      let layoutNodes = 0
-      let layoutEdges = 0
-      try {
-        const { flushPendingLayoutToServer } = await import('../pages/TopologyCanvas')
-        const r = await flushPendingLayoutToServer(result.saved)
-        layoutFlushResult = r.status
-        layoutNodes = r.nodes
-        layoutEdges = r.edges
-        if (r.status === 'server') {
-          appLog('INFO', `Layout saved · ${r.nodes} node(s) + ${r.edges} edge(s) → layout.json`)
-        } else if (r.status === 'local') {
-          appLog('WARN', `Layout server write failed — kept ${r.nodes} node(s) + ${r.edges} edge(s) in localStorage`)
-        }
-
-      } catch (e) {
-        layoutFlushResult = 'error'
-        appLog('WARN', `Layout flush failed for '${result.saved}': ${String((e as Error)?.message ?? e)}`)
-      }
-      // The 3D site sidecar flushes beside the layout, same reasons, same
-      // debounce: a Save-As re-homes the pending document to the new name.
-      try {
-        const sr = await flushPendingSitesToServer(result.saved, { previousProject: cur })
-        if (sr.status === 'local') appLog('WARN', 'Sites server write failed — kept the site document in localStorage')
-      } catch (e) {
-        appLog('WARN', `Sites flush failed: ${e instanceof Error ? e.message : String(e)}`)
-      }
-      // The map's sidecar (routes + bubbles) flushes beside the layout, same
-      // reasons, same debounce: a Save-As re-homes the pending document to
-      // the new name.
-      try {
-        const mr = await flushPendingMapLayoutToServer(result.saved, { previousProject: cur })
-        if (mr.status === 'local') appLog('WARN', 'Map layout server write failed — kept the routes in localStorage')
-      } catch (e) {
-        appLog('WARN', `Map layout flush failed: ${e instanceof Error ? e.message : String(e)}`)
-      }
+      const { result, layoutHint } = await persistProject(name, expect =>
+        projectsApi.save(name, false, !auto, expect, rebind, auto))
       if (setAsCurrent) setCurrentProject(name)
       markProjectSaved(name)
       const tsCols = result.ts_columns_saved ?? 0
@@ -538,19 +476,6 @@ function ProjectSectionContent({
         askLocation: opts?.askLocation,
         skipCache: opts?.skipCache,
       })
-      // Compose a "+ layout" hint when the layout-flush actually wrote
-      // positions, so the user has visible confirmation that the diagram
-      // was persisted alongside the network. Quiet on 'nothing' (no drag
-      // = nothing to write); warning on 'local' / 'error' (server write
-      // failed — appLog already explained why).
-      const layoutHint =
-        layoutFlushResult === 'server'
-          ? ` · layout: ${layoutNodes}n/${layoutEdges}e`
-          : layoutFlushResult === 'local'
-            ? ` · ⚠ layout to localStorage only`
-            : layoutFlushResult === 'error'
-              ? ` · ⚠ layout flush failed`
-              : ''
       if (result.side_files_warning) {
         // The notice already says that the project was saved.
       } else if (mode === 'cancelled') {
@@ -565,37 +490,24 @@ function ProjectSectionContent({
         )
       }
     } catch (e: unknown) {
-      if (storedResultsQuestion(e, name)) useUIStore.getState().noteSaveHeldForResults(name)
-      const status = (e as { response?: { status?: number } })?.response?.status
-      if (status === 409) {
-        const raw = (e as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail
-        // A structured refusal (`study_in_flight`, `solver_in_flight`,
-        // `project_mismatch`) is a dict whose `message` is the sentence;
-        // `String(dict)` read "[object Object]" and fell through to the
-        // empty-network sentence (spec review, Sidebar 409 branch).
-        const structured = typeof raw === 'object' && raw !== null && !Array.isArray(raw)
-        const detail = structured ? formatApiDetail(raw) : String(raw ?? '')
-        // Three distinct 409s from save_project: (a) identity mismatch — the
-        // backend's in-memory network is a DIFFERENT project than `name` (it
-        // was swapped by another tab / external client); (b) a structured
-        // refusal with its own sentence; (c) empty-network refusal. All mean
-        // "don't save", but the user-facing guidance differs.
-        if (/bound to project/i.test(detail)) {
-          // A2: the backend names its binding — raise the mismatch now (the
-          // banner, the write block) rather than wait for the meta samples.
-          const bound = /bound to project '([^']+)', not '([^']+)'/i.exec(detail)
-          if (bound && bound[2] === useUIStore.getState().currentProject) {
-            useUIStore.getState().setProjectMismatch({ tab: bound[2], backend: bound[1] })
-          }
-          if (auto) appLog('WARN', `Autosave skipped — ${detail}`)
-          else toast.error(`Can't save “${name}”: the backend is on a different project. Reload “${name}” to resync.`)
-        } else if (structured) {
-          if (auto) appLog('WARN', `Autosave skipped — ${detail}`)
-          else toast.error(detail)
-        } else {
-          if (auto) appLog('WARN', `Autosave skipped: network is empty, refusing to overwrite '${name}'`)
-          else toast.error('Cannot save: network is empty but project has data. Load the project first.')
-        }
+      // Autosave only logs. Each refusal means "don't save", but what the user
+      // can do about it differs.
+      const refusal = readSaveRefusal(e, name)
+      raiseOtherProject(refusal)
+      const refuse = (logged: string, said: string) => {
+        if (auto) appLog('WARN', `Autosave skipped${logged}`)
+        else toast.error(said)
+      }
+      if (refusal.kind === 'otherProject') {
+        refuse(` — ${refusal.sentence}`, `Can't save “${name}”: the backend is on a different project. Reload “${name}” to resync.`)
+        return
+      }
+      if (refusal.kind === 'results' || refusal.kind === 'refused') {
+        refuse(` — ${refusal.sentence}`, refusal.sentence)
+        return
+      }
+      if (refusal.kind === 'empty') {
+        refuse(`: network is empty, refusing to overwrite '${name}'`, 'Cannot save: network is empty but project has data. Load the project first.')
         return
       }
       if (!auto) toast.error('Save failed')
@@ -617,6 +529,7 @@ function ProjectSectionContent({
   // resume once the worker exits.
   useEffect(() => {
     if (!autosaveEnabled || !currentProject) return
+    useSaveActivity.setState({ autosaves: true })
     const id = setInterval(async () => {
       // Read sim status fresh on every tick — keeping it out of the deps
       // array means the interval isn't torn down + recreated on every
@@ -658,7 +571,7 @@ function ProjectSectionContent({
       // this one caller. The 409 is handled in saveAndExportBundle's catch.
       saveAndExportBundle(cur, { auto: true })
     }, 5 * 60 * 1000)
-    return () => clearInterval(id)
+    return () => { clearInterval(id); useSaveActivity.setState({ autosaves: false }) }
   }, [autosaveEnabled, currentProject, networkHasBuses, saveAndExportBundle])
 
   const handleSaveCopy = () => {
@@ -1329,14 +1242,9 @@ export default function Sidebar() {
   // Keyboard shortcuts
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement
-      if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) return
-      if (e.key === '[' && !e.ctrlKey && !e.altKey && !e.metaKey) { e.preventDefault(); toggleSidebar() }
-      if (e.ctrlKey && e.key === '\\') { e.preventDefault(); toggleSidebar() }
-      if (!e.ctrlKey && !e.altKey && !e.metaKey) {
-        if (e.key === 'v' || e.key === 'V' || e.key === 'Escape') setCanvasMode('select')
-        if (e.key === 'c' || e.key === 'C') setCanvasMode('connect')
-      }
+      if (pressed(e, 'sidebar') || pressed(e, 'sidebarToo')) { e.preventDefault(); toggleSidebar() }
+      if (pressed(e, 'select') || pressed(e, 'close')) setCanvasMode('select')
+      if (pressed(e, 'connect')) setCanvasMode('connect')
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)

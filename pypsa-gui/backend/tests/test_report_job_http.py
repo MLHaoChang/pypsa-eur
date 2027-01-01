@@ -111,7 +111,9 @@ def test_report_worker_blocks_reset_then_finished_record_is_cleared(
     assert finished["status"] == "done", finished
     assert client.post("/api/network/reset").status_code == 200
     # Reset clears the runtime slot, not the durable completed document.
-    assert client.get(f"/api/projects/{name}/reports/generate/status").status_code == 204
+    assert not session_state(client).get("report_job")
+    # ...and, with no project open any more, the job routes refuse.
+    assert client.get(f"/api/projects/{name}/reports/generate/status").status_code == 409
     assert client.get(f"/api/projects/{name}/reports/{report_id}").status_code == 200
 
 def test_done_waits_for_persisted_generation_summary(
@@ -235,6 +237,28 @@ def test_a_second_generate_while_running_is_409_and_abort_ends_it(
     assert ab2.status_code == 200 and ab2.json()["aborting"] is False
     # The slot is free again; the partial report exists.
     assert client.get(f"/api/projects/{name}/reports/{rid}").status_code == 200
+
+
+def test_status_and_abort_answer_only_for_the_open_project(
+        client, api_project, session_state, monkeypatch):
+    other = api_project("job-other")
+    name = api_project("job-open")
+    _store_eh_report(session_state(client))
+    hold = threading.Event()
+    _install_provider(monkeypatch, _Holding(_script(), hold))
+    try:
+        r = client.post(f"/api/projects/{name}/reports/generate",
+                        json={"sections": [EXECUTIVE_SUMMARY_ID, "fmea_top"]})
+        assert r.status_code == 200, r.text[:300]
+        for refused in (client.get(f"/api/projects/{other}/reports/generate/status"),
+                        client.post(f"/api/projects/{other}/reports/generate/abort")):
+            assert refused.status_code == 409, refused.text
+            assert refused.json()["detail"]["error_kind"] == "project_not_open"
+            assert r.json()["report_id"] not in refused.text
+        assert not session_state(client)["report_job"]["stop_event"].is_set()
+    finally:
+        hold.set()
+    assert _poll(client, name)["status"] == "done"
 
 
 def test_regenerate_one_section_saves_version_2(
