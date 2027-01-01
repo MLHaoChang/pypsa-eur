@@ -113,9 +113,22 @@ describe('FoundValues', () => {
     const row = { ...found.values[0], value: null, suggestion: { value: '12', unit: 'kW', reason: 'Use the schedule recommendation' } }
     render(<FoundValues found={{ ...found, values: [row] }} onApply={onApply} />)
     expect(screen.getByText(/Use the schedule recommendation/)).toBeTruthy()
+    expect(screen.getByText(/12 kW/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Use suggestion' }))
     fireEvent.click(screen.getByRole('button', { name: 'Use 1 values' }))
     expect(onApply).toHaveBeenCalledWith([{ id: 'new-id', kind: 'suggestion' }])
+  })
+
+  it('shows source currency and money year beside the quoted file value', () => {
+    const row = { ...found.values[0], currency: 'EUR', money_year: 2024 }
+    render(<FoundValues found={{ ...found, values: [row] }} onApply={() => {}} />)
+    expect(screen.getByRole('cell', { name: /Example value MW EUR \(2024\)/ })).toBeTruthy()
+  })
+
+  it('prints invisible control signs in suggestion metadata before choosing it', () => {
+    const row = { ...found.values[0], value: null, suggestion: { value: '12', unit: 'kW', reason: 'Schedule\u202e note' } }
+    render(<FoundValues found={{ ...found, values: [row] }} onApply={() => {}} />)
+    expect(screen.getByText(/Schedule⟦U\+202E⟧ note/)).toBeTruthy()
   })
 
   it('does not invent a suggestion when the row has no suggestion field', () => {

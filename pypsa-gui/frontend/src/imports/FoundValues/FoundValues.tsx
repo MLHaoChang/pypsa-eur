@@ -48,6 +48,7 @@ const placeText = (place: Record<string, unknown>) => {
   return parts.join(', ') || words.whereUnknown
 }
 const rowState = (row: FoundRow) => words.state[row.state] ?? words.state.not_confirmed
+const unitText = (unit: string | null | undefined) => unit ? display(unit, 64) : ''
 const leftReason = (item: Record<string, unknown>) => words.reasons[String(item.reason)] ?? (typeof item.message === 'string' && item.message ? item.message : words.leftUnknown)
 const objectLabel = (value: unknown) => { const item = value && typeof value === 'object' ? value as Record<string, unknown> : {}; return typeof item.label === 'string' ? item.label : typeof item.name === 'string' ? item.name : words.unmatched }
 const leftLocation = (item: Record<string, unknown>) => {
@@ -150,14 +151,36 @@ export function FoundValues({ found, onApply, applying = false, refused, readOnl
       <input aria-label={`${words.use} ${display(row.label, 200)}; ${rowState(row)}${row.value === null && !currentChoices[row.id] ? `; ${words.noValue}` : ''}`} type="checkbox" checked={activeSelected.includes(row.id) && (row.value !== null || !!currentChoices[row.id])} disabled={!isSelectable(row) || (row.value === null && !currentChoices[row.id]) || !!readOnly || applying}
         onChange={event => toggle(row.id, event.currentTarget.checked)} />
     ) },
-    { id: 'value', label: words.value, value: row => display(currentChoices[row.id] ? currentChoices[row.id].value : row.value, expanded.includes(`${row.id}:value`) ? 5000 : 300), show: row => <div className="grid gap-ui-tag-y"><span className="font-semibold">{display(row.label, 200)}</span><span className="whitespace-pre-wrap wrap-anywhere">{display(currentChoices[row.id] ? currentChoices[row.id].value : row.value, expanded.includes(`${row.id}:value`) ? 5000 : 300)}{(currentChoices[row.id] ? currentChoices[row.id].unit : row.unit) && ` ${currentChoices[row.id] ? currentChoices[row.id].unit : row.unit}`}{row.currency && !currentChoices[row.id] && ` ${row.currency}`}{row.money_year && !currentChoices[row.id] && ` (${row.money_year})`}{currentChoices[row.id] && <StatusWord kind="neutral" word={currentChoices[row.id].kind === 'yours' ? words.yours : words.suggested} />}{safe(currentChoices[row.id] ? currentChoices[row.id].value : row.value).length > 300 && <Button label={expanded.includes(`${row.id}:value`) ? words.showLess : words.showAll} onClick={() => setExpanded(old => old.includes(`${row.id}:value`) ? old.filter(id => id !== `${row.id}:value`) : [...old, `${row.id}:value`])} />}</span>
-      {currentChoices[row.id] && <Button label={words.useFileValue} onClick={() => { setChoices(current => Object.fromEntries(Object.entries(current).filter(([id]) => id !== row.id))); if (row.value === null) setSelected(current => current.filter(id => id !== row.id)) }} disabled={readOnly || applying ? words.unavailable : undefined} />}
-      {row.suggestion && <div className="grid gap-ui-tag-y"><p>{words.suggestion(row.suggestion.reason)}</p><Button label={words.useSuggestion} onClick={() => chooseSuggestion(row)} disabled={readOnly || applying ? words.unavailable : row.suggestion.value === null ? words.suggestionMissing : undefined} /></div>}
-      {row.allowed ? <div className="grid gap-ui-tag-y"><Field id={`found-own-${row.id}`} label={words.ownLabel(row.label)} value={currentDrafts[row.id]?.text ?? ''} unit={row.allowed.unit ?? undefined} input={{ type: 'number' }} fault={currentDrafts[row.id]?.text ? words.ownFault(ownNumberFault(currentDrafts[row.id].text, row.allowed)) : undefined} readOnly={readOnly} onChange={text => setDrafts(current => ({ ...current, [row.id]: { text, range: { ...row.allowed! }, suggestion: row.suggestion ?? null } }))} /><Button label={words.useYours(row.label)} onClick={() => chooseYours(row)} disabled={readOnly || applying ? words.unavailable : ownNumberFault(currentDrafts[row.id]?.text ?? '', row.allowed) ? words.ownFault(ownNumberFault(currentDrafts[row.id]?.text ?? '', row.allowed)) : undefined} /></div> : row.state === 'not_confirmed' && <p>{words.ownUnavailable}</p>}{row.value === null && !row.suggestion && !row.allowed && <p>{words.noValue}</p>}
-    </div> },
-    { id: 'file', label: words.file, value: row => display(row.quote ?? row.value, expanded.includes(`${row.id}:quote`) ? 600 : 300), show: row => <span className="whitespace-pre-wrap wrap-anywhere">{display(row.quote ?? row.value, expanded.includes(`${row.id}:quote`) ? 600 : 300)}{row.unit && ` ${row.unit}`}{(row.quote?.length ?? 0) > 300 && <Button label={expanded.includes(`${row.id}:quote`) ? words.showLess : words.showAll} onClick={() => setExpanded(old => old.includes(`${row.id}:quote`) ? old.filter(id => id !== `${row.id}:quote`) : [...old, `${row.id}:quote`])} />}</span> },
+    { id: 'value', label: words.value, value: row => display(currentChoices[row.id] ? currentChoices[row.id].value : row.value, expanded.includes(`${row.id}:value`) ? 5000 : 300), show: row => {
+      const chosen = currentChoices[row.id]
+      const value = chosen ? chosen.value : row.value
+      const unit = chosen ? chosen.unit : row.unit
+      const shownValue = display(value, expanded.includes(`${row.id}:value`) ? 5000 : 300)
+      const suggestionExpanded = expanded.includes(`${row.id}:suggestion`)
+      const suggestionText = row.suggestion ? words.suggestion(display(row.suggestion.value, suggestionExpanded ? 5000 : 300), unitText(row.suggestion.unit), display(row.suggestion.reason, suggestionExpanded ? 600 : 300)) : ''
+      return <div className="grid gap-ui-tag-y">
+        <span className="font-semibold">{display(row.label, 200)}</span>
+        <span className="whitespace-pre-wrap wrap-anywhere">
+          {shownValue}{unit && ` ${unitText(unit)}`}{row.currency && !chosen && ` ${display(row.currency, 32)}`}{row.money_year && !chosen && ` (${row.money_year})`}
+          {chosen && <StatusWord kind="neutral" word={chosen.kind === 'yours' ? words.yours : words.suggested} />}
+          {safe(value).length > 300 && <Button label={expanded.includes(`${row.id}:value`) ? words.showLess : words.showAll} onClick={() => setExpanded(old => old.includes(`${row.id}:value`) ? old.filter(id => id !== `${row.id}:value`) : [...old, `${row.id}:value`])} />}
+        </span>
+        {chosen && <Button label={words.useFileValue} onClick={() => { setChoices(current => Object.fromEntries(Object.entries(current).filter(([id]) => id !== row.id))); if (row.value === null) setSelected(current => current.filter(id => id !== row.id)) }} disabled={readOnly || applying ? words.unavailable : undefined} />}
+        {row.suggestion && <div className="grid gap-ui-tag-y">
+          <p className="whitespace-pre-wrap wrap-anywhere">{display(suggestionText, suggestionExpanded ? 6000 : 700)}</p>
+          {(safe(row.suggestion.value).length > 300 || row.suggestion.reason.length > 300) && <Button label={suggestionExpanded ? words.showLess : words.showAll} onClick={() => setExpanded(old => suggestionExpanded ? old.filter(id => id !== `${row.id}:suggestion`) : [...old, `${row.id}:suggestion`])} />}
+          <Button label={words.useSuggestion} onClick={() => chooseSuggestion(row)} disabled={readOnly || applying ? words.unavailable : row.suggestion.value === null ? words.suggestionMissing : undefined} />
+        </div>}
+        {row.allowed ? <div className="grid gap-ui-tag-y">
+          <Field id={`found-own-${row.id}`} label={words.ownLabel(display(row.label, 200))} value={currentDrafts[row.id]?.text ?? ''} unit={unitText(row.allowed.unit) || undefined} input={{ type: 'number' }} fault={currentDrafts[row.id]?.text ? words.ownFault(ownNumberFault(currentDrafts[row.id].text, row.allowed)) : undefined} readOnly={readOnly} onChange={text => setDrafts(current => ({ ...current, [row.id]: { text, range: { ...row.allowed! }, suggestion: row.suggestion ?? null } }))} />
+          <Button label={words.useYours(display(row.label, 200))} onClick={() => chooseYours(row)} disabled={readOnly || applying ? words.unavailable : ownNumberFault(currentDrafts[row.id]?.text ?? '', row.allowed) ? words.ownFault(ownNumberFault(currentDrafts[row.id]?.text ?? '', row.allowed)) : undefined} />
+        </div> : row.state === 'not_confirmed' && <p>{words.ownUnavailable}</p>}
+        {row.value === null && !row.suggestion && !row.allowed && <p>{words.noValue}</p>}
+      </div>
+    } },
+    { id: 'file', label: words.file, value: row => [display(row.quote ?? row.value, expanded.includes(`${row.id}:quote`) ? 600 : 300), unitText(row.unit), row.currency ? display(row.currency, 32) : '', row.money_year ? String(row.money_year) : ''].filter(Boolean).join(' '), show: row => <span className="whitespace-pre-wrap wrap-anywhere">{display(row.quote ?? row.value, expanded.includes(`${row.id}:quote`) ? 600 : 300)}{unitText(row.unit) && ` ${unitText(row.unit)}`}{row.currency && ` ${display(row.currency, 32)}`}{row.money_year && ` (${row.money_year})`}{(row.quote?.length ?? 0) > 300 && <Button label={expanded.includes(`${row.id}:quote`) ? words.showLess : words.showAll} onClick={() => setExpanded(old => old.includes(`${row.id}:quote`) ? old.filter(id => id !== `${row.id}:quote`) : [...old, `${row.id}:quote`])} />}</span> },
     { id: 'where', label: words.where, value: row => display(placeText(row.place)), show: row => <span className="whitespace-pre-wrap wrap-anywhere">{display(placeText(row.place))}</span> },
-    { id: 'project', label: words.project, value: row => row.now_known ? display(row.now) : '', show: row => <span>{row.now_known ? `${display(row.now)}${row.project_unit ? ` ${row.project_unit}` : ''}` : '—'} {row.state === 'replaces_typed' && <StatusWord kind="neutral" word={words.yours} />}</span> },
+    { id: 'project', label: words.project, value: row => row.now_known ? display(row.now) : '', show: row => <span>{row.now_known ? `${display(row.now)}${row.project_unit ? ` ${unitText(row.project_unit)}` : ''}` : '—'} {row.state === 'replaces_typed' && <StatusWord kind="neutral" word={words.yours} />}</span> },
     { id: 'state', label: words.stateHeading, value: row => rowState(row), show: row => <StatusWord kind={row.state === 'new' ? 'new' : needsLook(row) ? 'attention' : 'neutral'} word={rowState(row)} /> },
   ]
 
