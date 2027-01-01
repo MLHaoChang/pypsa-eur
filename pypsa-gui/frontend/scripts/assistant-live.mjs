@@ -27,7 +27,7 @@ const secrets = [accepted, rejected]
 const visit = ['light', 'dark']
 const assistant = '[data-testid="chat-message"][data-role="assistant"]'
 let stage = 'start'
-let child, browser, stub
+let child, browserLaunch, stub
 
 function fixture() {
   child = spawn(python, [path.join(frontend, 'scripts/composer-fixture.py'), '--storage', storage, '--no-model'],
@@ -316,27 +316,92 @@ async function recovery(page, turn, count, audit, label) {
   }
 }
 
-async function cleanUp() {
-  await browser?.close()
-  if (child?.pid && child.exitCode === null && child.signalCode === null) {
-    const exited = once(child, 'exit')
-    child.kill('SIGTERM')
-    const timer = setTimeout(() => child.kill('SIGKILL'), 12_000)
-    await exited
+async function within(operation, ms) {
+  let timer
+  try {
+    return await Promise.race([operation, new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Cleanup timed out')), ms)
+    })])
+  } finally {
     clearTimeout(timer)
   }
-  if (stub) {
-    stub.closeAllConnections()
-    await new Promise(resolve => stub.close(resolve))
-  }
-  await fs.rm(storage, { recursive: true, force: true })
 }
 
-try {
+async function closeFixture() {
+  if (!child?.pid || child.exitCode !== null || child.signalCode !== null) return
+  const exited = once(child, 'exit')
+  child.kill('SIGTERM')
+  const timer = setTimeout(() => child.kill('SIGKILL'), 12_000)
+  try {
+    await within(exited, 15_000)
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function closeStub() {
+  if (!stub) return
+  const closed = new Promise((resolve, reject) => stub.close(error => {
+    if (error && error.code !== 'ERR_SERVER_NOT_RUNNING') reject(error)
+    else resolve()
+  }))
+  stub.closeAllConnections()
+  await within(closed, 5_000)
+}
+
+async function closeBrowser() {
+  // Launch can still be in progress when a signal arrives. The launch itself
+  // is bounded; its failure is reported by the main journey's catch.
+  const browser = await browserLaunch?.catch(() => undefined)
+  if (browser) await within(browser.close(), 10_000)
+}
+
+async function cleanupStep(name, operation) {
+  try {
+    await operation()
+  } catch {
+    // Teardown errors may also contain page content. Report only the step.
+    console.error(`Assistant browser cleanup failed at ${name}`)
+    process.exitCode ||= 1
+  }
+}
+
+let completion
+function finish() {
+  return completion ??= (async () => {
+    await Promise.all([
+      cleanupStep('browser', closeBrowser),
+      cleanupStep('backend fixture', closeFixture),
+      cleanupStep('model stub', closeStub),
+    ])
+    await cleanupStep('private fixture storage', () => fs.rm(storage, { recursive: true, force: true }))
+    await cleanupStep('results', async () => {
+      await fs.writeFile(path.join(artifacts, 'results.json'), JSON.stringify({ model, report }, null, 2), { mode: 0o600 })
+      console.log(`Private browser evidence: ${artifacts}`)
+    })
+  })()
+}
+
+let interrupted = false
+function terminate(code) {
+  if (interrupted) return
+  interrupted = true
+  process.exitCode = code
+  void finish().then(() => process.exit(process.exitCode))
+}
+process.on('SIGINT', () => terminate(130))
+process.on('SIGTERM', () => terminate(143))
+
+async function run() {
   assert.equal(process.argv.length, 2, 'This runner accepts no provider or endpoint arguments')
   const app = await fixture()
+  if (interrupted) return
   const endpoint = await listen()
-  browser = await chromium.launch({ executablePath: process.env.CHROMIUM_BIN || undefined })
+  if (interrupted) return
+  browserLaunch = chromium.launch({ executablePath: process.env.CHROMIUM_BIN || undefined,
+    timeout: 15_000, handleSIGINT: false, handleSIGTERM: false })
+  const browser = await browserLaunch
+  if (interrupted) return
   // One owner and a fresh project per matrix leg. No project state is reused.
   for (const theme of visit) {
     const context = await browser.newContext({ colorScheme: theme, viewport: { width: 1440, height: 1000 } })
@@ -366,15 +431,15 @@ try {
         await page.reload()
       }
       const previousAnswer = `There are ${scenarios[0].buses} buses in this project.`
-      if (scenario !== scenarios[0]) {
-        assert.equal(await page.getByText(previousAnswer, { exact: true }).count(), 0,
-          'The second project exposed the first project’s answer')
-      }
       const count = (await api('/api/network/buses')).length
       assert.equal(count, scenario.buses, 'Readback must identify the selected template')
       const readRate = async () => (await api('/api/simulation/solver_config')).discount_rate
       stage = `${label}-figure`
       await figure(page, scenario.turns[0], count, audit, stage)
+      if (scenario !== scenarios[0]) {
+        assert.equal(await page.getByText(previousAnswer, { exact: true }).count(), 0,
+          'The second project exposed the first project’s answer')
+      }
       for (const turn of scenario.turns.slice(1)) {
         stage = `${label}-${turn.decide}`
         await decision(page, turn, readRate, audit, stage)
@@ -391,13 +456,17 @@ try {
     }
     await context.close()
   }
+}
+
+try {
+  await run()
 } catch (error) {
   // Raw browser/HTTP errors can contain page content. Keep only fixed stage and type.
   const frame = error.stack?.match(/assistant-live\.mjs:(\d+):\d+/)?.[1]
-  console.error(`Assistant browser checks failed at ${stage} (${error.name}, line ${frame ?? '?'})`)
-  process.exitCode = 1
+  if (!interrupted) {
+    console.error(`Assistant browser checks failed at ${stage} (${error.name}, line ${frame ?? '?'})`)
+    process.exitCode = 1
+  }
 } finally {
-  await cleanUp()
-  await fs.writeFile(path.join(artifacts, 'results.json'), JSON.stringify({ model, report }, null, 2), { mode: 0o600 })
-  console.log(`Private browser evidence: ${artifacts}`)
+  await finish()
 }
