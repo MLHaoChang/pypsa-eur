@@ -74,6 +74,18 @@ it('checks for unsaved work and saves only after explicit confirmation', async (
   expect(onOpened).toHaveBeenCalledExactlyOnceWith('example-project-id')
 })
 
+it.each([
+  { signal: 'undo depth', depth: 2, unsaved: false },
+  { signal: 'unsaved changes', depth: 0, unsaved: true },
+])('requires confirmation for $signal alone', async ({ depth, unsaved }) => {
+  useUIStore.setState({ currentProject: 'Example active', lastProjectId: 'active-id' })
+  mocks.undo.mockResolvedValueOnce({ depth, unsaved })
+  const { result } = fixture()
+  await act(() => result.current.start(request))
+  expect(result.current.confirming).toBe('Example active')
+  expect(mocks.template).not.toHaveBeenCalled()
+})
+
 it('stops before creating when the active-project save fails', async () => {
   useUIStore.setState({ currentProject: 'Example active', lastProjectId: 'active-id' })
   mocks.undo.mockResolvedValue({ depth: 0, unsaved: true })
@@ -106,6 +118,19 @@ it('retries identifying a created project without creating it again', async () =
   expect(mocks.template).toHaveBeenCalledTimes(1)
 })
 
+it.each([
+  { kind: 'no rows', rows: [] },
+  { kind: 'duplicate names', rows: [{ id: 'one', name: request.name }, { id: 'two', name: request.name }] },
+  { kind: 'an unrelated name', rows: [{ id: 'unrelated', name: 'Different project' }] },
+])('does not open a project when identification returns $kind', async ({ rows }) => {
+  mocks.list.mockResolvedValueOnce(rows)
+  const { result, onOpened } = fixture()
+  await act(() => result.current.start(request))
+  expect(onOpened).not.toHaveBeenCalled()
+  expect(useUIStore.getState().currentProject).toBeNull()
+  expect(result.current.error).toBeDefined()
+})
+
 it('does not create after the active workspace changes while confirmation is shown', async () => {
   useUIStore.setState({ currentProject: 'Example active', lastProjectId: 'active-id' })
   mocks.undo.mockResolvedValue({ depth: 1, unsaved: true })
@@ -116,6 +141,43 @@ it('does not create after the active workspace changes while confirmation is sho
   expect(result.current.error).toMatch(/open project changed/i)
   expect(mocks.quietSave).not.toHaveBeenCalled()
   expect(mocks.template).not.toHaveBeenCalled()
+})
+
+it('stops when the active project ID changes during the dirty check', async () => {
+  let finish!: (undo: { depth: number; unsaved: boolean }) => void
+  mocks.undo.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  useUIStore.setState({ currentProject: 'Example active', lastProjectId: 'active-id' })
+  const { result } = fixture()
+  let pending!: Promise<void>
+  act(() => { pending = result.current.start(request) })
+  expect(mocks.undo).toHaveBeenCalledTimes(1)
+  useUIStore.setState({ lastProjectId: 'different-id' })
+  await act(async () => {
+    finish({ depth: 2, unsaved: false })
+    await pending
+  })
+  expect(result.current.confirming).toBe(false)
+  expect(result.current.error).toMatch(/open project changed/i)
+  expect(mocks.template).not.toHaveBeenCalled()
+})
+
+it('stops when the active project ID changes during the confirmed save', async () => {
+  let finish!: (saved: boolean) => void
+  mocks.quietSave.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  mocks.undo.mockResolvedValueOnce({ depth: 2, unsaved: false })
+  useUIStore.setState({ currentProject: 'Example active', lastProjectId: 'active-id' })
+  const { result } = fixture()
+  await act(() => result.current.start(request))
+  let pending!: Promise<void>
+  act(() => { pending = result.current.confirm() })
+  expect(mocks.quietSave).toHaveBeenCalledTimes(1)
+  useUIStore.setState({ lastProjectId: 'different-id' })
+  await act(async () => {
+    finish(true)
+    await pending
+  })
+  expect(mocks.template).not.toHaveBeenCalled()
+  expect(result.current.error).toMatch(/open project changed/i)
 })
 
 it('keeps the attempted name and opens only after retrying a refused create', async () => {
