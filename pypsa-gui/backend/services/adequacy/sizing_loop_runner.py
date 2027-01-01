@@ -684,6 +684,10 @@ def _prepare(n, cfg, undo: list) -> dict:
         multi_period=bool(getattr(cfg, "multi_investment_periods", False)),
         inflation=ss.rates_in_force(cfg).inflation).undo)
     undo.append(apply_energization(n))
+    # Task 83: planned stops of process units, as `run_simulation` places them; their rows are in the chain.
+    from services.adequacy import planned_stops
+
+    undo.append(planned_stops.apply(n))
     undo.append(ss._apply_modelling_assumptions(n, cfg, lambda _msg: None)[0])
     if getattr(cfg, "transmission_losses", False):
         kw["transmission_losses"] = True
