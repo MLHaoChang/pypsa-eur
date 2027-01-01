@@ -7287,9 +7287,9 @@
     "pypsa-gui/backend/tests/test_results_workbook_compare_sheet.py",
     "doc/release-notes.d/cx-178-compare-sheet.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T13:24Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T13:24:52Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -7304,7 +7304,8 @@
    ],
    "not_allowed": "everything else",
    "validation": "build tables with `many.table` as `tests/test_compare_many.py` does; save, open again with openpyxl, compare every cell with the table. by hand: cost 100 in the base, 112.5 in B: difference 12.5 and 12.5 %; base 0: no percentage, with its reason. mixed units, currencies and years; an outdated and a failed scenario; names with \"=\", \"+\", \"@\", control signs, 300 characters, the same name twice; text, yes/no and missing values; one scenario only; no rows. For each rule above, break it once on purpose in your copy and see its test fail. List the breaks and the unusual inputs you tried in the HANDOFF. Look at `scenarios.py` in the same folder for the style; change neither it nor `many.py`. The download is connected later. If something here is unclear, take the smaller way that invents no figure, and say so in the HANDOFF; don't wait for us.",
-   "reviewers": "GK A2, one reading"
+   "reviewers": "GK A2, one reading",
+   "offer": "posted"
   }
  ]
 }

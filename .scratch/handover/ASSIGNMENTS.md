@@ -159,7 +159,7 @@ In work: 0. Waiting in the queue: 34.
 | CX-174-r1 | Which calculated designs reach the goal, and what each adds | 66 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-176-r1 | A second look at a finished design: what could overturn the answer | 68 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-177-r1 | From "fuel minus and plus 20 %, with and without the second battery" to scenarios | 111 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
-| CX-178-r1 | The comparison of many scenarios as a sheet in the workbook | 58 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-178-r1 | The comparison of many scenarios as a sheet in the workbook | 58 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 
 ## CODEX-D: Codex (`gridspine-codex-d`)
 

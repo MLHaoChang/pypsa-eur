@@ -173,7 +173,7 @@ Written by `tools/register.py` on 01 January 2027, 13:24 UTC; don't edit by hand
 | CX-174-r1 | 66 ways to reach the goal | `codex/cx-174-ways-to-the-goal` | `pypsa-gui/backend/services/integrated_design/ways.py`, `pypsa-gui/backend/tests/test_integrated_design_ways.py`, `doc/release-notes.d/cx-174-ways-to-the-goal.md` | OFFERED |
 | CX-176-r1 | 68 doubts in a finished design | `codex/cx-176-second-look` | `pypsa-gui/backend/services/integrated_design/second_look.py`, `pypsa-gui/backend/tests/test_integrated_design_second_look.py`, `doc/release-notes.d/cx-176-second-look.md` | OFFERED |
 | CX-177-r1 | 111 scenarios from a request | `codex/cx-177-scenario-ask` | `pypsa-gui/backend/services/scenario_ask.py`, `pypsa-gui/backend/tests/test_scenario_ask.py`, `doc/release-notes.d/cx-177-scenario-ask.md` | OFFERED |
-| CX-178-r1 | 58 comparison in the workbook | `codex/cx-178-compare-sheet` | `pypsa-gui/backend/services/results_workbook/compare_sheet.py`, `pypsa-gui/backend/tests/test_results_workbook_compare_sheet.py`, `doc/release-notes.d/cx-178-compare-sheet.md` | RESERVED_CODEX |
+| CX-178-r1 | 58 comparison in the workbook | `codex/cx-178-compare-sheet` | `pypsa-gui/backend/services/results_workbook/compare_sheet.py`, `pypsa-gui/backend/tests/test_results_workbook_compare_sheet.py`, `doc/release-notes.d/cx-178-compare-sheet.md` | OFFERED |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 
