@@ -289,15 +289,13 @@ def test_upgrade_preserves_a_populated_predecessor_database(tmp_path):
     # ENTSO-E fetch reads on for every existing org (GK B pins that default).
     # Its other columns are on tables this test does not seed; their
     # backfill is in test_migration_0019.py.
-    NEW_TABLE_NAME = None
+    # 0020 adds only the edit request table. Every 0019 column is in the full-row comparison.
+    NEW_TABLE_NAME = "project_edit_requests"
     # {(table, column): the value every pre-existing row reads after the
     # upgrade}: None for a column with no backfill (0006, 0011), "editor" for
     # 0016 (its server default keeps every existing member an editor), false
     # for 0017.
-    NEW_COLUMNS = {
-        ("organizations", "research_fetch_enabled"): False,
-        ("organizations", "market_prices_fetch_enabled"): True,
-    }
+    NEW_COLUMNS: dict[tuple[str, str], object] = {}
     # `solve_jobs` joined this list with 0007: the column under test is on it,
     # and a QUEUED job row surviving the migration is the thing that matters —
     # a restart restores those rows into the in-memory queue.
@@ -378,7 +376,10 @@ def test_upgrade_preserves_a_populated_predecessor_database(tmp_path):
     now = datetime.now(tz=timezone.utc)
     with engine.begin() as conn:
         _seed(conn, [
-            Organization(id=org_id, name="Predecessor Org", created_at=now),
+            Organization(
+                id=org_id, name="Predecessor Org", created_at=now,
+                research_fetch_enabled=True, market_prices_fetch_enabled=False,
+            ),
             User(
                 id=user_id, email="predecessor-seed@example.com", password_hash=None,
                 status="active", is_super_admin=False, created_at=now,
@@ -536,6 +537,15 @@ def test_upgrade_preserves_a_populated_predecessor_database(tmp_path):
     assert sessions_after[session_revoked_id.hex]["revoked_at"] is not None, (
         "the revoked session's revoked_at was disturbed by the upgrade"
     )
+
+    command.downgrade(cfg, predecessor)
+    command.upgrade(cfg, "head")
+    replayed = create_engine(url)
+    try:
+        assert NEW_TABLE_NAME in inspect(replayed).get_table_names()
+        assert _dump_rows(replayed, PRE_EXISTING_TABLES) == before
+    finally:
+        replayed.dispose()
 
 
 def test_ensure_app_dirs_creates_every_writable_root(tmp_path, monkeypatch):
