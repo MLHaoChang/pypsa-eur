@@ -78,6 +78,10 @@ class PeriodArea:
     added: Addition
     free_m2: float
     over_m2: float
+    notes: tuple[str, str] = (
+        "Fixed area is measured after the solve. The optimization prices area proportional to added capacity.",
+        "Retiring or shrinking assets earn zero land credit.",
+    )
 
 
 def _spaces(spaces: Iterable[Space]) -> dict[Asset, Space]:
