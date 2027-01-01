@@ -6360,7 +6360,7 @@
    "released": {
     "pypsa-gui/backend/tests/test_catalogue_settings.py": "the entry for mip_gap_chosen",
     "pypsa-gui/backend/tests/test_energization_extendable.py": "the list of solve calls",
-    "pypsa-gui/backend/tests/test_hourly_assumption_audit.py": "the entry for results/starts_flags.py",
+    "pypsa-gui/backend/tests/test_hourly_assumption_audit.py": "the entry for results/starts_flags.py, its comment, and the two counts of the inventory test that move with it",
     "pypsa-gui/backend/tests/test_switched_off_on_off_units.py": "test_process_units_are_planned_as_without_the_unit",
     "pypsa-gui/backend/tests/test_window_state.py": "the two named tests"
    }
@@ -6629,7 +6629,10 @@
    "not_allowed": "everything else",
    "validation": "one new test with a waiter that wakes late, without a sleep, shown to fail on today's line; the test file ten times",
    "reviewers": "GK app, Security with second pass",
-   "offer": "posted"
+   "offer": "posted",
+   "released": {
+    "pypsa-gui/backend/harness/mcp_client.py": "_fail_all only; CX-156 works in run_loops.py"
+   }
   }
  ]
 }
