@@ -9,12 +9,11 @@ from __future__ import annotations
 
 import datetime as dt
 import time
+from types import SimpleNamespace
 import uuid
 
 import pandas as pd
 import pytest
-
-LAST = dt.datetime.now(dt.timezone.utc).year - 1
 
 
 def _project(client, install_network, stamp_year=2023):
@@ -57,8 +56,11 @@ def test_nothing_saved_reads_the_snapshot_default(client, install_network):
 
 def test_future_snapshots_read_as_the_default_year(client, install_network):
     project = _project(client, install_network, 2041)
+    before = dt.datetime.now(dt.UTC).year - 1
     got = client.get(f"/api/projects/{project}/profiles/weather").json()
-    assert (got["year"], got["year_source"]) == (LAST, "default")
+    after = dt.datetime.now(dt.UTC).year - 1
+    assert got["year_source"] == "default"
+    assert got["year"] in (before, after)
 
 
 def test_the_time_basis_is_read_only_and_resolved(client, install_network):
@@ -101,13 +103,27 @@ def test_the_saved_source_is_used_when_the_request_names_none(client, install_ne
 
 @pytest.mark.parametrize("body", [
     {"source": "nasa", "year": 2019},
-    {"source": "synthetic", "year": LAST + 1},
     {"source": "synthetic", "year": 1899},
     {"source": "atlite", "year": 1939},
 ])
 def test_a_bad_saved_choice_is_refused(client, install_network, body):
     project = _project(client, install_network)
     assert client.put(f"/api/projects/{project}/profiles/weather", json=body).status_code == 422
+
+
+@pytest.mark.parametrize(("now", "last"), [
+    (dt.datetime(2024, 12, 31, 23, 59, 59, tzinfo=dt.UTC), 2023),
+    (dt.datetime(2025, 1, 1, 0, 0, 1, tzinfo=dt.UTC), 2024),
+], ids=["before-midnight", "after-midnight"])
+def test_only_completed_years_can_be_saved(client, install_network, monkeypatch, now, last):
+    from services.profile_gen import horizon
+
+    clock = SimpleNamespace(datetime=SimpleNamespace(now=lambda _tz: now), timezone=dt.timezone)
+    monkeypatch.setattr(horizon, "_dt", clock)
+    project = _project(client, install_network)
+    url = f"/api/projects/{project}/profiles/weather"
+    assert client.put(url, json={"source": "synthetic", "year": last + 1}).status_code == 422
+    assert client.put(url, json={"source": "synthetic", "year": last}).status_code == 200
 
 
 def test_clearing_returns_to_the_snapshot_default(client, install_network):
@@ -122,10 +138,12 @@ def test_clearing_returns_to_the_snapshot_default(client, install_network):
     {"source": "synthetic", "year": 1900},
     {"source": "synthetic", "year": 1939},
     {"source": "atlite", "year": 1940},
-    {"source": "atlite", "year": LAST},
+    pytest.param({"source": "atlite"}, id="latest-completed-atlite"),
 ])
 def test_each_sources_own_year_bounds_are_accepted(client, install_network, body):
     project = _project(client, install_network)
+    if "year" not in body:
+        body = {**body, "year": dt.datetime.now(dt.UTC).year - 1}
     assert client.put(f"/api/projects/{project}/profiles/weather", json=body).status_code == 200
 
 
