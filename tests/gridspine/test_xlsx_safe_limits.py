@@ -321,6 +321,34 @@ def test_local_name_normalization_is_namespace_independent():
     assert xlsx_safe._local_name("comment") == "comment"
 
 
+def test_optional_record_counters_use_local_names():
+    prefix = "http://schemas.openxmlformats.org/spreadsheetml/2006/main|"
+    comments = xlsx_safe._XmlBudget()
+    part = xlsx_safe._Part(False, comments)
+    part.start(prefix + "comments", {})
+    part.start("urn:example|comment", {})
+    assert comments.comments == 1
+
+    tables = xlsx_safe._XmlBudget()
+    part = xlsx_safe._Part(False, tables)
+    part.start("table", {})
+    assert tables.tables == 1
+
+
+def test_full_load_cost_counts_merged_cells_independently():
+    part = xlsx_safe._Part(False, xlsx_safe._XmlBudget())
+    part.height = part.width = part.cells_seen = 1
+    part.merged_cells = 2
+    assert xlsx_safe._full_load_cost(part) == 3
+
+
+def test_full_load_cost_counts_linked_cells_independently():
+    part = xlsx_safe._Part(False, xlsx_safe._XmlBudget())
+    part.height = part.width = part.cells_seen = 1
+    part.linked_cells = 2
+    assert xlsx_safe._full_load_cost(part) == 3
+
+
 def test_full_load_budget_counts_ordinary_merged_and_linked_areas(monkeypatch):
     book = openpyxl.Workbook()
     sheet = book.active
@@ -342,6 +370,8 @@ def test_full_load_budget_counts_ordinary_merged_and_linked_areas(monkeypatch):
 def test_non_zip_legacy_input_is_left_for_its_existing_reader(monkeypatch):
     checked = []
     monkeypatch.setattr(xlsx_safe.zipfile, "is_zipfile", lambda source: False)
-    monkeypatch.setattr(xlsx_safe, "check_xlsx", lambda *args, **kwargs: checked.append(args))
+    monkeypatch.setattr(
+        xlsx_safe, "check_xlsx", lambda *args, **kwargs: checked.append(args)
+    )
     xlsx_safe.check_excel(b"legacy workbook bytes")
     assert checked == []

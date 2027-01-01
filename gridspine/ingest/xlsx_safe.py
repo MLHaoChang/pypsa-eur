@@ -126,6 +126,14 @@ def _bounded(limit: str, value: int, maximum: int) -> None:
         raise _WorkbookLimitError(limit, value, maximum)
 
 
+def _full_load_cost(part: _Part) -> int:
+    """Upper-bound materialized cells and the rectangle a reader iterates."""
+    return (
+        max(part.height * part.width, part.cells_seen + part.merged_cells)
+        + part.linked_cells
+    )
+
+
 @cache
 def _column(letters: str) -> int:
     # Only Excel column letters of at most three characters reach this cache.
@@ -258,9 +266,9 @@ class _Part:
         )
         if self.depth == 1:
             ns, _, tag = qualified.rpartition("|")
-            if ns in _SHEET_NAMESPACES:
+            if ns in _SHEET_NAMESPACES or tag in {"comments", "table"}:
                 self.kind = tag
-                self.prefix = ns + "|"
+                self.prefix = ns + "|" if ns else ""
             if self.expected_sheet and self.kind != "worksheet":
                 self.invalid_sheet()
         if self.element is not None:
@@ -770,9 +778,7 @@ def _check_archive(
             if full_load:
                 # Native full-load parsing creates actual cells and merged cells;
                 # callers that iterate the sheet also touch its full rectangle.
-                full_load_cells += max(
-                    part.height * part.width, part.cells_seen + part.merged_cells
-                ) + part.linked_cells
+                full_load_cells += _full_load_cost(part)
                 _bounded("full_load_cells", full_load_cells, _MAX_FULL_LOAD_CELLS)
             if part.formulas:
                 found[name] = part.formulas
