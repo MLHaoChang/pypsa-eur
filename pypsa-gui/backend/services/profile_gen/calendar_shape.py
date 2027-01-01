@@ -232,6 +232,7 @@ def set_monthly(
             raise MonthlyTargetError(
                 f"month {month}: target does not fit finite hourly values"
             )
+        _report_float(_energy(reached), f"month {month}: energy")
         reached_value = _measure(reached, kind)
         requested = np.longdouble(target)
         if abs(reached_value - requested) > requested * 1e-9:
