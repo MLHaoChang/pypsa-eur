@@ -414,7 +414,7 @@ def test_the_previous_soc_follows_pypsa_with_standing_loss_and_weighted_hours():
 # ── the floor from a saved DC project (GK A R3, R7, R9) ─────────────────────
 
 
-def _dc_project(tmp_path, backup: dict, tid: str = "eh_datacenter"):
+def _dc_project(tmp_path, backup: dict, tid: str = "eh_datacenter", **spec_fields):
     """A saved data-centre project as ``project_spec`` reads it: the
     template's network built from a dc_load spec, its island sidecar and its
     ``eh_template.json``."""
@@ -425,7 +425,7 @@ def _dc_project(tmp_path, backup: dict, tid: str = "eh_datacenter"):
     from services.adequacy import dc_backup
 
     spec = DataCentreLoadSpec.model_validate(
-        {**t.dc_load_preset(tid), "backup": backup}
+        {**t.dc_load_preset(tid), "backup": backup, **spec_fields}
     )
     n = t.BUILDERS[tid](load_spec=spec)
     island = t.island_config(tid, None, load_spec=spec)
