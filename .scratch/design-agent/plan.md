@@ -182,6 +182,22 @@ is $0.36. Admission uses the requested provider's confirmed rates and
 the approved spend limit. Record the engine phase times and provider usage;
 these estimates do not set production limits.
 
+## Model recommendation
+
+The task start page shows the recommended app preset, tested task families,
+last evaluation date and estimated cost. The task view records which preset
+and resolved model drove each attempt. Reuse `harness/run_model.py` `record`
+and `resolve` with `backend/presets.json`. All models drive the app harness.
+
+Rank eligible models by engine-verified completion and correct stops under
+the same case set and limits. Break ties by completion time and spend.
+Measure each model against the same template, frozen engine inputs, exact
+case revisions and tool set. Publish pass counts and failure modes rather
+than inferring parity from wording. Keep a previous model recommendation
+only for the tested configuration. Re-run the suite before recommending a
+new model/version and whenever the instructions, tools or decision gates
+change. Retain the run's chosen model with its receipt.
+
 ## Verification and open questions
 
 Test first with a fake provider and deterministic toy engine: baseline fails
