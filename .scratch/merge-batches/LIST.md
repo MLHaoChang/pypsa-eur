@@ -88,7 +88,8 @@ Each batch contains the ones above it. Builders merge a batch only when the merg
 | 94 | #3743 | 8280055e | #3740 #3654 #3658 #3702 #3703 #3717 #3669 #3674 #3678 #3682 #3691 #3693 #3700 #3696 | **live** 1 January 00:05Z, 951c152f |
 | 95 | #3746 | 3261c676 | #3745 #3224 #3186 #3666 #3653 #3694 #3649 #3723 | **closed, never land**: #3186 met an old test value (repaired by #3751), #3694 refused text in saved results |
 | 95 | #3752 | f48a3433 | #3751 #3724 #3745 #3224 #3186 #3666 #3653 #3649 #3723 | testing, on master 951c152f |
-| 96 | #3749 | 0c2138c7 | #3747 #3710 #3715 #3608 #3613 #3714 #3707 #3719 #3699 #3708 | **never land**: holds #3746; a test name of #3719 changed between workers. Opens again on #3752 |
+| 96 | #3749 | 0c2138c7 | #3747 #3710 #3715 #3608 #3613 #3714 #3707 #3719 #3699 #3708 | **never land**: holds #3746; four causes: #3751, #3694, #3719 (test names), #3699 (one pinned row); #3613 needs #3665 |
+| 96 | #3758 | 19eae0e8 | #3747 #3710 #3715 #3608 #3714 #3707 #3719 #3708 | testing, on batch 95 |
 | 66 | #3531 | e39461ca | #3351 | **live** 22:48Z, master 73d9cac8 |
 | 65 | #3530 | aef68b05 | #3504 #3431 #3418 #3291 | **live** 22:41Z, master 43e327ff; one Gridspine job repeated (slow machine, 40-minute limit) |
 | 64 | #3529 | fd31db6f | #3291 #3290 #3418 | **closed, never land**: stood on batch 63 |
