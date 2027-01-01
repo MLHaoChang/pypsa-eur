@@ -8,7 +8,7 @@
       "buses": 3,
       "turns": [
         { "marker": "BROWSER_GUIDED_FIGURE", "say": "How many buses does this project have? BROWSER_GUIDED_FIGURE" },
-        { "marker": "BROWSER_GUIDED_DENY", "say": "Set the discount rate to 7%. BROWSER_GUIDED_DENY", "decide": "deny", "rate": 0.07 },
+        { "marker": "BROWSER_GUIDED_DENY", "say": "Set the discount rate to 8%. BROWSER_GUIDED_DENY", "decide": "deny", "rate": 0.08 },
         { "marker": "BROWSER_GUIDED_APPROVE", "say": "Set the discount rate to 6%. BROWSER_GUIDED_APPROVE", "decide": "approve", "rate": 0.06 }
       ]
     },
@@ -20,7 +20,7 @@
       "buses": 14,
       "turns": [
         { "marker": "BROWSER_EXPERT_FIGURE", "say": "Read the live count of buses in this network. BROWSER_EXPERT_FIGURE" },
-        { "marker": "BROWSER_EXPERT_DENY", "say": "Set the discount rate to 7%. BROWSER_EXPERT_DENY", "decide": "deny", "rate": 0.07 },
+        { "marker": "BROWSER_EXPERT_DENY", "say": "Set the discount rate to 8%. BROWSER_EXPERT_DENY", "decide": "deny", "rate": 0.08 },
         { "marker": "BROWSER_EXPERT_APPROVE", "say": "Set the discount rate to 6%. BROWSER_EXPERT_APPROVE", "decide": "approve", "rate": 0.06 }
       ]
     }

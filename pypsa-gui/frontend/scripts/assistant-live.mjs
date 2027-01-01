@@ -119,11 +119,15 @@ async function modelRequest(request, response) {
   }
   if (said.includes('BROWSER_SLOW')) {
     frame(response, { content: 'First words from the slow response.' })
+    const heartbeat = setInterval(() => response.write(': pending\n\n'), 250)
     const timer = setTimeout(() => {
       frame(response, { content: ' The unrequested tail.' }, 'stop')
       done(response)
     }, 15_000)
-    response.once('close', () => clearTimeout(timer))
+    response.once('close', () => {
+      clearInterval(heartbeat)
+      clearTimeout(timer)
+    })
     return
   }
   const turn = scenarios.flatMap(scenario => scenario.turns).find(item => said.includes(item.marker))
@@ -167,18 +171,9 @@ function containsSecret(text) {
 function pageAudit(context) {
   let leaked = false
   context.on('request', request => { leaked ||= containsSecret(request.url()) })
-  const received = []
-  context.on('response', response => {
-    // Only settings JSON can have reflected a form value. Streaming and assets
-    // are checked in the browser instead of retaining response payloads.
-    if (new URL(response.url()).pathname.startsWith('/api/chat/settings/llm')) {
-      received.push(response.text().then(body => { leaked ||= containsSecret(body) }, () => { leaked = true }))
-    }
-  })
   context.on('console', message => { leaked ||= containsSecret(message.text()) })
   context.on('pageerror', error => { leaked ||= containsSecret(error.message) })
   return async page => {
-    await Promise.all(received)
     const visible = await page.locator('body').innerText()
     const keyInControl = await page.locator('input').evaluateAll((inputs, samples) =>
       inputs.some(input => samples.some(sample => input.value.includes(sample))), secrets)
@@ -216,6 +211,16 @@ async function openProject(page, app, project) {
   await page.getByTestId('chat-input').waitFor()
 }
 
+async function settingChange(page, method, suffix, action) {
+  const [response] = await Promise.all([
+    page.waitForResponse(result => result.request().method() === method
+      && new URL(result.url()).pathname === `/api/chat/settings/llm/profiles/${profile}${suffix}`),
+    action(),
+  ])
+  assert(response.ok(), `Native settings ${method} ${suffix}: HTTP ${response.status()}`)
+  assert(!containsSecret(await response.text()), 'The settings response exposed a synthetic key')
+}
+
 async function setUp(page, audit, endpoint) {
   const add = name => page.getByTestId(`assistant-model-add-${name}`)
   const field = name => page.getByTestId(`assistant-model-${name}-${profile}`)
@@ -230,15 +235,16 @@ async function setUp(page, audit, endpoint) {
     [accepted, /^Connected/, 'connection']]) {
     stage = id
     await field('key-input').fill(key)
-    await field('key-save').click()
+    await settingChange(page, 'PUT', '/key', () => field('key-save').click())
     await page.waitForFunction(id => document.querySelector(`[data-testid="${id}"]`)?.value === '',
       `assistant-model-key-input-${profile}`)
-    await field('test').click()
+    await settingChange(page, 'POST', '/test', () => field('test').click())
     await field('test-result').filter({ hasText: copy }).waitFor()
     await shot(page, audit, id)
   }
-  await field('radio').check()
-  assert(await field('radio').isChecked(), 'The new model must be selected')
+  stage = 'model-selected'
+  await field('radio').click()
+  await field('radio').and(page.locator(':checked')).waitFor()
   await shot(page, audit, 'model-selected')
 }
 
@@ -283,6 +289,33 @@ async function decision(page, turn, readRate, audit, label) {
   await shot(page, audit, `${label}-${turn.decide}`, { before, after })
 }
 
+async function recovery(page, turn, count, audit, label) {
+  stage = `${label}-partial`
+  const streamFinished = page.waitForEvent('requestfinished', {
+    predicate: request => new URL(request.url()).pathname === '/api/chat/stream',
+  })
+  // If a prior assertion fails, this wait must not reject out of band.
+  void streamFinished.catch(() => {})
+  const started = await send(page, 'Start a slow answer. BROWSER_SLOW')
+  await page.getByText('First words from the slow response.', { exact: true }).waitFor()
+  await shot(page, audit, stage, { firstMs: Math.round(performance.now() - started) })
+  stage = `${label}-stop`
+  await page.getByTestId('chat-abort').click()
+  await streamFinished
+  await stopped(page)
+  assert.equal(await page.getByText(/unrequested tail/).count(), 0, 'Stop leaked the slow answer’s tail')
+  await shot(page, audit, stage)
+  stage = `${label}-ask-again`
+  await figure(page, turn, count, audit, stage)
+  for (const [marker, kind] of [['BROWSER_LIMIT', 'rate_limited'], ['BROWSER_BREAK', 'upstream_error']]) {
+    stage = `${label}-${kind}`
+    await send(page, `Check fixture recovery. ${marker}`)
+    await page.locator(`[data-testid="chat-error-banner"][data-error-kind="${kind}"]`).waitFor({ timeout: 60_000 })
+    await stopped(page)
+    await shot(page, audit, stage)
+  }
+}
+
 async function cleanUp() {
   await browser?.close()
   if (child?.pid && child.exitCode === null && child.signalCode === null) {
@@ -319,7 +352,7 @@ try {
       const create = () => context.request.post(`${app.base}/api/projects/from_template/${scenario.template}`,
         { headers, params: { name: `Browser ${label}` } }).then(response => ok(response, 'Create template'))
       stage = `${label}-project`
-      await openProject(page, app, (await create()).name)
+      await openProject(page, app, (await create()).imported)
       await page.getByTestId(`ui-mode-${scenario.reader}`).click()
       assert.equal(await page.locator('html').getAttribute('data-theme'), theme)
       if (theme === 'light' && scenario === scenarios[0]) {
@@ -331,6 +364,11 @@ try {
         stage = 'settings'
         await setUp(page, audit, endpoint)
         await page.reload()
+      }
+      const previousAnswer = `There are ${scenarios[0].buses} buses in this project.`
+      if (scenario !== scenarios[0]) {
+        assert.equal(await page.getByText(previousAnswer, { exact: true }).count(), 0,
+          'The second project exposed the first project’s answer')
       }
       const count = (await api('/api/network/buses')).length
       assert.equal(count, scenario.buses, 'Readback must identify the selected template')
@@ -345,6 +383,11 @@ try {
       await page.reload()
       await page.getByText(`There are ${count} buses in this project.`, { exact: true }).last().waitFor()
       await shot(page, audit, stage)
+      if (scenario !== scenarios[0]) {
+        assert.equal(await page.getByText(previousAnswer, { exact: true }).count(), 0,
+          'Reload exposed the first project’s answer')
+        await recovery(page, scenario.turns[0], count, audit, label)
+      }
     }
     await context.close()
   }
