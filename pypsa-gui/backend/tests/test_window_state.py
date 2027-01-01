@@ -565,7 +565,9 @@ def test_which_stored_checks_of_process_units_read_out_of_date(
     assert ("real_starts" in rules) is (uc == "auto")
     if uc == "auto":
         # Before real starts, an automatic plan had a relaxed check. The new rule makes the whole run stale.
-        legacy = {name: version for name, version in rules.items() if name != "real_starts"}
+        legacy = {
+            name: version for name, version in rules.items() if name != "real_starts"
+        }
         assert solve_rules.missing(legacy, n, cfg) == ("real_starts",)
 
 
