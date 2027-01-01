@@ -52,6 +52,12 @@ it('shows loading, honest empty text and retry while keeping earlier values', as
   expect(retry).toHaveBeenCalledOnce()
 })
 
+it.each(['year', 'week', 'day', 'sorted'] as const)('keeps all-missing %s series empty', (view) => {
+  render(<SeriesOverTime {...props} view={view} series={[raw([null, null])]} />)
+  expect(screen.getByText(props.empty)).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Show data table' })).toBeNull()
+})
+
 it('switches views from the tablist and asks for the neighbouring week', async () => {
   const onView = vi.fn()
   const onFrom = vi.fn()
