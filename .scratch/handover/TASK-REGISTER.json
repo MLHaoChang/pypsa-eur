@@ -1,5 +1,5 @@
 {
- "written": "01 January 2027, 11:45 UTC",
+ "written": "01 January 2027, 11:46 UTC",
  "master": "2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f",
  "driver": "Claude coordinates; Codex is an additional team (owner, HYBRID-TEAM-1)",
  "status_meaning": {
@@ -5468,9 +5468,9 @@
     "pypsa-gui/backend/tests/test_link_makes_no_power.py",
     "doc/release-notes.d/codex-cx-165-a-tie-makes-no-power.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T11:44Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T11:45:56Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -5483,7 +5483,8 @@
    ],
    "not_allowed": "everything else. Name a place that you need in BLOCKED, with the function.",
    "validation": "the new file, the validation tests, the tests that open every template; each new rule red without it; Guards",
-   "reviewers": "GK A2, GK app, Security with second pass"
+   "reviewers": "GK A2, GK app, Security with second pass",
+   "offer": "posted"
   },
   {
    "id": "CX-166-r1",
@@ -5500,9 +5501,9 @@
     "pypsa-gui/backend/tests/test_cost_answer.py",
     "doc/release-notes.d/codex-cx-166-cost-answer-that-adds-up.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T11:44Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T11:46:01Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -5515,7 +5516,8 @@
    ],
    "not_allowed": "everything else. Name a place that you need in BLOCKED, with the function.",
    "validation": "the new file, the tests of get_results; each new rule red without it; Guards",
-   "reviewers": "GK app, GK A2 (finance), second pass"
+   "reviewers": "GK app, GK A2 (finance), second pass",
+   "offer": "posted"
   },
   {
    "id": "CX-167-r1",
@@ -5531,9 +5533,9 @@
     "pypsa-gui/backend/tests/test_grid_readiness_answer.py",
     "doc/release-notes.d/codex-cx-167-grid-readiness-short-table.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T11:44Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T11:46:05Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -5546,7 +5548,8 @@
    ],
    "not_allowed": "everything else. Name a place that you need in BLOCKED, with the function.",
    "validation": "the new file, the tests of the readiness page and of the tool catalogue; each new rule red without it; Guards",
-   "reviewers": "GK A2, second pass"
+   "reviewers": "GK A2, second pass",
+   "offer": "posted"
   }
  ],
  "task_counts": {

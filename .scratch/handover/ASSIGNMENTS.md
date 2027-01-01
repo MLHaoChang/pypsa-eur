@@ -148,9 +148,9 @@ In work: 0. Waiting in the queue: 27.
 | CX-156-r1 | Guided adds equipment by itself when tightening alone does not reach the goal | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-159-r1 | The assistant test for any provider, and the Guided conversations on OpenAI | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-163-r1 | The plan for a first design agent: a goal goes in, one checked design comes out | 114 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
-| CX-165-r1 | A tie between two electricity nodes can't give out more than it takes in | - | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
-| CX-166-r1 | Questions about the total cost get parts that add up | - | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
-| CX-167-r1 | The grid readiness answer fits into one short table | - | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-165-r1 | A tie between two electricity nodes can't give out more than it takes in | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-166-r1 | Questions about the total cost get parts that add up | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-167-r1 | The grid readiness answer fits into one short table | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 
 ## CODEX-D: Codex (`gridspine-codex-d`)
 

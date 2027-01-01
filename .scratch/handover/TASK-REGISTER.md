@@ -1,6 +1,6 @@
 # Task register
 
-Written by `tools/register.py` on 01 January 2027, 11:45 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `2d2dd9cac88a`.
+Written by `tools/register.py` on 01 January 2027, 11:46 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `2d2dd9cac88a`.
 
 **112 tasks**, and 103 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
@@ -162,9 +162,9 @@ Written by `tools/register.py` on 01 January 2027, 11:45 UTC; don't edit by hand
 | CX-162-r1 | 0 assistant with real models | `codex/cx-162-assistant-hard-cases` | `pypsa-gui/backend/tests/test_openai_live_shapes.py`, `.scratch/assistant-live-tests/hard-cases.md`, `pypsa-gui/backend/tools/assistant_live/codex-d.json` | OFFERED |
 | CX-163-r1 | 114 design agent | `codex/cx-163-design-agent-plan` | `.scratch/design-agent/plan.md`, `.scratch/design-agent/issues/**` | OFFERED |
 | CX-164-r1 | 0 batch repair | `codex/cx-164-island-export-tests` | `pypsa-gui/backend/tests/test_network_exports_say_out_of_date.py` | OFFERED |
-| CX-165-r1 | 0 assistant with real models | `codex/cx-165-tie-makes-no-power` | `pypsa-gui/backend/services/validation_service.py`, `pypsa-gui/backend/tests/test_link_makes_no_power.py`, `doc/release-notes.d/codex-cx-165-a-tie-makes-no-power.md` | RESERVED_CODEX |
-| CX-166-r1 | 0 assistant with real models | `codex/cx-166-cost-answer-that-adds-up` | `pypsa-gui/backend/services/chat_dispatchers/explanation.py`, `pypsa-gui/backend/services/cost_answer.py`, `pypsa-gui/backend/tests/test_cost_answer.py`, `doc/release-notes.d/codex-cx-166-cost-answer-that-adds-up.md` | RESERVED_CODEX |
-| CX-167-r1 | 0 assistant with real models | `codex/cx-167-grid-readiness-short-table` | `pypsa-gui/backend/services/chat_dispatchers/campus_electrical.py`, `pypsa-gui/backend/tests/test_grid_readiness_answer.py`, `doc/release-notes.d/codex-cx-167-grid-readiness-short-table.md` | RESERVED_CODEX |
+| CX-165-r1 | 0 assistant with real models | `codex/cx-165-tie-makes-no-power` | `pypsa-gui/backend/services/validation_service.py`, `pypsa-gui/backend/tests/test_link_makes_no_power.py`, `doc/release-notes.d/codex-cx-165-a-tie-makes-no-power.md` | OFFERED |
+| CX-166-r1 | 0 assistant with real models | `codex/cx-166-cost-answer-that-adds-up` | `pypsa-gui/backend/services/chat_dispatchers/explanation.py`, `pypsa-gui/backend/services/cost_answer.py`, `pypsa-gui/backend/tests/test_cost_answer.py`, `doc/release-notes.d/codex-cx-166-cost-answer-that-adds-up.md` | OFFERED |
+| CX-167-r1 | 0 assistant with real models | `codex/cx-167-grid-readiness-short-table` | `pypsa-gui/backend/services/chat_dispatchers/campus_electrical.py`, `pypsa-gui/backend/tests/test_grid_readiness_answer.py`, `doc/release-notes.d/codex-cx-167-grid-readiness-short-table.md` | OFFERED |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 
