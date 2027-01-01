@@ -61,7 +61,11 @@ def test_yearly_shortest_month_wrap_and_fuel_energy_units():
     tank = 240.0 / 0.41
     fuel_burn = 10.0 / 0.41
     assert tank / fuel_burn == pytest.approx(24.0)
-    physical = lasts([fuel_burn] * 100, tank, 1.0, ["Jan"] * 100, True)
+    physical = lasts([fuel_burn] * (365 * 24), tank, 1.0,
+                     [m for m, days in zip(
+                         ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"),
+                         (31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31),
+                     ) for _ in range(days * 24)], True)
     assert physical.shortest_h == pytest.approx(24.0)
 
 
@@ -86,15 +90,14 @@ def _reference(burn, tank, step_h, start, wraps):
     return elapsed if not wraps else None
 
 
-@pytest.mark.parametrize("wraps", [False, True])
-def test_random_results_match_plain_step_loop(wraps):
+def test_small_random_nonwrapping_results_match_plain_step_loop():
     rng = np.random.default_rng(153)
     for _ in range(30):
         burn = rng.uniform(0, 18, 40)
         tank = rng.uniform(1, 600)
         months = np.repeat(np.arange(4), 10)
-        result = lasts(burn, tank, 1.0, months, wraps)
-        expected = [_reference(burn, tank, 1.0, i, wraps) for i in range(len(burn))]
+        result = lasts(burn, tank, 1.0, months, False)
+        expected = [_reference(burn, tank, 1.0, i, False) for i in range(len(burn))]
         finite = [value for value in expected if value is not None]
         if finite:
             assert result.shortest_h == pytest.approx(min(finite))
@@ -143,6 +146,70 @@ def test_non_wrapping_series_marks_unobserved_depletion_as_at_least():
 
 
 def test_no_burn_is_not_reported_as_infinite_endurance():
-    result = lasts([0.0, 0.0], 10.0, 1.0, ["Jan", "Jan"], True)
+    months = [m for m, days in zip(
+        ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"),
+        (31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31),
+    ) for _ in range(days * 24)]
+    result = lasts([0.0] * 8760, 10.0, 1.0, months, True)
     assert result.shortest_h is None
     assert result.days is None
+
+
+def test_wrap_rejects_sampled_week_as_full_year():
+    with pytest.raises(ValueError, match="complete hourly calendar"):
+        lasts([1.0] * 168, 10.0, 1.0, ["Jan"] * 168, True)
+    with pytest.raises(ValueError, match="complete hourly calendar"):
+        outage([1.0] * 168, 10.0, 72.0, 1.0, 0, 200.0, wraps=True)
+
+
+def test_wrapping_requires_ordered_complete_year_month_counts():
+    months = [m for m, days in zip(
+        ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"),
+        (31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31),
+    ) for _ in range(days * 24)]
+    months[0], months[-1] = months[-1], months[0]
+    with pytest.raises(ValueError, match="ordered complete hourly calendar"):
+        lasts([1.0] * 8760, 10.0, 1.0, months, True)
+
+
+def test_nonwrapping_accepts_conforming_per_step_durations():
+    burn = [2.0, 0.0, 1.0]
+    durations = [0.5, 1.5, 2.0]
+    result = lasts(burn, 2.0, durations, ["Jan"] * 3, False)
+    assert result.shortest_h == pytest.approx(2.0)
+    assert result.shortest_at_least is False
+
+
+def test_fractional_depletion_is_exact_inside_an_interval():
+    result = lasts([1.0, 2.0], 1.25, 3.0, ["Jan", "Feb"], False)
+    assert result.by_month["Jan"] == pytest.approx(1.25)
+    assert result.by_month_at_least["Jan"] is False
+
+
+def test_actual_full_year_wrap_matches_step_oracle():
+    rng = np.random.default_rng(1530)
+    burn = rng.uniform(0.2, 1.8, 8760)
+    names = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+    day_counts = (31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
+    months = [name for name, days in zip(names, day_counts) for _ in range(days * 24)]
+    tank = 5.0
+    result = lasts(burn, tank, 1.0, months, True)
+    expected = [_reference(burn, tank, 1.0, i, True) for i in range(len(burn))]
+    assert result.shortest_h == pytest.approx(min(expected))
+    for name in names:
+        indices = [i for i, month in enumerate(months) if month == name]
+        assert result.by_month[name] == pytest.approx(min(expected[i] for i in indices))
+
+
+def test_outage_accepts_per_step_durations():
+    result = outage([2.0, 0.0, 2.0], 1.0, 3.0, [0.5, 1.5, 0.5], 0, 2.5)
+    assert result.hours_served == pytest.approx(0.5)
+    assert result.hours_without_fuel == pytest.approx(0.5)
+    assert [(s.start_h, s.hours) for s in result.shortages] == [(2.0, 0.5)]
+
+
+def test_refill_timer_starts_at_first_burn_after_zero_burn_after_refill():
+    result = outage([1.0, 0.0, 0.0, 1.0, 1.0, 1.0], 1.0, 2.0, 1.0, 0, 6.0)
+    assert [(d.at_h, d.fuel_mwh) for d in result.deliveries] == [(2.0, 1.0), (5.0, 1.0)]
+    assert result.hours_without_fuel == 1
+    assert [(s.start_h, s.hours) for s in result.shortages] == [(4.0, 1.0)]
