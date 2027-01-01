@@ -232,9 +232,12 @@ def _check_xlsx(blob: bytes, cells: int = MAX_XLSX_CELLS, elements: int = MAX_XL
 def _read_xlsx(blob: bytes, sheet: str | None) -> tuple[str, list[str], list[str], list[list[dict]]]:
     import openpyxl
 
-    from gridspine.ingest import excel_layout, xlsx_safe
-
     _check_xlsx(blob)
+    try:
+        from gridspine.ingest import excel_layout, xlsx_safe
+    except ImportError:
+        _refuse("unreadable_table", "Excel import is unavailable in this build.", status=503)
+
     try:
         xlsx_safe.check_xlsx(blob)
     except excel_layout.ImportLimitError as exc:

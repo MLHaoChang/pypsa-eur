@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Every XLSX upload reader applies the same bound before a native open."""
 
+import builtins
 from functools import partial
 from io import BytesIO
 
@@ -94,3 +95,26 @@ def test_non_zip_file_keeps_the_existing_reader_diagnostic(
         assert caught.value.detail == message
     else:
         assert str(caught.value) == message
+
+
+def test_equipment_reports_unavailable_shared_reader_before_native_open(monkeypatch):
+    workbook = openpyxl.Workbook()
+    workbook.active.append(["Column"])
+    data = BytesIO()
+    workbook.save(data)
+    import_module = builtins.__import__
+
+    def missing_guard(name, *args, **kwargs):
+        if name == "gridspine.ingest":
+            raise ImportError("shared reader unavailable")
+        return import_module(name, *args, **kwargs)
+
+    def native_open(*args, **kwargs):
+        pytest.fail("The equipment reader opened a file without the shared guard")
+
+    monkeypatch.setattr(builtins, "__import__", missing_guard)
+    monkeypatch.setattr(openpyxl, "load_workbook", native_open)
+    with pytest.raises(HTTPException) as caught:
+        equipment_table._read_xlsx(data.getvalue(), None)
+    assert caught.value.status_code == 503
+    assert caught.value.detail["message"] == "Excel import is unavailable in this build."
