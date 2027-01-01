@@ -37,7 +37,7 @@ export function GuidedYears({ onNext, onBack, onOpenLoad, onCalculationSettings,
   const [locks, setLocks] = useStepDraft('years.locks', NO_LOCKS)
   const [previousLocks, setPreviousLocks] = useStepDraft<readonly string[] | null>('years.locks.previous', null)
   const [growthOpen, setGrowthOpen] = useState(false)
-  const [removal, setRemoval] = useState<{ years: readonly number[]; edit: Extract<YearsLoadEdit, { ok: false }>; before: YearsData }>()
+  const [removal, setRemoval] = useState<{ years: readonly number[]; listed: Extract<YearsLoadEdit, { ok: false }>['removed']; before: YearsData }>()
   const table = useMemo(() => data && loadTable(data, locks), [data, locks])
   const readonlyReason = disabled ?? (busy ? words.busy : undefined)
   const years = table?.years ?? []
@@ -55,13 +55,17 @@ export function GuidedYears({ onNext, onBack, onOpenLoad, onCalculationSettings,
   function propose(requested: readonly number[]) {
     if (!table || !data || planDisabled) return
     const edit = changeYears(table, requested)
-    if (!edit.ok) {
-      if (edit.reason === 'confirmRemoval') setRemoval({ years: requested, edit, before: data })
-      else setYearFault(edit.reason === 'lastYear' ? words.lastYear : words.year)
+    if (!edit.ok && edit.reason !== 'confirmRemoval') {
+      setYearFault(edit.reason === 'lastYear' ? words.lastYear : words.year)
       return
     }
     setYearFault(undefined)
-    void apply({ kind: 'periods', years: edit.table.years }).then(saved => { if (saved) setTypedYear('') })
+    const planned = edit.ok ? edit.table.years : requested
+    if (years.some(year => !planned.includes(year))) {
+      setRemoval({ years: planned, listed: edit.ok ? undefined : edit.removed, before: data })
+      return
+    }
+    void apply({ kind: 'periods', years: planned }).then(saved => { if (saved) setTypedYear('') })
   }
 
   function preset(step: number) {
@@ -141,7 +145,7 @@ export function GuidedYears({ onNext, onBack, onOpenLoad, onCalculationSettings,
         void apply({ kind: 'periods', years: requested }, before)
       } }}>
       <p>{words.removalImpact}</p>
-      <ul>{removal.edit.removed?.map(({ rowId, year, value }) => <li key={JSON.stringify([rowId, year])}>
+      <ul>{removal.listed?.map(({ rowId, year, value }) => <li key={JSON.stringify([rowId, year])}>
         {words.removeDetail(rowId, year, shownLoad(value), table?.rows.find(row => row.id === rowId)?.unit ?? '')}
       </li>)}</ul>
     </Dialog>}

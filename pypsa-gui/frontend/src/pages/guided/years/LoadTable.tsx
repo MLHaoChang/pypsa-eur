@@ -79,10 +79,15 @@ export function LoadTable({ table, data, disabled, onOpenLoad, onLock, onCommit 
   const groups = yearTotals(table, null)
   const columns = table.years.map(year => yearTotals(table, year))
   const labelUnit = (unit: string) => unit || words.noUnit
-  const renderAmount = (name: string, field: string, value: number | null, group: LoadGroup, year: number, row?: string, assumed?: boolean) =>
-    <LoadInput name={fields.load(name, year, labelUnit(group.unit))} field={`years.${field}.${year}`}
-      value={shownLoad(value)} assumed={assumed} readOnly={disabled ?? amountReadOnly(data, group, row) ?? (value === null ? words.noKnownTotal : undefined)}
+  function renderAmount(name: string, field: string, value: number | null, group: LoadGroup, year: number, row?: string, assumed?: boolean) {
+    const locked = table.rows.some(candidate => candidate.locked && candidate.energyType === group.energyType
+      && (row ? candidate.id === row : candidate.today !== null && candidate.today > 0))
+    const reason = disabled ?? (locked ? words.lockedFactor : amountReadOnly(data, group, row))
+      ?? (value === null ? words.noKnownTotal : undefined)
+    return <LoadInput name={fields.load(name, year, labelUnit(group.unit))} field={`years.${field}.${year}`}
+      value={shownLoad(value)} assumed={assumed} readOnly={reason}
       commit={amount => amount === null ? Promise.resolve(false) : onCommit(group, year, amount, row)} />
+  }
 
   return <div className="max-w-full overflow-x-auto">
     <table className="w-full text-left text-ui text-text">

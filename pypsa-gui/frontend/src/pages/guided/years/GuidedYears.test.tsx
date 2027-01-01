@@ -184,3 +184,21 @@ it('drops a pending preflight when the signed-in draft frame changes without a p
   expect(networkApi.setInvestmentPeriods).not.toHaveBeenCalled()
   expect(screen.queryByText('The change could not be saved')).toBeNull()
 })
+
+it('warns before removing a stored operating period even without a load value', async () => {
+  vi.mocked(networkApi.getLoads).mockResolvedValue([])
+  const { user } = open()
+  await user.click(await screen.findByRole('button', { name: 'Remove 2035' }))
+  expect(await screen.findByRole('dialog', { name: 'Remove a planning year?' })).toBeTruthy()
+  expect(screen.getByText('Removing a year also removes its operating time range.')).toBeTruthy()
+  expect(networkApi.setInvestmentPeriods).not.toHaveBeenCalled()
+})
+
+it('makes a locked singleton row and its total read-only', async () => {
+  vi.mocked(networkApi.getLoads).mockResolvedValue([load('Example IT', 6)])
+  const { user } = open()
+  await user.click(await screen.findByRole('button', { name: 'Lock Example IT' }))
+  expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Example IT, 2035, MW' }).readOnly).toBe(true)
+  expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Total electricity, 2035, MW' }).readOnly).toBe(true)
+  expect(simulationApi.updateSolverConfig).not.toHaveBeenCalled()
+})
