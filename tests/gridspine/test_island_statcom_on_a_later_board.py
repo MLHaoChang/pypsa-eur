@@ -51,8 +51,10 @@ def test_a_statcom_does_not_judge_the_unsupplied_board_in_the_static_study():
             actual = actual.loc[actual["bus"] != "MV3"].reset_index(drop=True)
         if name == "flow_branch":
             # The inactive cable still has a row, with no loading result.
-            assert actual.loc[actual["branch"] == "NEWC", "loading_pct"].isna().all()
-            actual = actual.loc[actual["branch"] != "NEWC"].reset_index(drop=True)
+            inactive_cable = actual["branch"] == "NEWC"
+            assert actual.loc[inactive_cable, "kind"].tolist() == ["cable"]
+            assert actual.loc[inactive_cable, "loading_pct"].isna().all()
+            actual = actual.loc[~inactive_cable].reset_index(drop=True)
         if "assumed" in actual:
             # The dormant cable can add provenance, but no changes elsewhere.
             actual["assumed"] = actual["assumed"].map(
