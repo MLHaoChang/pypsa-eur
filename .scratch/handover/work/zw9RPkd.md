@@ -32,5 +32,5 @@ A NOT OK on one of these needs a new owner (a builder or a Codex package from th
 
 ## Known limits
 - #3694: reading a saved project's results without opening it still reads the file directly, as before.
-- #3694 later points from GK (not built): a restore point of such a file is still listed as having results; the results workbook gives the wrong reason; the objective breakdown still shows the old total.
+- #3694 later points from GK (not built): the results workbook gives the wrong reason; the objective breakdown still shows the old total.
 - #3763 @bbd7cba39d: The app starts with fresh data after a change of user. Waits for GK, UX, Security, second pass.
