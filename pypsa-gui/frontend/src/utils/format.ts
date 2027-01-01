@@ -141,5 +141,3 @@ export function joinFigure(parts: { value: string; unit: string | undefined }): 
   if (!parts.unit) return parts.value
   return parts.unit.startsWith('/') ? `${parts.value}${parts.unit}` : `${parts.value} ${parts.unit}`
 }
-
-export function cx137MoneyProbe() { return 'trial only' }
