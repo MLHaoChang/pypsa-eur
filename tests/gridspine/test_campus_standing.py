@@ -162,6 +162,36 @@ def test_a_replaced_transformer_uses_its_bay_again_and_a_new_one_pays(tmp_path, 
     assert ("does not say whether" in add["reason"]) == (said is None)
 
 
+def test_a_new_cable_reuses_the_bay_of_a_cable_retired_before_the_study(tmp_path):
+    spec = site(rated=31.5, marked=True)
+    cables = spec["campus"]["cables"]
+    cables["CB_RETIRED"] = {
+        **copy.deepcopy(cables["CB1"]),
+        "build_year": t(2000),
+        "lifetime": t(10),
+        "max_i_ka": t(0.5),
+    }
+    cables["CB1"]["existing"] = False
+    bay = {**sg("SG31", 20.0, 31.5, BAY), "i_rated_ka": t(0.5)}
+    out = run(tmp_path, spec, kinds={"switchgear": [bay]})
+
+    board, add = rows(out, spec).to_dict("records")
+    assert (board["status"], board["action"]) == ("kept", "keep")
+    assert (add["action"], add["units"], add["library_id"]) == ("add", 1, "SG31")
+    assert add["capex_eur"] == pytest.approx(BAY)
+    assert add["annualised_eur_per_a"] == pytest.approx(A_YEAR)
+    assert "for “CB1”" in add["reason"]
+    assert "1 bay of replaced equipment is used again" in add["reason"]
+
+    state = out["state"]
+    design = out["spec"]["campus"]
+    bus, currents = _bus(spec), state.study.currents
+    counts = state.bays.per_feeder(design, bus, bay, currents)
+    assert counts["CB1"] == 2
+    assert "CB_RETIRED" not in counts
+    assert state.bays.added(design, bus, bay, currents)["CB_RETIRED"] == -1
+
+
 def test_a_marked_board_that_is_too_weak_is_replaced_whole_and_says_why(tmp_path):
     spec = site(rated=1.0, marked=True)
     (r,) = rows(run(tmp_path, spec), spec).to_dict("records")
