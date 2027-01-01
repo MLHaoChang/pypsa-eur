@@ -328,19 +328,31 @@ def test_report_factory_context_routes_the_pinned_profile_to_the_metered_provide
         assert report_jobs._provider_or_400(persisted_profile) is metered
 
 
-def test_report_context_reuses_metered_report_wrapper_across_turns(tmp_path):
-    from tools import run_assistant_live
-    from tools.live_spend import Ledger, MeteredClient
-    from harness.providers.anthropic import AnthropicProvider
+@pytest.mark.parametrize("preset", ["anthropic", "openai"])
+def test_report_context_reuses_metered_report_wrapper_across_turns(tmp_path, monkeypatch, preset):
+    from routers import report_jobs
+    from tools import run_assistant_live as runner
+    from tools.live_spend import CapReached, Ledger
 
-    profile = run_assistant_live._live_profile("anthropic", None)
-    meter = MeteredClient(object(), Ledger(1, tmp_path / "spend.json"), case="turn")
-    provider = AnthropicProvider(meter)
-    with run_assistant_live._report_provider_context(profile, provider) as report_meter:
-        first = report_meter
-    with run_assistant_live._report_provider_context(profile, provider, first) as second:
-        assert second is first
-        assert run_assistant_live._report_provider_context
+    profile = runner._live_profile(preset, None)
+    sdk = object()
+    ledger = Ledger(1, tmp_path / "spend.json")
+    turn_meter = runner._metered_for_profile(profile, sdk, ledger, "turn", False)
+    report_meter = runner._metered_for_profile(profile, sdk, ledger, "report", False)
+    assert report_meter is not turn_meter and report_meter._client is sdk
+    ledger_attribute = "ledger" if preset == "anthropic" else "_ledger"
+    assert getattr(report_meter, ledger_attribute) is ledger
+    if preset == "openai":
+        monkeypatch.setenv(profile.key_env, "offline-fixture-value")
+    provider = runner._live_provider(profile, report_meter)
+    for _ in range(2):
+        with runner._report_provider_context(profile, provider):
+            assert report_jobs._provider_or_400(profile) is provider
+
+    report_meter.blocked = CapReached("report limit")
+    with pytest.raises(CapReached, match="report limit"):
+        runner._raise_if_blocked(report_meter)
+    runner._raise_if_blocked(turn_meter)
 
 
 def test_report_factory_context_refuses_unexpected_profile_and_restores_factory():
@@ -451,3 +463,104 @@ def test_offline_report_start_receives_the_same_metered_provider(monkeypatch, tm
     assert report_id == "offline-report"
     assert seen["provider"] is metered
     assert seen["profile"] is profile
+
+
+
+@pytest.mark.parametrize("flag,value", [("--share-usd", "1.11"), ("--share-usd", "nan"),
+                                        ("--cap-usd", "1.11")])
+def test_runner_refuses_limits_that_exceed_the_fixed_share(monkeypatch, capsys, flag, value):
+    import sys
+
+    from tools import run_assistant_live
+
+    monkeypatch.setattr(sys, "argv", ["run_assistant_live.py", flag, value])
+    with pytest.raises(SystemExit, match="2"):
+        run_assistant_live.main()
+    assert "spending limit must be positive and at most the fixed share" in capsys.readouterr().err
+
+
+def test_openai_runner_key_reaches_pinned_preset_without_persisting(monkeypatch):
+    from harness.providers import wiring
+    from tools import run_assistant_live as runner
+
+    profile = runner._live_profile("openai", "gpt-6-luna")
+    monkeypatch.setenv(profile.key_env, "existing-test-slot")
+    seen = []
+
+    def factory(candidate, *, client):
+        assert candidate is profile and client is None
+        seen.append(os.environ[profile.key_env])
+        return type("OfflineProvider", (), {})(), None
+
+    monkeypatch.setattr(wiring, "_provider_for_profile", factory)
+    transport = object()
+    provider = runner._live_provider(profile, transport, openai_key="runner-test-slot")
+    assert provider._http is transport and seen == ["runner-test-slot"]
+    assert os.environ[profile.key_env] == "existing-test-slot"
+
+
+def test_openai_report_retry_and_broken_connection_book_every_send(tmp_path):
+    import json
+
+    import httpx
+
+    from harness.protocol import LLMRequest, ProviderError
+    from routers import report_jobs
+    from tools import run_assistant_live as runner
+
+    profile = runner._live_profile("openai", "gpt-6-luna")
+    ledger = Ledger(runner.TEAM_SHARE_USD, tmp_path / "spend.json")
+    payloads = []
+    bookings = []
+
+    def remote(call):
+        payload = json.loads(call.content)
+        payloads.append(payload)
+        bookings.append(ledger.summary()["booked_usd"])
+        assert ledger.summary()["own_unsettled"] == 1
+        if len(payloads) == 1:
+            parameter = next(key for key in ("max_tokens", "max_completion_tokens") if key in payload)
+            return httpx.Response(400, json={"error": f"unsupported_parameter: {parameter}"})
+        if len(payloads) == 2:
+            return httpx.Response(
+                200,
+                content=b'data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":4,"completion_tokens":2}}\n\n'
+                b"data: [DONE]\n\n",
+            )
+        raise httpx.ReadError("simulated connection loss")
+
+    request = LLMRequest(
+        model=profile.model,
+        max_tokens=64,
+        system_blocks=[],
+        tools=[],
+        tools_stable=False,
+        messages=[{"role": "user", "content": "A synthetic report section"}],
+        history_stable_anchor=None,
+    )
+    with httpx.Client(transport=httpx.MockTransport(remote)) as sdk:
+        turn_meter = runner._metered_for_profile(profile, sdk, ledger, "turn", False)
+        report_meter = runner._metered_for_profile(profile, sdk, ledger, "report", False)
+        provider = runner._live_provider(profile, report_meter, openai_key="test-slot")
+        for index in range(2):
+            with runner._report_provider_context(profile, provider):
+                routed = report_jobs._provider_or_400(profile)
+                if index == 0:
+                    assert any(event.type == "message_done" for event in routed.stream(request))
+                else:
+                    with pytest.raises(ProviderError):
+                        list(routed.stream(request))
+        with pytest.raises(CapReached, match="unsettled"):
+            with turn_meter.stream(
+                "POST",
+                "https://api.openai.com/v1/chat/completions",
+                json={"model": profile.model, "max_tokens": 64},
+                headers={},
+            ):
+                pytest.fail("an unknown prior result allowed another send")
+
+    assert len(payloads) == 3
+    assert payloads[0].keys() != payloads[1].keys()
+    assert bookings[0] > 0 and bookings[0] == bookings[1] < bookings[2]
+    assert ledger.summary()["requests"] == 3 and ledger.summary()["unsettled"] == 1
+    assert len(report_meter.reported) == 1 and not turn_meter.reported
