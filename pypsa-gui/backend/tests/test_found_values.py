@@ -806,3 +806,64 @@ def test_series_identity_is_a_stable_whole_series_digest():
     digest = F._series_identity(series)
     assert len(digest) == 64 and digest == F._series_identity(series.copy())
     assert digest != F._series_identity(series.iloc[::-1])
+
+
+def test_series_digest_preserves_mixed_object_index_types():
+    left = pd.Series([1.0, 2.0], index=pd.Index([1, "A"], dtype=object))
+    right = pd.Series([1.0, 2.0], index=pd.Index(["1", "A"], dtype=object))
+    assert F._series_identity(left) != F._series_identity(right)
+
+
+def test_equal_numeric_dynamic_series_do_not_emit_replacement():
+    imported, current = pypsa.Network(), pypsa.Network()
+    for network in (imported, current):
+        network.set_snapshots([0, 1])
+        network.add("Bus", "B1", v_nom=110)
+        network.add("Load", "L1", bus="B1", p_set=1.0)
+    imported.loads_t.p_set = pd.DataFrame({"L1": [1, 2]}, index=imported.snapshots)
+    current.loads_t.p_set = pd.DataFrame({"L1": [1.0, 2.0]}, index=current.snapshots)
+    rows = F.from_networks(
+        imported, current, {"filename": "equal.nc", "sha256": "e" * 64}
+    )
+    assert not any(row.target["field"] == "p_set" for row in rows.values)
+
+
+def test_opposite_infinite_limits_remain_distinct():
+    imported, current = pypsa.Network(), pypsa.Network()
+    for network in (imported, current):
+        network.add("Bus", "B1", v_nom=110)
+        network.add("Generator", "G1", bus="B1", p_nom=10)
+    imported.generators.at["G1", "p_nom_max"] = float("inf")
+    current.generators.at["G1", "p_nom_max"] = float("-inf")
+    rows = F.from_networks(
+        imported, current, {"filename": "limits.nc", "sha256": "f" * 64}
+    )
+    limit = next(row for row in rows.values if row.target["field"] == "p_nom_max")
+    assert limit.value == "no limit" and limit.now == "no lower limit"
+
+
+def test_grid_code_with_only_citation_metadata_is_new():
+    draft = {
+        "profile": {
+            "rvc_limit_pct": {
+                "source": "code",
+                "clause": "4.2",
+                "page": 12,
+                "quote": "Limit",
+            }
+        }
+    }
+    row = F.from_grid_code(
+        draft,
+        {
+            "rvc_limit_pct": {
+                "source": "other",
+                "clause": "9",
+                "page": 3,
+                "quote": "Other",
+            }
+        },
+        typed={"rvc_limit_pct"},
+    ).values[0]
+    assert dict(row.value) == {} and row.now is None
+    assert (row.state, row.now_known, row.ticked) == ("new", False, True)

@@ -9,6 +9,7 @@ import numbers
 import re
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 from dataclasses import dataclass
 from collections.abc import Mapping
@@ -422,7 +423,7 @@ def from_grid_code(
             if isinstance(current, Mapping)
             else current
         )
-        current_known = known and _finite(current_value)
+        current_known = known and bool(current_value) and _finite(current_value)
         try:
             values.append(
                 _make(
@@ -553,14 +554,54 @@ def _series_sample_missing(sample: Any) -> bool:
 
 def _series_identity(series: Any) -> str:
     digest = hashlib.sha256()
+    index_identity = {"index_dtype": str(series.index.dtype)}
+    if isinstance(series.index, pd.MultiIndex):
+        index_identity["levels"] = [
+            {
+                "dtype": str(level.dtype),
+                "types": sorted(
+                    {
+                        f"{type(value).__module__}.{type(value).__qualname__}"
+                        for value in level
+                    }
+                )
+                if level.dtype == object
+                else None,
+            }
+            for level in series.index.levels
+        ]
+        index_identity["codes"] = [code.tolist() for code in series.index.codes]
+    elif series.index.dtype == object:
+        index_identity["types"] = [
+            f"{type(value).__module__}.{type(value).__qualname__}"
+            for value in series.index
+        ]
+        index_identity["values"] = [
+            value.isoformat() if hasattr(value, "isoformat") else value
+            for value in series.index
+        ]
     digest.update(
-        _json(
-            {"index_dtype": str(series.index.dtype), "value_dtype": str(series.dtype)}
-        ).encode("utf-8")
+        _json({**index_identity, "value_dtype": str(series.dtype)}).encode("utf-8")
     )
     hashes = pd.util.hash_pandas_object(series, index=True, categorize=True)
     digest.update(hashes.to_numpy(dtype="<u8", copy=False).tobytes())
     return digest.hexdigest()
+
+
+def _series_same(left: Any, right: Any) -> bool:
+    if not left.index.equals(right.index):
+        return False
+    left_numeric = pd.api.types.is_numeric_dtype(
+        left.dtype
+    ) and not pd.api.types.is_bool_dtype(left.dtype)
+    right_numeric = pd.api.types.is_numeric_dtype(
+        right.dtype
+    ) and not pd.api.types.is_bool_dtype(right.dtype)
+    if left_numeric and right_numeric:
+        return np.array_equal(
+            left.to_numpy(dtype="float64"), right.to_numpy(dtype="float64")
+        )
+    return left.equals(right)
 
 
 def _missing_series(series: Any) -> bool:
@@ -611,9 +652,9 @@ def from_networks(
                 if value_missing:
                     continue
                 if value_is_no_limit:
-                    value = "no limit"
+                    value = "no limit" if value > 0 else "no lower limit"
                 if old_is_limit:
-                    old = "no limit"
+                    old = "no limit" if old > 0 else "no lower limit"
                 if not old_missing and _same(value, old, None):
                     continue
                 target = {"class": component, "name": str(name), "field": field}
@@ -695,7 +736,7 @@ def from_networks(
                     old_table, "columns", ()
                 )
                 current_series = old_table[name] if exists else None
-                if exists and current_series.equals(series):
+                if exists and _series_same(current_series, series):
                     continue
                 value = {
                     "lowest": float(series.min()),
