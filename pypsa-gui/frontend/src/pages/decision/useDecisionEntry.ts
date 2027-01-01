@@ -66,6 +66,8 @@ export function useDecisionEntry(path: string | null): DecisionEntry {
     const c = errorCopy(avail.data.code); reason = `${c.title} ${c.action}`
   } else if (avail.isError) {
     reason = 'Could not check whether decision studies are available. Try again.'
+  } else if (!avail.data) {
+    reason = 'Checking whether a study can start.'
   }
   const ready = !reason && avail.data?.available === true
 
