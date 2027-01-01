@@ -2397,8 +2397,10 @@ def get_eh_study():
     # C#14 (and LC-30): the panel reads this report first, so a report saved
     # before a basis change is marked here as `/eh_reference_design` marks it.
     if isinstance(out.get("report"), dict):
+        from services.adequacy import critical_load_gate
         from services.adequacy.eh_report import mark_legacy_report
-        out["report"] = mark_legacy_report(out["report"])
+        out["report"] = critical_load_gate.withheld_report(
+            mark_legacy_report(out["report"]), critical_load_gate.open_project_note())
     # P33b 10b: has the network been edited since this study started? null
     # (Unavailable) while running or for a record without a captured revision.
     out["edited_since_study"] = edited_since(st)
@@ -2887,7 +2889,7 @@ def _ic_campus_source(finance: dict | None) -> CampusSource:
     from db.models import Project
     from models.finance import FinanceInputs
     from services import campus_electrical_service as ce
-    from services import dirty_state, project_registry, undo_service
+    from services import dirty_state, project_registry
     from services.gridspine_service import CAPACITY_EXPANSION, kind_of
 
     ctx = PyPSAService.get_active_context()
@@ -2914,8 +2916,7 @@ def _ic_campus_source(finance: dict | None) -> CampusSource:
         fin = FinanceInputs.model_validate(finance) if finance is not None else None
     except ValueError:
         fin = None
-    unsaved = dirty_state.is_dirty(ctx) or undo_service.depth() > 0
-    return _ic_campus_from_response(resp, fin, unsaved=unsaved)
+    return _ic_campus_from_response(resp, fin, unsaved=dirty_state.unsaved(ctx))
 
 
 def _ic_read_campus(finance: dict | None) -> CampusSource:

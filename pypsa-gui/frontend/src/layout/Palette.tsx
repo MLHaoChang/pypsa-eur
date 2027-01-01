@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { ChevronDown, ChevronRight, Factory } from 'lucide-react'
-import { useUIStore } from '../../store/uiStore'
-import { useAssetDrag } from '../../hooks/useAssetDrag'
-import { PALETTE_SECTIONS_DATA, PROCESS_UNIT_ITEM } from '../paletteData'
-import { glyph } from '../../canvas/glyphs'
-import { assetVisual, paletteTypeId, useAssetTypesVersion } from '../../canvas/visuals'
+import { useUIStore } from '../store/uiStore'
+import { useAssetDrag } from '../hooks/useAssetDrag'
+import { PALETTE_SECTIONS_DATA, PROCESS_UNIT_ITEM } from './paletteData'
+import { glyph } from '../canvas/glyphs'
+import { assetVisual, paletteTypeId, useAssetTypesVersion } from '../canvas/visuals'
 
 // ── Asset palette sections ─────────────────────────────────────────────────────
 // The data (ids, labels, sections) lives in `paletteData.ts`, the icons in

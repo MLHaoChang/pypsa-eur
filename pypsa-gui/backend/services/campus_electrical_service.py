@@ -161,6 +161,7 @@ SUBDIR = "campus_electrical"
 CAMPUS_FILE = "campus_input.yaml"
 NOTES_FILE = "draft_notes.json"
 SETTINGS_FILE = "settings.json"
+PLAN_RULE_KEY = "plan_rule"                    # in the summary of a run's frequency check: ``_record_plan_rule``
 NETWORK_FILE = "network.nc"
 GRID_CODES_SUBDIR = "grid_codes"
 LIBRARY_FILE = "campus_assets.yaml"
@@ -1517,7 +1518,7 @@ def _run_results(run: Path):
         # group, tap_pos, ratio_pct, moved_by), and how many hours moved one. None when the run did not invest.
         **(_taps(run / cs.INVEST_TAPS_CSV) if investment is not None
            else dict.fromkeys(("taps", "tap_positions", "tap_hours_moved"))),
-        # Who buys the PCC switchgear: {"pcc_switchgear": "campus" | "grid_operator"}, and who moves the
+        # Who pays the bay of the grid connection: {"pcc_switchgear": "campus" | "grid_operator"}, and who moves the
         # PCC transformer's taps: {"pcc_tap_control": "campus" | "grid_operator"}.
         "scope": (_stored_json(run / cs.INVEST_SCOPE_JSON)
                   if investment is not None and (run / cs.INVEST_SCOPE_JSON).is_file() else None),
@@ -1880,6 +1881,12 @@ def _counted_unbuilt(run: Path) -> bool:
     return all(f.is_file() for f in files) and _unbuilt_in_run(run, *map(_file_digest, files))
 
 
+def _old_bays(run: Path) -> bool:
+    """The run was rated before the switchgear bays were counted by one rule (one per feeder, the grid's included)."""
+    rated = run / cs.SWITCHGEAR_RATING_CSV
+    return rated.is_file() and "bays_note" not in pd.read_csv(rated, nrows=0).columns
+
+
 @_or_out_of_date
 def _units_in_other_years(run: Path) -> bool:
     """The run had a unit in service in other years than the solve of its project (E1-47)."""
@@ -1907,6 +1914,7 @@ RUN_CHOSEN_HOURS = "chosen_hours"
 RUN_LINKS_UNCHECKED = "links_unchecked"
 RUN_UNIT_NOT_BUILT = "unit_not_built"
 RUN_CABLE_FULL_CURRENT = "cable_full_current"
+RUN_BAYS_BEFORE_THE_RULE = "bays"
 RUN_OTHER_YEARS = "other_years"
 RUN_GRID_CODE_CHANGED = "grid_code"
 RUN_GRID_CODE_UNKNOWN = "grid_code_unknown"
@@ -1950,6 +1958,7 @@ def _older_checks(d: Path) -> list[str]:
                                        (RUN_LINKS_UNCHECKED, unstated_not_recorded(run)),
                                        (RUN_UNIT_NOT_BUILT, _counted_unbuilt(run)),
                                        (RUN_CABLE_FULL_CURRENT, _cable_bought_at_full_current(d)),
+                                       (RUN_BAYS_BEFORE_THE_RULE, _old_bays(run)),
                                        (RUN_OTHER_YEARS, _units_in_other_years(run))) if applies]
 
 
@@ -2534,9 +2543,9 @@ def extra_owner_assets(project, replacements: bool = False) -> list:
     units, cable length and investment period) and ``campus_assets_used.yaml``
     (the library the run bought from, kept beside the results: its costs,
     lifetimes, fixed-O&M shares and cost tags are the run's, not those of a
-    library saved since). Who owns the PCC switchgear
-    (``campus_invest_scope.json``) is already settled in the table: when the
-    grid operator owns it the engine writes no row for it, so none appears here.
+    library saved since). Who pays the bay of the grid
+    connection (``campus_invest_scope.json``) is already settled in the table: the
+    engine leaves that bay out of the PCC's row when the grid operator pays it.
     The IC route refuses a stale study (``owner_assets_response``'s ``stale``)."""
     require_capacity_expansion(project)
     return _owner_assets(*_owner_source(project), replacements=replacements)
@@ -2827,18 +2836,20 @@ def check_campus_text(text: str) -> dict:
 
 def _write_campus(project, text: str) -> None:
     """Keep a validated campus file; one that changes the campus's nominal
-    frequency drops the island study, which read the old f0."""
-    from services.solver.island import IslandRefusal, campus_f_hz
+    frequency, or which steady limits it holds differently from the island
+    settings, drops the island study, which read the old ones."""
+    from services.solver.island import IslandRefusal, campus_f_hz, two_values_in
 
-    def f_hz():
+    def read():
+        folder = project_registry.project_dir(project)
         try:
-            return campus_f_hz(project_registry.project_dir(project))
+            return campus_f_hz(folder), two_values_in(folder)
         except IslandRefusal:
             return None                       # unreadable: counts as changed
 
-    before = f_hz()
+    before = read()
     (campus_dir(project) / CAMPUS_FILE).write_text(text)
-    after = f_hz()
+    after = read()
     if after is None or after != before:
         _, study_path = _island_paths(project)
         study_path.unlink(missing_ok=True)
@@ -2875,6 +2886,18 @@ def _load_library_file(path) -> dict:
         raise _unprocessable(exc)
     except yaml.YAMLError as exc:
         raise HTTPException(status_code=422, detail=clip(f"the asset library is not valid YAML: {exc}"))
+
+
+def load_stored_library(path) -> dict:
+    """The library in the project (or the shipped one), checked as a saved one is. An imported project brings its own
+    file, so whatever stops the loader is a 422 in words, not only what the loader refuses itself."""
+    try:
+        return _load_library_file(path)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError, RecursionError):
+        raise HTTPException(
+            status_code=422,
+            detail="The project's equipment library cannot be read. Reset it to the default in the equipment library (Expert).",
+        ) from None
 
 
 def checked_library(project, text: str) -> dict:
@@ -3480,7 +3503,7 @@ def run_island_study(project, scenarios=None) -> dict:
     from services.atomic_io import atomic_write_text
     from services.solver import battery_wear, line_losses
     from services.solver.island import (
-        IslandMultiPeriodRefusal, IslandRefusal, _default_solve, campus_f_hz, island_study,
+        IslandMultiPeriodRefusal, IslandRefusal, _default_solve, island_study, with_campus,
     )
     from services.solver.periodized_costs import make_rates_real, rates_in_force
 
@@ -3495,7 +3518,7 @@ def run_island_study(project, scenarios=None) -> dict:
         raise HTTPException(status_code=422, detail="the project has no island_config.json; "
                                                     "save the island requirements first")
     try:
-        island["f_hz"] = campus_f_hz(project_registry.project_dir(project))
+        island = with_campus(island, project_registry.project_dir(project))
     except IslandRefusal as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     with _netcdf_lock():
@@ -3966,6 +3989,16 @@ def _publish_run(work: Path, published: Path, settings: dict) -> None:
     _remove_tree(backup)
 
 
+def _record_plan_rule(run_dir: Path) -> None:
+    """The rule by which the plan the run read keeps the frequency, in the frequency check's summary. The run is refused
+    on a plan that is out of date, so it is the rule of today. Read by ``campus_island_verdict.older_plan``."""
+    from services import atomic_io
+    from services.solver.island import SETTLED_RULE
+
+    path = run_dir / cs.FREQ_SUMMARY_JSON
+    atomic_io.atomic_write_text(path, json.dumps({**json.loads(path.read_text()), PLAN_RULE_KEY: SETTLED_RULE}))
+
+
 def _record_solve_check(run_dir: Path, nc: Path, solve) -> None:
     from services import saved_solve
     from services.provenance_graph.runs import SavedRun
@@ -4044,6 +4077,7 @@ def run(project, settings: dict, *, progress=None, should_stop=None, hour_progre
                 frequency = not switches and _run_island_hours(work, should_stop, hour_progress, differences)
                 stage("cuts")
                 if frequency:
+                    _record_plan_rule(work)
                     _run_cuts(work, should_stop, hour_progress)
                 stage("size")
                 with _aborted_on_stop("size"):
@@ -4054,7 +4088,8 @@ def run(project, settings: dict, *, progress=None, should_stop=None, hour_progre
                 from services.equipment_schedule import RATINGS_LIBRARY_FILE
                 kept = work / RATINGS_LIBRARY_FILE
                 kept.write_bytes(_effective_library(d).read_bytes())
-                cs.rate_campus(work, kept, criteria=criteria, cables=cables)
+                cs.rate_campus(work, kept, criteria=criteria, cables=cables, profile=s["profile"],
+                               profile_dirs=profile_dirs)
                 (work / PROFILE_USED_FILE).write_text(json.dumps(
                     {"profile": s["profile"], "sha256": profile_fingerprint(project, s["profile"])}))
                 stage("harmonic_scan")

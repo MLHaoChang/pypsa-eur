@@ -111,8 +111,8 @@ def test_the_log_line_comes_from_the_helper():
     assert ("[INFEASIBLE]   • Island-e2-up: the largest load step is 10.00 MW, but the units that can "
             "form the island pick up only 7.00 MW at once while the batteries are idle: grid-forming batteries 7.00 MW, "
             "running gensets 0.00 MW. The plan works only in hours when the batteries charge at 3.00 MW or more in "
-            "total. Raise a grid-forming battery's p_nom_max, "
-            "or commit or add a genset.") in text
+            "total. Raise the “Largest size” of a grid-forming battery, "
+            "or commit or add a generator.") in text
 
 
 def test_a_failed_ens_solve_names_the_missing_mw_in_its_reason(monkeypatch):

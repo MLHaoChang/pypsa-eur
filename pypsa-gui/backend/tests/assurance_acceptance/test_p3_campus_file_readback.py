@@ -23,6 +23,7 @@ TOOLS = {
     "campus_draft_campus",
     "campus_set_library",
     "campus_reset_library",
+    "campus_set_switchgear_bays",
     "campus_set_island_config",
     "campus_run_island_study",
     "campus_set_grid_limit",
@@ -165,6 +166,24 @@ def test_an_identical_second_save_is_completed(hub, paths):
     _put(paths, R._CAMPUS, "a: 1\n")
     note = _note("campus_save_campus", yaml="a: 1\n")
     assert _verdict(note)["outcome"] == "completed"
+
+
+# ── set_switchgear_bays ─────────────────────────────────────────────────────
+
+
+def test_a_library_with_the_requested_bay_current_is_completed(hub, paths, monkeypatch):
+    from services import campus_bay_ratings as B
+
+    monkeypatch.setattr(B.ce, "require_capacity_expansion", lambda project: None)
+    ask = {"levels": [{"vn_kv": 11, "i_rated_a": 2500}]}
+    note = _note("campus_set_switchgear_bays", **ask)
+    assert _verdict(note)["outcome"] == "failed"
+    text = B.library_with_ratings(hub, {11.0: 2500})
+    assert not paths[R._LIBRARY].exists()  # computed, not written
+    _put(paths, R._LIBRARY, text)
+    assert _verdict(note)["outcome"] == "completed"
+    _put(paths, R._LIBRARY, B.library_with_ratings(hub, {11.0: 2000}))
+    assert _verdict(note)["outcome"] == "uncertain"
 
 
 # ── reset_library ───────────────────────────────────────────────────────────

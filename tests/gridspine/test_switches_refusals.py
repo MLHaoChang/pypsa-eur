@@ -112,6 +112,8 @@ FILE = {
         "check_connections",
         "unstated_connections",
     },
+    # Its switches are not counted; ``campus_study.SWITCH_BAYS`` says so in the ratings.
+    "static/campus_bays.py": {"feeders", "rated_currents"},
 }
 #: They take a campus with build years in no period: they put it into the
 #: period of each hour, or read nothing that the years change (``islands`` the
@@ -133,8 +135,10 @@ ALL_PERIODS = {
     "static/separation.py": {"separations"},
     "static/ssti_uif.py": {"islands"},
 }
-#: The methods with a built campus. The solver builds its campus itself, through the gate.
+#: The methods with a built campus. The solver builds its campus itself, through the gate. Those of ``campus_bays``
+#: take a campus file, as in ``FILE``.
 METHODS = {
+    "static/campus_bays.py": {"amps", "count", "lowest_pu", "note", "per_feeder"},
     "static/campus_milp.py": {
         "_constraints",
         "_reactive",

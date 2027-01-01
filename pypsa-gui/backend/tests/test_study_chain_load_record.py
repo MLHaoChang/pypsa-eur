@@ -30,7 +30,7 @@ DC = {
     "pue_temperature_slope_per_k": 0.03,
     "pue_design_temp_c": 12.0,
     "redundancy": "N+1",
-    "critical_share": 0.8,
+    "critical_share": 0.85,
     "curtailable_share": 0.1,
     "ai_workload": {},
 }

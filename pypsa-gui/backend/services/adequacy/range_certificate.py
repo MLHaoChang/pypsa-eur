@@ -407,7 +407,7 @@ def certify(st, once, fixed_plan) -> None:
         payload["goal"] = _open(payload["goal"], "some supply has no failure data")
     payload.update(undecided_stages(payload, "inconclusive"))
     if "assumed_ranges" in payload:
-        payload["assumed_ranges"] = _undecided(payload["assumed_ranges"])
+        payload["assumed_ranges"] = undecided(payload["assumed_ranges"])
     st.certified = False
     st.sections["certification"] = ("ok", payload, note)
     st.mark("mc_certify", "run", solves_charged=0, note="verdict inconclusive")
@@ -437,8 +437,8 @@ def _keep_ready(st, payload: dict, note) -> None:
     st.mark("mc_certify", "aborted", note=note)
 
 
-def _undecided(said: dict) -> dict:
-    """``said`` of a pass that missing failure data holds back: both cases, and no verdict of its own."""
+def undecided(said: dict) -> dict:
+    """``said`` of a pass that something else holds back: both cases, and no verdict of its own."""
     return {
         **said,
         "text": None,
@@ -456,7 +456,7 @@ def hold_check(goal: dict | None, said: dict | None, missing: dict | None):
         **undecided_stages(goal, "not_confident"),
     }
     text = range_text.hold_text(missing["names"])
-    return goal, said and _undecided(said), {**missing, "text": text, "holds": True}
+    return goal, said and undecided(said), {**missing, "text": text, "holds": True}
 
 
 def case_limits(first: int, verdicts: list, side: bool = True) -> dict:

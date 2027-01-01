@@ -468,11 +468,13 @@ def test_b3_without_an_attestation_the_floors_digest_and_fingerprints_are_master
     )
     from tests.test_library_defaults_pack_gas_engine import before_the_engine
 
-    # With the gensets of before E5-31, and as before REAL-RATE-1 at the nominal
-    # rate, the fingerprints are master's.
+    # With the gensets of before E5-31, the critical share of before E6-04, and as
+    # before REAL-RATE-1 at the nominal rate, the fingerprints are master's.
     before_the_engine(monkeypatch)
     n = before_the_smoothing_mark(
-        at_the_nominal_rate(_dc_project(tmp_path, {"mode": "hybrid"}))
+        at_the_nominal_rate(
+            _dc_project(tmp_path, {"mode": "hybrid"}, critical_share=0.75)
+        )
     )
     n.add(
         "StorageUnit", BESS, bus=n.storage_units.bus.iloc[0], p_nom=1.0, max_hours=1.0
