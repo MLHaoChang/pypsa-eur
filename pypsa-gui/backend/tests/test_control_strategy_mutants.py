@@ -18,6 +18,7 @@ from gridspine.static.strength_outages import FULL_N1, PRESCREEN_N1
 from services import campus_electrical_service as ce
 from services import campus_island_tuning as cit
 from services import control_strategy as cst
+from services import control_strategy_loss as csl
 from services import project_registry
 from services import solve_queue
 
@@ -44,14 +45,10 @@ def dump(path, data):
 
 def requirements():
     limits = ratings(rocof_hz_per_s=1, f_min_hz=47.5, f_max_hz=51.5, qss_band_hz=1)
+    times = ratings(bridge_s=1, sustained_h=1, rocof_window_ms=500)
     return {
-        **ratings(
-            bridge_s=1,
-            sustained_h=1,
-            rocof_window_ms=500,
-            gfm_margin=0,
-            genset_redundancy_n=0,
-        ),
+        **times,
+        **ratings(gfm_margin=0, genset_redundancy_n=0),
         "scenarios": ["seamless"],
         "frequency_limits": {"transition": limits, "steady_island": limits},
     }
@@ -163,14 +160,8 @@ def project_files(tmp_path, network_inputs):
         if not nc.is_file():
             network(nc, connection, converters)
         files = ProjectFiles(tmp_path, nc.read_bytes())
-        units = {
-            "load": dict(
-                kind="load",
-                bus="site",
-                pypsa_name="demand",
-                **ratings(p_mw=12, pf=0.98),
-            ),
-        }
+        load = dict(kind="load", bus="site", pypsa_name="demand")
+        units = {"load": {**load, **ratings(p_mw=12, pf=0.98)}}
         side = (
             json.loads((TEMPLATE / "island_config.json").read_text())
             if template
@@ -185,16 +176,11 @@ def project_files(tmp_path, network_inputs):
                     "pf_rated": tagged(0.97, "user"),
                     "qu_points": tagged([[0.9, 0.3], [1.0, 0.0], [1.1, -0.3]]),
                 }
-            units["battery"] = dict(
-                kind="bess",
-                bus="site",
-                pypsa_name="bess_new",
-                e_mwh=tagged(20),
-                **common,
-                island={
-                    k: v for k, v in side["units"]["bess_new"].items() if k != "kind"
-                },
+            island = {k: v for k, v in side["units"]["bess_new"].items() if k != "kind"}
+            bess = dict(
+                kind="bess", bus="site", pypsa_name="bess_new", e_mwh=tagged(20)
             )
+            units["battery"] = {**bess, **common, "island": island}
             units["pv"] = dict(kind="pv", bus="site", pypsa_name="solar", **common)
         pcc = dict(
             bus="grid" if connection != "none" else "site",
@@ -202,32 +188,16 @@ def project_files(tmp_path, network_inputs):
             **ratings(vm_pu=1, sk_min_mva=150, sk_max_mva=200, rx_min=0.1, rx_max=0.1),
         )
         buses = {"site": {"vn_kv": 20}} if pcc["bus"] == "grid" else {}
+        line = ratings(length_km=1, r_ohm_per_km=0.2, x_ohm_per_km=0.1)
         cable = dict(
             from_bus="grid",
             to_bus="site",
-            **ratings(
-                length_km=1,
-                r_ohm_per_km=0.2,
-                x_ohm_per_km=0.1,
-                c_nf_per_km=200,
-                max_i_ka=0.3,
-            ),
+            **line,
+            **ratings(c_nf_per_km=200, max_i_ka=0.3),
         )
         cables = {"tie": cable} if buses else {}
-        files.campus.write_text(
-            yaml.safe_dump(
-                {
-                    "campus": {
-                        "f_hz": 50,
-                        "pcc": pcc,
-                        "buses": buses,
-                        "cables": cables,
-                        "units": units,
-                    }
-                },
-                sort_keys=False,
-            )
-        )
+        campus = dict(f_hz=50, pcc=pcc, buses=buses, cables=cables, units=units)
+        files.campus.write_text(yaml.safe_dump({"campus": campus}, sort_keys=False))
         dump(files.side, side)
         dump(files.solver, {"island_constraints": True})
         return files
@@ -253,16 +223,11 @@ def ready(project_files):
         ("multiple", None),
     ],
 )
-def test_proposal_without_a_run_names_the_grid_connection(
-    project_files, connection, cause
-):
+def test_proposal_without_a_run_grid_connection(project_files, connection, cause):
     files = project_files(connection=connection)
     proposal = cst.proposal(files.project)
-    assert (proposal["state"], proposal["cause"], proposal["rows"]) == (
-        "not_run",
-        cause,
-        [],
-    )
+    assert proposal["state"] == "not_run"
+    assert (proposal["cause"], proposal["rows"]) == (cause, [])
     if connection == "none":
         assert proposal == {
             "state": "not_run",
@@ -283,17 +248,22 @@ def test_proposal_without_a_run_names_the_grid_connection(
         }
 
 
-def test_proposal_without_converters_explains_finished_run(project_files):
+def test_proposal_without_converters_and_plan_refusal(
+    project_files,
+):
     files = project_files(converters=False)
     files.pin_run()
     dump(files.run / ce.STRENGTH_ERROR, {"error": "No converters"})
     proposal = cst.proposal(files.project)
-    assert (proposal["state"], proposal["cause"], proposal["rows"]) == (
-        "not_evaluated",
-        "no_converter",
-        [],
-    )
-    assert proposal["reason"] == "Nothing to propose: the campus file has no converter."
+    assert proposal["state"] == "not_evaluated"
+    assert (proposal["cause"], proposal["rows"]) == ("no_converter", [])
+    reason = "Nothing to propose: the campus file has no converter."
+    assert proposal["reason"] == reason
+    before = files.contents()
+    with pytest.raises(HTTPException) as exc:
+        cst.apply(files.project)
+    assert (exc.value.status_code, exc.value.detail) == (422, reason)
+    assert files.contents() == before
 
 
 @pytest.mark.parametrize(
@@ -306,9 +276,7 @@ def test_proposal_without_converters_explains_finished_run(project_files):
         ("campus YAML", "stale"),
     ],
 )
-def test_proposal_refuses_unverifiable_inputs_and_apply_writes_nothing(
-    ready, changed, state
-):
+def test_proposal_refuses_stale_or_unknown_inputs(ready, changed, state):
     match changed:
         case "manifest missing":
             ready.manifest.unlink()
@@ -346,8 +314,13 @@ def test_strength_bad_poc_row_is_never_replaced_by_campus_rating(ready, strength
 
 
 def test_proposal_displays_bus_component_and_poc_fallback(ready):
+    ready.side.write_text("{")
+    ready.pin_run()
     result = cst.proposal(ready.project)
-    assert result["state"] == "ready"
+    assert (result["state"], result["reason"], result["cause"]) == ("ready", "", None)
+    assert result["loss"] is None
+    assert any("automatically for BESS only" in line for line in result["ledger"])
+    assert any("battery: k_gfm_min assumed 1 pu" in line for line in result["ledger"])
     assert [
         (row["unit"], row["pypsa_name"], row["component"], row["mode"])
         for row in result["rows"]
@@ -423,11 +396,8 @@ def test_strength_refuses_an_unjudged_worst_case(ready, outage_method, outages):
         ],
     )
     result = cst.proposal(ready.project)
-    assert (result["state"], result["missing"], result["cut_off"]) == (
-        "incomplete",
-        ["site"],
-        [],
-    )
+    assert result["state"] == "incomplete"
+    assert (result["missing"], result["cut_off"]) == (["site"], [])
 
 
 def test_qu_points_match_hand_calculation():
@@ -461,7 +431,9 @@ def test_pending_disagreement_preserves_both_files(ready):
 
 
 @pytest.mark.parametrize("enabled", [True, False])
-def test_apply_card_and_readback_agree_with_persisted_settings(ready, enabled):
+def test_apply_card_and_readback_match_files(ready, enabled, monkeypatch):
+    write_strength(ready.run, [study_row("site", 50, islanding_outages='["tie"]')])
+    monkeypatch.setattr(csl, "judge_loss", lambda *_: csl.answer("passes"))
     dump(ready.solver, {"island_constraints": enabled})
     study = ready.campus_dir / ce.ISLAND_STUDY_FILE
     dump(study, {"old": True})
@@ -486,29 +458,25 @@ def test_apply_card_and_readback_agree_with_persisted_settings(ready, enabled):
     notes = {r["note"] for r in rows if r["role"] == "note"}
     assert "The island study made with the current controls is discarded." in notes
     assert any("tagged assumed" in note for note in notes)
-    assert (
-        any("hub must be re-solved" in note for note in notes),
-        any("Island constraints are off" in note for note in notes),
-    ) == (enabled, not enabled)
+    assert any("hub must be re-solved" in note for note in notes) is enabled
+    assert any("Island constraints are off" in note for note in notes) is not enabled
 
     result = cst.apply(ready.project)
     side = json.loads(ready.side.read_text())["units"]
     campus = yaml.safe_load(ready.campus.read_text())["campus"]["units"]
     assert side["bess_new"] == {"kind": "bess", **campus["battery"]["island"]}
     assert side["solar"] == {"kind": "pv", **campus["pv"]["island"]}
-    assert side["bess_new"]["pf_rated"] == {"value": 0.97, "source": "user"}
-    assert side["bess_new"]["tau_f_s"] == {"value": 0.1, "source": "assumed"}
-    assert side["bess_new"]["k_gfm_min"] == {"value": 1.0, "source": "assumed"}
-    assert side["solar"]["qu_points"] == {
-        "value": Q_POINTS,
-        "source": "assumed",
-    }
+    assert side["bess_new"]["pf_rated"] == tagged(0.97, "user")
+    assert side["bess_new"]["tau_f_s"] == tagged(0.1)
+    assert side["bess_new"]["k_gfm_min"] == tagged(1)
+    assert side["solar"]["qu_points"] == tagged(Q_POINTS)
+    previous = json.loads(csl._kept_path(ready.project).read_text())["before"]
+    assert previous == {"verdict": "passes", "cause": "passes"}
     assert result["hub_resolve_needed"] is enabled
     assert not study.exists()
     assert cit.applied_record(ready.project)["ledger"] == result["ledger"]
-    assert any(
-        "starts from the preset droop, H or tau_f" in line for line in result["ledger"]
-    )
+    start = "starts from the preset droop, H or tau_f"
+    assert any(start in line for line in result["ledger"])
     assert result["changes"] == [
         {
             "unit": name,
@@ -525,6 +493,13 @@ def test_apply_card_and_readback_agree_with_persisted_settings(ready, enabled):
     side["bess_new"]["k_gfm_min"]["value"] = 1.2
     dump(ready.side, {"units": side})
     assert cst.card_readback(ready.project, [typed["battery", "k_gfm_min"]]) == [None]
+    del side["solar"]
+    dump(ready.side, {"units": side})
+    missing = [
+        {"role": "typed", "name": name, "field": "control"}
+        for name in ("pv", "load", "absent")
+    ]
+    assert cst.card_readback(ready.project, missing) == [None, None, None]
     ready.side.unlink()
     assert cst.card_readback(ready.project, rows) == [None] * len(rows)
 
@@ -550,10 +525,8 @@ def test_shipped_template_already_at_proposed_control_is_unchanged(project_files
     before = files.contents()
     proposal = cst.proposal(files.project)
     assert proposal["state"] == "ready"
-    assert (
-        next(row for row in proposal["rows"] if row["unit"] == "battery")["mode"]
-        == "gfm_droop"
-    )
+    modes = {row["unit"]: row["mode"] for row in proposal["rows"]}
+    assert modes["battery"] == "gfm_droop"
     with pytest.raises(HTTPException, match="nothing to apply") as exc:
         cst.apply(files.project)
     assert exc.value.status_code == 422
@@ -561,12 +534,26 @@ def test_shipped_template_already_at_proposed_control_is_unchanged(project_files
 
 
 @pytest.mark.parametrize(
-    "input_file", ["manifest", "campus", "strength", "strength verdict"]
+    "input_file",
+    [
+        "manifest",
+        "campus",
+        "strength",
+        "strength verdict",
+        "cutoff sidecar",
+        "negative filters",
+    ],
 )
 def test_proposal_unreadable_inputs_have_a_typed_refusal(ready, input_file):
     if input_file == "strength verdict":
         (ready.run / ce.cs.STRENGTH_CSV).unlink()
         (ready.run / ce.STRENGTH_ERROR).write_text("{")
+    elif input_file == "cutoff sidecar":
+        write_strength(ready.run, [study_row("site", 50, islanding_outages='["tie"]')])
+        ready.side.write_text("{")
+        ready.pin_run()
+    elif input_file == "negative filters":
+        write_strength(ready.run, [study_row("site", 50, -1)])
     else:
         {
             "manifest": ready.manifest,
@@ -576,7 +563,10 @@ def test_proposal_unreadable_inputs_have_a_typed_refusal(ready, input_file):
     with pytest.raises(HTTPException) as exc:
         cst.proposal(ready.project)
     assert exc.value.status_code == 422
-    assert exc.value.detail["error_kind"] == "control_strategy_input_unreadable"
+    if input_file == "negative filters":
+        assert "q_c_mvar must be >= 0" in exc.value.detail
+    else:
+        assert exc.value.detail["error_kind"] == "control_strategy_input_unreadable"
 
 
 @pytest.mark.parametrize("rating", [0, float("inf"), "-not a number-"])
@@ -654,7 +644,7 @@ def test_plan_refuses_invalid_campus_before_writing(ready):
 def test_pending_changed_units_keep_explicit_blocks_under_a_project_preset(ready):
     side = json.loads(ready.side.read_text())
     side["preset"] = "grid_following"
-    side["units"]["bess_new"]["preset"] = None
+    del side["units"]
     dump(ready.side, side)
     ready.pin_run()
     cst.apply(ready.project)
@@ -665,38 +655,46 @@ def test_pending_changed_units_keep_explicit_blocks_under_a_project_preset(ready
         assert written["units"][name]["control"] == mode
 
 
-def test_pending_equal_q_curve_refuses_to_apply(project_files):
+def test_pending_leaves_unchanged_sidecar_block(ready):
+    block = dict(control="gfl_qu", pf_rated=tagged(0.96), qu_points=tagged(Q_POINTS))
+    ready.put_unit("pv", block)
+    side = json.loads(ready.side.read_text())
+    unchanged = dict(side["units"]["solar"], preset=None)
+    dump(ready.side, dict(side, units=dict(side["units"], solar=unchanged)))
+    ready.pin_run()
+    cst.apply(ready.project)
+    assert json.loads(ready.side.read_text())["units"]["solar"] == unchanged
+
+
+@pytest.mark.parametrize("pv_mode", ["gfl_qu", "gfl_pq"])
+def test_pending_equal_q_curve_and_non_gfm_plan(project_files, monkeypatch, pv_mode):
     files = project_files()
-    write_strength(files.run, [study_row("site", 50)])
+    write_strength(files.run, [study_row("site", 50, islanding_outages='["tie"]')])
+    monkeypatch.setattr(csl, "judge_loss", lambda *_: csl.answer("passes"))
+    bess = ratings(droop_pct=4, q_droop_pct=4, tau_f_s=0.1, i_max_pu=1.2, k_gfm_min=1)
     files.put_unit(
-        "battery",
-        {
-            "control": "gfm_droop",
-            "pf_rated": tagged(0.97, "user"),
-            "droop_pct": tagged(4),
-            "q_droop_pct": tagged(4),
-            "tau_f_s": tagged(0.1),
-            "i_max_pu": tagged(1.2),
-            "k_gfm_min": tagged(1),
-        },
+        "battery", dict(control="gfm_droop", pf_rated=tagged(0.97, "user"), **bess)
     )
-    files.put_unit(
-        "pv",
-        {
-            "control": "gfl_qu",
-            "pf_rated": tagged(0.96, "user"),
-            "qu_points": tagged(Q_POINTS),
-        },
-    )
+    pv = {"control": pv_mode, "pf_rated": tagged(0.96, "user")}
+    if pv_mode == "gfl_qu":
+        pv["qu_points"] = tagged(Q_POINTS)
+    files.put_unit("pv", pv)
     before = files.contents()
-    with pytest.raises(HTTPException, match="nothing to apply"):
-        cst.apply(files.project)
-    assert files.contents() == before
+    if pv_mode == "gfl_qu":
+        assert cst.proposal(files.project)["loss"]["verdict"] == "passes"
+        with pytest.raises(HTTPException, match="nothing to apply"):
+            cst.apply(files.project)
+        assert files.contents() == before
+    else:
+        result = cst.apply(files.project)
+        values = {c["field"]: c["to"] for c in result["changes"]}
+        assert values["control"] == "gfl_qu"
+        assert all(
+            "starts from the preset droop" not in line for line in result["ledger"]
+        )
 
 
-def test_apply_failed_campus_write_preserves_original_files_and_receipt(
-    ready, monkeypatch
-):
+def test_apply_failed_campus_write_rolls_back(ready, monkeypatch):
     from services import atomic_io
 
     old_write = atomic_io.atomic_write_text
@@ -752,14 +750,11 @@ def test_new_block_clips_new_vsm_and_preserves_user_values():
         ("gfl_fw", "q_of_v", "gfl_fw", False),
     ],
 )
-def test_new_block_keeps_controls_when_q_settings_cannot_apply(
-    mode, q_mode, old_control, noted
-):
+def test_new_block_keeps_controls(mode, q_mode, old_control, noted):
     notes = []
     row = {"mode": mode, "q_mode": q_mode, "q_droop_pct": 4}
-    assert (
-        cst._new_block("battery", {}, {"control": old_control}, row, 3, notes) is None
-    )
+    old = {"control": old_control}
+    assert cst._new_block("battery", {}, old, row, 3, notes) is None
     assert bool(notes) is noted
     if noted:
         assert "proposed Q(V) droop 4 % goes to the EMT model" in notes[0]
@@ -780,6 +775,11 @@ def test_new_block_writes_rating_scaled_frequency_watt_settings(q_mode):
         "fw_p_limit_mw": tagged(2.1),
     }
     assert bool(notes) is (q_mode is not None)
+    if q_mode:
+        block = cst._new_block(
+            "pv", {}, {"control": "gfl_qu"}, dict(row, mode="gfl_qu"), 3, []
+        )
+        assert block["qu_points"] == tagged(Q_POINTS)
 
 
 @pytest.mark.parametrize(
