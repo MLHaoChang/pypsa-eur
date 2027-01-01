@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bulkIds, initialIds, normalizeFoundList, ownNumberFault, reconcileIds, visibleSelection } from './foundChoice'
+import { bulkIds, initialIds, normalizeFoundList, ownNumberFault, overrideIsCurrent, reconcileIds, visibleSelection } from './foundChoice'
 import type { FoundRow } from './foundTypes'
 
 const row = (id: string, state: FoundRow['state'], ticked = false): FoundRow => ({
@@ -41,6 +41,28 @@ describe('FoundValues selection', () => {
 
   it('disables own-number entry if the contract has no allowed range', () => {
     expect(ownNumberFault('10', undefined)).toBe('notAllowed')
+  })
+
+  it('preserves backend group and state counts', () => {
+    const counts = { generator: { values: 3, left_out: 1, new: 1, same: 1, replaces_typed: 1 }, load: { values: 2, left_out: 0, replaces: 2 } }
+    expect(normalizeFoundList({ values: [], left_out: [], counts }).counts).toEqual(counts)
+  })
+
+  it('invalidates an own override when range, unit or mode changes', () => {
+    const base = row('x', 'replaces_typed')
+    const choice = { kind: 'yours' as const, value: '10', unit: 'MW', range: { min: 1, max: 20, unit: 'MW' }, suggestion: null }
+    expect(overrideIsCurrent({ ...base, allowed: choice.range }, choice)).toBe(true)
+    expect(overrideIsCurrent({ ...base, allowed: { min: 15, max: 20, unit: 'MW' } }, choice)).toBe(false)
+    expect(overrideIsCurrent({ ...base, allowed: { min: 1, max: 20, unit: 'kW' } }, choice)).toBe(false)
+    expect(overrideIsCurrent({ ...base, allowed: null }, choice)).toBe(false)
+  })
+
+  it('invalidates a suggestion override when the offer changes or disappears', () => {
+    const base = row('x', 'not_confirmed')
+    const choice = { kind: 'suggestion' as const, value: '8', unit: 'kW', reason: 'Suggested', range: null }
+    expect(overrideIsCurrent({ ...base, suggestion: choice }, choice)).toBe(true)
+    expect(overrideIsCurrent({ ...base, suggestion: { ...choice, value: '9' } }, choice)).toBe(false)
+    expect(overrideIsCurrent({ ...base, suggestion: null }, choice)).toBe(false)
   })
 
   it('keeps an explicitly selected typed overwrite when filtered and reports it', () => {

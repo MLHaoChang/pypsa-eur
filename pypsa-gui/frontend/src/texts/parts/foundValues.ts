@@ -22,7 +22,7 @@ export const foundValuesText = {
   all: 'Use all new and replacement values', filter: 'Filter values', showAll: 'Show all', showLess: 'Show less', noRows: 'Nothing was found.',
   contract: 'The server uses its own current list for selected ids and refuses unknown ids. Only values marked Yours come from this page.',
   unavailable: 'This list cannot be changed now.', needSelection: 'Select a value to use.', previous: 'Previous rows', next: 'Next rows', firstPage: 'First rows are shown.', lastPage: 'Last rows are shown.',
-  whereUnknown: 'Location not available', unmatched: 'Unmatched item', leftUnknown: 'This item could not be matched.',
+  whereUnknown: 'Location not available', sheet: (value: string) => `Sheet ${value}`, cell: (value: string | number) => `Cell ${value}`, row: (value: string | number) => `Row ${value}`, page: (value: string | number) => `Page ${value}`, unmatched: 'Unmatched item', leftUnknown: 'This item could not be matched.',
   reasons: { non_finite_value: 'The value is not finite and cannot be confirmed.', unmapped: 'No matching project field was found.', no_limits: 'No usable limits were found.', empty_time_series: 'No time series values were found.', missing_time_series_values: 'Some time series values are missing.' } as Record<string, string>,
   state: { new: 'New', same: 'Already the same', replaces: 'Replaces current value', replaces_typed: 'Replaces your value', not_confirmed: 'Needs confirmation', quote_not_found: 'Quote not found', conflict: 'Choose a value to resolve this conflict' },
   leftReason: 'Reason',

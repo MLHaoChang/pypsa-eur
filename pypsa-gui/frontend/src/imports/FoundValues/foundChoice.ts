@@ -1,4 +1,4 @@
-import type { FoundList, FoundRow, FoundState } from './foundTypes'
+import type { FoundList, FoundOverride, FoundRow, OwnNumberRange, FoundState } from './foundTypes'
 
 const LOOK_STATES = new Set<FoundState>(['replaces_typed', 'not_confirmed', 'quote_not_found', 'conflict'])
 const STATES = new Set<FoundState>(['new', 'same', 'replaces', 'replaces_typed', 'not_confirmed', 'quote_not_found', 'conflict'])
@@ -82,7 +82,7 @@ export function normalizeFoundList(value: unknown): FoundList & { overflow: numb
   const rawCounts = object(list.counts)
   return {
     values, left_out: leftOut,
-    counts: Object.fromEntries(Object.entries(rawCounts).filter((entry): entry is [string, number] => typeof entry[1] === 'number' && Number.isFinite(entry[1]))),
+    counts: Object.fromEntries(Object.entries(rawCounts).map(([group, bucket]) => [group, Object.fromEntries(Object.entries(object(bucket)).filter((entry): entry is [string, number] => typeof entry[1] === 'number' && Number.isFinite(entry[1])))])),
     overflow: Math.max(0, rows.length - FOUND_ROW_LIMIT), inputCount: rows.length,
   }
 }
@@ -99,4 +99,20 @@ export function ownNumberFault(text: string, allowed: FoundRow['allowed']): OwnN
   if (allowed.min !== null && value < allowed.min) return 'belowMin'
   if (allowed.max !== null && value > allowed.max) return 'aboveMax'
   return null
+}
+
+
+export function overrideIsCurrent(row: FoundRow | undefined, choice: FoundOverride): boolean {
+  if (!row) return false
+  if (choice.kind === 'suggestion') {
+    const current = row.suggestion
+    return !!current && current.unit === choice.unit && current.reason === choice.reason && targetKey(current.value) === targetKey(choice.value) && ((row.allowed === null || row.allowed === undefined) ? choice.range === null : !!choice.range && sameRange(row.allowed, choice.range))
+  }
+  const range = row.allowed
+  const sameSuggestion = targetKey(row.suggestion ?? null) === targetKey(choice.suggestion)
+  return !!range && sameRange(range, choice.range) && sameSuggestion && ownNumberFault(choice.value, range) === null
+}
+
+export function sameRange(left: OwnNumberRange, right: OwnNumberRange): boolean {
+  return left.min === right.min && left.max === right.max && left.unit === right.unit
 }

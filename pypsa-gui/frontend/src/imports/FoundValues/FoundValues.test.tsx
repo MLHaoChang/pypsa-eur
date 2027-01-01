@@ -7,6 +7,13 @@ import type { FoundList } from './foundTypes'
 const found: FoundList = { values: [{ id: 'new-id', group: 'g', target: 'x', label: 'Capacity', value: '10', unit: 'MW', currency: null, money_year: null, now: null, now_known: false, place: { sheet: 'Example', row: 2 }, quote: 'Example value', state: 'new', ticked: true, notes: [] }], left_out: [], counts: {} }
 
 describe('FoundValues', () => {
+  it('shows the row label and numeric source location to sighted users', () => {
+    const row = { ...found.values[0], label: 'Nameplate power', place: { page: 4 } }
+    render(<FoundValues found={{ ...found, values: [row] }} onApply={() => {}} />)
+    expect(screen.getByText('Nameplate power')).toBeTruthy()
+    expect(screen.getByRole('cell', { name: 'Page 4' })).toBeTruthy()
+  })
+
   it('sends exactly selected ids and values once on apply', () => {
     const onApply = vi.fn()
     render(<FoundValues found={found} onApply={onApply} />)
@@ -15,7 +22,7 @@ describe('FoundValues', () => {
     fireEvent.click(button)
     fireEvent.click(button)
     expect(onApply).toHaveBeenCalledTimes(1)
-    expect(onApply).toHaveBeenCalledWith([{ id: 'new-id', value: '10', unit: 'MW', currency: null, money_year: null }])
+    expect(onApply).toHaveBeenCalledWith([{ id: 'new-id', kind: 'file' }])
   })
 
   it('treats different target property orders as the same conflict group', () => {
@@ -29,7 +36,7 @@ describe('FoundValues', () => {
     fireEvent.click(checks[0])
     fireEvent.click(checks[1])
     fireEvent.click(screen.getByRole('button', { name: 'Use 1 values' }))
-    expect(onApply).toHaveBeenCalledWith([{ id: 'conflict-y', value: '13', unit: 'MW', currency: null, money_year: null }])
+    expect(onApply).toHaveBeenCalledWith([{ id: 'conflict-y', kind: 'file' }])
   })
 
   it('requires an individual choice for conflicts and submits only one conflicting row', () => {
@@ -43,7 +50,7 @@ describe('FoundValues', () => {
     expect(screen.getByRole('button', { name: 'Use 1 values' })).toBeTruthy()
     fireEvent.click(screen.getAllByRole('checkbox', { name: /Use Capacity; Choose a value to resolve this conflict/ })[1])
     fireEvent.click(screen.getByRole('button', { name: 'Use 1 values' }))
-    expect(onApply).toHaveBeenCalledWith([{ id: 'conflict-b', value: '13', unit: 'MW', currency: null, money_year: null }])
+    expect(onApply).toHaveBeenCalledWith([{ id: 'conflict-b', kind: 'file' }])
   })
 
   it('keeps an explicitly selected typed overwrite counted across filtering', () => {
@@ -58,7 +65,7 @@ describe('FoundValues', () => {
     expect(screen.getByRole('status').textContent).toContain('1 selected values are outside the rows shown')
     expect(screen.getByRole('button', { name: 'Use 1 values' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Use 1 values' }))
-    expect(onApply).toHaveBeenCalledWith([{ id: 'new-id', value: '10', unit: 'MW', currency: null, money_year: null }])
+    expect(onApply).toHaveBeenCalledWith([{ id: 'new-id', kind: 'file' }])
   })
 
   it('counts but never applies values past the 2,000 row cap', () => {
@@ -108,7 +115,7 @@ describe('FoundValues', () => {
     expect(screen.getByText(/Use the schedule recommendation/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Use suggestion' }))
     fireEvent.click(screen.getByRole('button', { name: 'Use 1 values' }))
-    expect(onApply).toHaveBeenCalledWith([{ id: 'new-id', value: '12', unit: 'kW', currency: null, money_year: null }])
+    expect(onApply).toHaveBeenCalledWith([{ id: 'new-id', kind: 'suggestion' }])
   })
 
   it('does not invent a suggestion when the row has no suggestion field', () => {
@@ -116,7 +123,7 @@ describe('FoundValues', () => {
     render(<FoundValues found={found} onApply={onApply} />)
     expect(screen.queryByRole('button', { name: 'Use suggestion' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Use 1 values' }))
-    expect(onApply).toHaveBeenCalledWith([{ id: 'new-id', value: '10', unit: 'MW', currency: null, money_year: null }])
+    expect(onApply).toHaveBeenCalledWith([{ id: 'new-id', kind: 'file' }])
   })
 
   it('allows an own number only within the explicit range and marks it Yours', () => {
@@ -127,7 +134,7 @@ describe('FoundValues', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Use your value for Capacity' }))
     expect(screen.getByText('Yours')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Use 1 values' }))
-    expect(onApply).toHaveBeenCalledWith([{ id: 'new-id', value: '10.5', unit: 'kW', currency: null, money_year: null }])
+    expect(onApply).toHaveBeenCalledWith([{ id: 'new-id', kind: 'yours', value: '10.5', unit: 'kW' }])
   })
 
   it('shows a distinct project unit only when the contract supplies it', () => {
@@ -145,6 +152,49 @@ describe('FoundValues', () => {
     render(<FoundValues found={found} onApply={() => {}} />)
     expect(screen.queryByRole('textbox', { name: 'Your value for Capacity' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Use your value for Capacity' })).toBeNull()
+  })
+
+  it('drops stale own and suggestion choices and drafts but preserves unrelated selections', () => {
+    const onApply = vi.fn()
+    const own = { ...found.values[0], id: 'own-id', label: 'Own', value: null, allowed: { min: 1, max: 20, unit: 'MW' }, ticked: false }
+    const suggested = { ...found.values[0], id: 'suggested-id', label: 'Suggested', value: null, suggestion: { value: '8', unit: 'kW', reason: 'Recommended' }, ticked: false }
+    const other = { ...found.values[0], id: 'other-id', label: 'Other' }
+    const { rerender } = render(<FoundValues found={{ values: [own, suggested, other], left_out: [], counts: {} }} onApply={onApply} />)
+    fireEvent.change(screen.getByRole('textbox', { name: 'Your value for Own' }), { target: { value: '10' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Use your value for Own' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Use suggestion' }))
+    const changedOwn = { ...own, allowed: { min: 15, max: 20, unit: 'MW' } }
+    const changedSuggestion = { ...suggested, suggestion: null }
+    rerender(<FoundValues found={{ values: [changedOwn, changedSuggestion, other], left_out: [], counts: {} }} onApply={onApply} />)
+    expect(screen.getByRole('status').textContent).toContain('2 selections were removed')
+    expect((screen.getByRole('textbox', { name: 'Your value for Own' }) as HTMLInputElement).value).toBe('')
+    fireEvent.click(screen.getByRole('button', { name: 'Use 1 values' }))
+    expect(onApply).toHaveBeenCalledWith([{ id: 'other-id', kind: 'file' }])
+  })
+
+  it('clamps pagination after a filtered refresh', () => {
+    const rows = Array.from({ length: 1001 }, (_, i) => ({ ...found.values[0], id: `id-${i}`, label: i === 1000 ? 'Only match' : `Example ${i}` }))
+    function Harness() {
+      const [filter, setFilter] = useState('')
+      return <FoundValues found={{ values: rows, left_out: [], counts: {} }} onApply={() => {}} filter={filter} onFilter={setFilter} />
+    }
+    render(<Harness />)
+    fireEvent.click(screen.getByRole('button', { name: 'Next rows' }))
+    expect(screen.getByRole('checkbox', { name: /Use Only match/ })).toBeTruthy()
+    fireEvent.change(screen.getByRole('textbox', { name: 'Filter values' }), { target: { value: 'Only match' } })
+    expect(screen.getByRole('checkbox', { name: /Use Only match/ })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Next rows' })).toBeNull()
+  })
+
+  it('clamps the active page when refreshed data has fewer pages', () => {
+    const many = Array.from({ length: 1001 }, (_, i) => ({ ...found.values[0], id: `refresh-${i}`, label: `Example ${i}` }))
+    const { rerender } = render(<FoundValues found={{ values: many, left_out: [], counts: {} }} onApply={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Next rows' }))
+    expect(screen.getByRole('checkbox', { name: /Use Example 1000/ })).toBeTruthy()
+    const fewer = Array.from({ length: 20 }, (_, i) => ({ ...found.values[0], id: `short-${i}`, label: `Short ${i}` }))
+    rerender(<FoundValues found={{ values: fewer, left_out: [], counts: {} }} onApply={() => {}} />)
+    expect(screen.getByRole('checkbox', { name: /Use Short 0/ })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Next rows' })).toBeNull()
   })
 
   it('shows file content as text and uses units on both sides', () => {
