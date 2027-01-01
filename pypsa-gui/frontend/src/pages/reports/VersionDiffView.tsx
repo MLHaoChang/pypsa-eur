@@ -68,11 +68,11 @@ export function VersionDiffView({
   const versions = recentReportVersions(latestVersion, availableVersions)
   const [a, setA] = useState(versions.length > 1 ? versions[1] : (versions[0] ?? latestVersion))
   const [b, setB] = useState(latestVersion)
-  const fromInList = versions.includes(a)
-  const toInList = versions.includes(b)
-  const effectiveA = fromInList ? a : (versions[1] ?? versions[0] ?? a)
-  const effectiveB = toInList ? b : (versions[0] ?? b)
-  const same = effectiveA === effectiveB
+  const effectiveA = availableVersions === undefined || versions.includes(a) ? a : (versions[1] ?? versions[0] ?? a)
+  const effectiveB = availableVersions === undefined || versions.includes(b) ? b : (versions[0] ?? b)
+  const fromInList = versions.includes(effectiveA)
+  const toInList = versions.includes(effectiveB)
+  const same = effectiveA === effectiveB || (availableVersions !== undefined && versions.length < 2)
 
   const diff = useQuery({
     queryKey: REPORT_DIFF_KEY(project, reportId, effectiveA, effectiveB),
@@ -99,7 +99,7 @@ export function VersionDiffView({
               <select
                 aria-label="Compare from"
                 className="px-2 py-1 text-[11px] border border-border rounded bg-bg text-text"
-                value={String(effectiveA)}
+                value={fromInList ? String(effectiveA) : ''}
                 onChange={e => setA(Number(e.target.value))}
               >
                 {!fromInList && <option disabled value="">Choose a recent version</option>}
@@ -111,7 +111,7 @@ export function VersionDiffView({
               <select
                 aria-label="Compare to"
                 className="px-2 py-1 text-[11px] border border-border rounded bg-bg text-text"
-                value={String(effectiveB)}
+                value={toInList ? String(effectiveB) : ''}
                 onChange={e => setB(Number(e.target.value))}
               >
                 {!toInList && <option disabled value="">Choose a recent version</option>}

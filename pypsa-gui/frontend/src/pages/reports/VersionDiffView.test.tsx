@@ -116,6 +116,22 @@ describe('VersionDiffView', () => {
     await waitFor(() => expect(api.getVersionDiff).toHaveBeenCalledWith('Demo', REPORT_ID, 1, 4))
   })
 
+  it('keeps the selected comparison on an older server when its numeric list advances', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const view = (latestVersion: number) => (
+      <QueryClientProvider client={client}>
+        <VersionDiffView project="Demo" reportId={REPORT_ID} latestVersion={latestVersion} />
+      </QueryClientProvider>
+    )
+    const { rerender } = render(view(4))
+    await waitFor(() => expect(api.getVersionDiff).toHaveBeenCalledWith('Demo', REPORT_ID, 3, 4))
+
+    rerender(view(205))
+
+    expect(screen.getByLabelText<HTMLSelectElement>('Compare from').value).toBe('')
+    expect(api.getVersionDiff).toHaveBeenCalledTimes(1)
+  })
+
   it('offers no comparison when inventory has one high-numbered version', () => {
     renderView(9, { availableVersions: [9], hasOlderVersions: false })
     expect(screen.getByTestId('version-diff-same')).toBeTruthy()
