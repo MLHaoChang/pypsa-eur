@@ -69,6 +69,11 @@ START_REPAIR_HOURS = 37.3
 #: (``range_certificate.network_at``, as ``assumed_ranges.MACHINE_COL``). 0 where the case says that it never fails.
 REPAIR_COL = "_start_repair_hours"
 
+
+class CaseHours(float):
+    """What ``REPAIR_COL`` holds. No file can store it, so a column that comes in with a project counts for nothing."""
+
+
 #: What burns a fuel on the site and stands still until it is called.
 CARRIERS = GAS_CARRIERS | OIL_CARRIERS | {"biomass", "coal", "genset", "lignite"}
 
@@ -100,10 +105,17 @@ def _repairs(n, names: list[str]) -> dict[str, float]:
     for name in names:
         hours, source = known.loc[name, ["mttr_hours", "mttr_source"]]
         out[name] = repair_of(n.generators.loc[name], float(hours), source)
-        if REPAIR_COL in n.generators.columns:
-            case = float(n.generators.at[name, REPAIR_COL])
-            out[name] = case if math.isfinite(case) else out[name]
+        case = _case_hours(n, name)
+        out[name] = out[name] if case is None else float(case)
     return out
+
+
+def _case_hours(n, name: str) -> CaseHours | None:
+    """What a case of the assumed failure data says of ``name``; None outside of one."""
+    if REPAIR_COL not in n.generators.columns:
+        return None
+    case = n.generators.at[name, REPAIR_COL]
+    return case if isinstance(case, CaseHours) else None
 
 
 def _carrier(n, name: str) -> str:
@@ -135,7 +147,7 @@ def _has_to_start(n, name: str) -> bool:
     but not where a case of the assumed failure data says that it never fails."""
     if _nothing_to_start(n, name):
         return False
-    if REPAIR_COL in n.generators.columns and n.generators.at[name, REPAIR_COL] == 0.0:
+    if _case_hours(n, name) == 0.0:
         return False
     p = entered(n, name)
     return p > 0.0 if p is not None else _carrier(n, name) in CARRIERS

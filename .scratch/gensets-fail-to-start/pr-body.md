@@ -86,6 +86,8 @@ The standing note under every simulation no longer says that all outages are ind
 
 **After the first round of reviews (fe598252).**
 - **An outage rate of 0 % (GK A2):** a diesel with a rate of 0 % and a chance of 5 % had no hours short and met the goal. It now has about 25 h a year, as at 0.0001 %. The same where the availability profile already holds the outages. Generators that never fail while running share only their failed starts. Where a case of the assumed data says "never fails", it stays so.
+- **Long repairs where a week stands for the year (Security):** the repeated hours that only the sets need now end at 8,760 steps together; they grew with the repair time. With 2,000 h and 8,760 h the hours a year stay the same within the scatter (3,603 against 3,568, 4,188 against 4,169), as each run begins with the share that failed starts take. 1e300 h takes as long as 2,000 h. With storage on site the older limit of 876,000 steps still holds, as on master; such a run is slower than on master, and Stop works.
+- **The repair time of a case (Security)** is a value that no file can hold, so a column of that name in an imported project counts for nothing.
 - **An entered outage rate without a repair time (GK A2)** broke the simulation off. A failed start then takes the 37.3 h of the assumed data.
 - **A chance on a solar or wind park (GK A2)** broke the study off. It is left out by name now, whatever the size of the park.
 - **Draws asked for in a staged plan (GK A2):** a period no longer asks for fewer draws than were made.

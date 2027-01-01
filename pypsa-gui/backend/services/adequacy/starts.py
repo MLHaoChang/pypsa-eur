@@ -49,6 +49,8 @@ MEASURE_ROUNDS = 6
 MEASURE_TOL = 0.01
 #: How many of the repeated hours it counts in a row.
 MEASURE_REPEATS = 20
+#: The most steps of all repeats together that only the sets need: a year of hours.
+STEPS = 8_760
 #: The share of repairs that last longer than a run looks back for the causes that struck before it begins.
 PAST_LEFT = 1e-6
 
@@ -282,7 +284,8 @@ def _in_a_row(inputs) -> list:
 
 def without_stores(inputs) -> int:
     """The repeats of a run-up that only the sets need: the repair after a failed start is over by then. Everything
-    else that takes a set out begins as it is in the long run (``Run._struck_before``)."""
+    else that takes a set out begins as it is in the long run (``Run._struck_before``). Together at most ``STEPS``: a
+    longer repair then also begins at the share of the time that it takes (``Run.at_start``)."""
     from services.adequacy import run_up
 
     again = run_up._repeated_stretches(inputs)
@@ -290,7 +293,8 @@ def without_stores(inputs) -> int:
         return 0
     shortest = min(run_up._hours(inputs, a, b) for *_, a, b in again)
     repair = float(repair_hours(inputs).max())
-    return max(math.ceil(run_up.REPAIRS * repair / shortest), 1)
+    most = max(STEPS // sum(b - a for *_, a, b in again), 1)
+    return max(math.ceil(min(run_up.REPAIRS * repair / shortest, most)), 1)
 
 
 def key(inputs) -> bytes:
