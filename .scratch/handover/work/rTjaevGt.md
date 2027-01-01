@@ -14,9 +14,9 @@ The last line here is master.
 
 ## Next, all approved, no clash, in this order (each built on the one before)
 - 100 is open: #3795 @a06385fe (branch -194), on 99's exact head; its 11 removal lines are in: #3692 @9d18abbe, #3699 @eb2b1ea1, #3670 @4bf99ac4, #3408 @f7f936c6, #3667 @a41b8374, #3680 @26d9c66d, #3721 @d9f5ce9c, #3725 @7466622d, #3744 @a30c1d9c, #3722 @37fa22b1, #3737 @354627da, #3750 @1cd2b1db.
-- 101, all approved, next branch -195, on 100's exact head: #3741 @ba53d8c9, #3778 @6809e169, #3629 @42562e8f, #3650 @62124191 (owner said yes to both), #3763 @bbd7cba3, #3694 @c9cab296, #3753 @f7ae8444, #3755 @3b059e5f, #3759 @30e03bb1, #3761 @e2f1e3a5, #3756 @f48b86da, #3757 @eb4f00ad.
-- 102, so far: #3766 @8848416f complete; #3748 @19de56de and #3790 @d13e624c need a UX line; #3776, #3775, #3791, #3774 to be checked with gates.py.
-- Later: #3416 (one correction after 100 is live, then a new yes of the owner); #3296 (after #3680); #3560 (after #3692). #3385, #3497, #3508 wait for the owner's decision.
+- 101 is open: #3798 @8636d092 (branch -195), on 100's exact head; 5 removal lines for #3650 are asked: #3741 @ba53d8c9, #3778 @6809e169, #3629 @42562e8f, #3650 @62124191 (owner said yes to both), #3763 @bbd7cba3, #3694 @c9cab296, #3753 @f7ae8444, #3755 @3b059e5f, #3759 @30e03bb1, #3761 @e2f1e3a5, #3756 @f48b86da, #3757 @eb4f00ad.
+- 102, so far (next branch -196): complete #3766 @8848416f, #3776 @183b8b1a, #3774 @b77c09a6, #3775 @a3566555, #3791 @3e52c34f, #3786 @80405036; UX line missing #3748 @19de56de, #3790 @d13e624c; after their join #3385 #3497 #3508 (the owner decided on 1 January); second pass running #3771 #3772 #3779 #3782 #3783.
+- Later: #3416 (one correction after 100 is live, then a new yes of the owner); #3296 (after #3680); #3560 (after #3692).
 - Later: #3296 takes rule number 7 once #3680 is live. #3416 joins #3695 and needs FINANCE again.
 - Before opening: Guards steps, route check, generated files, complete frontend tests, guard tests (on every single batch head, not only on the top one), and two collections of all backend tests with equal names.
 - After: #3601 @4bc584b4, #3615 @34b60eca, #3632 @1d506119 (together), #3640, #3644, #3642, #3622 @4851ff3a, #3620 @2b3aaa68, #3626 @e739251f, #3627 @7bf0d0ae, #3605 @c110c7d5, #3671 @d8afdc04, #3314 @a2b5055d, #3328 @4c60dc85, #3331 @d4ade06c, #3633 @fef1226a.
