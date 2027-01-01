@@ -22,18 +22,21 @@ import time
 from collections import defaultdict, deque
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable
 
 
 def _root() -> Path:
-    result = subprocess.run(["git", "rev-parse", "--show-toplevel"], check=True,
-                            capture_output=True, text=True)
+    result = subprocess.run(
+        ["git", "rev-parse", "--show-toplevel"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
     return Path(result.stdout.strip()).resolve()
 
 
 TOOL_REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(TOOL_REPO))
-from scripts.coord.mutants import changed_lines, mutants, test_python  # noqa: E402
+from scripts.coord.mutants import mutants, test_python  # noqa: E402
 from scripts.coord.overlap_tests import tests_for  # noqa: E402
 
 
@@ -50,15 +53,25 @@ def _byte_span(raw: bytes, node: ast.AST) -> tuple[int, int]:
     starts = [0]
     for row in raw.splitlines(keepends=True):
         starts.append(starts[-1] + len(row))
-    return (starts[node.lineno - 1] + node.col_offset,
-            starts[node.end_lineno - 1] + node.end_col_offset)
+    return (
+        starts[node.lineno - 1] + node.col_offset,
+        starts[node.end_lineno - 1] + node.end_col_offset,
+    )
 
 
 def python_changes(source: str, lines: set[int]) -> list[Change]:
     """Yield distinct existing AST mutants plus arithmetic operator swaps."""
     result: list[Change] = []
-    for line, before, after, mutated in mutants(source, lines):
-        kind = "guard" if before.startswith("if ") and after.startswith("if False") else "rule"
+    try:
+        generated = list(mutants(source, lines))
+    except (SyntaxError, ValueError, UnicodeError):
+        generated = []
+    for line, before, after, mutated in generated:
+        kind = (
+            "guard"
+            if before.startswith("if ") and after.startswith("if False")
+            else "rule"
+        )
         result.append(Change(line, before, after, mutated, kind))
     raw = source.encode("utf-8")
     try:
@@ -66,8 +79,10 @@ def python_changes(source: str, lines: set[int]) -> list[Change]:
     except SyntaxError:
         return result
     swaps = {
-        ast.Add: ast.Sub, ast.Sub: ast.Add,
-        ast.Mult: ast.Div, ast.Div: ast.Mult,
+        ast.Add: ast.Sub,
+        ast.Sub: ast.Add,
+        ast.Mult: ast.Div,
+        ast.Div: ast.Mult,
     }
     for node in ast.walk(tree):
         if not isinstance(node, ast.BinOp) or type(node.op) not in swaps:
@@ -78,7 +93,9 @@ def python_changes(source: str, lines: set[int]) -> list[Change]:
         text = ast.unparse(node)
         changed = ast.BinOp(left=node.left, op=swaps[type(node.op)](), right=node.right)
         replacement = ast.unparse(changed)
-        mutated = (raw[:start] + replacement.encode("utf-8") + raw[end:]).decode("utf-8")
+        mutated = (raw[:start] + replacement.encode("utf-8") + raw[end:]).decode(
+            "utf-8"
+        )
         result.append(Change(node.lineno, text, replacement, mutated, "formula"))
     # Deduplicate equivalent source edits while retaining guard mutations first.
     unique = {}
@@ -150,7 +167,7 @@ def recover_stale(repo: Path) -> bool:
         raise RuntimeError("rule-check lock exists without recoverable state")
     if _pid_alive(int(state.get("pid", -1))):
         raise RuntimeError("another rule-check run owns this worktree")
-    child_pid = int(state.get("child_pid", -1))
+    child_pid = int(state.get("child_pid") or -1)
     if child_pid > 0:
         try:
             os.killpg(child_pid, signal.SIGKILL)
@@ -161,15 +178,42 @@ def recover_stale(repo: Path) -> bool:
         backup = state_dir / state["backup"]
         if backup.exists() and source.exists():
             original = backup.read_bytes()
-            head = subprocess.run(["git", "cat-file", "blob", f"HEAD:{state['source']}"],
-                                  cwd=repo, capture_output=True)
+            head = subprocess.run(
+                ["git", "cat-file", "blob", f"HEAD:{state['source']}"],
+                cwd=repo,
+                capture_output=True,
+            )
             if head.returncode or head.stdout != original:
-                raise RuntimeError("stale backup does not match tracked HEAD; refusing recovery")
+                raise RuntimeError(
+                    "stale backup does not match tracked HEAD; refusing recovery"
+                )
             current = source.read_bytes()
-            allowed = {hashlib.sha256(original).hexdigest(), state.get("mutated_sha256")}
+            allowed = {
+                hashlib.sha256(original).hexdigest(),
+                state.get("mutated_sha256"),
+            }
             if hashlib.sha256(current).hexdigest() not in allowed:
-                raise RuntimeError("source changed outside rule-check; refusing recovery")
-            source.write_bytes(original)
+                raise RuntimeError(
+                    "source changed outside rule-check; refusing recovery"
+                )
+            if source.is_symlink() or source.stat().st_dev != state_dir.stat().st_dev:
+                raise RuntimeError("unsafe source path or recovery filesystem")
+            fd, temp_name = tempfile.mkstemp(
+                prefix="rule-check-restore-", dir=state_dir
+            )
+            temp = Path(temp_name)
+            try:
+                with os.fdopen(fd, "wb") as out:
+                    out.write(original)
+                    out.flush()
+                    os.fsync(out.fileno())
+                os.chmod(temp, int(state.get("mode", source.stat().st_mode & 0o777)))
+                os.replace(temp, source)
+            finally:
+                try:
+                    temp.unlink()
+                except FileNotFoundError:
+                    pass
     shutil.rmtree(state_dir)
     return True
 
@@ -198,20 +242,53 @@ class SourceLock:
         pending.replace(self.directory / "state.json")
 
     def set_source(self, source: Path):
+        if source.is_symlink():
+            raise RuntimeError("refusing a symlink source")
+        rel = source.relative_to(self.repo).as_posix()
+        head = subprocess.run(
+            ["git", "cat-file", "blob", f"HEAD:{rel}"],
+            cwd=self.repo,
+            capture_output=True,
+        )
+        if head.returncode:
+            raise RuntimeError("source is not tracked at HEAD")
+        if source.stat().st_dev != self.directory.stat().st_dev:
+            raise RuntimeError("source and recovery copy are on different filesystems")
         self.source = source
         original = source.read_bytes()
         pending = self.directory / "source.original.tmp"
         pending.write_bytes(original)
         pending.replace(self.backup)
-        self.state.update(source=source.relative_to(self.repo).as_posix(),
-                          backup=self.backup.name,
-                          mutated_sha256=hashlib.sha256(original).hexdigest(),
-                          child_pid=None)
+        self.state.update(
+            source=rel,
+            backup=self.backup.name,
+            mutated_sha256=hashlib.sha256(original).hexdigest(),
+            mode=source.stat().st_mode & 0o777,
+            child_pid=None,
+        )
         self._save()
 
     def set_mutation(self, data: bytes):
         self.state["mutated_sha256"] = hashlib.sha256(data).hexdigest()
         self._save()
+
+    def write_source(self, data: bytes):
+        if self.source.is_symlink():
+            raise RuntimeError("source became a symlink during rule-check")
+        fd, temp_name = tempfile.mkstemp(prefix="rule-check-", dir=self.directory)
+        temp = Path(temp_name)
+        try:
+            with os.fdopen(fd, "wb") as out:
+                out.write(data)
+                out.flush()
+                os.fsync(out.fileno())
+            os.chmod(temp, int(self.state["mode"]))
+            os.replace(temp, self.source)
+        finally:
+            try:
+                temp.unlink()
+            except FileNotFoundError:
+                pass
 
     def set_child(self, pid: int | None):
         self.state["child_pid"] = pid
@@ -221,10 +298,15 @@ class SourceLock:
         if self.active and self.state.get("source"):
             original = self.backup.read_bytes()
             current = self.source.read_bytes()
-            allowed = {hashlib.sha256(original).hexdigest(), self.state.get("mutated_sha256")}
+            allowed = {
+                hashlib.sha256(original).hexdigest(),
+                self.state.get("mutated_sha256"),
+            }
             if hashlib.sha256(current).hexdigest() not in allowed:
-                raise RuntimeError("source changed outside rule-check; refusing to overwrite it")
-            self.source.write_bytes(original)
+                raise RuntimeError(
+                    "source changed outside rule-check; refusing to overwrite it"
+                )
+            self.write_source(original)
             self.state.pop("source", None)
             self.state.pop("mutated_sha256", None)
             self.state["child_pid"] = None
@@ -245,31 +327,53 @@ def _lock_directory(repo: Path) -> Path:
 
 
 def _run_group(command: list[str], cwd: Path, timeout: float, env=None, lock=None):
-    proc = subprocess.Popen(command, cwd=cwd, env=env, stdout=subprocess.PIPE,
-                            stderr=subprocess.STDOUT, text=True, start_new_session=True)
+    proc = subprocess.Popen(
+        command,
+        cwd=cwd,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        start_new_session=True,
+    )
     if lock:
         lock.set_child(proc.pid)
     try:
         output, _ = proc.communicate(timeout=timeout)
-        return ("PASS" if proc.returncode == 0 else "FAIL" if proc.returncode == 1 else "ERROR",
-                output, "")
+        return (
+            "PASS"
+            if proc.returncode == 0
+            else "FAIL"
+            if proc.returncode == 1
+            else "ERROR",
+            output,
+            "",
+        )
     except subprocess.TimeoutExpired:
         return "NOT RUN", "", "timeout"
     finally:
-        if proc.poll() is None:
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            proc.communicate()
+        # Kill the owned group even if its leader exited: descendants can outlive
+        # it while retaining stdout/stderr pipes.
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        proc.communicate()
         if lock:
             lock.set_child(None)
 
 
 def _mapped_targets(repo: Path, path: str):
     runner, tests = tests_for(repo, path)
-    return runner, [t for t in tests if (repo / ("pypsa-gui/backend" if runner == "pytest"
-                   else "pypsa-gui/frontend") / t).is_file()]
+    return runner, [
+        t
+        for t in tests
+        if (
+            repo
+            / ("pypsa-gui/backend" if runner == "pytest" else "pypsa-gui/frontend")
+            / t
+        ).is_file()
+    ]
 
 
 def _run_tests(repo: Path, runner: str, tests: list[str], timeout: float, lock=None):
@@ -280,41 +384,68 @@ def _run_tests(repo: Path, runner: str, tests: list[str], timeout: float, lock=N
         env["PYTHONDONTWRITEBYTECODE"] = "1"
         env["PYTHONPYCACHEPREFIX"] = tempfile.mkdtemp(prefix="rule-check-pyc-")
         try:
-            cmd = [test_python(), "-m", "pytest", "-x", "-q", "-p", "no:cacheprovider", *tests]
+            candidate = test_python()
+            python = (
+                candidate
+                if os.path.isfile(candidate) and os.access(candidate, os.X_OK)
+                else sys.executable
+            )
+            cmd = [python, "-m", "pytest", "-x", "-q", "-p", "no:cacheprovider", *tests]
             return _run_group(cmd, backend, timeout, env, lock)
         finally:
             shutil.rmtree(env["PYTHONPYCACHEPREFIX"], ignore_errors=True)
     if runner == "vitest":
-        cmd = ["node", "./node_modules/vitest/vitest.mjs", "run", "--related", *tests]
+        cmd = ["node", "./node_modules/vitest/vitest.mjs", "run", *tests]
         return _run_group(cmd, repo / "pypsa-gui/frontend", timeout, lock=lock)
     return "NOT RUN", "", "no mapped test runner"
 
 
 def _git(repo: Path, *args, check=True):
-    return subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True,
-                          check=check)
+    return subprocess.run(
+        ["git", *args], cwd=repo, capture_output=True, text=True, check=check
+    )
 
 
 def changed_files(repo: Path, base: str) -> list[str]:
     merge = _git(repo, "merge-base", base, "HEAD").stdout.strip()
-    result = _git(repo, "diff", "--name-only", "--diff-filter=ACMRT", merge, "HEAD")
-    return [p for p in result.stdout.splitlines() if _eligible(p)]
+    result = subprocess.run(
+        ["git", "diff", "--name-only", "-z", "--diff-filter=ACMRT", merge, "HEAD"],
+        cwd=repo,
+        capture_output=True,
+        check=True,
+    )
+    return [
+        p.decode("utf-8", "surrogateescape") for p in result.stdout.split(b"\0") if p
+    ]
 
 
 def _eligible(path: str) -> bool:
     p = Path(path)
     if p.suffix not in {".py", ".ts", ".tsx"} or p.name.endswith(".d.ts"):
         return False
-    return not ("/tests/" in f"/{path}/" or p.name.startswith(("test_", "_test"))
-                or ".generated." in p.name or p.name.endswith(".generated.ts"))
+    if p.name.endswith((".test.ts", ".test.tsx", ".spec.ts", ".spec.tsx")):
+        return False
+    if p.parts[:4] == ("pypsa-gui", "frontend", "src", "test"):
+        return False
+    return not (
+        "/tests/" in f"/{path}/"
+        or p.name.startswith(("test_", "_test"))
+        or ".generated." in p.name
+        or p.name.endswith(".generated.ts")
+    )
 
 
 def _node_changes(repo: Path, source: Path, lines: set[int], timeout: float):
     script = repo / "pypsa-gui/frontend/scripts/rule-sites.mjs"
     if not script.is_file():
         return None, "rule-sites.mjs missing"
-    result = subprocess.run(["node", str(script), str(source), json.dumps(sorted(lines))],
-                            cwd=repo, capture_output=True, text=True, timeout=timeout)
+    result = subprocess.run(
+        ["node", str(script), str(source), json.dumps(sorted(lines))],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+    )
     if result.returncode:
         return None, result.stderr.strip() or "site scanner failed"
     try:
@@ -327,32 +458,34 @@ def _typescript_changes(repo: Path, source: Path, lines: set[int], timeout: floa
     records, error = _node_changes(repo, source, lines, timeout)
     if records is None:
         return [], error
-    text = source.read_text(encoding="utf-8")
+    text = source.read_bytes().decode("utf-8")
     out = []
     for rec in records:
         kind = rec.get("kind", "rule")
-        replacements = {"guard": "if (false)", "guard_false": "if (false)"}
-        replacement = rec.get("text") or rec.get("replacement") or replacements.get(kind)
-        if replacement is None:
-            # The scanner owns mutation spelling where it emits it; this fallback
-            # supports the simple canonical kinds in the accepted interface.
-            replacement = rec.get("after")
-        if replacement is None:
-            continue
+        replacement = rec["text"]
         try:
             mutated = apply_site(text, rec, replacement)
         except (KeyError, ValueError):
             continue
         start = _utf16_index(text, int(rec["start"]))
         end = _utf16_index(text, int(rec["end"]))
-        out.append(Change(int(rec["line"]), text[start:end], replacement,
-                          mutated, "guard" if kind in {"guard", "guard_false"} else kind))
+        out.append(
+            Change(
+                int(rec["line"]),
+                text[start:end],
+                replacement,
+                mutated,
+                "guard" if kind in {"guard", "guard_false"} else kind,
+            )
+        )
     out.sort(key=lambda c: (c.kind != "guard", c.line))
     return out, ""
 
 
 def _report(change: Change, path: str, test: str, status: str):
-    print(f"{status} {path}:{change.line} {change.before} -> {change.after} [{test}]", flush=True)
+    before = json.dumps(change.before, ensure_ascii=False)
+    after = json.dumps(change.after, ensure_ascii=False)
+    print(f"{status} {path}:{change.line} {before} -> {after} [{test}]", flush=True)
 
 
 def main(argv=None) -> int:
@@ -364,30 +497,39 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     repo = _root()
     if args.minutes <= 0 or args.max < 1:
-        print("refused: --minutes must be positive and --max at least one", file=sys.stderr)
+        print(
+            "refused: --minutes must be positive and --max at least one",
+            file=sys.stderr,
+        )
         return 2
     lock = SourceLock(repo, repo)
     try:
+
         def interrupt(signum, frame):
             raise KeyboardInterrupt
+
         signal.signal(signal.SIGINT, interrupt)
         signal.signal(signal.SIGTERM, interrupt)
         # Recover a stale crash before checking cleanliness: the interrupted file
         # may be the only dirty path. Then hold one worktree-wide lock throughout.
         recover_stale(repo)
         lock.acquire()
-        if _git(repo, "status", "--porcelain").stdout.strip():
+        if _git(repo, "--no-optional-locks", "status", "--porcelain").stdout.strip():
             print("refused: git status --porcelain is not empty", file=sys.stderr)
             return 2
         start = time.monotonic()
         deadline = start + args.minutes * 60
         totals = defaultdict(int)
         omitted = []
-        paths = [p for p in (args.files or changed_files(repo, args.base)) if _eligible(p)]
+        paths = [
+            p for p in (args.files or changed_files(repo, args.base)) if _eligible(p)
+        ]
         planned = []
         for path in paths:
             if time.monotonic() >= deadline:
-                omitted.append(f"planning stopped at time budget; remaining paths omitted")
+                omitted.append(
+                    "planning stopped at time budget; remaining paths omitted"
+                )
                 break
             source = repo / path
             if not source.is_file():
@@ -398,7 +540,17 @@ def main(argv=None) -> int:
                 omitted.append(f"{path}: without mapped tests")
                 continue
             merge = _git(repo, "merge-base", args.base, "HEAD").stdout.strip()
-            diff = _git(repo, "diff", "-U0", "--no-color", merge, "--", path).stdout
+            diff = _git(
+                repo,
+                "diff",
+                "--no-ext-diff",
+                "--no-textconv",
+                "-U0",
+                "--no-color",
+                merge,
+                "--",
+                f":(literal){path}",
+            ).stdout
             lines = set()
             for row in diff.splitlines():
                 match = re.match(r"@@ -\S+ \+(\d+)(?:,(\d+))? @@", row)
@@ -418,8 +570,9 @@ def main(argv=None) -> int:
                 changes = python_changes(text, lines)
             elif runner == "vitest":
                 try:
-                    changes, err = _typescript_changes(repo, source, lines,
-                                                       max(.1, deadline - time.monotonic()))
+                    changes, err = _typescript_changes(
+                        repo, source, lines, max(0.1, deadline - time.monotonic())
+                    )
                 except subprocess.TimeoutExpired:
                     changes, err = [], "site scan timed out"
                 if err:
@@ -429,46 +582,93 @@ def main(argv=None) -> int:
                 omitted.append(f"{path}: no mapped runner")
                 continue
             if not changes:
-                omitted.append(f"{path}: changed lines without mutation")
+                omitted.append(
+                    f"{path}: changed lines without mutation: {','.join(map(str, sorted(lines)))}"
+                )
                 continue
+            covered = {change.line for change in changes}
+            missing = sorted(lines - covered)
+            if missing:
+                omitted.append(
+                    f"{path}: changed lines without mutation: {','.join(map(str, missing))}"
+                )
             planned.append((path, source, original, runner, tests, changes))
-        all_changes = [(p, s, raw, runner, tests, c)
-                       for p, s, raw, runner, tests, cs in planned for c in cs]
+        all_changes = [
+            (p, s, raw, runner, tests, c)
+            for p, s, raw, runner, tests, cs in planned
+            for c in cs
+        ]
+        guard_changes = [item for item in all_changes if item[-1].kind == "guard"]
+        rest = defaultdict(deque)
+        for item in all_changes:
+            if item[-1].kind != "guard":
+                rest[(item[0], item[-1].line)].append(item)
+        fair = sorted(guard_changes, key=lambda item: (item[0], item[-1].line))
+        while any(rest.values()):
+            for key in sorted(rest):
+                if rest[key]:
+                    fair.append(rest[key].popleft())
+        all_changes = fair
         if len(all_changes) > args.max:
             omitted.append(f"{len(all_changes) - args.max} changes left out by cap")
-            all_changes = all_changes[:args.max]
+            all_changes = all_changes[: args.max]
         # Baseline once for each mapped file. A red target marks just that file
         # NOT RUN; independent files still receive their own baseline.
         baseline: dict[str, str] = {}
+        selected_paths = {item[0] for item in all_changes}
         for path, source, original, runner, tests, _ in planned:
+            if path not in selected_paths:
+                continue
             if time.monotonic() >= deadline:
                 baseline[path] = "NOT RUN"
+                omitted.append(f"{path}: baseline left out by time budget")
                 continue
             lock.set_source(source)
-            status, output, detail = _run_tests(repo, runner, tests,
-                                                max(.1, deadline - time.monotonic()), lock)
+            status, output, detail = _run_tests(
+                repo, runner, tests, max(0.1, deadline - time.monotonic()), lock
+            )
             lock.restore()
             if status == "PASS":
                 baseline[path] = "PASS"
             else:
                 baseline[path] = status
-                omitted.append(f"{path}: baseline {status}; mutations not run")
-        for index, (path, source, original, runner, tests, change) in enumerate(all_changes):
+                omitted.append(
+                    f"{path}: baseline {status}; mutations not run; "
+                    f"{detail or output.strip()[:240]}"
+                )
+        for index, (path, source, original, runner, tests, change) in enumerate(
+            all_changes
+        ):
             if baseline.get(path) != "PASS":
                 continue
             if time.monotonic() >= deadline:
-                omitted.append(f"{len(all_changes) - index} changes left out by time budget")
+                omitted.append(
+                    f"{len(all_changes) - index} changes left out by time budget"
+                )
                 break
             lock.set_source(source)
             try:
                 data = change.source.encode("utf-8")
                 lock.set_mutation(data)
-                source.write_bytes(data)
-                status, output, detail = _run_tests(repo, runner, tests,
-                                                    max(.1, deadline - time.monotonic()), lock)
-                if status == "FAIL":
-                    test = next((line.partition(" ")[2] for line in output.splitlines()
-                                 if line.startswith("FAILED ")), tests[0])
+                lock.write_source(data)
+                status, output, detail = _run_tests(
+                    repo, runner, tests, max(0.1, deadline - time.monotonic()), lock
+                )
+                failed_test = next(
+                    (
+                        line.partition(" ")[2]
+                        for line in output.splitlines()
+                        if line.startswith("FAILED ")
+                    ),
+                    None,
+                )
+                is_failed_test = (
+                    bool(failed_test)
+                    if runner == "pytest"
+                    else bool(re.search(r"Tests\s+\d+\s+failed", output, re.I))
+                )
+                if status == "FAIL" and is_failed_test:
+                    test = failed_test or tests[0]
                     totals["noticed"] += 1
                     _report(change, path, test, "NOTICED")
                 elif status == "PASS":
@@ -476,12 +676,19 @@ def main(argv=None) -> int:
                     _report(change, path, tests[0], "SURVIVED")
                 else:
                     totals["not_run"] += 1
-                    print(f"NOT RUN {path}:{change.line} {detail or status}", flush=True)
+                    reason = detail or (
+                        "test collection/load failure"
+                        if status == "ERROR" or status == "FAIL"
+                        else status
+                    )
+                    print(f"NOT RUN {path}:{change.line} {reason}", flush=True)
                 totals["run"] += 1
             finally:
                 lock.restore()
-        print(f"Counts: noticed={totals['noticed']} survived={totals['survived']} "
-              f"not_run={totals['not_run']} run={totals['run']}")
+        print(
+            f"Counts: noticed={totals['noticed']} survived={totals['survived']} "
+            f"not_run={totals['not_run']} run={totals['run']}"
+        )
         print("Left out:")
         for item in omitted:
             print(f"- {item}")
