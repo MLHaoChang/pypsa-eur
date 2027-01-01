@@ -276,35 +276,6 @@ def _solves_left(path, task):
     return (envelope.get("budget") or {}).get("solves", 0) - run_envelope.solves_used(envelope)
 
 
-def _guided_margin_ready(task, rule_id):
-    """Whether the settled coupling attempt is the microgrid's no-energy-change
-    case.  Only a repeated plan with no unserved energy can hand off to the
-    reserve-margin engine; an undecided or merely exhausted search stays a
-    normal result-gate failure."""
-    step = engine_step(task, rule_id)
-    loop = (step or {}).get("result", {}).get("loop") if isinstance(step, dict) else None
-    if not isinstance(loop, dict) or step.get("superseded") or step.get("status") != "completed":
-        return False
-    rows = loop.get("iterations")
-    if not isinstance(rows, list) or not rows:
-        return False
-    last = rows[-1] if isinstance(rows[-1], dict) else {}
-    if not last.get("plateau"):
-        return False
-    try:
-        return float(last.get("ens_mwh")) <= 0.0
-    except (TypeError, ValueError):
-        return False
-
-
-def _guided_margin_ref(profile):
-    if profile.get("guided_margin_fallback"):
-        return None
-    template = (profile.get("templates") or [None])[0]
-    return {"eh_microgrid": "eh_microgrid_margin@1",
-            "eh_microgrid_staged": "eh_microgrid_staged_margin@1"}.get(template)
-
-
 def after_failed_result(path, task, gate, profile):
     """The solve stage's or the result gate's gate failed (L2, §6.2). True
     when a round is now due (the stage stays active); False when the stage
@@ -334,21 +305,6 @@ def after_failed_result(path, task, gate, profile):
         # Study harness 12c (GK B (47) Q4): a loop the cap cut short ends on the cap, not as unconverged.
         capped = any(r["rule"] in engines and r["facts"][0].get("value") == run_gates.LOOP_BUDGET_SPENT
                      for r in gate["rules"])
-        fallback = _guided_margin_ref(profile)
-        if (fallback and not run.get("guided_margin_attempted") and not moved and not capped
-                and engines & set(failing) and _guided_margin_ready(task, next(iter(engines & set(failing))))):
-            # Retire the coupling receipt and create a distinct attempt.  The
-            # old result remains auditable but cannot be selected by the gate;
-            # the new profile dispatches the app's reserve-margin loop.
-            old = engine_step(task, next(iter(engines & set(failing))))
-            old["superseded"] = True
-            n = 1 + sum(s["id"].split(".")[0] == RESULT_STAGE for s in task["steps"])
-            task["steps"].append({"id": f"{RESULT_STAGE}.{n}", "tool": "run_margin_loop",
-                                  "engine": old["engine"], "args": {"max_solves": 3,
-                                  "restore": "base"}, "status": "pending", "guided_margin": True})
-            run["profile"] = fallback
-            run["guided_margin_attempted"] = True
-            return True
         return stop("inputs_changed" if moved else run_gates.LOOP_BUDGET_SPENT if capped
                     else "not_converged" if engines & set(failing) else "result_failed")
     capture = _not_applied(gate)
