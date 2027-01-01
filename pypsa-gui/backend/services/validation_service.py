@@ -556,71 +556,83 @@ def _check_efficiency(
 
 
 def _check_link_same_carrier_efficiency(n) -> list[Issue]:
-    """Reject links that create more of a carrier than they consume.
-
-    Link efficiencies are conversion coefficients, so values above one are
-    valid for heat pumps and other cross-carrier conversions.  When an output
-    has the same carrier as bus0, however, all positive same-carrier outputs
-    share the input and their efficiencies must sum to at most one.  Read the
-    time-varying columns when present so a valid static default cannot hide a
-    gain at one snapshot.
-    """
-    if n.links.empty or n.buses.empty:
+    """Compare same-carrier input and output on each available flow direction."""
+    if n.links.empty or n.buses.empty or "carrier" not in n.buses.columns:
         return []
     out: list[Issue] = []
     snapshots = n.snapshots
     links_t = getattr(n, "links_t", None)
+    pmin_series = getattr(links_t, "p_min_pu", None)
+    ports = [
+        (int(match.group(1)), column)
+        for column in n.links.columns
+        if (match := re.fullmatch(r"bus(\d+)", str(column)))
+        and int(match.group(1)) >= 1
+    ]
     for name, row in n.links.iterrows():
         bus0 = str(row.get("bus0", "")).strip()
-        if not bus0 or bus0 == "nan" or bus0 not in n.buses.index:
+        if bus0 not in n.buses.index:
             continue
-        carrier0 = str(n.buses.at[bus0, "carrier"]).strip() if "carrier" in n.buses.columns else ""
-        if not carrier0 or carrier0 == "nan":
+        raw_carrier = n.buses.at[bus0, "carrier"]
+        if pd.isna(raw_carrier):
             continue
-        total = pd.Series(0.0, index=snapshots, dtype=float)
-        matched = False
-        pmin_series = getattr(links_t, "p_min_pu", None) if links_t is not None else None
-        if pmin_series is not None and name in getattr(pmin_series, "columns", ()):
-            reversible = bool((pd.to_numeric(pmin_series[name], errors="coerce") < 0).any())
+        carrier = str(raw_carrier).strip()
+        if not carrier:
+            continue
+        inputs = pd.Series(1.0, index=snapshots)
+        outputs = pd.Series(0.0, index=snapshots)
+        finite = pd.Series(True, index=snapshots)
+        if pmin_series is not None and name in pmin_series.columns:
+            pmin = pd.to_numeric(pmin_series[name].reindex(snapshots), errors="coerce")
         else:
-            reversible = _is_finite(row.get("p_min_pu", 0.0)) and float(row.get("p_min_pu", 0.0)) < 0
-        ports = sorted(
-            (int(match.group(1)), column)
-            for column in n.links.columns
-            if (match := re.fullmatch(r"bus(\d+)", str(column))) and int(match.group(1)) >= 1
-        )
+            pmin = pd.to_numeric(
+                pd.Series(row.get("p_min_pu", 0), index=snapshots), errors="coerce"
+            )
         for port, bus_col in ports:
-            eff_col = "efficiency" if port == 1 else f"efficiency{port}"
             bus = str(row.get(bus_col, "")).strip()
-            if not bus or bus == "nan" or bus not in n.buses.index:
+            if bus not in n.buses.index:
                 continue
-            carrier = str(n.buses.at[bus, "carrier"]).strip() if "carrier" in n.buses.columns else ""
-            if carrier != carrier0:
+            other_carrier = n.buses.at[bus, "carrier"]
+            if pd.isna(other_carrier) or str(other_carrier).strip() != carrier:
                 continue
-            matched = True
-            series = getattr(links_t, eff_col, None) if links_t is not None else None
-            if series is not None and name in getattr(series, "columns", ()):
-                values = pd.to_numeric(series[name], errors="coerce").reindex(snapshots)
-            else:
-                values = pd.Series(row.get(eff_col, 0.0), index=snapshots, dtype=float)
-            # Negative multi-port efficiencies are extraction legs, not output
-            # gains. Non-finite values belong to the existing finite-value
-            # checks; they must not turn this aggregate into a false refusal.
-            total = total.add(values.where(values > 0, 0.0).fillna(0.0), fill_value=0.0)
-        if not matched:
+            eff_col = "efficiency" if port == 1 else f"efficiency{port}"
+            series = getattr(links_t, eff_col, None)
+            raw = (
+                series[name].reindex(snapshots)
+                if series is not None and name in series.columns
+                else (pd.Series(row.get(eff_col, 0), index=snapshots))
+            )
+            values = pd.to_numeric(raw, errors="coerce")
+            finite &= np.isfinite(values)
+            inputs -= values.clip(upper=0).fillna(0)
+            outputs += values.clip(lower=0).fillna(0)
+
+        forward = outputs > inputs * (1 + 1e-9)
+        # In reverse, bus0 and negative-efficiency ports deliver power.
+        # A carrier with no incoming port in this direction is a conversion,
+        # so it does not define a same-carrier input/output ratio.
+        reverse = (pmin < 0) & (outputs > 0) & (inputs > outputs * (1 + 1e-9))
+        invalid = finite & (forward | reverse)
+        if not invalid.any():
             continue
-        invalid = total[(total > 1.0 + 1e-9) | (reversible & (total < 1.0 - 1e-9))]
-        if not invalid.empty:
-            peak = float(invalid.iloc[0]) if reversible and invalid.iloc[0] < 1 else float(invalid.max())
-            snapshot = invalid.index[0]
-            out.append(_err(
-                "link_efficiency_invalid", "Link", str(name),
-                f"Link {name!r} delivers {peak:g} times its input on the "
-                f"same carrier ({carrier0!r}) at snapshot {snapshot!s}; "
-                + ("a reversible same-carrier link must be lossless (total "
-                   "efficiency must equal 1)." if reversible else
-                   "same-carrier link outputs must total at most 1.")
-            ))
+        snapshot = invalid[invalid].index[0]
+        backwards = bool(reverse.at[snapshot])
+        measured = (
+            inputs.at[snapshot] / outputs.at[snapshot]
+            if backwards
+            else (outputs.at[snapshot] / inputs.at[snapshot])
+        )
+        direction = "reverse" if backwards else "forward"
+        out.append(
+            _err(
+                "link_efficiency_invalid",
+                "Link",
+                str(name),
+                f"Link {name!r} delivers {measured:g} times its input on the same carrier "
+                f"({carrier!r}) in {direction} flow at snapshot {snapshot!s}; "
+                "same-carrier outputs must total at most their inputs.",
+            )
+        )
     return out
 
 
