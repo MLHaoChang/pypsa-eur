@@ -2,21 +2,23 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { getVersionDiff, reportErrorMessage } from '../../../../api/reports'
-import { ownWord, reportViewWords as w, REPORT_VERSION_LIMIT } from '../../../../texts/pages/reportView'
+import { ownWord, reportViewWords as w } from '../../../../texts/pages/reportView'
 import { Button } from '../../../../ui/Button'
 import { SelectBox } from '../../../../ui/Choice'
 import { Heading } from '../../../../ui/Heading'
 import { StatusWord } from '../../../../ui/StatusWord'
-import { REPORT_DIFF_KEY } from '../../../reports/VersionDiffView'
+import { recentReportVersions, reportHasOlderVersions, REPORT_DIFF_KEY } from '../../../reports/VersionDiffView'
 
 interface CompareProps {
   projectId: string
   reportId: string
   a: number
   b: number
+  availableVersions?: number[]
+  hasOlderVersions?: boolean
 }
 
-function VersionSelection({ projectId, reportId, a, b }: CompareProps) {
+function VersionSelection({ projectId, reportId, a, b, availableVersions, hasOlderVersions }: CompareProps) {
   const latest = Math.max(a, b)
   const [from, setFrom] = useState(a)
   const [to, setTo] = useState(b)
@@ -28,7 +30,7 @@ function VersionSelection({ projectId, reportId, a, b }: CompareProps) {
     retry: false,
   })
   if (latest <= 1) return <p>{w.onlyOne}</p>
-  const versions = Array.from({ length: Math.min(latest, REPORT_VERSION_LIMIT) }, (_, i) => latest - i)
+  const versions = recentReportVersions(latest, availableVersions)
     .map(version => ({ id: String(version), label: w.version(version) }))
   const sections = diff.data?.a === from && diff.data?.b === to && Array.isArray(diff.data.sections)
     ? diff.data.sections : []
@@ -38,7 +40,8 @@ function VersionSelection({ projectId, reportId, a, b }: CompareProps) {
       <SelectBox label={w.compareFrom} value={String(from)} options={versions} onChange={value => setFrom(Number(value))} />
       <SelectBox label={w.compareWith} value={String(to)} options={versions} onChange={value => setTo(Number(value))} />
     </div>
-    {latest > REPORT_VERSION_LIMIT && <p className="text-ui-small text-ink-600">{w.versionLimit}</p>}
+    {reportHasOlderVersions(latest, availableVersions, hasOlderVersions) &&
+      <p className="text-ui-small text-ink-600">Older versions are kept. Only the latest 200 are listed.</p>}
     {same ? <p>{w.differentVersions}</p>
       : diff.isPending ? <p role="status">{w.changesLoading}</p>
       : diff.isError ? <div className="flex flex-wrap items-center gap-ui-field-x">
@@ -74,6 +77,6 @@ function VersionSelection({ projectId, reportId, a, b }: CompareProps) {
 export function VersionCompare(props: CompareProps) {
   const valid = Number.isSafeInteger(props.a) && props.a > 0 && Number.isSafeInteger(props.b) && props.b > 0
   return valid
-    ? <VersionSelection key={JSON.stringify([props.projectId, props.reportId, props.a, props.b])} {...props} />
+    ? <VersionSelection key={JSON.stringify([props.projectId, props.reportId, props.a, props.b, props.availableVersions])} {...props} />
     : <p>{w.diffEmpty}</p>
 }

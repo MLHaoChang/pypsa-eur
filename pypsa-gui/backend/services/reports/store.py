@@ -40,6 +40,7 @@ import secrets
 import shutil
 import threading
 import time
+from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from datetime import datetime, UTC
 
@@ -58,6 +59,7 @@ FIGURE_ID_RE = r"\A[A-Za-z0-9_-]{1,64}\Z"
 _FIGURE_ID = re.compile(FIGURE_ID_RE)
 _VERSION_FILE = re.compile(r"\Av([1-9][0-9]{0,3})\.json\Z")
 _MAX_VERSION = 9999
+_VERSION_LIST_LIMIT = 200
 
 REPORTS_DIRNAME = "reports"
 
@@ -802,20 +804,39 @@ def version_sha256(project_dir: pathlib.Path, report_id: str, version: int) -> s
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def list_reports(project_dir: pathlib.Path) -> list[ReportMeta]:
-    """Every readable report, newest first by `created_at`. No `reports/` → []."""
+def _iter_listed_reports(project_dir: pathlib.Path) -> Iterator[tuple[ReportMeta, dict[int, str]]]:
     root = reports_dir(project_dir)
     if not root.is_dir():
-        return []
-    out: list[ReportMeta] = []
+        return
     with os.scandir(root) as entries:
         for entry in entries:
             if not _REPORT_ID.fullmatch(entry.name) or not entry.is_dir():
                 continue
             meta = _read_meta(os.path.join(entry.path, "meta.json"))
             if meta is not None and (versions := _version_paths(entry.path)):
-                out.append(_published_meta(meta, versions))
-    out.sort(key=lambda m: (m.created_at, m.report_id), reverse=True)
+                yield _published_meta(meta, versions), versions
+
+
+def list_reports(project_dir: pathlib.Path) -> list[ReportMeta]:
+    """Every readable report, newest first by `created_at`. No `reports/` → []."""
+    return sorted(
+        (meta for meta, _ in _iter_listed_reports(project_dir)),
+        key=lambda meta: (meta.created_at, meta.report_id),
+        reverse=True,
+    )
+
+
+def list_report_metadata(project_dir: pathlib.Path) -> list[dict]:
+    """List reports with a bounded inventory of their published version files."""
+    out = []
+    for meta, files in _iter_listed_reports(project_dir):
+        versions = sorted((number for number in files if number <= meta.latest_version), reverse=True)
+        out.append({
+            **meta.model_dump(),
+            "available_versions": versions[:_VERSION_LIST_LIMIT],
+            "has_older_versions": len(versions) > _VERSION_LIST_LIMIT,
+        })
+    out.sort(key=lambda report: (report["created_at"], report["report_id"]), reverse=True)
     return out
 
 

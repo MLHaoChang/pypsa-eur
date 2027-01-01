@@ -124,6 +124,44 @@ def test_an_unknown_report_is_404_report_not_found(client, api_project):
     assert r.json()["detail"]["error_kind"] == "report_not_found"
 
 
+def test_report_list_offers_only_existing_published_versions(client, api_project, project_storage_dir):
+    name = api_project("rep-gaps")
+    project = project_storage_dir(name)
+    rid = _seed(project, versions=4, figure=False)
+    folder = store.report_dir(project, rid)
+    (folder / "v2.json").unlink()
+    (folder / "v5.json").write_text(_doc(rid).model_copy(update={"version": 5}).model_dump_json())
+    meta_before = (folder / "meta.json").read_bytes()
+
+    response = client.get(f"/api/projects/{name}/reports")
+
+    assert response.status_code == 200
+    [report] = response.json()
+    assert report["latest_version"] == 4
+    assert report["available_versions"] == [4, 3, 1]
+    assert report["has_older_versions"] is False
+    assert (folder / "meta.json").read_bytes() == meta_before
+
+
+def test_report_list_limits_the_number_of_existing_versions(client, api_project, project_storage_dir):
+    name = api_project("rep-many-versions")
+    project = project_storage_dir(name)
+    rid = _seed(project, figure=False)
+    folder = store.report_dir(project, rid)
+    (folder / "v1.json").unlink()
+    doc = _doc(rid)
+    for version in range(2, 405, 2):
+        (folder / f"v{version}.json").write_text(doc.model_copy(update={"version": version}).model_dump_json())
+
+    response = client.get(f"/api/projects/{name}/reports")
+
+    assert response.status_code == 200
+    [report] = response.json()
+    assert report["latest_version"] == 404
+    assert report["available_versions"] == list(range(404, 4, -2))
+    assert report["has_older_versions"] is True
+
+
 # `..` is sent percent-encoded: httpx collapses a literal `..` segment before
 # the request leaves the client (so `/reports/..` would simply hit the list
 # route), while `%2e%2e` survives the client and is unquoted server-side into

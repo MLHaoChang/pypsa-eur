@@ -6,11 +6,12 @@ import {
   reportErrorMessage, type ExportFormat, type ReportDocument,
 } from '../../../../api/reports'
 import { useUIStore } from '../../../../store/uiStore'
-import { reportViewWords as w, REPORT_VERSION_LIMIT } from '../../../../texts/pages/reportView'
+import { reportViewWords as w } from '../../../../texts/pages/reportView'
 import { Button } from '../../../../ui/Button'
 import { SelectBox } from '../../../../ui/Choice'
 import { Heading } from '../../../../ui/Heading'
 import { downloadExport, REPORT_CAPABILITIES_KEY, REPORT_DOC_KEY } from '../../../reports/ReportViewer'
+import { recentReportVersions, reportHasOlderVersions } from '../../../reports/VersionDiffView'
 import { REPORT_EVIDENCE_HASH_KEY, REPORTS_LIST_KEY } from '../../../reports/useReportJob'
 import { isOpenReportProject } from '../new/reportAccess'
 import { VersionCompare } from '../versions/VersionCompare'
@@ -70,10 +71,12 @@ function ReportBody({ project, report, historical }: {
   </div>
 }
 
-function ReportActions({ projectId, report, latest, onVersion, historical }: {
+function ReportActions({ projectId, report, latest, availableVersions, hasOlderVersions, onVersion, historical }: {
   projectId: string
   report: ReportDocument
   latest: number
+  availableVersions?: number[]
+  hasOlderVersions?: boolean
   onVersion: ReportViewProps['onVersion']
   historical: boolean
 }) {
@@ -84,7 +87,7 @@ function ReportActions({ projectId, report, latest, onVersion, historical }: {
   const capabilities = useQuery({
     queryKey: REPORT_CAPABILITIES_KEY(projectId), queryFn: () => getReportCapabilities(projectId), retry: false,
   })
-  const versions = Array.from({ length: Math.min(latest, REPORT_VERSION_LIMIT) }, (_, i) => latest - i)
+  const versions = recentReportVersions(latest, availableVersions)
     .map(version => ({ id: String(version), label: w.version(version) }))
 
   async function download(format: ExportFormat) {
@@ -105,7 +108,7 @@ function ReportActions({ projectId, report, latest, onVersion, historical }: {
 
   return <div className="grid min-w-0 gap-ui-field-x">
     <div className="flex flex-wrap items-center gap-ui-field-x">
-      {latest > 1 && <>
+      {versions.length > 1 && <>
         <SelectBox label={w.versions} options={versions} value={String(report.version)} onChange={value => onVersion(Number(value))} />
         <Button label={w.compare} expanded={compare} onClick={() => setCompare(!compare)} />
       </>}
@@ -116,9 +119,10 @@ function ReportActions({ projectId, report, latest, onVersion, historical }: {
         {historical && <p className="basis-full text-ui-small text-ink-600">{w.downloadFigureHistory}</p>}
       </div>
     </div>
-    {latest > REPORT_VERSION_LIMIT && <p className="text-ui-small text-ink-600">{w.versionLimit}</p>}
+    {reportHasOlderVersions(latest, availableVersions, hasOlderVersions) && <p className="text-ui-small text-ink-600">Older versions are kept. Only the latest 200 are listed.</p>}
     {error && <p role="alert" className="text-ui text-failed">{error}</p>}
-    {compare && <VersionCompare projectId={projectId} reportId={report.report_id} a={Math.max(1, latest - 1)} b={latest} />}
+    {compare && <VersionCompare projectId={projectId} reportId={report.report_id} a={versions[1] ?? latest} b={versions[0] ?? latest}
+      availableVersions={availableVersions} hasOlderVersions={hasOlderVersions} />}
   </div>
 }
 
@@ -165,7 +169,9 @@ export function ReportView({ projectId, reportId, version, onBack, onVersion }: 
           {validDate ? <time dateTime={report.created_at}>{observedDate.toLocaleString()}</time> : <span>{w.dateUnknown}</span>}
           <span>{freshness}</span>
         </div>
-        <ReportActions key={reportKey} projectId={projectId} report={report} latest={latest} onVersion={onVersion} historical={historical} />
+        <ReportActions key={reportKey} projectId={projectId} report={report} latest={latest}
+          availableVersions={meta?.available_versions} hasOlderVersions={meta?.has_older_versions}
+          onVersion={onVersion} historical={historical} />
         <ReportBody key={reportKey} project={projectId} report={report}
           historical={historical} />
       </>}

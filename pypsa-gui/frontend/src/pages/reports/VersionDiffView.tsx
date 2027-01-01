@@ -21,11 +21,20 @@ export const REPORT_DIFF_KEY = (project: string, reportId: string, a: number, b:
 
 const REPORT_VERSION_LIMIT = 200
 
-export function recentReportVersions(latestVersion: number) {
+export function recentReportVersions(latestVersion: number, availableVersions?: number[]) {
+  if (availableVersions !== undefined) {
+    return [...new Set(availableVersions.filter(v => Number.isSafeInteger(v) && v > 0 && v <= latestVersion))]
+      .slice(0, REPORT_VERSION_LIMIT)
+  }
   return Array.from({ length: Math.min(latestVersion, REPORT_VERSION_LIMIT) }, (_, i) => latestVersion - i)
 }
 
-export const REPORT_VERSION_LIMIT_NOTICE = 'Showing the latest 200 versions.'
+export const REPORT_VERSION_LIMIT_NOTICE = 'Older versions are kept. Only the latest 200 are listed.'
+
+export function reportHasOlderVersions(latestVersion: number, availableVersions?: number[], hasOlderVersions?: boolean) {
+  if (hasOlderVersions !== undefined) return hasOlderVersions
+  return latestVersion > recentReportVersions(latestVersion, availableVersions).length
+}
 
 const CHANGE: Record<VersionChange, { label: string; tone: 'neutral' | 'warn' | 'ok' | 'err'; icon: React.ReactNode }> = {
   unchanged: { label: 'unchanged', tone: 'neutral', icon: <Equal size={10} aria-hidden="true" /> },
@@ -46,15 +55,17 @@ function countBy(sections: VersionDiffSection[]): Record<VersionChange, number> 
 }
 
 export function VersionDiffView({
-  project, reportId, latestVersion, onClose,
+  project, reportId, latestVersion, availableVersions, hasOlderVersions, onClose,
 }: {
   project: string
   reportId: string
   latestVersion: number
+  availableVersions?: number[]
+  hasOlderVersions?: boolean
   onClose?: () => void
 }) {
-  const versions = recentReportVersions(latestVersion)
-  const [a, setA] = useState(Math.max(1, latestVersion - 1))
+  const versions = recentReportVersions(latestVersion, availableVersions)
+  const [a, setA] = useState(versions.length > 1 ? versions[1] : (versions[0] ?? latestVersion))
   const [b, setB] = useState(latestVersion)
   const fromInList = versions.includes(a)
   const toInList = versions.includes(b)
@@ -113,7 +124,7 @@ export function VersionDiffView({
         }
         bodyClassName="p-0"
       >
-        {latestVersion > versions.length && <p className="px-4 py-2 text-[11.5px] text-muted">{REPORT_VERSION_LIMIT_NOTICE}</p>}
+        {reportHasOlderVersions(latestVersion, availableVersions, hasOlderVersions) && <p className="px-4 py-2 text-[11.5px] text-muted">{REPORT_VERSION_LIMIT_NOTICE}</p>}
         {same ? (
           <p className="px-4 py-3 text-[11.5px] text-muted" data-testid="version-diff-same">
             Pick two different versions to compare.

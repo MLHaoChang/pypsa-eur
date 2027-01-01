@@ -106,6 +106,16 @@ describe('VersionDiffView', () => {
     await waitFor(() => expect(api.getVersionDiff).toHaveBeenCalledWith('Demo', REPORT_ID, 204, 205))
   })
 
+  it('uses the available version inventory for sparse selectors and suppresses unavailable defaults', async () => {
+    renderView(4, { availableVersions: [4, 1] })
+    const from = screen.getByLabelText('Compare from') as HTMLSelectElement
+    const to = screen.getByLabelText('Compare to') as HTMLSelectElement
+    expect(Array.from(from.options).map(o => o.value)).toEqual(['4', '1'])
+    expect(from.value).toBe('1')
+    expect(to.value).toBe('4')
+    await waitFor(() => expect(api.getVersionDiff).toHaveBeenCalledWith('Demo', REPORT_ID, 1, 4))
+  })
+
   it('shows a refusal as text and closes through the Close control', async () => {
     const { ReportsError } = await vi.importActual<typeof import('../../api/reports')>('../../api/reports')
     api.getVersionDiff.mockRejectedValue(new ReportsError(

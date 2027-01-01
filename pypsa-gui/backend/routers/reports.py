@@ -156,7 +156,7 @@ def _http(exc: store.ReportStoreError) -> HTTPException:
 
 @router.get("/{name}/reports")
 def list_reports(project: AuthorizedProject = ProjectAccessDep) -> list[dict]:
-    return [m.model_dump() for m in store.list_reports(project.directory)]
+    return store.list_report_metadata(project.directory)
 
 
 @router.get("/{name}/reports/capabilities")

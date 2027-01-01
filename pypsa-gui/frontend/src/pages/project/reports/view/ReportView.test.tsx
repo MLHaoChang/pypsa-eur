@@ -273,6 +273,16 @@ it('lists only the latest 200 versions while reading and downloading a pinned ol
   expect(api.exportReport).toHaveBeenCalledWith(projectId, reportId, { version: 2, format: 'docx' })
 })
 
+it('uses sparse published versions and the explicit older-version flag in the report actions', async () => {
+  vi.mocked(api.listReports).mockResolvedValue([{ ...meta, latest_version: 4, available_versions: [4, 1], has_older_versions: false }])
+  vi.mocked(api.getReport).mockResolvedValue({ ...report, version: 4 })
+  mount()
+  const select = await screen.findByRole('combobox', { name: 'Report version' })
+  expect(Array.from((select as HTMLSelectElement).options).map(option => option.value)).toEqual(['4', '1'])
+  expect(screen.queryByText(/older versions are kept/i)).toBeNull()
+  expect(screen.getByRole('button', { name: 'Compare versions' })).toBeTruthy()
+})
+
 it('keeps surrounding Markdown and audit marks when capping a 501-row Markdown table', async () => {
   const rows = Array.from({ length: 501 }, (_, i) => `| Meter ${i + 1} | 2.0500 MW |`)
   vi.mocked(api.getReport).mockResolvedValue({
