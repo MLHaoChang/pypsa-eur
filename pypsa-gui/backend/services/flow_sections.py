@@ -232,7 +232,6 @@ CODE_SECTION: Final[dict[str, str]] = {
     "sclopf_scope_current_with_lf": "scenarios",
     "sclopf_scope_invalid": "scenarios",
     "sclopf_with_transmission_losses": "scenarios",
-    "stage2_multi_period": "scenarios",
     "stage2_multi_slack": "scenarios",
     "stage2_no_explicit_slack": "scenarios",
     "stage2_slack_bus_no_generator": "scenarios",

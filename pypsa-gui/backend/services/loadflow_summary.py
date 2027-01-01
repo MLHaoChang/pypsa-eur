@@ -40,6 +40,7 @@ import pandas as pd
 from fastapi import HTTPException
 
 from services import assumed_rating, load_reactive, retained_results, run_evidence
+from services.results import flow_periods
 from services.pypsa_service import PyPSAService
 
 SOURCES = ("lopf", "ac_pf")
@@ -298,13 +299,20 @@ def _summarise_class(n: Any, cls: str, comp: str, t_accessor: str, source: str,
         q0 = _frame(n, t_accessor, "q0", source, names, win_index, state)
         q1 = _frame(n, t_accessor, "q1", source, names, win_index, state)
     smax = _smax_matrix(n, comp_df, t_accessor, names, win_index)
-    mask = pd.Series(True if valid_mask is None else valid_mask, index=win_index)
+    converged = pd.Series(True if valid_mask is None else valid_mask, index=win_index)
     w = weights.reindex(win_index).fillna(0.0)
+    # STAGED-AC-1: a flow per investment period leaves a branch at 0 MW where it does not stand. That is no loading.
+    stands = (flow_periods.standing(n, cls, win_index)
+              if source == "ac_pf" and flow_periods.by_period(n) else None)
 
     rows: list[dict] = []
     skipped: list[dict] = []
     for name in names:
         label = _name(name)
+        mask = converged if stands is None else converged & stands[name]
+        if stands is not None and not stands[name].any():
+            skipped.append({"name": label, "class": cls, "reason": "not_in_service"})
+            continue
         if name not in p0.columns:
             skipped.append({"name": label, "class": cls, "reason": "no_flow_data"})
             continue
@@ -387,6 +395,11 @@ def _summarise_class(n: Any, cls: str, comp: str, t_accessor: str, source: str,
             row["terminals"] = "bus0_only"
         if coverage < len(win_index):
             row["snapshots_with_data"] = coverage
+        if stands is not None:
+            row["peak_period"] = int(peak_at[0])
+            out_of_service = [int(p) for p in dict.fromkeys(win_index[~stands[name].to_numpy()].get_level_values(0))]
+            if out_of_service:
+                row["not_in_service"] = out_of_service
         rows.append(row)
     return rows, skipped
 
@@ -619,6 +632,14 @@ def _loadflow(source: str, limit: int, window_from: int | None,
         out["run"] = run
     if source == "ac_pf":
         out["ac_pf"] = {**(ac_info or {}), "unconverged_snapshots_excluded": excluded}
+        if flow_periods.by_period(n):
+            # No figure of a plan in stages without its period (issue 43, point 8): the worst is named with its
+            # period, and a period that was not calculated is named with its reason, never left out silently.
+            out["ac_pf"]["periods"] = {
+                "worst": rows[0]["peak_period"],
+                **flow_periods.summary(n),
+            }
+            out["missing_evidence"] = [m[:160] for m in (flow_periods.not_calculated(n) + missing)[:5]]
     # Shed the weakest-ranked rows, then the skipped list, until the whole
     # payload (claims and missing evidence included) fits the per-result cap.
     # Reserve room for the final truncation flags before enforcing the wire cap.

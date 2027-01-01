@@ -116,7 +116,7 @@ from services.results.curtailment import compute_curtailment
 from services.results.unit_commitment import compute_unit_commitment
 from services.results.statistics import compute_statistics
 from services.results.loads import compute_load_results
-from services.results import solved_hours, stored_flow
+from services.results import flow_periods, solved_hours, stored_flow
 from services.results.losses import compute_losses_summary
 from services.results.economics_by_carrier import compute_economics_by_carrier
 from services.results.process_view import compute_process_view
@@ -129,7 +129,38 @@ from routers.simulation import _solver_in_flight, _state, _state_snapshot, setti
 
 logger = logging.getLogger("pypsa_gui.results")
 
-results_router = APIRouter()
+#: The readers that leave a period without a result out themselves and say so (`flow_periods`). Every other route
+#: under /results refuses for a run of the flow alone that has no whole result for every investment period.
+_PERIOD_READERS = frozenset({"/ac_pf/status"})
+
+
+def _refuse_partial(n) -> None:
+    """STAGED-AC-1: no figure from a network whose tables are those of an AC power flow alone that has no whole
+    result for every investment period (`flow_periods.partial`): a period without a result is empty there, and a
+    reader would sum it to 0. Raises the one refusal, with the reason and the periods."""
+    gaps = flow_periods.partial(n)
+    if gaps is not None:
+        raise HTTPException(
+            409,
+            detail={"error_kind": "flow_period_missing", "message": flow_periods.refusal(n), "periods": gaps},
+        )
+
+
+def _whole_periods(request: Request) -> None:
+    """The guard of every results route for the readers that take their figures from the open network itself. A
+    reader that asks `_results_run` is refused there, for the run it reads, so no request resolves its run
+    twice. Nothing calculated on the open network (a new time axis, an edit that dropped the results): the
+    route says so itself. `/ac_pf/status` answers: it names the periods, or says that no flow is stored."""
+    if request.method != "GET" or request.url.path.rsplit("/results", 1)[-1] in _PERIOD_READERS:
+        return
+    try:
+        n = PyPSAService.get_network()
+    except Exception:  # noqa: BLE001 - no open project: the route answers as it always did
+        return
+    _results_ready(n)
+
+
+results_router = APIRouter(dependencies=[Depends(_whole_periods)])
 
 
 @contextmanager
@@ -263,7 +294,7 @@ def get_plausibility(source: Literal['lopf'] = 'lopf'):
         if _solver_in_flight() or _state.get('status') in ('running', 'solving'):
             unavailable('Results are being changed: wait for the run to finish.')
         n = ctx.network
-        if not _dispatch_ready(n):
+        if not _results_ready(n):
             unavailable('Solve the current network before screening its results.')
         state = _state_snapshot()
         if state.get('ac_pf_results') is not None or state.get('lopf_results') is not None:
@@ -412,8 +443,28 @@ def served_settings_unknown() -> bool:
     return run is not None and settings_not_kept(run.state)
 
 
+def _results_ready(n) -> bool:
+    """`_dispatch_ready` for a reader that takes its figures from ``n`` itself and not through `_results_run`: it
+    refuses the same run of the flow alone (`_refuse_partial`)."""
+    if not _dispatch_ready(n):
+        return False
+    _refuse_partial(n)
+    return True
+
+
 def _results_run() -> ResultsRun | None:
-    """The run a results route reads, or None (the route answers `_not_solved()`).
+    """The run a results reader takes its figures from, or None (the route answers `_not_solved()`). Refuses a
+    run of the flow alone with a period missing (`_refuse_partial`), whichever run it is (the open network's, a
+    kept one, a study's) and whoever asks: a route, or the assistant's tools, the reports and the views that call
+    the handlers without the router."""
+    run = _held_run()
+    if run is not None:
+        _refuse_partial(run.network)
+    return run
+
+
+def _held_run() -> ResultsRun | None:
+    """The run that is held for the results readers, whatever it holds.
 
     The live network's solve wins whenever its dispatch is ready (`study_solve.PREFERRED`); a kept run
     whose inputs changed since reads its solve's own copy (`_stale_run_snapshot`); otherwise
@@ -424,7 +475,7 @@ def _results_run() -> ResultsRun | None:
     n = PyPSAService.get_network()
     if _dispatch_ready(n):
         return ResultsRun(n, _state, _state.get("solver_config"), "live")
-    run = _stale_run_snapshot(n)
+    run = _kept_run_snapshot(n)
     if run is not None:
         return run
     held = study_solve.fallback()
@@ -437,6 +488,15 @@ def _results_run() -> ResultsRun | None:
 
 
 def _stale_run_snapshot(n) -> ResultsRun | None:
+    """`_kept_run_snapshot` for a reader that takes figures from it: a kept copy of a flow alone with a period
+    missing is refused like the open network (`_refuse_partial`)."""
+    run = _kept_run_snapshot(n)
+    if run is not None:
+        _refuse_partial(run.network)
+    return run
+
+
+def _kept_run_snapshot(n) -> ResultsRun | None:
     """A kept run whose inputs have since changed, read from the copy of the network its solve kept
     (provenance-graph 14, `services/solve_snapshot.py`): its own figures, never the kept dispatch recombined
     with the edited inputs. The response is labelled `X-Results-State: out_of_date`. None without a copy of
@@ -966,6 +1026,11 @@ def get_ac_pf_status():
         "loads_at_pf_one": load_reactive.counted_at_one(ctx, s),
         # Null for a flow run before these notes existed, and for stored notes that can't be read.
         "notes": stored_flow.notes(s.get("ac_pf_notes")),
+        # STAGED-AC-1: per investment period the parts and buses that do not stand in it; they have no loading and
+        # no voltage there. Only for a flow that ran per period.
+        **({"not_in_service": gone} if (gone := flow_periods.out_of_service(ctx.network)) is not None else {}),
+        # Which periods have no whole result, with the reason; "not known" when the flow left no record.
+        **({"periods": flow_periods.summary(ctx.network)} if flow_periods.by_period(ctx.network) else {}),
         # `converged_per_snapshot` is the legacy `{iso: bool}` dict; on
         # multi-period the same ISO can map to multiple periods so the map
         # is ambiguous. New consumers should use `converged_list` —
@@ -4394,9 +4459,11 @@ def _get_results_workbook(n, views: str, all_views: bool, stored: bool, run_id: 
 
     study = None
     kept = None
-    if not _dispatch_ready(n):
+    if not _results_ready(n):
         # A Guided study solved a private copy: its solve is the run to export (template-e2e 30).
         study = study_solve.fallback()
+        if study is not None:
+            _refuse_partial(study["network"])
         if study is None:
             # "Not run yet" only when nothing was ever solved; a run kept after an edit, or whose dispatch
             # no longer fits the network, is out of date (the same 409 as a changed-inputs export).
@@ -5054,7 +5121,7 @@ def preview_billing(body: BillingPreviewIn):
             raise HTTPException(409, {"code": "no_commercial_config",
                                       "message": "set the commercial config (poc_link) first"})
         n = PyPSAService.get_network()
-        if not _dispatch_ready(n):
+        if not _results_ready(n):
             # A kept run whose inputs changed: its own dispatch and settings, labelled (provenance-graph 14).
             run = _stale_run_snapshot(n)
             if run is None or not getattr(run.cfg, "commercial", None):

@@ -14,6 +14,8 @@ External callers (`routers.simulation`, `services.chat_tools`) import
 """
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 import pandas as pd
 
@@ -195,10 +197,10 @@ def without_staged_flow(n, state: dict, tables_from_flow: bool) -> dict:
     too: with ``tables_from_flow``, ``n`` holds nothing else and reads as not solved; otherwise the optimisation's
     own tables stay. Empty when there is nothing to change. The caller holds the network's lock."""
     from services.dispatch_status import clear_dispatch
-    from services.period_utils import has_stages
+    from services.solver.pf_stages import counted_every_period
     from services.validation_service import AC_PF_NO_STAGES
 
-    if not has_stages(n) or (state.get("ac_pf_results") is None and n.buses_t.v_mag_pu.columns.empty):
+    if not counted_every_period(n) or (state.get("ac_pf_results") is None and n.buses_t.v_mag_pu.columns.empty):
         return {}
     flow = {key: None for key in state if str(key).startswith("ac_pf_")}
     flow |= {"lopf_results": None, "ac_pf_error": AC_PF_NO_STAGES}
@@ -552,6 +554,73 @@ def _fix_served_load(n) -> dict:
     return notes
 
 
+def _stage_slack(n, config: SolverConfig, before_solve: pd.Series | None, phase):
+    """``mark(period) -> bus``: the slack of one investment period, picked among what stands in it
+    (`pf_stages.solve`). A chosen slack bus with no generator in that period leaves it to the automatic choice."""
+    asked = (config.ac_pf_slack_bus or "").strip()
+
+    def mark(period: int) -> str:
+        own, bus = config, asked if asked in n.buses.index else ""
+        if bus and slack_candidates(n, bus).empty:
+            phase(f"Stage 2: The chosen slack bus “{bus}” has no generator in service in investment period {period}, "
+                  "so that period uses the automatic choice.")
+            own, bus = replace(config, ac_pf_slack_bus=""), ""
+        picked = _pick_ac_pf_slack_bus(n, own)
+        if bus:
+            _make_slack(n, bus, before_solve, phase)
+        phase(f"Stage 2: Investment period {period}: slack bus = '{picked}'")
+        return picked
+
+    return mark
+
+
+def _slack_by_period(stages) -> str:
+    """The slack bus of each period in words; one name where every solved period used the same."""
+    used = {one.period: one.slack_bus for one in stages.periods if one.slack_bus is not None}
+    if len(set(used.values())) == 1 and len(used) == len(stages.periods):
+        return next(iter(used.values()))
+    return ", ".join(f"{bus} ({period})" for period, bus in used.items())
+
+
+def _name_lines_without_size(n, stages, phase) -> None:
+    """Say which built lines the flow took at their entered impedance, in the words of the solve report."""
+    from services.solver import built_rings
+    from services.solver.margin_flow import quoted
+    held = [str(name) for name, row in n.lines.iterrows()
+            if row["s_nom_extendable"] and row["s_nom_opt"] > 0 and row["active"]
+            and built_rings.keeps_its_ohms(n, ("Line", name))
+            and any(row["build_year"] <= one.period < row["build_year"] + row["lifetime"] for one in stages.periods)]
+    if not held:
+        return
+    one = len(held) == 1
+    phase(f"Stage 2: Line {quoted(held)} {'has' if one else 'have'} no size today, so "
+          f"{'it keeps its' if one else 'they keep their'} entered impedance at every size. Enter the size that "
+          "the impedance belongs to, or choose a line type, and the flow counts the impedance of the built size.")
+
+
+def _stage_notes(n, stages, lp_p: pd.DataFrame, converged: list[bool | None]) -> list[dict]:
+    """Per investment period: why it was not calculated, and per part of the grid the slack bus and generator, with
+    the most MW it added to the optimisation's dispatch and the most Mvar it gave, in the hours that solved."""
+    from services.solver import pf_stages
+
+    ok = n.snapshots[np.array([x is True for x in converged])]
+    out = []
+    for one in stages.periods:
+        hours = one.hours[one.hours.isin(ok)]
+        slacks = []
+        for slack in one.slacks:
+            name = slack["generator"]
+            # A figure only where the flow wrote one (`pf_stages._most`): a unit may have no column in a table.
+            change = None
+            if name in n.generators_t.p.columns and len(hours):
+                before = lp_p[name].loc[hours] if name in lp_p else 0.0
+                change = float((n.generators_t.p[name].loc[hours] - before).abs().max())
+            slacks.append({**slack, "max_mw": None if change is None or np.isnan(change) else change,
+                           "max_mvar": pf_stages._most(n.generators_t.q, name, hours) if len(hours) else None})
+        out.append({"period": one.period, "refused": one.refused, "slacks": slacks})
+    return out
+
+
 def _balancing(n, lp_p: pd.DataFrame, converged: list[bool | None]) -> list[dict]:
     """The generators whose power the flow changed, with the largest change (MW) in a snapshot it solved."""
     p = n.generators_t.p.loc[np.array([x is True for x in converged])]
@@ -793,11 +862,16 @@ def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict,
               f"{unserved['peak_mw']:.4g} MW. The flow carries the served load"
               + (f", and up to {unserved['carried_mw']:.4g} MW of the unserved." if unserved["carried_mw"] else "."))
 
-    # 4. Resolve slack bus.
-    slack_bus = _pick_ac_pf_slack_bus(network, config)
+    # 4. Resolve slack bus. A project built in stages has one per investment period: `_stage_slack`.
+    from services.solver import pf_stages
+
+    staged = pf_stages.periods(network) is not None
+    slack_bus = None
     if asked and not known:
         phase(f"Stage 2: {slack_bus_gone(asked)}")
-    phase(f"Stage 2: Slack bus = '{slack_bus}'")
+    if not staged:
+        slack_bus = _pick_ac_pf_slack_bus(network, config)
+        phase(f"Stage 2: Slack bus = '{slack_bus}'")
 
     # 5. Run AC PF per snapshot. PyPSA's pf() returns a structure containing
     #    a 'converged' DataFrame indexed by (snapshot, sub_network). For a
@@ -810,29 +884,39 @@ def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict,
             from services.solver import pf_parts, pf_reactive
             from services.solver.pf_seed import run_pf
 
-            if known:
-                _make_slack(network, asked, controls_before_solve, phase)
             kept_limits = pf_reactive.nothing_kept()
-            (pf_result, seeded_by), no_generator, slack_of = pf_parts.solve(network, lambda m: run_pf(
-                m,
-                phase,
-                after_solve=True,
-                kept=kept_limits,
-                snapshots=m.snapshots,
-                x_tol=config.ac_pf_x_tol,
-                use_seed=False,
-                distribute_slack=False,
-            ), drawn)
-            alone = [p["bus"] for p in no_generator
-                     if p["buses"] == 1 and network.buses.at[p["bus"], "carrier"] in ("", "AC")]
-            fed_by_links = [p for p in no_generator if p["buses"] > 1]
-            solved = np.array([x is True for x in _convergence_rows(pf_result, network.snapshots)])
-            for part in fed_by_links:
-                power = part.pop("power").abs().loc[solved]
+
+            def flow(m, hours):
+                return run_pf(m, phase, after_solve=True, kept=kept_limits, snapshots=hours,
+                              x_tol=config.ac_pf_x_tol, use_seed=False, distribute_slack=False)
+
+            if staged:
+                stages = pf_stages.solve(
+                    network, flow, drawn, sized_by_solve=True, converged=_convergence_rows, phase=phase,
+                    slack=_stage_slack(network, config, controls_before_solve, phase))
+                oks, seeded_by, slack_of = stages.ok, stages.seeded_by, stages.slack_of
+                _name_lines_without_size(network, stages, phase)
+                parts = [(one.hours, {**part, "period": one.period}) for one in stages.periods for part in one.parts]
+            else:
+                if known:
+                    _make_slack(network, asked, controls_before_solve, phase)
+                (pf_result, seeded_by), no_generator, slack_of = pf_parts.solve(
+                    network, lambda m: flow(m, m.snapshots), drawn)
+                oks = _convergence_rows(pf_result, network.snapshots)
+                parts = [(network.snapshots, part) for part in no_generator]
+            alone = list(dict.fromkeys(
+                p["bus"] for _, p in parts
+                if p["buses"] == 1 and network.buses.at[p["bus"], "carrier"] in ("", "AC")))
+            fed_by_links = [(hours, p) for hours, p in parts if p["buses"] > 1]
+            ok_hours = network.snapshots[np.array([x is True for x in oks])]
+            for hours, part in fed_by_links:
+                power = part.pop("power").abs()
+                power = power[power.index.isin(ok_hours)]
                 part["max_mw"] = None if power.empty else float(power.max())
                 phase(f"Stage 2: No generator in the part around bus '{part['bus']}' ({part['buses']} buses): "
                       "the flow balances it there"
-                      + (f", up to {part['max_mw']:.4g} MW." if solved.any() else "."))
+                      + (f", up to {part['max_mw']:.4g} MW." if not power.empty else "."))
+            fed_by_links = [part for _, part in fed_by_links]
         except Exception as exc:
             # Per-snapshot non-convergence shouldn't raise — but bad config (e.g.
             # zero-impedance lines, missing slack) does. Surface and re-raise so
@@ -849,7 +933,7 @@ def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict,
     # The slack bus the flow used on the picked bus's island. PyPSA takes it from
     # the generators, not from the bus picked above, and never from a unit that
     # is switched off.
-    used = slack_of[slack_bus]
+    used = None if staged else slack_of[slack_bus]
     if used != slack_bus:
         phase(f"Stage 2: The flow used slack bus '{used}'.")
         slack_bus = str(used)
@@ -892,7 +976,6 @@ def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict,
     # multi-period UI can disambiguate same-iso entries from different
     # periods. Frontend should prefer the list and treat the dict as a
     # convenience for sub-renders. `ok` is True, False or None (unknown).
-    oks = _convergence_rows(pf_result, network.snapshots)
     converged_list: list[dict] = [
         {"snapshot": _iso(sn), "period": _period(sn), "ok": ok}
         for sn, ok in zip(network.snapshots, oks)
@@ -916,7 +999,12 @@ def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict,
     above_rating = _above_rating(network, lp_dispatch, oks)
     pf_reactive.say(kept_limits, phase)
     reactive = _reactive(network, oks, kept_limits)
-    put_back(network, typed, found)  # after every line that reads the flow's sub-networks
+    periods = _stage_notes(network, stages, lp_dispatch, oks) if staged else None
+    if staged:
+        slack_bus = _slack_by_period(stages)
+    # After every line that reads the flow's sub-networks. A staged flow keeps no answer in the columns: each period
+    # had its own.
+    put_back(network, typed, {} if staged else found)
 
     return {
         "lopf_results": lopf_snapshot,
@@ -930,7 +1018,8 @@ def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict,
         "ac_pf_seeded_by": seeded_by,
         # What the flow did that the optimisation did not (E2-03, E2-05).
         "ac_pf_notes": {**load_notes, "balancing": balancing, "above_rating": above_rating, "reactive": reactive,
-                        "without_generator": fed_by_links, "single_buses": alone},
+                        "without_generator": fed_by_links, "single_buses": alone,
+                        **({"periods": periods} if staged else {})},
         "ac_pf_converged_count": n_ok,
         "ac_pf_unknown_count": n_unknown,
         "ac_pf_total_snapshots": n_total,

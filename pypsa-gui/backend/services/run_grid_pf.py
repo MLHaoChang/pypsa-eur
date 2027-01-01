@@ -19,7 +19,7 @@ import numpy as np
 import pandas as pd
 
 from services import assumed_rating, load_reactive
-from services.results import stored_flow
+from services.results import flow_periods, stored_flow
 
 NO_PF = (
     "no_ac_pf",
@@ -208,7 +208,7 @@ def loading(ctx, ev) -> Any:
             "no_converged_snapshot", "no snapshot converged, so no loading is certified"
         )
     index = n.snapshots[ev.converged]
-    peak, over, unrated, assumed, branches = 0.0, [], [], [], 0
+    peak, over, unrated, assumed, branches, idle = 0.0, [], [], [], 0, []
     for cls, comp, t in BRANCHES:
         static = getattr(n, comp)
         if static is None or static.empty:
@@ -230,7 +230,12 @@ def loading(ctx, ev) -> Any:
                 "no_reactive_flows",
                 f"the AC power flow left no {cls.lower()} P/Q flows to load against",
             )
+        # STAGED-AC-1: a branch is judged in the snapshots in which it stands; one that stands in none is not judged.
+        stands = flow_periods.standing(n, cls, index)
         for name in static.index:
+            if not stands[name].any():
+                idle.append(f"{cls} {name}")
+                continue
             row = static.loc[name]
             field = "s_nom_opt" if bool(row.get("s_nom_extendable", False)) else "s_nom"
             rating = pd.to_numeric(row.get(field), errors="coerce")
@@ -257,6 +262,8 @@ def loading(ctx, ev) -> Any:
                 and name in q1.columns
             ):
                 s = np.fmax(s, np.hypot(p1[name].to_numpy(), q1[name].to_numpy()))
+            s = s[stands[name].to_numpy()]
+            smax = smax if smax.shape == (1,) else smax[stands[name].to_numpy()]
             if not np.isfinite(s).all():
                 return Missing(
                     "flow_not_finite", f"{cls} {name}'s AC flow is not finite"
@@ -281,9 +288,20 @@ def loading(ctx, ev) -> Any:
             f"{_named(assumed)} carry only an assumed rating ({assumed_rating.LABEL}); "
             "no stated rating to judge them against",
         )
+    if not branches and idle:
+        return Missing(
+            "not_in_service",
+            "no line or transformer is in service in a solved snapshot, so no loading is judged",
+        )
     if not branches:
         return Missing(
             "no_ac_branches", "the network has no line or transformer to load"
+        )
+    if idle:
+        # named as `voltage` names its buses: a branch that stands in no solved snapshot is not judged
+        more = f" and {len(idle) - 5} more" if len(idle) > 5 else ""
+        over.append(
+            f"not judged: {flow_periods.NOT_IN_SERVICE} {', '.join(idle[:5])}{more}"
         )
     return peak, over
 
@@ -314,15 +332,30 @@ def voltage(ctx, ev) -> Any:
     v = _frame(ev, "buses_t.v_mag_pu", n.snapshots[ev.converged])
     if v is None or any(b not in v.columns for b in banded):
         return Missing("no_voltage", "the AC power flow left no bus voltages")
+    # STAGED-AC-1: a flow per investment period gives a bus no voltage where nothing on it stands. That is no
+    # fault of the flow, and no voltage to judge.
+    stands = flow_periods.buses_standing(n, v.index)
     # A non-finite voltage on a banded bus compares False both ways: no evidence (GK A F1).
     for b in banded:
-        if not np.isfinite(v[b].to_numpy()).all():
+        if not np.isfinite(v[b][stands[b]].to_numpy()).all():
             return Missing(
                 "voltage_not_finite", f"bus {b}'s AC power-flow voltage is not finite"
             )
     out, names = 0, []
+    idle = [str(b) for b in banded if not stands[b].any()]
+    if len(idle) == len(banded):
+        return Missing(
+            "not_in_service",
+            "no bus with a voltage band is in service in a solved snapshot, so no voltage is judged",
+        )
+    if idle:
+        more = f" and {len(idle) - 5} more" if len(idle) > 5 else ""
+        names.append(
+            f"not judged: {flow_periods.NOT_IN_SERVICE} {', '.join(idle[:5])}{more}"
+        )
     for b in banded:
-        bad = int(((v[b] < lo[b] - 1e-9) | (v[b] > hi[b] + 1e-9)).sum())
+        mine = v[b][stands[b]]
+        bad = int(((mine < lo[b] - 1e-9) | (mine > hi[b] + 1e-9)).sum())
         if bad:
             out += bad
             names.append(f"{b} ({bad} snapshot(s))")

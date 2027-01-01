@@ -161,8 +161,16 @@ def test_call_sites_use_run_pf():
     from services import ac_pf_service, solver_service
 
     acpf = inspect.getsource(ac_pf_service)
-    call = "pf_parts.solve(network, lambda m: run_pf("
-    assert call in acpf and "kept=kept_limits" in acpf and "network.pf(" not in acpf
+    assert (
+        "return run_pf(m, phase, after_solve=True, kept=kept_limits" in acpf
+        and "network.pf(" not in acpf
+    )
+    # one flow, or one per investment period (`pf_stages`), both of that helper
+    assert (
+        "pf_parts.solve(\n                    network, lambda m: flow(m, m.snapshots), drawn)"
+        in acpf
+    )
+    assert "network, flow, drawn, sized_by_solve=True" in acpf
     solver = inspect.getsource(solver_service.run_simulation)
     call = "pf_parts.solve(network, lambda m: _run_pf(m, phase, kept=kept_limits))"
     assert call in solver and "network.pf(" not in solver

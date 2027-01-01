@@ -11,6 +11,7 @@ from __future__ import annotations
 import numpy as np
 
 from services.compare.support import _build_snapshot_weights
+from services.results import flow_periods
 
 VALIDITY_VERSION = "losses-validity/1"
 
@@ -87,6 +88,9 @@ def compute_losses_summary(n, source, has_ac_pf_snapshot, *, result_df, hours=No
 
     `hours` is the AC flow's `solved_hours.summary`. `result_df` gives no value for an hour without a solution, so
     neither the losses nor the demand count it; without any solved hour the totals are None.
+
+    When the flow ran per investment period, `periods` gives the losses of each and names the periods that the
+    totals leave out because they were not calculated (STAGED-AC-1).
     """
     import math
     # Per-snapshot ENERGY weight = generators column × investment-period years.
@@ -209,7 +213,33 @@ def compute_losses_summary(n, source, has_ac_pf_snapshot, *, result_df, hours=No
 
     # No hour with a solution: no total, rather than one of 0 MWh.
     nothing = hours is not None and not hours["solved"]
+    periods = {}
+    if source == "ac_pf" and has_ac_pf_snapshot and flow_periods.by_period(n):
+        # Losses per period, and the period of the highest: no figure of a plan in stages without its period.
+        snap = sum(t for t in (line_snap, trafo_snap) if t is not None)
+        each = []
+        if hasattr(snap, "groupby"):
+            energy = snap.multiply(weights, axis=0) if weights is not None else snap
+            level = snap.index.get_level_values(0)
+            # Per period the snapshots with a solution, from the flow's record: a period without one has no losses
+            # to show (None, never 0 MWh), and a figure over part of a period says over how many snapshots.
+            stored = flow_periods.record(n)
+            counts = {one["period"]: one for one in stored["periods"]} if stored else {}
+            for p in dict.fromkeys(level) if stored else ():
+                one = counts.get(int(p))
+                if one is None or one["refused"]:
+                    continue
+                solved = one["snapshots"] - one["unconverged"]
+                each.append({
+                    "period": int(p), "snapshots": one["snapshots"], "solved": solved,
+                    "loss_mwh": float(energy[level == p].sum()) if solved else None,
+                    "peak_total_mw": float(snap[level == p].abs().max()) if solved else None,
+                })
+        judged = [one for one in each if one["solved"]]
+        worst = max(judged, key=lambda one: one["peak_total_mw"])["period"] if judged and not nothing else None
+        periods = {"periods": {**flow_periods.summary(n), "by_period": each, "peak_period": worst}}
     return {
+        **periods,
         "enabled": bool(enabled),
         "total_mwh": None if nothing else float(total_mwh_safe),
         "peak_mw": None if nothing else float(peak_mw_safe),

@@ -3374,7 +3374,7 @@ def solve_ppa_price(target_irr: float, target_year: int,
 
     from models.finance import SolvePpa
     from routers.results import (
-        _dispatch_ready, _ic_build_case, _ic_growth_flags, _ic_read_campus,
+        _ic_build_case, _ic_growth_flags, _ic_read_campus, _results_ready,
         _study_mesh_blocker,
     )
     from routers.simulation import _state as sim_state
@@ -3398,7 +3398,7 @@ def solve_ppa_price(target_irr: float, target_year: int,
     if runs.kept_run_stale():
         _ic_raise(409, "investment_case_not_solved",
                   "the inputs changed since the last solve: re-run it, the PPA price is solved on its dispatch")
-    if not _dispatch_ready(n):
+    if not _results_ready(n):
         _ic_raise(409, "investment_case_not_solved",
                   "solve the network first: the PPA price is solved on the solved dispatch")
     cfg = sim_state["solver_config"]

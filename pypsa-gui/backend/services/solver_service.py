@@ -1976,11 +1976,17 @@ def run_simulation(
                         pass
             elif config.mode == "pf":
                 phase("Solving non-linear AC power flow (Newton–Raphson)...")
-                from services.solver import pf_parts, pf_reactive
+                from services.ac_pf_service import _convergence_rows
+                from services.solver import pf_parts, pf_reactive, pf_stages
                 from services.solver.pf_seed import run_pf as _run_pf
                 _writes.note()
                 kept_limits = pf_reactive.nothing_kept()
-                pf_parts.solve(network, lambda m: _run_pf(m, phase, kept=kept_limits))
+                if pf_stages.periods(network):
+                    pf_stages.solve(
+                        network, lambda m, hours: _run_pf(m, phase, kept=kept_limits, snapshots=hours),
+                        sized_by_solve=False, converged=_convergence_rows, phase=phase)
+                else:
+                    pf_parts.solve(network, lambda m: _run_pf(m, phase, kept=kept_limits))
                 pf_reactive.say(kept_limits, phase)
                 _held_reserves.flow_solved(network)
                 status, condition = "ok", "ok"
@@ -2082,6 +2088,12 @@ def run_simulation(
             else:
                 obj_str = "n/a"
             phase(f"Summary — objective={obj_str}, wall_time={wall:.2f} s")
+
+            # STAGED-AC-1: the record of an earlier flow per period (`pf_stages._record`) is not this solve's. A
+            # flow after this solve writes its own; without one, no reader may take the old one for this result.
+            if config.mode != "pf" and status in ("ok", "optimal"):
+                from services.solver import pf_stages as _pf_stages
+                network.meta.pop(_pf_stages.BY_PERIOD, None)
 
             # Honour abort BEFORE kicking off Stage 2 — the LP has finished
             # by now; if the user clicked Abort while Stage 1 was running,

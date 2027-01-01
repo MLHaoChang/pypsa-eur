@@ -419,23 +419,14 @@ def _check_loads_p_set(n) -> list[Issue]:
 
 # ── PF mode ──────────────────────────────────────────────────────────────────
 
-#: Why the AC power flow gives nothing for a project with investment periods (E3-11).
+#: Why a stored AC power flow of a project built in stages, from before the flow ran per period, is not shown (E3-11).
 AC_PF_NO_STAGES = (
-    "The AC power flow isn't available for a project with investment periods: it would "
-    "count lines, transformers and generators in years when they are not in service. "
-    "Switch it off under What the Run computes › Load flow, or use a project without "
-    "investment periods.")
-
-
-def _check_no_stages(n) -> list[Issue]:
-    """The AC power flow's refusal of a staged network, read from the network, not from the settings."""
-    from services.period_utils import has_stages
-
-    return [_err("stage2_multi_period", "", "", AC_PF_NO_STAGES)] if has_stages(n) else []
+    "The stored AC power flow isn't shown: it counted lines, transformers and generators in years when they are "
+    "not in service. Run the AC power flow again.")
 
 
 def _check_pf(n) -> list[Issue]:
-    out: list[Issue] = _check_no_stages(n)
+    out: list[Issue] = []
     out += _line_x_check(n.lines, "Line")
     out += _line_x_check(n.transformers, "Transformer")
     out += _check_loads_p_set(n)
@@ -1312,7 +1303,7 @@ def _check_myopic_capacity_lock(n, periods) -> list[Issue]:
 # flow files under the load flow's verdict (W4b). A new Stage-2 check adds its
 # code here.
 STAGE2_CODES = frozenset({
-    "stage2_multi_period", "stage2_zero_impedance", "stage2_no_explicit_slack",
+    "stage2_zero_impedance", "stage2_no_explicit_slack",
     "stage2_slack_bus_no_generator", "stage2_slack_bus_gone",
     "stage2_multi_slack", "rolling_with_ac_pf", "myopic_with_ac_pf"})
 
@@ -1326,7 +1317,6 @@ def _check_stage2_ac_pf(n, cfg) -> list[Issue]:
     optimisation only for `n.pf()` to error on the back end.
 
     Issues raised here:
-      • Hard error if the network has investment periods (`_check_no_stages`).
       • Hard error if any Line has both `r=0` AND `x=0` — produces a
         singular admittance matrix; Newton-Raphson cannot start.
       • Hard error if `ac_pf_slack_bus` names a bus without a generator in
@@ -1338,8 +1328,6 @@ def _check_stage2_ac_pf(n, cfg) -> list[Issue]:
         sub-network — PyPSA needs exactly one slack per island.
     """
     out: list[Issue] = []
-
-    out += _check_no_stages(n)
 
     # Zero-impedance lines: singular Y-bus
     if not n.lines.empty:

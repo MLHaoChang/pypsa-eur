@@ -1171,15 +1171,16 @@ def _solve_unchanged(project, nc: Path, solve, *read: str) -> None:
 def _active_study_record(project) -> dict | None:
     """The finished Guided study's run record when the results selector serves its run for this
     project (DC coherence 04, owner decision DC-STUDY-RUN-1): the project is the request's active
-    one and `routers.results._results_run` answers the study's run. None otherwise."""
-    from routers.results import _results_run
+    one and `routers.results._held_run` answers the study's run. None otherwise."""
+    from routers.results import _held_run
     from services.pypsa_service import PyPSAService
 
     ctx = PyPSAService.get_active_context()
     storage = getattr(ctx, "storage_dir", None)
     if not storage or Path(storage).resolve() != project_registry.project_dir(project).resolve():
         return None
-    run = _results_run()
+    # Which run is served, not a figure of it: `_held_run`, which refuses nothing (STAGED-AC-1).
+    run = _held_run()
     if run is None or run.source != "study":
         return None
     return (getattr(ctx, "solver_state", None) or {}).get("eh_study")

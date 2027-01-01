@@ -31,21 +31,23 @@ def _parts(n) -> list:
     return list(n.c.sub_networks.static["obj"])
 
 
-def _delivered(n) -> pd.Series:
-    """The power that the links deliver to each bus, summed over the snapshots: what the flow gives their ports."""
+def _delivered(n, hours=None) -> pd.Series:
+    """The power that the links deliver to each bus, summed over ``hours`` (all snapshots by default): what the flow
+    gives their ports."""
     links = n.links[n.links["active"].astype(bool)]
     total = pd.Series(0.0, index=n.buses.index)
     if links.empty:
         return total
-    p0 = n.get_switchable_as_dense("Link", "p_set")[links.index]
+    hours = n.snapshots if hours is None else hours
+    p0 = n.get_switchable_as_dense("Link", "p_set", hours)[links.index]
     # A link that runs in reverse delivers to its bus0.
     reverse = (-p0).clip(lower=0.0).sum().groupby(links["bus0"].astype(str)).sum()
     total = total.add(reverse.reindex(total.index, fill_value=0.0))
     for port in [c[3:] for c in links.columns if c.startswith("bus") and c != "bus0"]:
         attr = "efficiency" if port == "1" else f"efficiency{port}"
-        arrives = (p0 * n.get_switchable_as_dense("Link", attr)[links.index]).clip(
-            lower=0.0
-        )
+        arrives = (
+            p0 * n.get_switchable_as_dense("Link", attr, hours)[links.index]
+        ).clip(lower=0.0)
         by_bus = arrives.sum().groupby(links[f"bus{port}"].astype(str)).sum()
         total = total.add(by_bus.reindex(total.index, fill_value=0.0))
     return total
@@ -80,15 +82,16 @@ def _add_drawn(copy, drawn: pd.DataFrame) -> None:
 
 
 def solve(
-    network, pf, drawn: pd.DataFrame | None = None
+    network, pf, drawn: pd.DataFrame | None = None, hours=None
 ) -> tuple[object, list[dict], pd.Series]:
     """``pf(network)``, on a repaired copy where PyPSA needs one; and the parts that no generator balances: the
     balancing bus, the number of buses, and the power (MW) that it had to make up in each snapshot; and per bus the
     one that balanced its part (a line that is open in every snapshot leaves a balancing bus on each side). ``drawn``:
-    the Mvar to draw at a bus besides the loads', a column per bus (`load_reactive.applied`)."""
+    the Mvar to draw at a bus besides the loads', a column per bus (`load_reactive.applied`). ``hours``: the snapshots
+    that ``pf`` solves, when they are not all of them (`pf_stages`)."""
     extra = drawn is not None and bool(drawn.to_numpy().any())
     parts = _parts(network)
-    delivered = _delivered(network)
+    delivered = _delivered(network, hours)
     unbalanced = [_lacks_a_generator(network, part, delivered) for part in parts]
     if not any(unbalanced) and not extra:
         return pf(network), [], _slack_of(network)

@@ -1310,7 +1310,12 @@ def bus_v_max(ctx: Ctx):
 
 
 def bus_v_mean(ctx: Ctx):
-    return _wmean(ctx, series_for(ctx, "v_mag_pu"))
+    v = series_for(ctx, "v_mag_pu")
+    if v is None or _stands(ctx) is None:
+        return _wmean(ctx, v)
+    # a bus has no voltage in a period in which nothing on it stands: the mean is of the hours in which it stands
+    hours = _hours_standing(ctx)
+    return None if not hours else float((v.fillna(0.0) * ctx.weights).sum()) / hours
 
 
 # ── Bus: prices ─────────────────────────────────────────────────────────────
@@ -1373,12 +1378,34 @@ def bus_generation_revenue(ctx: Ctx):
 _LOADED = 0.99   # loading fraction at which a branch counts as congested
 
 
+def _stands(ctx: Ctx):
+    """Per snapshot whether the asset stands in its investment period, for a flow that ran per period (STAGED-AC-1);
+    None for every other figure."""
+    from services.results import flow_periods
+
+    if ctx.source != "ac_pf" or not flow_periods.by_period(ctx.n):
+        return None
+    if ctx.name not in ctx.n.c[ctx.component_class].static.index:
+        return None
+    # for the one asset: the table of every part and snapshot is not built for one column of it
+    return flow_periods.standing(ctx.n, ctx.component_class, ctx.sns, [ctx.name])[ctx.name]
+
+
+def _hours_standing(ctx: Ctx) -> float:
+    """The weighted hours a mean or a factor of the asset is taken over: those in which it stands."""
+    stands = _stands(ctx)
+    return float((ctx.weights if stands is None else ctx.weights[stands.to_numpy()]).sum())
+
+
 def br_loading(ctx: Ctx):
-    """|p0| as a percentage of the optimised rating."""
+    """|p0| as a percentage of the optimised rating. A branch has no loading in a period in which it does not
+    stand: the per-period flow leaves it at 0 MW there, which is not 0 %."""
     p0, s_nom = series_for(ctx, "p0"), nom_capacity_opt(ctx)
     if p0 is None or not s_nom:
         return None
-    return p0.abs() / s_nom * 100.0
+    load = p0.abs() / s_nom * 100.0
+    stands = _stands(ctx)
+    return load if stands is None else load.where(stands.to_numpy())
 
 
 def br_losses(ctx: Ctx):
@@ -1395,7 +1422,11 @@ def br_max_loading(ctx: Ctx):
 
 
 def br_mean_loading(ctx: Ctx):
-    return _wmean(ctx, br_loading(ctx))
+    load, stands = br_loading(ctx), _stands(ctx)
+    if load is None or stands is None:
+        return _wmean(ctx, load)
+    hours = _hours_standing(ctx)
+    return None if not hours else float((load.fillna(0.0) * ctx.weights).sum()) / hours
 
 
 def rating_assumed(ctx: Ctx) -> bool:
@@ -1455,7 +1486,7 @@ def br_loss_rate(ctx: Ctx):
 def br_utilisation(ctx: Ctx):
     """Gross transfer ÷ what the branch could have carried flat out."""
     gross, s_nom = br_gross_transfer_mwh(ctx), nom_capacity_opt(ctx)
-    hours = float(ctx.weights.sum())
+    hours = _hours_standing(ctx)
     return None if gross is None or not s_nom or not hours else \
         gross / (s_nom * hours)
 

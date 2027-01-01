@@ -104,9 +104,11 @@ def list_vintage_results():
 
 
 def _study_sizes() -> dict | None:
-    from routers.results import _results_run
+    from routers.results import _held_run
 
-    run = _results_run()
+    # Whether the study's run is the one shown, and its sizes: no figure of the result tables, so `_held_run`,
+    # which refuses nothing (STAGED-AC-1).
+    run = _held_run()
     if run is None or run.source != "study":
         return None
     n = run.network
