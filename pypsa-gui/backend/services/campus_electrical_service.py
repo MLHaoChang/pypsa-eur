@@ -1400,11 +1400,8 @@ def _unsolved(run: Path) -> dict | None:
 def invested_every_hour(run: Path) -> bool:
     """Whether the purchases of ``run`` were judged at every hour (E9-01). An older run judged them at the selected
     hours only, so they read out of date until the study is run again; so does a scope that cannot be read."""
-    try:
-        scope = json.loads((run / cs.INVEST_SCOPE_JSON).read_text())
-    except (OSError, ValueError):
-        return False
-    return isinstance(scope, dict) and not hours_out_of_date(scope)
+    scope = _stored_json(run / cs.INVEST_SCOPE_JSON)
+    return scope is not None and not hours_out_of_date(scope)
 
 
 #: Why a run bought nothing although it was asked to: the purchases do not know switches yet.
@@ -1522,7 +1519,11 @@ def _run_results(run: Path):
         return None
     selection = pd.read_csv(run / cs.SELECTED_CSV)
     selection["reasons"] = selection["reasons"].str.split(";")
-    investment = _read_csv(run / cs.INVESTMENT_CSV)
+    purchases = _read_error(run / PURCHASES_ERROR)
+    try:
+        investment = _records(_purchases(run / cs.INVESTMENT_CSV, counted=False)) if (run / cs.INVESTMENT_CSV).is_file() else None
+    except PurchasesUnreadable as said:
+        investment, purchases = None, {"error": said.detail}
     return _links_reason(run, {
         "selection": _records(selection),
         "transformers": _with_short(_read_csv(run / cs.SIZING_TRAFO_CSV), "not_judged"),
@@ -1553,7 +1554,7 @@ def _run_results(run: Path):
         "history": _read_csv(run / cs.INVEST_HISTORY_CSV),
         "unresolved": _unresolved(investment),
         # {"error": why} when the run was asked to buy and could not, None otherwise.
-        "purchases": _read_error(run / PURCHASES_ERROR),
+        "purchases": purchases,
         # Plan C15: the on-load taps per hour and case of the re-check (period, hour, case, transformer,
         # group, tap_pos, ratio_pct, moved_by), and how many hours moved one. None when the run did not invest.
         **(_taps(run / cs.INVEST_TAPS_CSV) if investment is not None
@@ -2304,12 +2305,16 @@ def get_state(project) -> dict:
     cost, reason = hub_cost(project) if results else (None, "no study has run yet")
     closed = switches_now(d)
     method, source = _owner_source(project)
-    owner_assets, owner_assets_error = [], None
+    owed, owner_assets, owner_assets_error = [], [], None
     try:
+        owed = _owner_unresolved(source)
         owner_assets = [] if closed else _owner_assets(method, source)
     except HTTPException as exc:                 # the investment case refuses it; here the study can be run again
         logger.warning("campus owner assets not read for %s", project.name, exc_info=True)
-        owner_assets_error = str(exc.detail)
+        # The page ends the sentence and says to run the study again.
+        owner_assets_error = exc.short if isinstance(exc, PurchasesUnreadable) else str(exc.detail)
+        if isinstance(exc, PurchasesUnreadable) and results and not results["purchases"]:
+            results["purchases"] = {"error": exc.detail}
     stale = bool(results) and _stale(project, d)
     dips = (results or {}).get("dips_restart")
     if stale and dips and "inputs" in dips:
@@ -2317,7 +2322,6 @@ def get_state(project) -> dict:
     hfilter = (results or {}).get("harmonic_filter")
     if hfilter and not (d / "run" / HARMONIC_FILTER_ERROR).is_file():  # a design that ran: its record's freshness
         hfilter.update(harmonic_filter_freshness(project, d / "run", hfilter.get("record_sha256")))
-    owed = _owner_unresolved(source)
     not_judged = sum(u["need"] == REACTIVE_NOT_JUDGED or str(u["reason"]).startswith(cs.UNJUDGED_NOTE) for u in owed)
     return {
         "owner_assets_count": None if owner_assets_error else len(owner_assets),
@@ -2486,6 +2490,38 @@ def _owner_preliminary(project) -> bool:
     return finished is not True or _milp_stale(project, d)
 
 
+class PurchasesUnreadable(HTTPException):
+    """The purchase table of a run cannot be read, or holds a number that is none."""
+
+    short = "The purchase table of this campus run cannot be read"
+
+    def __init__(self) -> None:
+        super().__init__(422, f"{self.short}. Run the campus study again.")
+
+
+#: The numbers of the purchase table its readers count with; the last three may be missing.
+_PURCHASE_NUMBERS = ("units", "length_km", "invest_period", "build_year", "purchase", "service_to")
+
+
+def _purchases(table: Path, counted: bool = True) -> pd.DataFrame:
+    """The purchase table of a run; ``PurchasesUnreadable`` when one of its rows cannot be counted with.
+    ``counted=False``: to show it, for which the need, the status and the reason of each row are enough."""
+    try:
+        out = pd.read_csv(table)
+        numbers = out[[c for c in _PURCHASE_NUMBERS if c in out]].apply(pd.to_numeric)
+        whole = {"kind", "existing", "library_id", *_PURCHASE_NUMBERS[:3]} <= set(out)
+        if (numbers.abs() > 1e9).any(axis=None) or not {"need", "status", "reason"} <= set(out) \
+                or (counted and not whole):
+            raise PurchasesUnreadable
+        if whole:
+            bought = (out["status"] != "unresolved") & out["library_id"].map(lambda v: isinstance(v, str))
+            if numbers.loc[bought, ["units", "invest_period"]].isna().any(axis=None):
+                raise PurchasesUnreadable
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise PurchasesUnreadable from exc
+    return out
+
+
 def _owner_unresolved(run_dir: Path) -> list:
     """The needs the investment run in ``run_dir`` could not meet, for the
     investment case (owner decision 2026-10-13: "report them; the IC flags the
@@ -2500,7 +2536,7 @@ def _owner_unresolved(run_dir: Path) -> list:
     if not table.is_file() or not used.is_file():
         return []
     out, seen = [], set()
-    for r in _records(pd.read_csv(table)):
+    for r in _records(_purchases(table)):
         if r["status"] != "unresolved":
             continue
         entry = (str(r["need"]), r["reason"] if isinstance(r["reason"], str) else "")
@@ -2666,7 +2702,7 @@ def _owner_assets(method: str, run_dir: Path, replacements: bool = False) -> lis
     digest = _study_hash(method, run_dir)
     seen: dict = {}
     out = []
-    table_rows = pd.read_csv(table).to_dict(orient="records")
+    table_rows = _purchases(table).to_dict(orient="records")
     for r in table_rows:
         if r["status"] not in _INVEST_STATUSES:
             raise HTTPException(
