@@ -11,7 +11,7 @@ import { AskLinks, ExpertValues, NeededLine, StepEnd } from '../../../ui/StepPar
 import { ValueList } from '../../../ui/ValueList'
 import { guidedMoney as words } from '../../../texts/pages/guidedMoney'
 import { SYMBOL, unitPrice } from '../../../utils/money'
-import { givenLimit, limitSummary, MILLION, readOnlyMoney, valueFault } from './figures'
+import { givenLimit, limitInCurrency, limitInMillions, limitSummary, readOnlyMoney, valueFault } from './figures'
 import type { GuidedMoneyProps, Value } from './shape'
 
 function MoneyField({ setting, unit, readOnly, needed, onSave }: {
@@ -71,8 +71,9 @@ export function GuidedMoney({
   )
 
   function unitOf(item: Value) {
-    const unit = (item.id === 'grants' || item.id === 'yearlyCostLimit') ? item.unit ?? magnitude : item.unit
-    const isMoney = unit && (unit.includes(currency) || (symbol !== currency && unit.includes(symbol)))
+    const monetarySetting = item.id === 'grants' || item.id === 'yearlyCostLimit'
+    const unit = item.unit ?? (monetarySetting ? magnitude : undefined)
+    const isMoney = unit && (monetarySetting || unit.includes(currency) || (symbol !== currency && unit.includes(symbol)))
     return isMoney ? `${unit} · ${priceBasis}` : unit
   }
 
@@ -113,10 +114,10 @@ export function GuidedMoney({
             const limit = givenLimit(data, year)
             return <MoneyField
               key={year}
-              setting={{ id: 'investmentLimit', label: String(year), value: limit === null ? null : String(limit / MILLION), input: { type: 'number' }, source: 'source' }}
+              setting={{ id: 'investmentLimit', label: String(year), value: limit === null ? null : limitInMillions(limit), input: { type: 'number' }, source: 'source' }}
               readOnly={viewOnly}
               unit={yearlyUnit}
-              onSave={value => onInvestmentLimit(year, value === null ? null : Number(value) * MILLION)}
+              onSave={value => onInvestmentLimit(year, value === null ? null : limitInCurrency(value))}
             />
           })}
         </ClosedRow>
