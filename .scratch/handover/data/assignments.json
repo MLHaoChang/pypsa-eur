@@ -6113,7 +6113,11 @@
    "not_allowed": "everything else. #3416 and #3408 are not to be merged in.",
    "validation": "the failing test on all four trees; the tests of `services/adequacy` and of the files that both sides changed, once per joined tree; the script for the parity file leaves no difference on a second run; Guards",
    "reviewers": "GK A2, Security (also second pass), GK app for UX, all for the joined lines only.",
-   "offer": "posted"
+   "offer": "posted",
+   "released": {
+    "pypsa-gui/frontend/src/test/fixtures/templateParity.generated.json": "the three joins; the parity file only through its script",
+    "pypsa-gui/backend/tests/test_run_profile_microgrid.py": "the three joins; the parity file only through its script"
+   }
   }
  ]
 }

@@ -1,5 +1,7 @@
 # hvoffYqe: builder, off-grid frequency and reserves, and the engine changes of the closed sessions
 
+**1 January 06:45Z, coordinator: the joins of #3385, #3497 and #3508 (rows 1 to 3) now belong to CODEX-D as CX-143. Don't do them after the reset; start with the row after them.**
+
 Session session_01G7qCuivkC63sLKhvoffYqe. State of 1 January 2027, 04:30 UTC, after STOP 97. Nothing runs and everything is pushed. Next work: when the coordinator wakes this session after the reset on 4 January, 17:00 UTC.
 
 ## First: after batch 97 (#3765) is live
