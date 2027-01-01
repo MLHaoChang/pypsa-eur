@@ -80,6 +80,22 @@ def test_unknown_model_and_price_changing_fields_are_refused(tmp_path):
     assert sdk.sent == 0
 
 
+def test_anthropic_5xx_keeps_reservation_conservative(tmp_path):
+    class HTTPFailure(RuntimeError):
+        status_code = 503
+
+    class Failing(_FakeSDK):
+        def create(self, **kwargs):
+            self.sent += 1
+            raise HTTPFailure("server error")
+
+    ledger = Ledger(1.0, tmp_path / "spend.json")
+    client = MeteredClient(Failing(USAGE), ledger, count=lambda kw: 1000)
+    with pytest.raises(HTTPFailure):
+        client.messages.create(**REQUEST)
+    assert ledger.summary()["unsettled"] == 1
+
+
 def test_cap_stops_the_run_before_send(tmp_path):
     ledger = Ledger(0.80, tmp_path / "spend.json")
     sdk = _FakeSDK(USAGE)

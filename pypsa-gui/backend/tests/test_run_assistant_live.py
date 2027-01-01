@@ -387,6 +387,21 @@ def test_report_job_drain_waits_for_terminal_status_and_leaves_unknown_blocked(m
     assert run_assistant_live._drain_report_job(timeout=1) == "mystery"
 
 
+def test_disagreement_reconciles_turn_usage_separately_from_report_usage():
+    from tools.run_assistant_live import disagreement
+
+    record = {
+        "id": "offline",
+        "turns": [{"usage": {"input_tokens": 2, "output_tokens": 1}}],
+        "turn_api_usage": [{"input_tokens": 2, "output_tokens": 1}],
+        "api_usage": [
+            {"input_tokens": 2, "output_tokens": 1},
+            {"input_tokens": 9, "output_tokens": 4},
+        ],
+    }
+    assert disagreement(record) is None
+
+
 def test_offline_report_start_receives_the_same_metered_provider(monkeypatch, tmp_path):
     from types import SimpleNamespace
 

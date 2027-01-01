@@ -586,7 +586,8 @@ def play(
                 break
         record["tables_after"] = _tables()
     finally:
-        _drain_report_job()
+        record["turn_api_usage"] = list(metered.reported)
+        record["report_job_status"] = _drain_report_job()
         record["api_usage"] = metered.reported
         chat_tools.set_chat_session(None)
         PyPSAService._turn_cell.reset(cell)
@@ -601,9 +602,10 @@ def disagreement(record: dict) -> str | None:
         ("cache_read_tokens", "cache_read_input_tokens"),
         ("cache_create_tokens", "cache_creation_input_tokens"),
     )
+    reported = record.get("turn_api_usage", record["api_usage"])
     for app_key, api_key in pairs:
         app = sum(t.get("usage", {}).get(app_key, 0) for t in record["turns"])
-        api = sum(int(r.get(api_key) or 0) for r in record["api_usage"])
+        api = sum(int(r.get(api_key) or 0) for r in reported)
         if app != api:
             return f"{record['id']}: {app_key} app {app} != API {api}"
     return None
