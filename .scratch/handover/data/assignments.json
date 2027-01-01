@@ -6083,6 +6083,36 @@
    "validation": "the planted faults of this offer are the tests; every one that no test noticed is listed.",
    "reviewers": "GK A2. Tests only.",
    "offer": "posted"
+  },
+  {
+   "id": "CX-143-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 0,
+   "part": "landing",
+   "title": "Failed starts, branch outages and capacity credits joined with the live version",
+   "branch": "codex/cx-143-joins-failed-starts",
+   "files": [
+    "pypsa-gui/frontend/src/test/fixtures/templateParity.generated.json",
+    "pypsa-gui/backend/tests/test_run_profile_microgrid.py"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T06:36Z",
+   "start": "queue",
+   "next": "CODEX-D: check, then ACK or BLOCKED",
+   "team": "CODEX-D",
+   "session": "gridspine-codex-d",
+   "base": "2a0923e49bbb439b4eaddda33cd12e0dd23e494e",
+   "specification": "`.scratch/handover/work/hvoffYqe.md` on claude/merge-batches-list (order, branches, open failure), `Kis2Nu95.md` and `YcgFCnWjQ.md` beside it",
+   "acceptance": [
+    "Each joined commit contains the whole approved head and the base; `git diff` against both sides is explained per file where it is not one side's text.",
+    "No figure of a template changes against what the pull request's text says; where it does, a table with the cause.",
+    "Revisions 19 and 20 are in the code, the texts and the revision test."
+   ],
+   "not_allowed": "everything else. #3416 and #3408 are not to be merged in.",
+   "validation": "the failing test on all four trees; the tests of `services/adequacy` and of the files that both sides changed, once per joined tree; the script for the parity file leaves no difference on a second run; Guards",
+   "reviewers": "GK A2, Security (also second pass), GK app for UX, all for the joined lines only."
   }
  ]
 }

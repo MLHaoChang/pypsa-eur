@@ -1,6 +1,6 @@
 # First packages for Codex
 
-Written by `tools/register.py` on 01 January 2027, 05:38 UTC. Codex is an additional team; Claude stays the coordinator, gives out the work and merges (`CODEX-TEAM.md`).
+Written by `tools/register.py` on 01 January 2027, 06:37 UTC. Codex is an additional team; Claude stays the coordinator, gives out the work and merges (`CODEX-TEAM.md`).
 
 **The first two packages are CX-001-r1 (task 105 part 1) and CX-002-r1 (task 106 part 1).** Both are reserved and start with Codex's ACK. The candidates below come later and only by an OFFER; being on this list is no permission. W1, W7 and W8 stay with Claude.
 
@@ -144,13 +144,13 @@ All of it is Claude's. Also: the branches without a pull request in `TASK-REGIST
 
 ### Already have a pull request
 
-- **02** The five faults that can show a false pass: #3606 (PR_SUBMITTED)
+- **02** The five faults that can show a false pass: #3606 (MERGED)
 - **04** Shape: unit: #3607 (MERGED)
 - **05** Shape: years, growth and judged years: #3608 (MERGED)
-- **11** Shape: branch: #3613 (PR_SUBMITTED)
+- **11** Shape: branch: #3613 (MERGED)
 - **17** Realistic models and example sites filled: #3600 (MERGED)
 - **26** Load flow for every stage: #3601 (APPROVED), #3615 (PR_SUBMITTED), #3632 (PR_SUBMITTED)
-- **76** Library: wrong and outdated values corrected: #3604 (CHANGES_REQUESTED), #3605 (PR_SUBMITTED), #3627 (PR_SUBMITTED)
+- **76** Library: wrong and outdated values corrected: #3604 (MERGED), #3605 (PR_SUBMITTED), #3627 (PR_SUBMITTED)
 - **80** Concentrator: several users on one site, each with a goal: #3631 (MERGED)
 - **83** Planned stops and restarts of process units count: #3625 (MERGED)
 - **87** Needs made from arrivals, calls and counts: #3622 (IN_REVIEW), #3626 (PR_SUBMITTED)
@@ -253,9 +253,7 @@ All of it is Claude's. Also: the branches without a pull request in `TASK-REGIST
 ### Overlapping or replaced pull requests
 
 - [#3231](https://github.com/MLHaoChang/pypsa-eur/pull/3231): before task 84 or folded into it
-- [#3256](https://github.com/MLHaoChang/pypsa-eur/pull/3256): built on #3224
 - [#3269](https://github.com/MLHaoChang/pypsa-eur/pull/3269): holds the withdrawn version 072d2cda of #3560
-- [#3272](https://github.com/MLHaoChang/pypsa-eur/pull/3272): built on #3256
 - [#3317](https://github.com/MLHaoChang/pypsa-eur/pull/3317): base of "loops judge every stage" (claude/loops-judge-every-stage)
 - [#3324](https://github.com/MLHaoChang/pypsa-eur/pull/3324): base of task 82
 - [#3336](https://github.com/MLHaoChang/pypsa-eur/pull/3336): built on #3272
@@ -267,6 +265,4 @@ All of it is Claude's. Also: the branches without a pull request in `TASK-REGIST
 - [#3447](https://github.com/MLHaoChang/pypsa-eur/pull/3447): holds the withdrawn version 072d2cda of #3560
 - [#3547](https://github.com/MLHaoChang/pypsa-eur/pull/3547): holds the withdrawn version 072d2cda of #3560
 - [#3560](https://github.com/MLHaoChang/pypsa-eur/pull/3560): many PRs hold its withdrawn version: see the hand-written part of FILE-OWNERS.md
-- [#3606](https://github.com/MLHaoChang/pypsa-eur/pull/3606): changes the same lines as #3224 (campus purchases)
-- [#3617](https://github.com/MLHaoChang/pypsa-eur/pull/3617): 5a (purchases) waits for #3224 #3383 #3606 #3336
 - [#3632](https://github.com/MLHaoChang/pypsa-eur/pull/3632): built on #3615, which is built on #3601

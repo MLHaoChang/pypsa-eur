@@ -139,7 +139,7 @@ In work: 0. Waiting in the queue: 25.
 
 ## CODEX-D: Codex (`gridspine-codex-d`)
 
-In work: 0. Waiting in the queue: 16.
+In work: 0. Waiting in the queue: 17.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -159,6 +159,7 @@ In work: 0. Waiting in the queue: 16.
 | CX-140-r1 | does the exported grid file hold the design it says it holds? | 59 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-141-r1 | A time series from twelve months and a typical day | 47 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-142-r1 | Prove the control strategy's tests with planted faults | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
+| CX-143-r1 | Failed starts, branch outages and capacity credits joined with the live version | - | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
 
 ## Details
 
@@ -2209,3 +2210,18 @@ In work: 0. Waiting in the queue: 16.
 - **Depends on:** nothing
 - **Tests and mutants:** the planted faults of this offer are the tests; every one that no test noticed is listed.
 - **Reviewers outside Codex:** GK A2. Tests only.
+
+### CX-143-r1: Failed starts, branch outages and capacity credits joined with the live version
+
+- **Team:** CODEX-D, session `gridspine-codex-d`
+- **Specification:** `.scratch/handover/work/hvoffYqe.md` on claude/merge-batches-list (order, branches, open failure), `Kis2Nu95.md` and `YcgFCnWjQ.md` beside it
+- **Accepted when:**
+  - Each joined commit contains the whole approved head and the base; `git diff` against both sides is explained per file where it is not one side's text.
+  - No figure of a template changes against what the pull request's text says; where it does, a table with the cause.
+  - Revisions 19 and 20 are in the code, the texts and the revision test.
+- **Allowed files:** `pypsa-gui/frontend/src/test/fixtures/templateParity.generated.json`, `pypsa-gui/backend/tests/test_run_profile_microgrid.py`
+- **Not allowed:** everything else. #3416 and #3408 are not to be merged in.
+- **Branch and base:** `codex/cx-143-joins-failed-starts` from `2a0923e49bbb439b4eaddda33cd12e0dd23e494e`
+- **Depends on:** nothing
+- **Tests and mutants:** the failing test on all four trees; the tests of `services/adequacy` and of the files that both sides changed, once per joined tree; the script for the parity file leaves no difference on a second run; Guards
+- **Reviewers outside Codex:** GK A2, Security (also second pass), GK app for UX, all for the joined lines only.
