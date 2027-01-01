@@ -88,5 +88,3 @@ export default defineConfig({
     },
   },
 })
-
-const cx137ConfigTypeProbe: number = 'intentionally wrong'
