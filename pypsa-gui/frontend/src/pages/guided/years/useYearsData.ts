@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRef } from 'react'
 import { networkApi } from '../../../api/network'
 import { simulationApi } from '../../../api/simulation'
-import type { Load } from '../../../api/types'
+import type { Load, TimeseriesData } from '../../../api/types'
 import { isTonneBus } from '../../../catalogue/parameterRows'
 import { useUIStore } from '../../../store/uiStore'
 import { guidedYearsText as words } from '../../../texts/pages/guidedYears'
@@ -19,6 +19,8 @@ type Edit =
   | { kind: 'amount'; group: LoadGroup; year: number; value: number; locks: readonly string[]; rowId?: string }
   | { kind: 'growth'; carrier: string; rate: number | null }
 
+type LoadWithActivity = Load & { active?: boolean }
+
 /** Only admit names whose solver mapping is known. The presentation alias map
  * treats some names differently and must not decide a persistence key. */
 function knownSolverCarrier(raw: string) {
@@ -26,6 +28,42 @@ function knownSolverCarrier(raw: string) {
   if (raw === 'heat' || raw === 'thermal') return 'heat'
   if (raw === 'hydrogen' || raw === 'h2') return 'hydrogen'
   return null
+}
+
+function peakPeriods(series: TimeseriesData & { periods?: unknown }, flat: boolean) {
+  if (series.index.length !== series.data.length) return
+  if (series.periods === undefined) return flat ? series.index.map(() => null) : undefined
+  if (!Array.isArray(series.periods) || series.periods.length !== series.index.length) return
+  const years = series.periods.map((period: unknown) => typeof period === 'string' && /^\d+$/.test(period)
+    ? Number(period) : period)
+  if (years.every((year): year is number => typeof year === 'number' && Number.isSafeInteger(year))) return years
+}
+
+async function readHourlyPeaks(names: readonly string[], flat: boolean) {
+  const peaks = new Map<string, ReadonlyMap<number | null, number | null>>()
+  // The column selector is comma-separated and trims each name.
+  const columns = names.filter(name => name.length > 0 && name === name.trim() && !name.includes(','))
+  if (!columns.length) return peaks
+  const series = await networkApi.getTimeseries('loads', 'p_set', columns).catch(() => undefined)
+  if (!series) return peaks
+  const years = peakPeriods(series, flat)
+  if (!years) return peaks
+  const requested = new Set(columns)
+  for (const [column, name] of series.columns.entries()) {
+    if (!requested.has(name)) continue
+    const byYear = new Map<number | null, number | null>()
+    series.data.forEach((row, index) => {
+      const year = years[index]
+      const sample = row?.[column]
+      const previous = byYear.get(year)
+      // A missing hour can hide the peak. A genuine zero is still a reading.
+      byYear.set(year, previous === null || typeof sample !== 'number' || !Number.isFinite(sample)
+        ? null : Math.max(previous ?? sample, sample))
+    })
+    for (const [year, peak] of byYear) if (peak !== null && peak < 0) byYear.set(year, null)
+    peaks.set(name, byYear)
+  }
+  return peaks
 }
 
 async function readYears(): Promise<YearsData> {
@@ -40,20 +78,24 @@ async function readYears(): Promise<YearsData> {
     return Number.isSafeInteger(period) && typeof years === 'number' && Number.isFinite(years) && years >= 0
       ? [[period, years] as const] : []
   }))
+  const hourlyLoads = loads.filter((load: LoadWithActivity) => {
+    const profile = profiles[load.name]
+    return load.active !== false && profile?.has_profile && profile.rows > 0
+  }).map(load => load.name)
+  const hourlyPeaks = await readHourlyPeaks(hourlyLoads, periods.length === 0)
+  const todayPeriod = periods.length ? Math.min(...periods) : null
   return {
     periods, config, yearWeights,
-    loads: loads.map((load: Load & { active?: boolean }) => {
+    loads: loads.map((load: LoadWithActivity) => {
       const raw = (load.carrier ?? '').trim().toLowerCase()
       const solverKey = knownSolverCarrier(raw)
       const bus = busByName.get(load.bus)
       const unit = bus ? (isTonneBus(bus) ? 't/h' : 'MW') : ''
       const profile = profiles[load.name]
       const base = profile?.has_profile === false && Number.isFinite(load.p_set) && load.p_set >= 0 ? load.p_set : null
-      const peak = load.p_set_peak
-      // The load endpoint can fall back to the static value for an empty series.
-      const hourlyPeak = profile?.has_profile
-        ? (profile.rows > 0 && peak != null && Number.isFinite(peak) && peak >= 0 ? peak : null) : undefined
-      return { id: load.name, energyType: solverKey ?? (raw || words.unknownCarrier), solverKey, unit, base, hourlyPeak, active: load.active }
+      const peaks = hourlyPeaks.get(load.name)
+      const hourly = profile?.has_profile ? { today: peaks?.get(todayPeriod) ?? null, peaks } : undefined
+      return { id: load.name, energyType: solverKey ?? (raw || words.unknownCarrier), solverKey, unit, base, hourly, active: load.active }
     }),
   }
 }
@@ -64,8 +106,9 @@ function matchesEdit(before: YearsData, fresh: YearsData, edit: Edit): boolean {
     const removed = effectiveYears(before).filter(year => !edit.years.includes(year))
     if (!removed.length) return true
     const affected = (data: YearsData) => rawLoadTable(data, []).rows.flatMap(row => removed.flatMap(year => {
-      const value = row.active === false ? null : row.years[year]?.value
-      return value == null ? [] : [JSON.stringify([row.id, row.unit, year, value])]
+      const value = row.years[year]?.value ?? null
+      return row.active === false || (value === null && !row.hourly)
+        ? [] : [JSON.stringify([row.id, row.unit, year, value, row.hourly])]
     })).sort()
     return JSON.stringify(affected(before)) === JSON.stringify(affected(fresh))
   }

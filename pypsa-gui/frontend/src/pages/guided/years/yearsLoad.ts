@@ -11,7 +11,7 @@ export type LoadRow = LoadGroup & {
   years: Readonly<Record<number, LoadCell>>
 }
 export type YearsLoad = { years: readonly number[]; rows: readonly LoadRow[] }
-type RemovedLoad = { year: number; rowId: string; value: number }
+type RemovedLoad = { year: number; rowId: string; value: number | null }
 type Refusal = 'invalidYear' | 'lastYear' | 'confirmRemoval' | 'allLocked' | 'belowLocked'
   | 'missingLoad' | 'invalidLoad' | 'lockedRow' | 'unknownRow'
 
@@ -61,7 +61,7 @@ export function changeYears(table: YearsLoad, requested: readonly number[], conf
     for (const row of table.rows) {
       if (row.active === false) continue
       const value = amount(row, year)
-      if (value !== null) removed.push({ year, rowId: row.id, value })
+      if (value !== null || row.hourly) removed.push({ year, rowId: row.id, value })
     }
   }
   if (removed.length && !confirmed) return { ok: false, table, reason: 'confirmRemoval', removed }
