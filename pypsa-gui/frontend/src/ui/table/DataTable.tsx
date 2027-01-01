@@ -152,13 +152,15 @@ export function DataTable<Row>(props: DataTableProps<Row>) {
           const staleFault = column.edit?.fault?.(row)
           const locked = edit.locked(row, column)
           const fault = draft?.fault ?? staleFault
+          const help = fault ? undefined : draft?.help
+          const helpId = `${id}-help-${index}-${columnIndex}`
           const faultId = `${id}-fault-${index}-${columnIndex}`
           const editor = draft && column.edit ? (() => {
             const input = column.edit.input
             const options = input.type === 'select' ? input.options : input.type === 'yesNo' ? yesNoOptions : null
             const common = {
               'aria-label': column.label,
-              'aria-describedby': fault ? faultId : undefined,
+              'aria-describedby': fault ? faultId : help ? helpId : undefined,
               'aria-invalid': fault ? true : undefined,
               'data-table-editor': '',
               autoFocus: true,
@@ -200,6 +202,7 @@ export function DataTable<Row>(props: DataTableProps<Row>) {
               {editor ?? content}
               {columnIndex === 0 && kind === 'different' && <span className="ms-2 text-ui-small text-attention">{words.different}</span>}
               {fault && <div className="text-ui-small text-failed" id={faultId} role="alert">{fault}</div>}
+              {help && <div className="text-ui-small text-ink-600" id={helpId}>{help}</div>}
             </td>
           )
         })}
