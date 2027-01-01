@@ -6534,9 +6534,9 @@
     "pypsa-gui/backend/tests/test_run_profile_adds_equipment.py",
     "doc/release-notes.d/codex-cx-156-guided-adds-equipment.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T09:51Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T09:52:04Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -6550,7 +6550,8 @@
    ],
    "not_allowed": "everything else. No template, goal, failure rate or price changes here. CODEX-D edits `test_run_profile_microgrid.py` in its join of #3385 too: put your cases in the new file where you can.",
    "validation": "the new cases, each shown to fail without its line; the run-profile, run-gate and loop tests; pinned list and hash tests; Guards",
-   "reviewers": "GK app, GK A2, Security with second pass, UX for the texts"
+   "reviewers": "GK app, GK A2, Security with second pass, UX for the texts",
+   "offer": "posted"
   },
   {
    "id": "CX-157-r1",
@@ -6565,9 +6566,9 @@
     ".scratch/microgrid-goal/measure.py",
     ".scratch/microgrid-goal/results.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T09:51Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T09:52:09Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-D: check, then ACK or BLOCKED",
    "team": "CODEX-D",
    "session": "gridspine-codex-d",
@@ -6580,7 +6581,8 @@
    ],
    "not_allowed": "everything else. No template changes: the owner sees plans and costs first.",
    "validation": "none beyond the script repeated once for the recommended plans",
-   "reviewers": "GK A2 reads the tables; then the owner decides."
+   "reviewers": "GK A2 reads the tables; then the owner decides.",
+   "offer": "posted"
   }
  ]
 }

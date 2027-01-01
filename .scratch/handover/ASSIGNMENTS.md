@@ -141,7 +141,7 @@ In work: 0. Waiting in the queue: 26.
 | CX-153-r1 | Fuel on site: days without a delivery, shortest month, one long outage by hand | 82 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-154-r1 | One design for several futures as one model: prototype and note | 112 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-155-r1 | One way to write a date and time, in the reader's own time zone, used in eight places | 13 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
-| CX-156-r1 | Guided adds equipment by itself when tightening alone does not reach the goal | - | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-156-r1 | Guided adds equipment by itself when tightening alone does not reach the goal | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 
 ## CODEX-D: Codex (`gridspine-codex-d`)
 
@@ -173,7 +173,7 @@ In work: 0. Waiting in the queue: 23.
 | CX-148-r1 | keep, overhaul, convert, replace or retire an existing unit: years and cost | 34 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-149-r1 | an electrolyser with smallest load, standby, part load and stack change | 90 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-150-r1 | Planning with real starts: the six corrections before it can land | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
-| CX-157-r1 | What is the cheapest way for both microgrid templates to meet their goal with failed starts? | - | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
+| CX-157-r1 | What is the cheapest way for both microgrid templates to meet their goal with failed starts? | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 
 ## Details
 
