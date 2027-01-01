@@ -4,7 +4,7 @@ Written by `tools/assignments.py` from `data/assignments.json`. Don't edit by ha
 
 ## CODEX-A: Codex (`gridspine-pilot-root`)
 
-In work: 1. Waiting in the queue: 19.
+In work: 1. Waiting in the queue: 15.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -14,21 +14,21 @@ In work: 1. Waiting in the queue: 19.
 | CX-004-r1 | Measure a run's memory; side by side gives the same figures | 104 | RELEASED | live on master since 2026-12-31T23:58:25Z |
 | CX-012-r1 | What "calculate all" starts, skips and shows once | 107 | RELEASED | moved to CODEX-D as CX-127 |
 | CX-013-r1 | Which stages a scenario can take from its parent | 108 | RELEASED | moved to CODEX-D as CX-144 |
-| CX-015-r1 | One design for several futures as one model: prototype and note | 112 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-015-r1 | One design for several futures as one model: prototype and note | 112 | RELEASED | moved to CODEX-C as CX-154 |
 | CX-021-r1 | growth between the years, and which years of a stage must be judged | 33 | RELEASED | live on master since 2027-01-01T05:01:21Z |
 | CX-023-r1 | groups of loads, switched off in an order, with a limit for each break | 88 | RELEASED | moved to CODEX-D as CX-145 |
 | CX-020-r1 | a poor year's yield (P90) and the debt it carries | 91 | RELEASED | moved to CODEX-D as CX-146 |
 | CX-022-r1 | keep, overhaul, convert, replace or retire an existing unit: years and cost | 34 | RELEASED | moved to CODEX-D as CX-148 |
 | CX-027-r1 | seven expansion years and 100 MW: what stops, what works (the one package with real solves) | 27 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-024-r1 | an electrolyser with smallest load, standby, part load and stack change | 90 | RELEASED | moved to CODEX-D as CX-149 |
-| CX-025-r1 | the site's area as a soft limit in the least-cost calculation | 40 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-025-r1 | the site's area as a soft limit in the least-cost calculation | 40 | RELEASED | moved to CODEX-C as CX-151 |
 | CX-028-r1 | steam in tonnes per hour, energy and let-down between two pressures | 70 | RELEASED | moved to CODEX-D as CX-147 |
 | CX-065-r1 | Calculation settings: how the years are planned, which hours, what the run contains | 103 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-067-r1 | Shape: what a site needs and produces, each with its own goal | 10 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-068-r1 | Shape: one record for all results of a design | 12 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-069-r1 | Shape: the time step, and which study reads the original hours | 8 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
-| CX-070-r1 | Cooling that stops in a transfer: the gap, by hand and with sources | 86 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
-| CX-071-r1 | Fuel on site: days without a delivery, shortest month, one long outage by hand | 82 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-070-r1 | Cooling that stops in a transfer: the gap, by hand and with sources | 86 | RELEASED | moved to CODEX-C as CX-152 |
+| CX-071-r1 | Fuel on site: days without a delivery, shortest month, one long outage by hand | 82 | RELEASED | moved to CODEX-C as CX-153 |
 | CX-072-r1 | The sizing loop solves a site in stages, with the cost of every stage | 97 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-085-r1 | The reliability simulation can follow a fuel tank that runs empty: #3324 finished | 82 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-086-r1 | Each machine draws its outages by its own name: #3279 written anew on today's engine | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
@@ -44,7 +44,7 @@ In work: 1. Waiting in the queue: 19.
 
 ## CODEX-B: Codex (`gridspine-codex-b`)
 
-In work: 0. Waiting in the queue: 27.
+In work: 0. Waiting in the queue: 26.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -71,7 +71,7 @@ In work: 0. Waiting in the queue: 27.
 | CX-076-r1 | Result tables can be sorted and their rows opened with the keyboard | 13 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-077-r1 | Every field has a name: a shared check, and 21 fields in eight files repaired | 13 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-078-r1 | What the app does when nobody touches it: requests and redraws in one minute, page by page | 14 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
-| CX-079-r1 | One way to write a date and time, in the reader's own time zone, used in eight places | 13 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-079-r1 | One way to write a date and time, in the reader's own time zone, used in eight places | 13 | RELEASED | moved to CODEX-C as CX-155 |
 | CX-080-r1 | The land a unit type needs never falls when more units are built: the calculation beside the drawing, with a table old and new | 6 | RELEASED | moved to CODEX-D as CX-128 |
 | CX-081-r1 | Tests for five front-end files that decide what the user sees and have none of their own | - | RELEASED | moved to CODEX-D as CX-126 |
 | CX-083-r1 | A date that cannot exist is shown as recorded, and the layout of the open project can be saved with a slash at the end | - | OFFERED | CODEX-B: check, then ACK or BLOCKED |

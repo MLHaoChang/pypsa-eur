@@ -1737,7 +1737,7 @@
    "task": 112,
    "part": "whole task (script and note)",
    "title": "One design for several futures as one model: prototype and note",
-   "state": "OFFERED",
+   "state": "RELEASED",
    "branch": "codex/cx-015-one-model-futures",
    "pr": null,
    "depends": [],
@@ -1747,7 +1747,7 @@
    ],
    "last_update": "2026-12-31T09:26:19Z",
    "start": "queue, place 11 of CODEX-A: start it when a builder is free",
-   "next": "CODEX-A: check, then ACK or BLOCKED",
+   "next": "moved to CODEX-C as CX-154",
    "team": "CODEX-A",
    "session": "gridspine-pilot-root",
    "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
@@ -2058,10 +2058,10 @@
     "pypsa-gui/backend/tests/test_solver_site_area.py",
     "doc/release-notes.d/codex-cx-025-site-area.md"
    ],
-   "state": "OFFERED",
+   "state": "RELEASED",
    "last_update": "2026-12-31T09:26:14Z",
    "start": "queue, place 9 of CODEX-A: start it when a builder is free",
-   "next": "CODEX-A: check, then ACK or BLOCKED",
+   "next": "moved to CODEX-C as CX-151",
    "team": "CODEX-A",
    "session": "gridspine-pilot-root",
    "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
@@ -3361,10 +3361,10 @@
     "tests/gridspine/test_cooling_gap.py",
     "doc/release-notes.d/codex-cx-070-cooling-gap.md"
    ],
-   "state": "OFFERED",
+   "state": "RELEASED",
    "last_update": "2026-12-31T11:05:23Z",
    "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
-   "next": "CODEX-A: check, then ACK or BLOCKED",
+   "next": "moved to CODEX-C as CX-152",
    "team": "CODEX-A",
    "session": "gridspine-pilot-root",
    "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
@@ -3391,10 +3391,10 @@
     "pypsa-gui/backend/tests/test_fuel_days.py",
     "doc/release-notes.d/codex-cx-071-fuel-days.md"
    ],
-   "state": "OFFERED",
+   "state": "RELEASED",
    "last_update": "2026-12-31T11:05:26Z",
    "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
-   "next": "CODEX-A: check, then ACK or BLOCKED",
+   "next": "moved to CODEX-C as CX-153",
    "team": "CODEX-A",
    "session": "gridspine-pilot-root",
    "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
@@ -3714,10 +3714,10 @@
     "pypsa-gui/frontend/src/components/SourceRunLine.tsx",
     "doc/release-notes.d/codex-cx-079-one-date-format.md"
    ],
-   "state": "OFFERED",
+   "state": "RELEASED",
    "last_update": "2026-12-31T12:13:27Z",
    "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
-   "next": "CODEX-B: check, then ACK or BLOCKED",
+   "next": "moved to CODEX-C as CX-155",
    "team": "CODEX-B",
    "session": "gridspine-codex-b",
    "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
@@ -5346,7 +5346,11 @@
    "not_allowed": "everything else.",
    "validation": "every JSON row; type and paste in the real table; the guard goes red with one more `type=\"number\"`. Faults: \"`1,200` gives 1.2\", \"empty gives 0\", \"the table sends the typed text\".",
    "reviewers": "GK app, second pass, UX (the sentences).",
-   "offer": "posted"
+   "offer": "posted",
+   "released": {
+    "pypsa-gui/frontend/src/utils/parseEnteredNumber.ts": "whole file: the library chain only carries the 20 lines already on master",
+    "pypsa-gui/frontend/src/ui/table/DataTable.edit.test.tsx": "whole file, once batch 99 (#3789 with #3777) is live"
+   }
   },
   {
    "id": "CX-122-r1",
