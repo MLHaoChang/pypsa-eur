@@ -14,6 +14,9 @@ describe('critical load quantities', () => {
     expect(byMw).toEqual({ mw: 3, percent: 25 })
     expect(criticalShareFromPercent(12, 25)).toEqual(byMw)
     expect(criticalShareFromPercent(12, 25)?.mw).toBe(3)
+    const fullShare = criticalShareFromPercent(0.007, 100)!
+    expect(fullShare.mw).toBe(0.007)
+    expect(criticalShareFromMw(0.007, fullShare.mw)).toEqual(fullShare)
     expect(criticalShareFromMw(12, 12.01)).toBeNull()
     expect(criticalShareFromMw(1, 1 + Number.EPSILON)).toBeNull()
     expect(criticalShareFromPercent(12, 100.01)).toBeNull()

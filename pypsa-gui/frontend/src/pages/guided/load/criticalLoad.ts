@@ -21,7 +21,7 @@ export function criticalShareFromPercent(loadMw: number, percent: number): Criti
   // Prefer multiply-then-divide: division first can underflow a representable
   // subnormal percentage to zero. If the product overflows, normalize first.
   const product = loadMw * percent
-  const mw = Number.isFinite(product) ? product / 100 : loadMw * (percent / 100)
+  const mw = percent === 100 ? loadMw : Number.isFinite(product) ? product / 100 : loadMw * (percent / 100)
   return finiteNonnegative(mw) ? { mw, percent } : null
 }
 
