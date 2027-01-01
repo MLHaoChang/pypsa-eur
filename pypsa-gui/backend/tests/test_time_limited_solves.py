@@ -521,7 +521,9 @@ def test_myopic_counts_the_retained_ring_outcome(
         if kwargs["snapshots"][0][0] == 2030:
             # The second solve prices the originally entered impedances. The
             # lower bound is already proven and the final plan can be optimal.
-            if word == "optimal" and (all_ring_solves_stop or len(ring_conditions) == 1):
+            if word == "optimal" and (
+                all_ring_solves_stop or len(ring_conditions) == 1
+            ):
                 word = "time_limit"
             ring_conditions.append(word)
         return status, word
