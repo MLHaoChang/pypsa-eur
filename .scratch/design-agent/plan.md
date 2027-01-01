@@ -140,7 +140,8 @@ only what both studies simulate, with the integrated design's fixed additions
 listed separately. For independent draws, combine the two 95% sampling
 half-widths in quadrature. Agreement requires a difference no greater than
 that combined error, which may be at most 15% of the goal. Use enough draws
-to reach that precision within the admitted budget, or return `not_decided`.
+to reach that precision within the admitted budget. Return `not_decided`
+if precision is insufficient or either comparison exceeds its tolerance.
 At a 3 h/year goal the error ceiling is 0.45 h/year. The feeder-only estimate
 with 64,000 and 320,000 draws is about 0.39 h/year; the standard 500 draws
 are insufficient. Retain max(€1, 0.1%) for investment and yearly cost
