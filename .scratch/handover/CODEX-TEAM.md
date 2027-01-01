@@ -233,3 +233,4 @@ A pull request that adds a route runs `tests/test_route_chat_disposition.py`, `t
 ## New imports in the backend (31 December)
 
 When backend code gets a new import of `gridspine` or of a third-party package, guard it (`except ImportError`, as `services/campus_island_report.py:31` does) or import it where it is used, and run `tests/test_packaging_requirements.py`. The desktop build comes without `gridspine`; three pull requests failed on this in one day.
+- A pytest `parametrize` over bytes, files, times or random values always gives `ids=[...]`. Otherwise the parallel workers see different tests and the whole part of the full test stops (#3719, 1 January).
