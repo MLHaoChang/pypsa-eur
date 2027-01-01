@@ -161,3 +161,39 @@ def test_numeric_inputs_use_their_validated_values():
     part = CoolingPart("chillers", "2", "1", Range("2", "10", "12", "measured"))
     assert gap(part, "10").seconds == 19.0
     assert return_steps([part], "10") == [(20.0, 2.0)]
+
+
+def test_no_entered_cooling_loads_is_not_a_pass():
+    result = check([], 60, Range(300, 300, 300, "measured"))
+    assert (result.status, result.gap_s, result.reason) == (
+        "not decided",
+        None,
+        "no cooling loads entered",
+    )
+    for event in events(60, 20, []):
+        assert event["gap_s"] is None
+        assert event["note"] == "no cooling loads entered"
+
+
+def test_known_lower_bound_still_misses_when_a_restart_is_missing():
+    hall = Range(200, 250, 300, "measured")
+    chiller = CoolingPart("chiller", 2, 0, Range(600, 600, 600, "measured"))
+    pumps = CoolingPart("pumps", 1, 0, None)
+    result = check([chiller, pumps], 60, hall)
+    assert result.status == "missed" and result.gap_s == 660
+    assert "restart time for pumps" in result.reason
+
+    unknown_only = check([pumps], 400, hall)
+    assert unknown_only.status == "missed" and unknown_only.gap_s == 400
+    assert "restart time for pumps" in unknown_only.reason
+
+
+def test_bridged_cooling_needs_no_hold_up_while_unknown_events_stay_unknown():
+    bridged = CoolingPart("chiller", 2, 120, None)
+    result = check([bridged], 60, None)
+    assert (result.status, result.gap_s) == ("met", 0.0)
+
+    unknown = CoolingPart("pumps", 1, 0, None)
+    for event in events(60, 20, [unknown]):
+        assert event["gap_s"] is None
+        assert "cooling gap is not known" in event["note"]

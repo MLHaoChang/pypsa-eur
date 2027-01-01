@@ -119,11 +119,28 @@ def check(
     stands: Range | None,
 ) -> Check:
     """Judge the longest cooling gap against hall hold-up, preserving uncertainty."""
-    _supply(supply_s)
+    supply = _supply(supply_s)
     if stands is not None and not isinstance(stands, Range):
         raise CoolingGapError("stands must be a Range or None")
-    gaps = [(part.name, gap(part, supply_s)) for part in parts]
+    gaps = [(part.name, gap(part, supply)) for part in parts]
+    if not gaps:
+        return Check("not decided", None, None, "no cooling loads entered")
+    if all(item.seconds == 0.0 for _, item in gaps):
+        return Check("met", 0.0, 0.0, "no cooling break")
     missing = sorted({name for name, item in gaps if item.seconds is None})
+    if stands is not None and missing:
+        minimum = max(
+            item.low_s if item.low_s is not None else supply - item.stopped_s
+            for _, item in gaps
+        )
+        if minimum > stands.high:
+            return Check(
+                "missed",
+                minimum,
+                minimum - stands.high,
+                "the minimum cooling gap exceeds hall hold-up; missing restart time for "
+                + ", ".join(missing),
+            )
     if stands is None or missing:
         fields = []
         if stands is None:
@@ -178,8 +195,13 @@ def events(
     for name, supply in (("island", island), ("grid", back)):
         part_gaps = [gap(part, supply) for part in parts]
         known = [item.seconds for item in part_gaps if item.seconds is not None]
-        gap_s = max(known, default=0.0) if len(known) == len(part_gaps) else None
-        note = "no cooling break" if gap_s == 0 else f"cooling gap on {name} supply"
+        gap_s = max(known) if known and len(known) == len(part_gaps) else None
+        if not part_gaps:
+            note = "no cooling loads entered"
+        elif gap_s is None:
+            note = f"cooling gap is not known on {name} supply"
+        else:
+            note = "no cooling break" if gap_s == 0 else f"cooling gap on {name} supply"
         rows.append(
             {
                 "event": name,
