@@ -22,9 +22,11 @@ def _network(*, carrier="AC"):
 
 
 def _same_carrier(n):
-    return [i for i in VS.validate_for_run(n, SolverConfig())
-            if i.code == "link_efficiency_invalid"
-            and "same carrier" in i.message]
+    return [
+        i
+        for i in VS.validate_for_run(n, SolverConfig())
+        if i.code == "link_efficiency_invalid" and "same carrier" in i.message
+    ]
 
 
 def test_same_carrier_tie_above_one_is_refused_with_name_and_value():
@@ -100,14 +102,41 @@ def test_existing_conversion_links_remain_valid():
     assert not _same_carrier(n)
 
 
-@pytest.mark.parametrize("source, target", [
-    ("AC", "heat"),       # heat pump
-    ("AC", "hydrogen"),   # electrolyser
-    ("hydrogen", "AC"),   # fuel cell
-    ("AC", "cooling"),    # chiller
-])
+@pytest.mark.parametrize(
+    "source, target",
+    [
+        ("AC", "heat"),  # heat pump
+        ("AC", "hydrogen"),  # electrolyser
+        ("hydrogen", "AC"),  # fuel cell
+        ("AC", "cooling"),  # chiller
+    ],
+)
 def test_cross_carrier_converters_with_cop_above_one_remain_valid(source, target):
     n = _network(carrier=source)
     n.buses.loc["out", "carrier"] = target
     n.links.loc["tie", "efficiency"] = 3.5
     assert not _same_carrier(n)
+
+
+def test_reverse_flow_constraint_applies_only_while_reverse_is_available():
+    n = _network()
+    n.links_t.p_min_pu["tie"] = [-1.0, 0.0]
+    n.links_t.efficiency["tie"] = [1.0, 0.8]
+    assert not _same_carrier(n)
+
+
+def test_reverse_flow_accounts_for_an_extra_same_carrier_output():
+    n = _network()
+    n.add("Bus", "branch", carrier="AC")
+    n.links.loc["tie", ["efficiency", "p_min_pu"]] = [1.0, -1.0]
+    n.links.loc["tie", "bus2"] = "branch"
+    n.links.loc["tie", "efficiency2"] = -0.2
+    issues = _same_carrier(n)
+    assert len(issues) == 1 and "1.2" in issues[0].message
+
+
+def test_same_carrier_diagnostic_uses_the_reported_snapshots_value():
+    n = _network()
+    n.links_t.efficiency["tie"] = [1.2, 1.4]
+    (issue,) = _same_carrier(n)
+    assert "1.2" in issue.message and "2030-01-01 00:00:00" in issue.message
