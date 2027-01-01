@@ -3,9 +3,11 @@
 # ruff: noqa: F811  pytest fixtures shadow their imports
 from __future__ import annotations
 
+import contextlib
 import json
 import pathlib
 import re
+from types import SimpleNamespace
 
 import pytest
 from project_templates import eh_site, eh_templates
@@ -636,3 +638,270 @@ def test_a_value_typed_over_a_source_is_not_quoted_as_it():
     applied = {"status": "customised", "source": "dea#x", "approved_at": "2026"}
     assert _origin(applied, "c")["kind"] == "applied reference, approved"
     assert _origin({**applied, "status": "measured"}, "c")["kind"] == "measured"
+
+
+def _fork(client, world, name="Fork"):
+    r = client.post(f"/api/projects/{world['project']}/scenarios", json={"name": name})
+    assert r.status_code < 300, r.text
+    with world["session_local"]() as db:
+        from db.models import Project
+
+        return str(db.query(Project).filter(Project.name == name).one().id)
+
+
+def _branch_of(client, project, **params):
+    r = client.get(f"/api/projects/{project}/shapes/branch", params=params)
+    assert r.status_code == 200, r.text
+    json.dumps(r.json(), allow_nan=False)
+    return r.json()
+
+
+def _saved_network(world, project):
+    from db.models import Project
+    from services import project_registry
+
+    with world["session_local"]() as db:
+        import uuid
+
+        return project_registry.project_dir(db.get(Project, uuid.UUID(project)))
+
+
+def test_a_branch_lists_only_what_differs_and_says_what_it_cannot_tell(world, client):
+    import pypsa
+
+    assert _branch_of(client, world["project"])["compared"] is False
+    fork = _fork(client, world)
+    same = _branch_of(client, fork)
+    assert (same["compared"], same["total"], same["settings_that_differ"]) == (
+        True,
+        0,
+        [],
+    )
+    assert same["files_that_differ"] == [] == same["network_wide"]
+    path = _saved_network(world, fork) / "network.nc"
+    n = pypsa.Network(str(path))
+    bus = n.buses.index[0]
+    n.add("Generator", "only_here", bus=bus, p_nom=3.0)
+    was = float(n.buses.at[bus, "v_nom"])
+    n.buses.loc[bus, "v_nom"] = 111.0
+    n.export_to_netcdf(str(path))
+    got = _branch_of(client, fork)
+    rows = {(r["component"], r["name"]): r for r in got["rows"]}
+    assert rows[("generators", "only_here")]["change"] == "only in this branch"
+    assert rows[("buses", bus)]["differs"] == [
+        {"attribute": "v_nom", "branch": 111.0, "parent": was}
+    ]
+    assert got["total"] == 2
+    assert got["conflicts"].startswith("cannot tell")
+    assert _branch_of(client, fork, row="only_here")["total"] == 1
+
+
+def test_a_parent_the_caller_may_not_open_is_like_no_parent(world, client, as_user):
+    from db.models import Project
+
+    fork = _fork(client, world)
+    member = gate._member(world["session_local"], gate._org_of(world))
+    with world["session_local"]() as db:
+        import uuid
+
+        row = db.get(Project, uuid.UUID(fork))
+        row.created_by = member
+        db.commit()
+    got = _branch_of(as_user(member), fork)
+    assert got["compared"] is False and "parent" not in got
+    assert got["reason"] == _branch_of(client, world["project"])["reason"]
+
+
+def test_a_series_a_setting_and_a_file_that_differ_are_named(tmp_path):
+    from services.shapes import branch
+
+    parent, child = tmp_path / "parent", tmp_path / "child"
+    parent.mkdir(), child.mkdir()
+    n = eh_templates.BUILDERS["eh_microgrid"]()
+    theirs = branch.table(_source(n), parent)
+    load = n.loads.index[0]
+    n.loads_t.p_set[load] = [float(i) for i in range(len(n.snapshots))]
+    (child / "island_config.json").write_text("{}")
+    config = SimpleNamespace(discount_rate=0.123)
+    got = branch.compare(branch.table(_source(n, config=config), child), theirs)
+    assert got["rows"] == [
+        {
+            "component": "loads",
+            "name": load,
+            "change": "changed",
+            "differs": [{"attribute": "p_set (series)", "series": "differs"}],
+            "differs_left_out": 0,
+        }
+    ]
+    assert got["settings_that_differ"] == ["discount_rate"]
+    assert got["files_that_differ"] == ["the settings for running without the grid"]
+    unread = branch.table(_source(n, problems={"solver settings": True}), child)
+    assert "solver settings" in branch.compare(unread, theirs)["not_compared"]
+
+
+@pytest.mark.parametrize("template", sorted(NETWORKS))
+def test_a_save_or_a_solve_alone_is_no_difference(template, tmp_path):
+    import pypsa
+
+    import queue
+    import threading
+
+    from services import solver_service
+    from services.shapes import branch
+    from services.solver_service import SolverConfig
+
+    n = NETWORKS[template]()
+    n.set_snapshots(n.snapshots[:24])  # a solve of whole years takes too long here
+    open_one = branch.table(_source(n), tmp_path)
+
+    def against(other):
+        got = branch.compare(open_one, branch.table(_source(other), tmp_path))
+        return got["rows"], got["network_wide"], got["settings_that_differ"]
+
+    n.export_to_netcdf(str(tmp_path / "network.nc"))
+    assert against(pypsa.Network(str(tmp_path / "network.nc"))) == ([], [], [])
+    # The app's own solve, which also writes its records on the network.
+    solved = pypsa.Network(str(tmp_path / "network.nc"))
+    solver_service.run_simulation(
+        SolverConfig(),
+        solved,
+        threading.Lock(),
+        threading.Event(),
+        queue.SimpleQueue(),
+    )
+    assert against(solved) == ([], [], [])
+    got = branch.compare(branch.table(_source(solved), tmp_path), open_one)
+    assert (got["total"], got["not_compared"]) == (0, [])
+
+
+def test_the_networks_records_are_compared_or_named(tmp_path):
+    from services.shapes import branch
+
+    n = eh_templates.BUILDERS["eh_microgrid"]()
+    before = branch.table(_source(n), tmp_path)
+    g = n.generators.index[0]
+    n.meta.setdefault("asset_params", {}).setdefault("Generator", {}).setdefault(g, {})[
+        "overnight_cost"
+    ] = {"value": 2.0, "source": "quote"}
+    n.meta["energization"] = {"Generator": {g: 2030}}
+    n.meta["vintage_bounds"] = {"Generator": {g: {"2030": {"p_nom_max": 1.0}}}}
+    n.meta["zzz"] = 1
+    got = branch.compare(branch.table(_source(n), tmp_path), before)
+    assert [d["attribute"] for d in got["rows"][0]["differs"]] == [
+        "overnight_cost (record)"
+    ]
+    assert got["network_wide"] == [
+        "the network's record: energization",
+        "the network's record: vintage_bounds",
+    ]
+    assert got["not_compared"] == ["the network's record: zzz"]
+
+
+def test_blanks_a_default_series_and_a_typed_line_are_no_difference(tmp_path):
+    import pypsa
+
+    from services.shapes import branch
+
+    n = eh_templates.BUILDERS["eh_microgrid"]()
+    # The template names an outage range for some rows; without the column, a blank one is what is added here.
+    n.generators.drop(
+        columns=["outage_range", "p_max_pu_includes_outages"],
+        errors="ignore",
+        inplace=True,
+    )
+    before = branch.table(_source(n), tmp_path)
+    n.generators["outage_range"] = ""
+    n.generators["p_max_pu_includes_outages"] = 0.0
+    g = n.generators.index[0]
+    n.generators_t.marginal_cost[g] = float(n.generators.at[g, "marginal_cost"])
+    b = n.buses.index[0]
+    n.add("Bus", "zz")
+    n.add("Load", "zz", bus=b)
+    n.add("Link", "zz", bus0=b, bus1="zz")
+    n.export_to_netcdf(str(tmp_path / "added.nc"))
+    saved = branch.table(_source(pypsa.Network(str(tmp_path / "added.nc"))), tmp_path)
+    added = branch.compare(saved, before)
+    assert [r["change"] for r in added["rows"]] == ["only in this branch"] * 3
+    for component, row in (("Link", "zz"), ("Load", "zz"), ("Bus", "zz")):
+        n.remove(component, row)
+    assert branch.compare(before, branch.table(_source(n), tmp_path))["total"] == 0
+    # A series that moves a fixed value of its own is a difference, even at the default.
+    n.generators.loc[g, "p_max_pu"] = 0.5
+    halved = branch.table(_source(n), tmp_path)
+    n.generators_t.p_max_pu[g] = 1.0
+    got = branch.compare(branch.table(_source(n), tmp_path), halved)
+    assert got["total"] == 1
+    del n.generators_t.p_max_pu[g]
+    n.generators.loc[g, "p_max_pu"] = 1.0
+    n.generators.loc[g, "p_max_pu_includes_outages"] = 0.0
+    n.generators["note"] = "x" * 200
+    long = branch.table(_source(n), tmp_path)
+    n.generators["note"] = "x" * 199 + "y"
+    got = branch.compare(branch.table(_source(n), tmp_path), long)["rows"]
+    assert got[0]["differs"][0]["note"] == "differs further on"
+    del n.generators["note"]
+    n.generators.loc[g, "active"] = False
+    got = branch.compare(branch.table(_source(n), tmp_path), before)["rows"]
+    assert got[0]["differs"] == [
+        {"attribute": "active", "branch": False, "parent": True}
+    ]
+
+
+def test_unreadable_settings_list_no_setting_as_different(tmp_path):
+    from services.shapes import branch
+
+    n = eh_templates.BUILDERS["eh_microgrid"]()
+    theirs = branch.table(
+        _source(n, config=SimpleNamespace(discount_rate=0.3)), tmp_path
+    )
+    mine = branch.table(_source(n, problems={"solver settings": True}), tmp_path)
+    got = branch.compare(mine, theirs)
+    assert got["settings_that_differ"] == []
+    assert "solver settings" in got["not_compared"]
+
+
+def test_a_page_of_long_differences_stays_under_a_megabyte(tmp_path):
+    import json
+
+    import pypsa
+
+    from services.shapes import branch
+
+    def table(letter):
+        n = pypsa.Network()
+        buses = [f"{i:03d}" + "é" * 200 for i in range(60)]
+        n.add("Bus", buses)
+        for i in range(25):
+            n.buses[f"{i:02d}" + "é" * 200] = letter * 200
+        return branch.table(_source(n), tmp_path)
+
+    mine, theirs = table("é"), table("ü")
+    got = branch.compare(mine, theirs)
+    assert len(json.dumps(got, ensure_ascii=False).encode()) < 1_000_000
+    assert 0 < len(got["rows"]) < 50
+    assert got["left_out"] == got["total"] - len(got["rows"])
+    following = branch.compare(mine, theirs, offset=len(got["rows"]))
+    assert following["rows"][0]["name"] != got["rows"][-1]["name"]
+
+
+def test_the_branch_network_is_gone_before_the_parent_is_loaded(
+    world, client, monkeypatch
+):
+    import weakref
+
+    from routers import shapes as route
+
+    fork = _fork(client, world)
+    real, held, alive = route.open_or_saved, [], []
+
+    @contextlib.contextmanager
+    def watched(key, directory):
+        alive.extend(ref() is not None for ref in held)
+        with real(key, directory) as source:
+            if not source.state.startswith("open"):
+                held.append(weakref.ref(source.network))
+            yield source
+
+    monkeypatch.setattr(route, "open_or_saved", watched)
+    assert _branch_of(client, fork)["compared"] is True
+    assert held and alive == [False]
