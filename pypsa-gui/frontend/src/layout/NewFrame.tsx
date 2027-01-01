@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 // SPDX-License-Identifier: MIT
-import { useState, type ReactNode } from 'react'
+import { useContext, useState, type ReactNode } from 'react'
+import { AuthContext } from '../auth/authContext'
 import { Frame, focusPage } from '../frame/Frame'
 import { StepList } from '../frame/StepList'
 import { GROUPS, STEPS, stepOfPanel, stepOfSection, stepsFor } from '../frame/steps'
@@ -95,6 +96,7 @@ function PlacePage({ project, scope, mode }: { project: string; scope: string; m
  * an open project there are no steps, as on the start page and the project list.
  */
 export function NewFrame({ header, bands, statusBar, assistant, children }: { header: ReactNode; bands: ReactNode; statusBar: ReactNode; assistant: ReactNode; children: ReactNode }) {
+  const actor = useContext(AuthContext)?.user?.id
   const mode = useUIStore(s => s.uiMode)
   const project = useUIStore(s => s.currentProject)
   // A scenario is a separately opened project in the current app.
@@ -107,7 +109,7 @@ export function NewFrame({ header, bands, statusBar, assistant, children }: { he
   const hideSidebar = mode === 'guided' && !isStudy
   const showSteps = hideSidebar && !!project && !kindPending
   return (
-    <StepDrafts><Frame
+    <StepDrafts key={actor}><Frame
       assistant={assistant}
       bands={bands}
       fill
