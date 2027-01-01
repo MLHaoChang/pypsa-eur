@@ -43,19 +43,16 @@ def dump(path, data):
 
 
 def requirements():
-    limits = {
-        "rocof_hz_per_s": tagged(1),
-        "f_min_hz": tagged(47.5),
-        "f_max_hz": tagged(51.5),
-        "qss_band_hz": tagged(1),
-    }
+    limits = ratings(rocof_hz_per_s=1, f_min_hz=47.5, f_max_hz=51.5, qss_band_hz=1)
     return {
-        "bridge_s": tagged(1),
-        "sustained_h": tagged(1),
-        "rocof_window_ms": tagged(500),
-        "gfm_margin": tagged(0),
+        **ratings(
+            bridge_s=1,
+            sustained_h=1,
+            rocof_window_ms=500,
+            gfm_margin=0,
+            genset_redundancy_n=0,
+        ),
         "scenarios": ["seamless"],
-        "genset_redundancy_n": tagged(0),
         "frequency_limits": {"transition": limits, "steady_island": limits},
     }
 
@@ -96,7 +93,7 @@ def study_row(bus, sk, q=0, **extra):
 
 
 class ProjectFiles:
-    def __init__(self, path, connection, converters):
+    def __init__(self, path, netcdf_bytes):
         self.project = SimpleNamespace(
             storage_path=str(path),
             name="Strategy fixture",
@@ -112,7 +109,7 @@ class ProjectFiles:
         self.run.mkdir()
         self.manifest = self.run / ce.cs.CAMPUS_MANIFEST
         self.profile = self.run / ce.PROFILE_USED_FILE
-        network(self.net, connection, converters)
+        self.net.write_bytes(netcdf_bytes)
 
     def pin_run(self):
         dump(
@@ -120,6 +117,7 @@ class ProjectFiles:
             {
                 "campus_sha256": hashlib.sha256(self.campus.read_bytes()).hexdigest(),
                 "network_sha256": hashlib.sha256(self.net.read_bytes()).hexdigest(),
+                "branch_years": True,
             },
         )
         run_side = self.run / self.side.name
@@ -146,18 +144,25 @@ class ProjectFiles:
 
 @pytest.fixture(autouse=True)
 def no_prepared_rerun(monkeypatch):
-    # The fixture represents a finished screen with no short-circuit rerun available.
-    # Take the driver's supported fallback without building a second campus model.
+    # Use the driver's supported fallback without preparing another campus.
     def unavailable(run, units, buses):
         raise campus_study.RerunUnavailable("direct-input strength screen")
 
     monkeypatch.setattr(campus_study, "strength_rerun_campus", unavailable)
 
 
+@pytest.fixture(scope="module")
+def network_inputs(tmp_path_factory):
+    return tmp_path_factory.mktemp("strategy-networks")
+
+
 @pytest.fixture
-def project_files(tmp_path):
+def project_files(tmp_path, network_inputs):
     def make(*, connection="closed", converters=True, template=False):
-        files = ProjectFiles(tmp_path, connection, converters)
+        nc = network_inputs / f"{connection}-{converters}.nc"
+        if not nc.is_file():
+            network(nc, connection, converters)
+        files = ProjectFiles(tmp_path, nc.read_bytes())
         units = {
             "load": dict(
                 kind="load",
@@ -352,6 +357,7 @@ def test_proposal_displays_bus_component_and_poc_fallback(ready):
     ]
     assert result["k_gfm_assumed"] == ["battery"]
     manifest = json.loads(ready.manifest.read_text())
+    del manifest["branch_years"]
     assert result["basis"] == {**manifest, "rerun": "same_bus_only"}
     assert any(
         "campus file's grid S_k''min (150 MVA)" in line for line in result["ledger"]
@@ -392,7 +398,7 @@ def test_strength_uses_lowest_stage_worst_and_highest_reactive_load(ready, worst
     assert cuts == [{"bus": "site", "outages": ["tie-a", "tie-b"]}]
     assert any("tie-a or tie-b cuts it off" in line for line in lines)
     (intact,) = [line for line in lines if "75 MVA" in line]
-    assert ("lower 50 MVA" in intact) == (worst == 50)
+    assert ("of another investment period is used" in intact) == (worst == 50)
 
 
 @pytest.mark.parametrize(
