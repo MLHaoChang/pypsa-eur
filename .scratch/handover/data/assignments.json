@@ -6517,6 +6517,70 @@
    "validation": "the module as a table; `whenPlaces.test.tsx` shows each of the eight places with one fixed moment, a missing and an unreadable one, the last two written first against today's behaviour. Mutants: \"the day in UTC\", \"seconds taken as milliseconds\", \"a calendar day moved by the zone\". Then: the present tests of the eight files, `src/pages/results/fmeaSourceWords.test.ts`, `src/pages/hubDesign/cards/PlantResult.test.tsx`, `src/uiCopyGuard.test.ts` and the type check.",
    "reviewers": "UX (the form and the hover text), GK app. The coordinator calls them. Picture in the PR: the project list and the memory history before and after, small files.",
    "offer": "posted"
+  },
+  {
+   "id": "CX-156-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 0,
+   "part": "microgrid templates, part 1",
+   "title": "Guided adds equipment by itself when tightening alone does not reach the goal",
+   "branch": "codex/cx-156-guided-adds-equipment",
+   "files": [
+    "pypsa-gui/backend/services/run_profiles.py",
+    "pypsa-gui/backend/harness/run_loops.py",
+    "pypsa-gui/backend/services/run_gates.py",
+    "pypsa-gui/backend/tests/test_run_profile_adds_equipment.py",
+    "doc/release-notes.d/codex-cx-156-guided-adds-equipment.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T09:51Z",
+   "start": "queue",
+   "next": "CODEX-C: check, then ACK or BLOCKED",
+   "team": "CODEX-C",
+   "session": "gridspine-codex-c",
+   "base": "1bd6e6a07307a74e3e87d003f3e33f897d01c488",
+   "specification": "CODEX-D's measurement on the private channel, comment 8278064036 (last paragraph), and the owner's yes below",
+   "acceptance": [
+    "A small case that plateaus gets equipment added and goes on; one whose goal can't be reached stops with the reason; one that reaches the goal by tightening behaves as today, byte for byte.",
+    "An undecided result is never treated as reached.",
+    "At most one margin attempt per run; cancelling works during it.",
+    "On tree 7de2ec37: the one-year microgrid goes on by itself (CODEX-D's figures: 1.950768 h at 0.94 %, goal 3 h); the staged one stops as undecided."
+   ],
+   "not_allowed": "everything else. No template, goal, failure rate or price changes here. CODEX-D edits `test_run_profile_microgrid.py` in its join of #3385 too: put your cases in the new file where you can.",
+   "validation": "the new cases, each shown to fail without its line; the run-profile, run-gate and loop tests; pinned list and hash tests; Guards",
+   "reviewers": "GK app, GK A2, Security with second pass, UX for the texts"
+  },
+  {
+   "id": "CX-157-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 0,
+   "part": "microgrid templates, part 2",
+   "title": "What is the cheapest way for both microgrid templates to meet their goal with failed starts?",
+   "branch": "codex/cx-157-microgrid-measures",
+   "files": [
+    ".scratch/microgrid-goal/measure.py",
+    ".scratch/microgrid-goal/results.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T09:51Z",
+   "start": "queue",
+   "next": "CODEX-D: check, then ACK or BLOCKED",
+   "team": "CODEX-D",
+   "session": "gridspine-codex-d",
+   "base": "7de2ec37364f0cf30adff3fcf1a56944d51d29fb",
+   "specification": "your measurement, comment 8278064036 on the private channel",
+   "acceptance": [
+    "One table per template: what is added, hours with their range at both start chances, goal met, missed or undecided, added cost and total cost, each with its source.",
+    "One recommendation per template with its reason in two sentences.",
+    "Every figure can be repeated with the script and its seed."
+   ],
+   "not_allowed": "everything else. No template changes: the owner sees plans and costs first.",
+   "validation": "none beyond the script repeated once for the recommended plans",
+   "reviewers": "GK A2 reads the tables; then the owner decides."
   }
  ]
 }

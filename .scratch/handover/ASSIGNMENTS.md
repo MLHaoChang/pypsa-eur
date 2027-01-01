@@ -90,7 +90,7 @@ In work: 0. Waiting in the queue: 26.
 
 ## CODEX-C: Codex (`gridspine-codex-c`)
 
-In work: 0. Waiting in the queue: 25.
+In work: 0. Waiting in the queue: 26.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -141,10 +141,11 @@ In work: 0. Waiting in the queue: 25.
 | CX-153-r1 | Fuel on site: days without a delivery, shortest month, one long outage by hand | 82 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-154-r1 | One design for several futures as one model: prototype and note | 112 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-155-r1 | One way to write a date and time, in the reader's own time zone, used in eight places | 13 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-156-r1 | Guided adds equipment by itself when tightening alone does not reach the goal | - | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
 
 ## CODEX-D: Codex (`gridspine-codex-d`)
 
-In work: 0. Waiting in the queue: 22.
+In work: 0. Waiting in the queue: 23.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -172,6 +173,7 @@ In work: 0. Waiting in the queue: 22.
 | CX-148-r1 | keep, overhaul, convert, replace or retire an existing unit: years and cost | 34 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-149-r1 | an electrolyser with smallest load, standby, part load and stack change | 90 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-150-r1 | Planning with real starts: the six corrections before it can land | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
+| CX-157-r1 | What is the cheapest way for both microgrid templates to meet their goal with failed starts? | - | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
 
 ## Details
 
@@ -2406,3 +2408,34 @@ In work: 0. Waiting in the queue: 22.
 - **Depends on:** nothing
 - **Tests and mutants:** the module as a table; `whenPlaces.test.tsx` shows each of the eight places with one fixed moment, a missing and an unreadable one, the last two written first against today's behaviour. Mutants: "the day in UTC", "seconds taken as milliseconds", "a calendar day moved by the zone". Then: the present tests of the eight files, `src/pages/results/fmeaSourceWords.test.ts`, `src/pages/hubDesign/cards/PlantResult.test.tsx`, `src/uiCopyGuard.test.ts` and the type check.
 - **Reviewers outside Codex:** UX (the form and the hover text), GK app. The coordinator calls them. Picture in the PR: the project list and the memory history before and after, small files.
+
+### CX-156-r1: Guided adds equipment by itself when tightening alone does not reach the goal
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** CODEX-D's measurement on the private channel, comment 8278064036 (last paragraph), and the owner's yes below
+- **Accepted when:**
+  - A small case that plateaus gets equipment added and goes on; one whose goal can't be reached stops with the reason; one that reaches the goal by tightening behaves as today, byte for byte.
+  - An undecided result is never treated as reached.
+  - At most one margin attempt per run; cancelling works during it.
+  - On tree 7de2ec37: the one-year microgrid goes on by itself (CODEX-D's figures: 1.950768 h at 0.94 %, goal 3 h); the staged one stops as undecided.
+- **Allowed files:** `pypsa-gui/backend/services/run_profiles.py`, `pypsa-gui/backend/harness/run_loops.py`, `pypsa-gui/backend/services/run_gates.py`, `pypsa-gui/backend/tests/test_run_profile_adds_equipment.py`, `doc/release-notes.d/codex-cx-156-guided-adds-equipment.md`
+- **Not allowed:** everything else. No template, goal, failure rate or price changes here. CODEX-D edits `test_run_profile_microgrid.py` in its join of #3385 too: put your cases in the new file where you can.
+- **Branch and base:** `codex/cx-156-guided-adds-equipment` from `1bd6e6a07307a74e3e87d003f3e33f897d01c488`
+- **Depends on:** nothing
+- **Tests and mutants:** the new cases, each shown to fail without its line; the run-profile, run-gate and loop tests; pinned list and hash tests; Guards
+- **Reviewers outside Codex:** GK app, GK A2, Security with second pass, UX for the texts
+
+### CX-157-r1: What is the cheapest way for both microgrid templates to meet their goal with failed starts?
+
+- **Team:** CODEX-D, session `gridspine-codex-d`
+- **Specification:** your measurement, comment 8278064036 on the private channel
+- **Accepted when:**
+  - One table per template: what is added, hours with their range at both start chances, goal met, missed or undecided, added cost and total cost, each with its source.
+  - One recommendation per template with its reason in two sentences.
+  - Every figure can be repeated with the script and its seed.
+- **Allowed files:** `.scratch/microgrid-goal/measure.py`, `.scratch/microgrid-goal/results.md`
+- **Not allowed:** everything else. No template changes: the owner sees plans and costs first.
+- **Branch and base:** `codex/cx-157-microgrid-measures` from `7de2ec37364f0cf30adff3fcf1a56944d51d29fb`
+- **Depends on:** nothing
+- **Tests and mutants:** none beyond the script repeated once for the recommended plans
+- **Reviewers outside Codex:** GK A2 reads the tables; then the owner decides.

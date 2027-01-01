@@ -1,4 +1,7 @@
 pr	file
+#3796	doc/release-notes.d/codex-cx-138-380-and-400-kv-one-level.md
+#3796	pypsa-gui/backend/services/library/project_fit.py
+#3796	pypsa-gui/backend/tests/test_library_project_fit.py
 #3795	.scratch/claude-dc-losses-finance/issues/01-connection-of-the-comparison-site.md
 #3795	.scratch/claude-rating-names-assumed-fault-level/affected-tests.txt
 #3795	.scratch/claude-rating-names-assumed-fault-level/issues/01-cable-rule-says-the-assumed-level.md
