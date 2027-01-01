@@ -22,7 +22,7 @@ describe('compareRows', () => {
         fig('Investment cost', 3, { pack_key: 'two.stack.overnight' })]),
     ])
     expect(rows.map(({ label, state }) => [label, state])).toEqual([
-      ['Overnight cost', 'same'], ['Fixed operation and maintenance', 'incomplete'],
+      ['Overnight cost', 'same'], ['Power part fixed operation and maintenance', 'incomplete'],
       ['Variable operation and maintenance', 'incomplete'], ['Stack overnight cost', 'incomplete'],
     ])
     expect(rows[0].figures.map(figure => figure?.pack_key)).toEqual([
