@@ -208,8 +208,10 @@ def _page(
             stack.append(elem)
             depth = len(stack)
             elements += 1
-            if depth > MAX_XML_DEPTH or elements > MAX_XML_ELEMENTS or (
-                depth <= 2 and tag != ("mxGraphModel", "root")[depth - 1]
+            if (
+                depth > MAX_XML_DEPTH
+                or elements > MAX_XML_ELEMENTS
+                or (depth <= 2 and tag != ("mxGraphModel", "root")[depth - 1])
             ):
                 raise DiagramFileError(REFUSAL)
             continue
@@ -226,7 +228,10 @@ def _page(
         if parts > MAX_PARTS:
             raise DiagramFileError(REFUSAL)
         attrs = elem.attrib
-        if parent_elem is not None and _local(parent_elem.tag).lower() in {"object", "userobject"}:
+        if parent_elem is not None and _local(parent_elem.tag).lower() in {
+            "object",
+            "userobject",
+        }:
             if parent_elem in used_wrappers:
                 raise DiagramFileError(REFUSAL)
             used_wrappers.add(parent_elem)
@@ -365,18 +370,18 @@ _QUANTITIES = dict(
 
 def _number_end(text: str, start: int) -> int:
     end = start
-    while end < len(text) and (text[end].isdecimal() or text[end] in ".,eE+-"):
+    while end < len(text) and (text[end].isdecimal() or text[end] in ".,eE+-−"):
         end += 1
     return end if any(ch.isdigit() for ch in text[start:end]) else start
 
 
 def _space_end(text: str, start: int) -> int:
-    while start < len(text) and text[start] in " 	":
+    while start < len(text) and text[start] in " \t\u00a0\u202f":
         start += 1
     return start
 
 
-_NUMERIC_PREFIX = re.compile(r"(?<![\w.])\d+(?:[.,]\d+)?[ \t\u00a0'’–—-]+$")
+_NUMERIC_PREFIX = re.compile(r"(?<![\w.])\d+(?:[.,]\d+)?[ \t\u00a0\u202f'’–—−-]+$")
 
 
 def _values(
@@ -388,7 +393,7 @@ def _values(
     index = 0
     while index < len(text):
         start = index
-        digits = start + int(text[start] in "+-")
+        digits = start + int(text[start] in "+-−")
         index = _number_end(text, digits)
         if index == digits:
             index = start + 1
@@ -419,21 +424,28 @@ def _values(
                 index += 1
             compound = True
             slash = _space_end(text, index)
-        if not compound and (unit.lower() not in _UNITS or text[slash : slash + 1] == "/"):
+        if not compound and (
+            unit.lower() not in _UNITS or text[slash : slash + 1] == "/"
+        ):
             continue
-        signed_label = (
-            start > 0 and digits > start and text[start - 1].isalpha()
+        signed_label = start > 0 and digits > start and text[start - 1].isalpha()
+        ambiguous = (
+            compound or signed_label or bool(_NUMERIC_PREFIX.search(text[:start]))
         )
-        ambiguous = compound or signed_label or bool(_NUMERIC_PREFIX.search(text[:start]))
         try:
             for part in value.replace(" x ", "/").split("/"):
-                Decimal(part.replace(",", "."))
+                Decimal(part.replace(",", ".").replace("−", "-"))
         except InvalidOperation:
             ambiguous = True
         if ambiguous:
             if not unclear:
                 unclear.append(
-                    {"id": ident, "place": place, "reason": "number not clear", "text": text}
+                    {
+                        "id": ident,
+                        "place": place,
+                        "reason": "number not clear",
+                        "text": text,
+                    }
                 )
             continue
         quote = text[max(0, start - 24) : index + 24].strip()
