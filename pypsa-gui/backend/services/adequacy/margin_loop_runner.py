@@ -910,11 +910,17 @@ def start_margin_loop(
                 # return to the state that preceded this apply.
                 _final_apply_failed[0] = True
                 with PyPSAService.get_solver_state_lock():
-                    solver_state["solver_config"] = base_live_cfg
+                    # PUT /solver_config can run while the network lock is
+                    # held by this close. Preserve every field it changed;
+                    # only undo our own reserve-margin write.
+                    solver_state["solver_config"] = dataclasses.replace(
+                        solver_state["solver_config"],
+                        reserve_margin=base_live_cfg.reserve_margin)
+                    rollback_cfg = solver_state["solver_config"]
                     dirty_state.hold(record, study_ctx)
                 try:
                     rollback_status, rollback_condition = run_simulation(
-                        base_live_cfg, live_n, shared_lock, _threading.Event(),
+                        rollback_cfg, live_n, shared_lock, _threading.Event(),
                         _queue.SimpleQueue(), state_update=state_update)
                     restored = restore_is_clean(
                         str(rollback_condition or rollback_status))
@@ -1141,7 +1147,8 @@ def start_margin_loop(
                 iterations=rows_out,
                 final=final_out,
                 nearest=nearest_out,
-                confident=bool((res or {}).get("confident")),
+                confident=(not _final_apply_failed[0]
+                           and bool((res or {}).get("confident"))),
                 # Adequacy loops 04 (D3): the goal verdict's numbers the
                 # gate reads, from the nearest (not-confident) or final
                 # iterate.
