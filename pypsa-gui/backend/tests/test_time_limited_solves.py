@@ -490,6 +490,57 @@ def test_a_run_with_one_stopped_mip_solve_completes_and_never_reads_optimal(
     assert state["last_solve_settings"], state
 
 
+@pytest.mark.parametrize(
+    "all_ring_solves_stop, condition",
+    [
+        (True, "time_limit: 1 of 2 periods stopped before the optimum"),
+        (False, "optimal"),
+    ],
+    ids=["repeated-stops", "intermediate-stop"],
+)
+def test_myopic_counts_the_retained_ring_outcome(
+    client, install_network, monkeypatch, all_ring_solves_stop, condition
+):
+    from pypsa.optimization.optimize import OptimizationAccessor
+
+    from services.solver import built_rings
+    from tests.test_built_rings import _ring
+
+    n = _ring()
+    n.set_investment_periods(MULTI["investment_periods"])
+    n.loads_t.p_set["use"] = [150.0, 90.0, 170.0, 90.0]
+    n.lines["lifetime"] = n.generators["lifetime"] = 100.0
+    n.lines["build_year"] = n.generators["build_year"] = 2030
+    install_network(n)
+
+    real = OptimizationAccessor.__call__
+    ring_conditions = []
+
+    def solve(self, *args, **kwargs):
+        status, word = real(self, *args, **kwargs)
+        if kwargs["snapshots"][0][0] == 2030:
+            # The second solve prices the originally entered impedances. The
+            # lower bound is already proven and the final plan can be optimal.
+            if word == "optimal" and (all_ring_solves_stop or len(ring_conditions) == 1):
+                word = "time_limit"
+            ring_conditions.append(word)
+        return status, word
+
+    monkeypatch.setattr(OptimizationAccessor, "__call__", solve)
+    _config(client, **MULTI)
+    state = _run(client)
+
+    (period,) = n.meta[built_rings.META_KEY]
+    assert period == "2030" and len(ring_conditions) > 2
+    if all_ring_solves_stop:
+        assert ring_conditions.count("time_limit") > 1
+    else:
+        assert ring_conditions.count("time_limit") == 1
+        assert ring_conditions[-1] == "optimal"
+    assert (state["status"], state["condition"]) == ("completed", condition), state
+    assert state["objective"] > 0
+
+
 @pytest.mark.parametrize("stops", [False, True])
 def test_the_operational_gap_counts_the_windows_a_limit_stopped(
     reset_backend, stop_solve, stops

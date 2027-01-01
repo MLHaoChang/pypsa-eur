@@ -632,7 +632,7 @@ def _run_myopic_foresight(
             "got a flat DatetimeIndex. Validation should reject this earlier."
         )
     periods = sorted(int(p) for p in network.investment_periods)
-    kept: list[str] = []          # the limit of each period that kept a MIP's unfinished plan
+    kept: list[str] = []          # the limit of each period that kept an unfinished plan
     if not periods:
         raise RuntimeError(
             "Myopic foresight needs at least one investment period configured."
@@ -987,8 +987,6 @@ def _run_myopic_foresight(
             # A limit stop with no incumbent fails the iteration (the check below).
             status, condition = _no_solution_is_a_failure(network, status, condition, phase)
             status, condition = _a_broken_budget_is_a_failure(network, cfg, status, condition, phase)
-            if status in ("ok", "optimal") and stopped.is_stopped(condition):
-                kept.append(str(condition))
             # Rescale n.objective + LP duals back to user-facing € BEFORE
             # the next myopic iteration starts (each iteration sets the
             # scale fresh via the extra_functionality wrapper).
@@ -1083,6 +1081,9 @@ def _run_myopic_foresight(
                 f"a chance to drift further from the optimum."
             )
             return status, condition, iteration_undo
+        # Count the outcome that supplies this period's results after any ring search.
+        if stopped.is_stopped(condition):
+            kept.append(str(condition))
 
         inactive_parts.zero_inactive_results(network, sns)
         # Post-iteration diagnostics. Together they make the LP's behaviour
