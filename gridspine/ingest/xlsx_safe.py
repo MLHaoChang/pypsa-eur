@@ -593,19 +593,23 @@ def _check_archive(
     queued.discard(workbook)
     queue = deque(sorted(queued))
     queued.add(workbook)
+    visited = {workbook}
+    drawings_read: set[str] = set()
     while queue:
         part_name = queue.popleft()
         check_relationships(part_name)
+        visited.add(part_name)
+        for name in sorted((catalog.drawings & visited) - drawings_read):
+            _scan(
+                archive,
+                files[name],
+                budget,
+                element=lambda tag, attrs: catalog.drawing_element(name, tag, attrs),
+            )
+            drawings_read.add(name)
         newly_queued = catalog.targets - queued
         queued.update(newly_queued)
         queue.extend(sorted(newly_queued))
-    for name in sorted(catalog.drawings):
-        _scan(
-            archive,
-            files[name],
-            budget,
-            element=lambda tag, attrs: catalog.drawing_element(name, tag, attrs),
-        )
     worksheet_parts = set(worksheets.values()) | catalog.declared_worksheets
     _limit("sheets", len(worksheet_parts))
 
