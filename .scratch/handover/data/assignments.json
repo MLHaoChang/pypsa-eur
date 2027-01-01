@@ -5587,7 +5587,10 @@
    "not_allowed": "everything else, above all library values and templates.",
    "validation": "the retired cable. Fault: \"the retired cable's bay is bought again\".",
    "reviewers": "GK GridSpine, second pass, Security, UX (sentences and columns), Finance (purchases).",
-   "offer": "posted"
+   "offer": "posted",
+   "released": {
+    "pypsa-gui/backend/services/equipment_schedule.py": "only to solve the conflict with master e09511f5, both sides kept"
+   }
   },
   {
    "id": "CX-124-r1",
@@ -8249,7 +8252,13 @@
    "not_allowed": "everything else",
    "validation": "the one above unchanged, test_denied_card_words.py with a case for the number of cards and for the stop, all of tests/assurance_acceptance, test_chat_confirmation_gate_seam.py, test_lc06_d23_claude_wire_journey.py",
    "reviewers": "GK app, second pass, Security, each only the changed lines",
-   "offer": "posted"
+   "offer": "posted",
+   "released": {
+    "pypsa-gui/backend/harness/guards.py": "only the lines of #3657 and the count beside them",
+    "pypsa-gui/backend/harness/confirm.py": "only the lines of #3657",
+    "pypsa-gui/backend/tests/test_denied_card_words.py": "the whole new test file",
+    "pypsa-gui/backend/tests/assurance_acceptance/test_p3_required_guards.py": "only to read; a change needs a reason in the HANDOFF"
+   }
   }
  ]
 }
