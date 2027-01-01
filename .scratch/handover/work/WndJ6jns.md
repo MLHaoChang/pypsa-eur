@@ -22,7 +22,7 @@ Session `session_01G7qCuo2Nt1LAKgWndJ6jns`. State: 1 January 2027, 00:25Z. It cl
   - tests owed: a pocket keeps its mark `certain` in the first measurement (`mc.py`), and the verdict "missed" while the usual result is open
 - **#3404** lands after #3385 and corrects its cut-off sections; **#3170** too: both read whole again on their final heads (builder session_01G7qCuivkC63sLKhvoffYqe).
 - **#3416** OK @d6bbdcc4. It conflicts with master in `eh_study.py` (keep both notes), `baseline.py` (return `before` and set `uc_check`) and `template-journeys.mjs` (gate file). Read the join. Test owed: owner and years passed into `finance_case`.
-- **Waiting for a new head:** #3728 @7e8211bb, #3560 @84f10adf (reserve rule missing in the key of a stored aged solve), #3430 @6cfbb3c5, #3705 @e2ef8442, #3706 @84e7a917, #3709 @2cd47c8e (small read), #3737 (coordinator names it).
+- **Waiting for a new head:** #3728 @7e8211bb, #3560 @84f10adf (reserve rule missing in the key of a stored aged solve), #3430 @6cfbb3c5, #3709 @2cd47c8e (small read), #3737 (coordinator names it).
 - **Joins to read:** #3448, #3455, #3439, #3243 with #3276; #3273 after #3269; #3296 with #3680 (`EVENT_RULE` takes the next number).
 - **Tests owed, OK stands:** #3680 (two unlike gensets; `every_trip` with the tie open), #3392 (workbook note on an assumed value), #3724 (two parts in one PR; master as a searched tree), #3541, #3374, #3351, #3383.
 - **Faults without a PR:** a STATCOM on a board built later still fails the island (#3740 leaves it); #3108 `psse_status.json` claims EMT windows when the pack is refused; helper processes need 0.5 GB each, not 0.4, and outlive a killed app (scheduler, #3734); #3556's figures with measured load were never recalculated.
