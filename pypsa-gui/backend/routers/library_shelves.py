@@ -270,3 +270,27 @@ def fit_shelves(
         "fits": {identifier: value[0] for identifier, value in results.items()},
         "why": {identifier: value[1] for identifier, value in results.items()},
     }
+
+
+# An encoded slash is decoded before routing. Keep the refusal on the API
+# rather than handing such a request to the application shell.
+@router.get("/{entry_id:path}/years", include_in_schema=False)
+@router.get("/{entry_id}/years")
+def read_shelf_years(
+    entry_id: str,
+    db: DBSession = Depends(get_db),
+    user: User = Depends(require_user),
+):
+    from services.library.years import UnknownEntry, over_years
+
+    if len(entry_id) > 600 or "/" in entry_id or entry_id.startswith("outlook:"):
+        raise HTTPException(404, "Library entry not found.")
+    org = _target_org(db, user, None, write=False)
+    if not any(entry.id == entry_id for entry in _entries(db, org)):
+        raise HTTPException(404, "Library entry not found.")
+    if entry_id.startswith(("pack:", "reference:")):
+        try:
+            return over_years(entry_id)
+        except UnknownEntry:
+            pass
+    return {"entry_id": entry_id, "series": [], "left_out": []}

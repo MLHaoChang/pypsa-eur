@@ -327,3 +327,51 @@ def test_mounted_shelf_filter_pages_matches_and_preserves_global_counts(
         )
 
     assert client.get(url, params={"shelf": "unknown"}).status_code == 422
+
+
+def test_mounted_years_matches_native_catalogue(client):
+    import json
+
+    from services.library.reference_catalogue import list_references
+    from services.library.years import over_years
+
+    ref = list_references()[0]
+    reference_id = (
+        f"reference:{ref.reference_id}:{ref.technology}:{ref.projection_year}"
+    )
+    for entry_id in ("pack:onwind", reference_id):
+        response = client.get(f"/api/library/shelves/{entry_id}/years")
+        assert response.status_code == 200
+        expected = over_years(entry_id)
+        assert expected["series"]
+        assert response.json() == json.loads(json.dumps(expected, allow_nan=False))
+
+
+def test_mounted_years_checks_organization_and_refuses_unknown_ids(
+    client, other_org_client, monkeypatch, seeded_identity
+):
+    from collections import OrderedDict
+
+    from fastapi.testclient import TestClient
+
+    from main import app
+
+    private = shelves.Entry("series:ordinary", "series", "Series", "Ordinary series")
+    monkeypatch.setattr(library_shelves, "_CACHE", OrderedDict())
+    monkeypatch.setattr(
+        shelves,
+        "load",
+        lambda _db, org: [private] if org == seeded_identity["org_id"] else [],
+    )
+    url = "/api/library/shelves/series:ordinary/years"
+    assert TestClient(app).get(url).status_code == 401
+    response = client.get(url)
+    assert response.status_code == 200
+    assert response.json() == {"entry_id": private.id, "series": [], "left_out": []}
+    denied = other_org_client.get(url)
+    assert denied.status_code == 404
+    assert denied.json() == {"detail": "Library entry not found."}
+    for identifier in ("outlook:onwind", "not%2Fhere", "x" * 10000):
+        response = client.get(f"/api/library/shelves/{identifier}/years")
+        assert response.status_code == 404
+        assert identifier not in response.text
