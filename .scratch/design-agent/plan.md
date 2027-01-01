@@ -8,9 +8,9 @@ it is, searches offered design sets, checks the chosen design on the grid, and
 shows exact changes before the existing “Use this design” click. It never
 changes the open project by itself.
 
-The first useful package is a generic chat start for every template supported
-by integrated design, with `eh_microgrid@1` as the first full test, plus the
-integrated-design step, ending on the existing checked design page. It does
+The first package adds a chat start for templates that have both a supported
+design engine route and a native reliability check. Unsupported requests stop before approval. The microgrid is the first
+full test. Eligible runs end on the existing checked design page. It does
 not create a second scenario system, stage list, adoption path, or model
 planner. Closing the browser is fine; today a design job does not survive an
 application restart (`integrated_design/job.py:execute`), so restart means
@@ -52,7 +52,7 @@ The model turns user words into the typed goal, asks a bounded question, and
 explains native results. It never proposes units, computes figures, runs a
 grid check, or adopts a design. Initially the reliability and result gate used by `eh_microgrid@1` judge
 the goal. `run_eh.evidence` reads that run's own study. Run it on the base
-first, then on a fixed copy of the exact candidate `engine.design` selected.
+first, then on the exact network artifact selected by `engine.design`, with sizes fixed.
 The integrated evaluator's rank is advisory until both native checks agree.
 `engine._compliance` checks the selected row. If that grid check or either
 reliability check rejects it, stop and report the reason and inspected-set
