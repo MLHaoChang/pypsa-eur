@@ -197,3 +197,15 @@ def test_malformed_explicit_money_year_is_not_discarded():
     result = read("Gas engine 650 EUR/kW, prices of 20245")
     assert result["values"] == []
     assert result["left_out"][0]["reason"] == "unclear number"
+
+
+@pytest.mark.parametrize("bad_year", ["20245x", "2024x"])
+def test_malformed_money_year_with_word_suffix_is_not_discarded(bad_year):
+    result = read(f"Gas engine 650 EUR/kW, prices of {bad_year}")
+    assert result["values"] == []
+    assert result["left_out"][0]["reason"] == "unclear number"
+
+
+def test_punctuation_after_valid_money_year_is_allowed():
+    [row] = read("Gas engine 650 EUR/kW, prices of 2024.")["values"]
+    assert (row["money_year"], row["state"]) == (2024, "same")

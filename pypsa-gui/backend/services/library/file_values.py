@@ -64,7 +64,7 @@ _MONEY_YEAR = re.compile(
     r"|(?P<leading>(?:19|20|21)\d{2})\s+(?:prices?|money)\b)", re.I,
 )
 _MALFORMED_MONEY_YEAR = re.compile(
-    r"\b(?:prices?\s+(?:of|in)|price\s+year|money\s+year|currency\s+year)\s*[:=]?\s*\d{5,}\b",
+    r"\b(?:prices?\s+(?:of|in)|price\s+year|money\s+year|currency\s+year)\s*[:=]?\s*(?:\d{5,}\b|\d{4,}[A-Za-z0-9])",
     re.I,
 )
 _CURRENCY_WORD = re.compile(
