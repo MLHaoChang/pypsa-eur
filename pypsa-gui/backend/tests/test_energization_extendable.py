@@ -663,6 +663,7 @@ SOLVES = {
     # Under every solve above: linopy's own, whose model already holds the schedule's rows.
     ("services/solver/module_stages.py", "install"): 2,
     ("services/solver/module_stages.py", "solve"): 1,
+    ("services/solver/island_site.py", "_least"): 1,  # Linopy dispatch of the planned site
     # The solve it is given: one of the calls above.
     ("services/solver/built_rings.py", "_run"): 1,
     ("services/solver/built_rings.py", "__init__"): 1,
