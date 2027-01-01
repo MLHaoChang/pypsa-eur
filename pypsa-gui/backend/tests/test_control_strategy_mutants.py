@@ -114,7 +114,7 @@ class ProjectFiles:
         self.profile = self.run / ce.PROFILE_USED_FILE
         network(self.net, connection, converters)
 
-    def pin_run(self, profile=PROFILE):
+    def pin_run(self):
         dump(
             self.manifest,
             {
@@ -127,13 +127,8 @@ class ProjectFiles:
             run_side.write_bytes(self.side.read_bytes())
         else:
             run_side.unlink(missing_ok=True)
-        dump(
-            self.profile,
-            {
-                "profile": profile,
-                "sha256": ce.profile_fingerprint(self.project, profile),
-            },
-        )
+        fingerprint = ce.profile_fingerprint(self.project, PROFILE)
+        dump(self.profile, {"profile": PROFILE, "sha256": fingerprint})
 
     def contents(self):
         return self.campus.read_bytes(), self.side.read_bytes()
@@ -356,19 +351,15 @@ def test_proposal_displays_bus_component_and_poc_fallback(ready):
         ("pv", "solar", "Generator", "gfl_qu"),
     ]
     assert result["k_gfm_assumed"] == ["battery"]
-    assert result["basis"] == {
-        **{
-            k: json.loads(ready.manifest.read_text())[k]
-            for k in ("campus_sha256", "network_sha256")
-        },
-        "rerun": "same_bus_only",
-    }
+    manifest = json.loads(ready.manifest.read_text())
+    assert result["basis"] == {**manifest, "rerun": "same_bus_only"}
     assert any(
         "campus file's grid S_k''min (150 MVA)" in line for line in result["ledger"]
     )
 
 
-def test_strength_uses_lowest_stage_worst_and_highest_reactive_load(ready):
+@pytest.mark.parametrize("worst", [50, 75])
+def test_strength_uses_lowest_stage_worst_and_highest_reactive_load(ready, worst):
     write_strength(
         ready.run,
         [
@@ -380,7 +371,15 @@ def test_strength_uses_lowest_stage_worst_and_highest_reactive_load(ready):
                 islanding_outages='["tie-b","tie-a"]',
                 outage_method=f"{FULL_N1}; rows",
             ),
-            study_row("site", 50, 6, stage=2040, sk_intact_mva=100),
+            study_row(
+                "site",
+                worst,
+                6,
+                stage=2040,
+                sk_intact_mva=100,
+                islanding_outages='["tie-a"]',
+                outage_method=FULL_N1,
+            ),
             study_row("grid", 150, ""),
         ],
     )
@@ -388,14 +387,22 @@ def test_strength_uses_lowest_stage_worst_and_highest_reactive_load(ready):
         ready.run, {"site", "grid", "absent"}
     )
     assert (missing, no_row) == (["absent"], {"absent"})
-    assert (strengths["site"].sk_mva, strengths["site"].q_c_mvar) == (50, 6)
+    assert (strengths["site"].sk_mva, strengths["site"].q_c_mvar) == (worst, 6)
     assert strengths["grid"].q_c_mvar is None
     assert cuts == [{"bus": "site", "outages": ["tie-a", "tie-b"]}]
     assert any("tie-a or tie-b cuts it off" in line for line in lines)
-    assert any("75 MVA" in line and "lower 50 MVA" in line for line in lines)
+    (intact,) = [line for line in lines if "75 MVA" in line]
+    assert ("lower 50 MVA" in intact) == (worst == 50)
 
 
-def test_strength_prescreen_does_not_treat_all_outages_as_solved(ready):
+@pytest.mark.parametrize(
+    ("outage_method", "outages"),
+    [
+        (PRESCREEN_N1, '["tie"]'),
+        (FULL_N1, "[]"),
+    ],
+)
+def test_strength_refuses_an_unjudged_worst_case(ready, outage_method, outages):
     write_strength(
         ready.run,
         [
@@ -404,8 +411,8 @@ def test_strength_prescreen_does_not_treat_all_outages_as_solved(ready):
                 "site",
                 "",
                 sk_intact_mva=75,
-                islanding_outages='["tie"]',
-                outage_method=PRESCREEN_N1,
+                islanding_outages=outages,
+                outage_method=outage_method,
             ),
         ],
     )
