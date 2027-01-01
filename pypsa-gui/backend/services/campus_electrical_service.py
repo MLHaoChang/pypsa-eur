@@ -1994,6 +1994,10 @@ def _judged_chosen_hours_only(d: Path) -> bool:
     return not (run / cs.HOURS_JSON).is_file() or hours_out_of_date(json.loads((run / cs.HOURS_JSON).read_text()))
 
 
+def _level_assumed(campus_yaml: str) -> bool:
+    return not is_stated(load_yaml(Path(campus_yaml).read_bytes())["campus"]["pcc"]["sk_max_mva"])
+
+
 def _assumed_level_unsaid(run: Path) -> bool:
     """The run judged switchgear on an assumed highest fault level and is from before its results said so (E6-24):
     its campus file's level is not stated and its record names no ``cs.ASSUMED_FAULT_RULE``."""
@@ -2003,7 +2007,7 @@ def _assumed_level_unsaid(run: Path) -> bool:
     try:
         if json.loads(record.read_text()).get("assumed_fault_rule") == cs.ASSUMED_FAULT_RULE:
             return False
-        return not is_stated(load_yaml(campus.read_bytes())["campus"]["pcc"]["sk_max_mva"])
+        return _read_once(_level_assumed, campus)
     except (OSError, ValueError, KeyError, TypeError, AttributeError, yaml.YAMLError):
         return False                        # a file that does not read is refused where the results are read
 
