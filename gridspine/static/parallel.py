@@ -40,8 +40,24 @@ POLL_S = 0.5
 _CONTEXT = None          # a worker process's context (``_start``); never set in the caller
 
 
+def _watch_parent():
+    """End this helper if the study process exits before the pool shuts down."""
+    parent = multiprocessing.parent_process()
+    if parent is None:
+        return
+
+    import threading
+
+    def leave_with_parent():
+        parent.join()
+        os._exit(1)
+
+    threading.Thread(target=leave_with_parent, daemon=True).start()
+
+
 def _start(init, initargs):
     global _CONTEXT
+    _watch_parent()
     _CONTEXT = init(*initargs)
 
 
