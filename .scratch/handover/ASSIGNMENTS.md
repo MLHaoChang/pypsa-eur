@@ -2467,7 +2467,7 @@ In work: 0. Waiting in the queue: 22.
   - The runner with Claude gives the same requests as before (fake client, no paid call in a test).
   - The cap holds with a fake client that reports more usage than reserved.
   - Seven Guided conversations judged, with OpenAI's limit of 128 tools: which tool was missing where.
-- **Allowed files:** `pypsa-gui/backend/tools/run_assistant_live.py`, `pypsa-gui/backend/tools/live_spend.py`, `pypsa-gui/backend/tools/assistant_live_scenarios.json`, `pypsa-gui/backend/tests/test_live_spend.py`, `pypsa-gui/backend/tests/test_run_assistant_live.py`, `.scratch/assistant-live-tests/**`, `pypsa-gui/backend/tools/assistant_live/codex-c.json`
+- **Allowed files:** `pypsa-gui/backend/tools/run_assistant_live.py`, `pypsa-gui/backend/tools/live_spend.py`, `pypsa-gui/backend/tools/assistant_live_scenarios.json`, `pypsa-gui/backend/tests/test_live_spend.py`, `pypsa-gui/backend/tests/test_run_assistant_live.py`, `pypsa-gui/backend/tools/assistant_live/codex-c.json`, `.scratch/assistant-live-tests/openai-guided.md`
 - **Not allowed:** everything else. This package tests; a fault in the app becomes a finding, and its repair a package of its own.
 - **Branch and base:** `codex/cx-159-assistant-any-provider` from `2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f`
 - **Depends on:** nothing

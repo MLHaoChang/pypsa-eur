@@ -6672,8 +6672,8 @@
     "pypsa-gui/backend/tools/assistant_live_scenarios.json",
     "pypsa-gui/backend/tests/test_live_spend.py",
     "pypsa-gui/backend/tests/test_run_assistant_live.py",
-    ".scratch/assistant-live-tests/**",
-    "pypsa-gui/backend/tools/assistant_live/codex-c.json"
+    "pypsa-gui/backend/tools/assistant_live/codex-c.json",
+    ".scratch/assistant-live-tests/openai-guided.md"
    ],
    "state": "OFFERED",
    "last_update": "2027-01-01T10:41:28Z",
@@ -6693,7 +6693,7 @@
    "reviewers": "GK app, Security with second pass",
    "offer": "posted",
    "released": {
-    "pypsa-gui/backend/tools/run_assistant_live.py": "taken over from #3633",
+    "pypsa-gui/backend/tools/run_assistant_live.py": "taken over from #3633 @fef1226a3b3153e1926a42341e12e32e508f3377",
     "pypsa-gui/backend/tools/live_spend.py": "taken over from #3633",
     "pypsa-gui/backend/tools/assistant_live_scenarios.json": "taken over from #3633",
     "pypsa-gui/backend/tests/test_live_spend.py": "taken over from #3633"
