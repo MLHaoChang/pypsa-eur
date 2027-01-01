@@ -7,6 +7,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { campusApi } from '../../../api/campusElectrical'
 import { getProjectFlow, type ProjectFlow } from '../../../api/flow'
+import { networkApi } from '../../../api/network'
 import { profilesApi } from '../../../api/profiles'
 import { geocodeApi } from '../../../api/geocode'
 import { siteSceneApi, type SiteAnchorDoc } from '../../../api/siteScene'
@@ -131,6 +132,27 @@ it('refreshes buses and the 3D site when confirmation moves a template layout', 
   } finally {
     invalidate.mockRestore()
     loadSites.mockRestore()
+  }
+})
+
+it('reconfirms the saved coordinates when buses still stand at the template location', async () => {
+  const getBuses = vi.spyOn(networkApi, 'getBuses').mockResolvedValue([{
+    name: 'Example bus', x: -113, y: 40, v_nom: 110, carrier: 'AC',
+    country: '', unit: '', control: '', sub_network: '',
+  }])
+  try {
+    vi.mocked(siteSceneApi.getAnchor).mockResolvedValue({
+      ...original, example: { place: 'Example place', buses: { 'Example bus': [-113, 40] } },
+    })
+    vi.mocked(siteSceneApi.putAnchor).mockResolvedValue({ ...saved, anchor: original.anchor })
+    const next = view({ anchorSource: undefined })
+    await screen.findByText('The layout is still at the example location: Example place.')
+    fireEvent.change(latitude(), { target: { value: '41.0' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    await waitFor(() => expect(next).toHaveBeenCalledTimes(1))
+    expect(siteSceneApi.putAnchor).toHaveBeenCalledExactlyOnceWith('Example', original.anchor, 7)
+  } finally {
+    getBuses.mockRestore()
   }
 })
 

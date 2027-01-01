@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { getProjectFlow, type FlowFreshness } from '../../../api/flow'
 import type { GeocodeHit } from '../../../api/geocode'
+import { exampleSentence, useExampleStanding } from '../../../components/ExampleSiteNotice'
 import { sceneErrorCopy, sceneErrorWantsReload, siteSceneApi, type SiteAnchor, type SiteAnchorDoc } from '../../../api/siteScene'
 import { anchorInputErrors, outcomeNote, SITE_ANCHOR_ROOT } from '../../../site3d/SiteAnchorField'
 import { useSitesStore } from '../../../site3d/sitesStore'
@@ -77,6 +78,7 @@ function Place({ project, scope, anchorSource, exampleCountry, map, fill, result
   const readable = anchor.isSuccess
   useLookedAt(scope ?? project ?? undefined, 'place', readable)
   const server = anchor.data?.anchor
+  const standing = useExampleStanding()
   const baseline = draft ? draft.base.anchor : server
   const text = (k: Coordinate) => draft?.fields[k] ?? baseline?.[k]?.toString() ?? ''
   const parse = (k: Coordinate) => {
@@ -86,7 +88,7 @@ function Place({ project, scope, anchorSource, exampleCountry, map, fill, result
   const position = { lat: parse('lat'), lng: parse('lng') }
   const errors = anchorInputErrors(position.lat, position.lng)
   const valid = !errors.lat && !errors.lng
-  const changed = !!draft && (!baseline?.confirmed || baseline.source === 'example'
+  const changed = !!draft && (!baseline?.confirmed || baseline.source === 'example' || !!standing
     || coordinates.some(k => position[k] !== baseline[k]))
   const hasEdit = changed || grid.dirty
   const countryWarning = valid && !!exampleCountry && !exampleCountry.contains(position)
@@ -201,6 +203,7 @@ function Place({ project, scope, anchorSource, exampleCountry, map, fill, result
       {map?.(valid ? position : null) ?? <p>{t.noMap}</p>}
       {readable && !server && <p>{t.noPlace}</p>}
       {source?.kind === 'template' && <p className="text-attention">{t.example}</p>}
+      {standing && server?.source !== 'example' && <p className="text-attention">{exampleSentence(standing)}</p>}
       {readable && coordinates.map(k => (
         <Field key={k} {...placeFields[k]} input={{ type: 'number' }}
           value={text(k)} source={draft?.fields[k] === undefined ? source : undefined}
