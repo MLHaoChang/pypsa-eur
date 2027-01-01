@@ -62,3 +62,30 @@ supplied. Ruff lint and formatting checks passed.
 
 The controlled faults ran in temporary test overrides. The implementation
 contains none of them, and no product defect needed a strict expected failure.
+
+## Corrected-source repeat
+
+Reran all six cases on 1 January 2027, serially with the same worker limits
+and inherited Linux network filter for the second series. Both series
+used smoke script SHA-256
+`c5d01dcb06508d86938551deacd868bc37a5ae53a8e74b1035f22483a6506c09`
+and test file SHA-256
+`5f10c5edc5d8ba410ec9717efffbe8ac0d1e754d55b2815838794c7b98cfbfdb`.
+
+| Template | Run | Project | Preflight | Solve | Readback | Report | Checks | Matching report values |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `eh_datacenter` | Standard | 10.163 s | 0.168 s | 6.365 s | 0.908 s | 6.777 s | 0.026 s | 15 |
+| `eh_datacenter` | Network blocked | 8.138 s | 0.137 s | 4.764 s | 0.764 s | 4.794 s | 0.029 s | 15 |
+| `eh_microgrid` | Standard | 9.654 s | 0.119 s | 6.180 s | 0.987 s | 4.961 s | 0.028 s | 14 |
+| `eh_microgrid` | Network blocked | 7.481 s | 0.118 s | 6.099 s | 0.776 s | 4.624 s | 0.026 s | 14 |
+| `eh_h2_hub` | Standard | 7.977 s | 0.110 s | 3.535 s | 1.058 s | 4.687 s | 0.027 s | 14 |
+| `eh_h2_hub` | Network blocked | 7.536 s | 0.120 s | 3.532 s | 0.998 s | 4.756 s | 0.028 s | 14 |
+
+All six invocations exited 0. Paired stage verdicts and reasons were
+identical, including saved missed load of 0.000 MWh. The readback required
+a finite persisted capture for each positive value of lost load, and all six
+DOCX archives passed integrity checks.
+
+The correction baseline reproduced 11 targeted test failures. The corrected
+focused suite passed 32 tests in 4.88 seconds. The three controlled faults
+above each failed their targeted test again. Ruff and the repr guard passed.
