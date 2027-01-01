@@ -168,3 +168,17 @@ it('joins all three shipped onshore wind and rooftop solar investment figures', 
     ['Lifetime', [30, 40]],
   ])
 })
+
+it('compares shared operating rows across technologies with neutral labels', () => {
+  const operating = (technology: string, minLoad: number, warm: number, ramp: number) => ({
+    ...entry(technology, [
+    fig(`${technology} minimum load`, minLoad, { pack_key: `${technology}.investment.min_load`, unit: 'per unit', money_year: null }),
+    fig(`${technology} warm start-up time`, warm, { pack_key: `${technology}.investment.start_time_warm`, unit: 'h', money_year: null }),
+    fig(`${technology} ramp`, ramp, { pack_key: `${technology}.investment.ramp`, unit: 'per unit/h', money_year: null }),
+    ]), pack_technology: technology,
+  })
+  const rows = compareRows([operating('ccgt', 0.4, 1, 0.05), operating('scgt', 0.5, 5, 0.1)])
+  expect(rows.map(row => [row.label, row.figures.map(figure => figure?.value)])).toEqual([
+    ['Minimum load', [0.4, 0.5]], ['Warm start-up time', [1, 5]], ['Ramp limit', [0.05, 0.1]],
+  ])
+})

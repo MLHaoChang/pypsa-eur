@@ -452,11 +452,11 @@ it('matches all global fit pages to shelf IDs and leaves unreported answers unkn
   }
 })
 
-it('announces an outstanding fit read and explains when it fails', async () => {
+it('announces fit reads, explains transient failure and lets the user retry', async () => {
   let rejectFit!: (reason: Error) => void
-  const fit = vi.spyOn(shelvesApi, 'fit').mockImplementationOnce(() => new Promise((_resolve, reject) => {
-    rejectFit = reject
-  }))
+  const fit = vi.spyOn(shelvesApi, 'fit')
+    .mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectFit = reject }))
+    .mockResolvedValueOnce({ first: 'yes' })
   try {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const read = vi.fn().mockResolvedValue(data)
@@ -464,14 +464,31 @@ it('announces an outstanding fit read and explains when it fails', async () => {
       <Shelf scope="example" parts={parts} shelf="equipment" project={{ id: 'example-project' }}
         read={read} onNavigate={vi.fn()} onOpenEntry={vi.fn()} />
     </MemoryRouter></QueryClientProvider>)
-    expect(await screen.findByText('Reading which entries fit this site…')).toBeTruthy()
+    expect(await screen.findByText('Checking which entries fit this project…')).toBeTruthy()
     rejectFit(new Error('Example fit failure'))
-    expect(await screen.findByText('Could not read which entries fit this site.')).toBeTruthy()
-    expect(screen.queryByText('Reading which entries fit this site…')).toBeNull()
+    expect(await screen.findByText('What fits this project could not be read.')).toBeTruthy()
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(fit).toHaveBeenCalledTimes(2))
+    expect(await screen.findByText('Fits this project')).toBeTruthy()
     expect(guided().getAllByText('Fit not known')).toHaveLength(3)
   } finally {
     fit.mockRestore()
   }
+})
+
+it('shows the deterministic fit limit without offering a retry', async () => {
+  const large: Shelves = { ...data, counts: { ...data.counts,
+    equipment: { ...data.counts.equipment, total: 1001 } } }
+  const fit = vi.spyOn(shelvesApi, 'fit')
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={queryClient}><MemoryRouter>
+    <Shelf scope="example" parts={parts} shelf="equipment" project={{ id: 'example-project' }}
+      read={vi.fn().mockResolvedValue(large)} onNavigate={vi.fn()} onOpenEntry={vi.fn()} />
+  </MemoryRouter></QueryClientProvider>)
+  expect(await screen.findByText('The library is too large to check what fits.')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+  expect(fit).toHaveBeenCalledOnce()
+  fit.mockRestore()
 })
 
 it.each([
