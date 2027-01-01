@@ -63,3 +63,293 @@ def test_import_inspection_keeps_its_size_diagnostic_before_opening(
         assistant_tools.inspect_import("example")
     assert raised.value.status_code == 413
     assert raised.value.detail["error_kind"] == "import_expansion_too_large"
+
+
+def test_excel_readers_are_checked_or_have_an_explicit_reason():
+    import ast
+    from collections import Counter
+    from pathlib import Path
+    import re
+
+    root = Path(__file__).resolve().parents[3]
+    native_reads = {"load_workbook", "read_excel", "ExcelFile"}
+    checked = {
+        ("gridspine/ingest/excel_import.py", "_Sheets.__init__"): (
+            "check_xlsx",
+            "load_workbook",
+        ),
+        ("gridspine/ingest/xlsx_safe.py", "open_workbook"): (
+            "check_zip",
+            "load_workbook",
+        ),
+        ("gridspine/producers/external.py", "_read_frame"): (
+            "check_excel",
+            "read_excel",
+        ),
+        ("harness/pending_readback.py", "_file_points"): (
+            "check_excel_header",
+            "read_excel",
+        ),
+        ("harness/series_readback.py", "_expected_frame"): (
+            "check_excel",
+            "read_excel",
+        ),
+        ("routers/io.py", "_map_xlsx_strings"): ("check_excel", "load_workbook"),
+        ("services/assistant_tools.py", "inspect_import"): (
+            "check_excel",
+            "ExcelFile",
+            "read_excel",
+        ),
+        ("services/assurance_artifacts.py", "parse_table"): (
+            "check_excel",
+            "load_workbook",
+        ),
+        ("services/chat_tools.py", "demand_series"): (
+            "check_excel",
+            "read_excel",
+            "read_excel",
+        ),
+        ("services/chat_tools.py", "read_excel_sheet"): ("check_excel", "ExcelFile"),
+        ("services/equipment_table.py", "_read_xlsx"): (
+            "check_xlsx",
+            "load_workbook",
+            "load_workbook",
+        ),
+        ("services/library/series_io.py", "_rows"): ("check_xlsx", "load_workbook"),
+        ("services/profile_gen/load_upload.py", "_read_table"): (
+            "check_xlsx",
+            "ExcelFile",
+        ),
+        ("services/study_chain/data_request.py", "_read_answers"): (
+            "check_excel",
+            "load_workbook",
+        ),
+        ("services/user_timeseries.py", "_parse_upload"): ("check_xlsx", "read_excel"),
+    }
+    other = {
+        ("gridspine/ingest/excel_import.py", "_read_native"): (
+            "load_workbook",
+            "Reserved by the overlapping native importer change.",
+        ),
+        ("harness/derived_export_readback.py", "_xlsx_parse"): (
+            "load_workbook",
+            "Reads the application's own derived export for readback.",
+        ),
+        ("harness/outcomes.py", "_read_file"): (
+            "read_excel",
+            "Delegates to GridSpine's workbook importer.",
+        ),
+        ("harness/report_jobs_readback.py", "_format_ok"): (
+            "load_workbook",
+            "Checks the format of the application's study report export.",
+        ),
+        ("routers/results.py", "_study_workbook_views"): (
+            "load_workbook",
+            "Reads the generated study workbook's About sheet.",
+        ),
+        ("services/excel_workbook.py", "prepare"): (
+            "read_excel",
+            "Delegates to GridSpine's workbook importer.",
+        ),
+        ("services/results_workbook/finance.py", "write_case_sheets"): (
+            "load_workbook",
+            "Reads the application's own generated workbook.",
+        ),
+        ("services/study/engine_adapter.py", "case_workbook"): (
+            "load_workbook",
+            "Reads the application's own generated workbook.",
+        ),
+        ("services/workbook_scan.py", "_xlsx"): (
+            "load_workbook",
+            "Runs its own bounded workbook preview and is outside this assignment.",
+        ),
+    }
+    seen = {}
+
+    def name(node):
+        if isinstance(node, ast.Attribute):
+            return node.attr
+        if isinstance(node, ast.Name):
+            return node.id
+        return None
+
+    def scan(body, path, prefix=""):
+        for definition in body:
+            if isinstance(definition, ast.ClassDef):
+                scan(definition.body, path, f"{prefix}{definition.name}.")
+                continue
+            if not isinstance(definition, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            scope = prefix + definition.name
+            calls = [
+                node for node in ast.walk(definition) if isinstance(node, ast.Call)
+            ]
+            aliases = {}
+            for node in ast.walk(definition):
+                if not isinstance(node, ast.Assign) or not isinstance(
+                    node.value, ast.Tuple
+                ):
+                    continue
+                for target in node.targets:
+                    if isinstance(target, ast.Tuple):
+                        for key, value in zip(
+                            target.elts, node.value.elts, strict=False
+                        ):
+                            if (
+                                isinstance(value, ast.Attribute)
+                                and value.attr in native_reads
+                            ):
+                                aliases[name(key)] = value.attr
+            opens = [
+                (aliases.get(name(node.func), name(node.func)), node.lineno)
+                for node in calls
+            ]
+            opens = [
+                (operation, ln) for operation, ln in opens if operation in native_reads
+            ]
+            if not opens:
+                continue
+            key = (path, scope)
+            seen[key] = Counter(operation for operation, _ in opens)
+            if key in checked:
+                guard = checked[key][0]
+                assert any(
+                    name(node.func) == guard
+                    and node.lineno < min(ln for _, ln in opens)
+                    for node in calls
+                ), key
+
+    relevant = re.compile(r"\b(?:load_workbook|read_excel|ExcelFile)\b")
+    for directory, prefix in (
+        (root / "gridspine", "gridspine/"),
+        (root / "pypsa-gui/backend", ""),
+    ):
+        for source in directory.rglob("*.py"):
+            relative = source.relative_to(directory)
+            if "tests" in relative.parts:
+                continue
+            text = source.read_text(encoding="utf-8")
+            if relevant.search(text):
+                scan(
+                    ast.parse(text, filename=str(relative)).body,
+                    prefix + relative.as_posix(),
+                )
+    expected = {key: Counter(operations) for key, (_, *operations) in checked.items()}
+    expected.update(
+        {key: Counter([operation]) for key, (operation, _) in other.items()}
+    )
+    assert seen == expected
+
+
+@pytest.fixture
+def reader_input(tmp_path):
+    book = openpyxl.Workbook()
+    sheet = book.active
+    sheet.append(["timestamp", "value"])
+    sheet.append(["2025-01-01", 1])
+    path = tmp_path / "ordinary.xlsx"
+    book.save(path)
+    return path, path.read_bytes()
+
+
+def _block_native_readers(monkeypatch):
+    def fail(*args, **kwargs):
+        pytest.fail("a native reader opened a workbook over the test limit")
+
+    monkeypatch.setattr(pd, "ExcelFile", fail)
+    monkeypatch.setattr(pd, "read_excel", fail)
+    monkeypatch.setattr(openpyxl, "load_workbook", fail)
+
+
+def test_readback_and_import_readers_check_before_opening(reader_input, monkeypatch):
+    import base64
+
+    from harness import pending_readback, series_readback
+    from routers import io
+    from services import assurance_artifacts, chat_tools, upload_service
+    from services.study_chain import data_request
+
+    path, data = reader_input
+    project = SimpleNamespace(name="Example", directory=path.parent)
+    monkeypatch.setattr(chat_tools, "_authorized_project", lambda _id: project)
+    monkeypatch.setattr(
+        upload_service,
+        "get_upload_meta",
+        lambda *a, **k: SimpleNamespace(filename=path.name),
+    )
+    monkeypatch.setattr(upload_service, "get_upload_path", lambda *a, **k: path)
+    args = {"project_id": "example", "file_id": "example"}
+    upload = {"filename": path.name, "csv_content_b64": base64.b64encode(data)}
+
+    def pending():
+        return pending_readback._file_points(args, ["value"])
+
+    def series():
+        return series_readback._expected_frame("upload_load_profile", upload)
+
+    assert pending() == {"value"}
+    assert series()["value"].tolist() == [1]
+    io._map_xlsx_strings(path, lambda value: value)
+    assert data_request._read_answers(data, []) == ([], [])
+    assert assurance_artifacts.parse_table("xlsx", data)["sheets"][0]["rows"][0] == [
+        "timestamp",
+        "value",
+    ]
+
+    monkeypatch.setitem(excel_layout.LIMITS, "columns", 1)
+    _block_native_readers(monkeypatch)
+    assert pending() is None
+    for read in (
+        series,
+        lambda: io._map_xlsx_strings(path, lambda value: value),
+        lambda: data_request._read_answers(data, []),
+        lambda: assurance_artifacts.parse_table("xlsx", data),
+    ):
+        with pytest.raises(excel_layout.ImportLimitError, match="columns"):
+            read()
+
+
+def test_assistant_upload_readers_keep_ordinary_values_and_preopen_refusal(
+    reader_input, monkeypatch
+):
+    from services import chat_tools, upload_service
+
+    path, _ = reader_input
+    meta = SimpleNamespace(
+        filename=path.name,
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+    monkeypatch.setattr(chat_tools, "_require_active_project", lambda: "Example")
+    monkeypatch.setattr(upload_service, "get_upload_meta", lambda *a, **k: meta)
+    monkeypatch.setattr(upload_service, "get_upload_path", lambda *a, **k: path)
+    monkeypatch.setattr(
+        assistant_tools, "_file", lambda _id: (None, None, None, meta, path)
+    )
+    monkeypatch.setattr(assistant_tools, "get_file_delivery", lambda _id: {})
+    network = SimpleNamespace(
+        loads=pd.DataFrame(index=["Example load"]),
+        snapshots=pd.DatetimeIndex(["2025-01-01"]),
+    )
+    args = {
+        "file_id": "example",
+        "time_col": "timestamp",
+        "value_col": "value",
+        "load_name": "Example load",
+    }
+    ctx = SimpleNamespace(network=network)
+    assert chat_tools.read_excel_sheet("example")["columns"] == ["timestamp", "value"]
+    assert chat_tools.demand_series(ctx, args)["series"].tolist() == [1]
+    assert assistant_tools.inspect_import("example")["tables"][0]["sample_rows"] == 1
+
+    monkeypatch.setitem(excel_layout.LIMITS, "columns", 1)
+    _block_native_readers(monkeypatch)
+    for read in (
+        lambda: chat_tools.read_excel_sheet("example"),
+        lambda: chat_tools.demand_series(ctx, args),
+    ):
+        with pytest.raises(HTTPException) as raised:
+            read()
+        assert raised.value.status_code == 400
+        assert raised.value.detail["error_kind"] == "excel_parse_failed"
+    with pytest.raises(excel_layout.ImportLimitError, match="columns"):
+        assistant_tools.inspect_import("example")

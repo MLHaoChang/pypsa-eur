@@ -64,6 +64,9 @@ _WORKBOOK_TYPES = (
     "application/vnd.ms-excel.sheet.macroEnabled.main+xml",
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml",
 )
+_OPTIONAL_XML_PARTS = frozenset(
+    {"theme", "core-properties", "extended-properties", "custom-properties", "drawing"}
+)
 _XML_REL_TYPES = frozenset(
     {
         "officedocument",
@@ -225,8 +228,9 @@ class _Part:
             for key, value in attrs.items()
         )
         _bounded("xml_attributes", self.budget.attributes, _MAX_XML_ATTRIBUTES)
-        _bounded("xml_attribute_bytes", self.budget.attribute_bytes,
-                 _MAX_XML_ATTRIBUTE_BYTES)
+        _bounded(
+            "xml_attribute_bytes", self.budget.attribute_bytes, _MAX_XML_ATTRIBUTE_BYTES
+        )
         if self.depth == 1:
             ns, _, tag = qualified.rpartition("|")
             if ns in _SHEET_NAMESPACES:
@@ -448,10 +452,11 @@ class _Catalog:
                 "chart",
                 "externallink",
             ):
-                self.xml_part(part)
+                if part in self.members or kind not in _OPTIONAL_XML_PARTS:
+                    self.xml_part(part)
             if kind == "worksheet":
                 self.declared_worksheets.add(part)
-            elif kind == "drawing":
+            elif kind == "drawing" and part in self.members:
                 self.drawings.add(part)
         elif name == _PACKAGE_NS + "content-types|Default":
             self.defaults.add(content_type)
@@ -486,7 +491,11 @@ class _Catalog:
         else:
             parent = posixpath.dirname(posixpath.dirname(rels_name))
             target = posixpath.normpath(posixpath.join(parent, target))
-        if kind in _XML_REL_TYPES and target:
+        if (
+            kind in _XML_REL_TYPES
+            and target
+            and (target in self.members or kind not in _OPTIONAL_XML_PARTS)
+        ):
             self.xml_part(target)
             if kind == "worksheet":
                 self.declared_worksheets.add(target)
@@ -654,8 +663,10 @@ def _check_archive(
 
     header_values = ()
     header_sheet = (
-        next(iter(worksheets.values()), None) if header == "*"
-        else worksheets.get(header) if header is not None
+        next(iter(worksheets.values()), None)
+        if header == "*"
+        else worksheets.get(header)
+        if header is not None
         else None
     )
     if header_sheet is not None:
