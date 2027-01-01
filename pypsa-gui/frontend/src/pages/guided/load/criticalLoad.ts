@@ -4,27 +4,56 @@ export type CriticalLoadAtYear =
   | { state: 'known'; mw: number; percent: number }
 export type LoadSplit = { mustStayOnMw: number; canWaitMw: number; canSwitchOffMw: number }
 export type CriticalLoadYear = { year: number; loadMw: number; criticalMw: number }
+export type CriticalShare = { mw: number; percent: number }
 
-export function criticalShareFromMw(_loadMw: number, _criticalMw: number): { mw: number; percent: number } {
-  return { mw: 0, percent: 0 }
+const finiteNonnegative = (value: number): boolean => Number.isFinite(value) && value >= 0
+
+/** Convert a critical MW quantity into a fraction-of-load view; invalid or out-of-range data is unavailable. */
+export function criticalShareFromMw(loadMw: number, criticalMw: number): CriticalShare | null {
+  if (!finiteNonnegative(loadMw) || !finiteNonnegative(criticalMw) || criticalMw > loadMw || loadMw === 0 && criticalMw !== 0) return null
+  return { mw: criticalMw, percent: loadMw === 0 ? 0 : criticalMw / loadMw * 100 }
 }
 
-export function criticalShareFromPercent(_loadMw: number, _percent: number): { mw: number; percent: number } {
-  return { mw: 0, percent: 0 }
+/** Convert a percentage view into the same MW quantity. Percent is in 0–100 units. */
+export function criticalShareFromPercent(loadMw: number, percent: number): CriticalShare | null {
+  if (!finiteNonnegative(loadMw) || !finiteNonnegative(percent) || percent > 100) return null
+  const mw = loadMw * percent / 100
+  return finiteNonnegative(mw) ? { mw, percent } : null
 }
 
-export function criticalLoadAtYear(_loadMw: number, _share: number | undefined): CriticalLoadAtYear {
-  return { state: 'unknown' }
+/** Missing or malformed persisted shares stay unknown; numeric zero is a known decision. */
+export function criticalLoadAtYear(loadMw: number, share: number | undefined): CriticalLoadAtYear {
+  if (!finiteNonnegative(loadMw) || !finiteNonnegative(share as number) || (share as number) > 1) return { state: 'unknown' }
+  const mw = loadMw * (share as number)
+  if (!Number.isFinite(mw)) return { state: 'unknown' }
+  return { state: 'known', mw, percent: loadMw === 0 ? 0 : (share as number) * 100 }
 }
 
-export function firstCriticalLoadViolation(_years: readonly CriticalLoadYear[]): number | null {
+/** Return the chronologically first year where known critical MW exceeds load MW. */
+export function firstCriticalLoadViolation(years: readonly CriticalLoadYear[]): number | null {
+  const ordered = [...years].sort((a, b) => a.year - b.year)
+  for (const row of ordered) {
+    if (![row.year, row.loadMw, row.criticalMw].every(Number.isFinite) || row.loadMw < 0 || row.criticalMw < 0) continue
+    // A tiny floating-point margin avoids treating representation noise as a real excess.
+    const tolerance = Number.EPSILON * Math.max(1, row.loadMw, row.criticalMw) * 8
+    if (row.criticalMw - row.loadMw > tolerance) return row.year
+  }
   return null
 }
 
-export function splitLoad(_loadMw: number, _criticalMw: number): LoadSplit {
-  return { mustStayOnMw: 0, canWaitMw: 0, canSwitchOffMw: 0 }
+/** For this initial model, all non-critical demand can switch off; waiting is zero. */
+export function splitLoad(loadMw: number, criticalMw: number): LoadSplit {
+  if (!finiteNonnegative(loadMw) || !finiteNonnegative(criticalMw) || criticalMw > loadMw) {
+    throw new RangeError('Load and critical MW must be finite, nonnegative, and critical MW cannot exceed load MW.')
+  }
+  return { mustStayOnMw: criticalMw, canWaitMw: 0, canSwitchOffMw: loadMw - criticalMw }
 }
 
-export function moveLoad<T>(_loads: readonly T[], _index: number, _direction: -1 | 1): T[] {
-  return []
+/** Move an item one position earlier (-1) or later (+1), preserving the input at boundaries. */
+export function moveLoad<T>(loads: readonly T[], index: number, direction: -1 | 1): T[] {
+  const result = [...loads]
+  const target = index + direction
+  if (!Number.isInteger(index) || index < 0 || index >= result.length || target < 0 || target >= result.length) return result
+  ;[result[index], result[target]] = [result[target], result[index]]
+  return result
 }
