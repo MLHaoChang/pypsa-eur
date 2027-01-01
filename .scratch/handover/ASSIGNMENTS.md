@@ -43,7 +43,7 @@ In work: 1. Waiting in the queue: 18.
 | CX-124-r1 | The campus study checks that the site lasts the outage asked (replaces #3594) | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-158-r1 | A failed tool server keeps its first reason | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-160-r1 | The Expert conversations on OpenAI | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
-| CX-164-r1 | Four export tests with the new island rule of #3408 | - | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
+| CX-164-r1 | Four export tests with the new island rule of #3408 | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 
 ## CODEX-B: Codex (`gridspine-codex-b`)
 

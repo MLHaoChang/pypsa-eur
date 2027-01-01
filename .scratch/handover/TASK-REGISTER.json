@@ -5432,9 +5432,9 @@
    "files": [
     "pypsa-gui/backend/tests/test_network_exports_say_out_of_date.py"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T11:00Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T11:01:29Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-A: check, then ACK or BLOCKED",
    "team": "CODEX-A",
    "session": "gridspine-pilot-root",
@@ -5446,7 +5446,8 @@
    ],
    "not_allowed": "everything else, the files of #3408 included",
    "validation": "the whole file, the tests of #3408, Guards",
-   "reviewers": "GK A2 for the changed lines and point 1"
+   "reviewers": "GK A2 for the changed lines and point 1",
+   "offer": "posted"
   }
  ],
  "task_counts": {

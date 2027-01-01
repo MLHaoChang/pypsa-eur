@@ -161,7 +161,7 @@ Written by `tools/register.py` on 01 January 2027, 11:01 UTC; don't edit by hand
 | CX-161-r1 | 0 assistant with real models | `codex/cx-161-assistant-in-browser` | `pypsa-gui/frontend/scripts/assistant-live.mjs`, `.scratch/assistant-live-tests/browser.md`, `pypsa-gui/backend/tools/assistant_live/codex-b.json` | OFFERED |
 | CX-162-r1 | 0 assistant with real models | `codex/cx-162-assistant-hard-cases` | `pypsa-gui/backend/tests/test_openai_live_shapes.py`, `.scratch/assistant-live-tests/hard-cases.md`, `pypsa-gui/backend/tools/assistant_live/codex-d.json` | OFFERED |
 | CX-163-r1 | 114 design agent | `codex/cx-163-design-agent-plan` | `.scratch/design-agent/plan.md`, `.scratch/design-agent/issues/**` | OFFERED |
-| CX-164-r1 | 0 batch repair | `codex/cx-164-island-export-tests` | `pypsa-gui/backend/tests/test_network_exports_say_out_of_date.py` | RESERVED_CODEX |
+| CX-164-r1 | 0 batch repair | `codex/cx-164-island-export-tests` | `pypsa-gui/backend/tests/test_network_exports_say_out_of_date.py` | OFFERED |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 
