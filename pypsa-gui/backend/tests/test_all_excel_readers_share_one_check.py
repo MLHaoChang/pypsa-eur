@@ -115,6 +115,10 @@ def test_excel_readers_are_checked_or_have_an_explicit_reason():
             "load_workbook",
         ),
         ("services/library/series_io.py", "_rows"): ("check_xlsx", "load_workbook"),
+        ("services/new_unit_fill.py", "empty_cells_xlsx"): (
+            "check_excel",
+            "load_workbook",
+        ),
         ("services/profile_gen/load_upload.py", "_read_table"): (
             "check_xlsx",
             "ExcelFile",
@@ -258,6 +262,24 @@ def _block_native_readers(monkeypatch):
     monkeypatch.setattr(pd, "ExcelFile", fail)
     monkeypatch.setattr(pd, "read_excel", fail)
     monkeypatch.setattr(openpyxl, "load_workbook", fail)
+
+
+def test_storage_unit_reader_checks_before_opening(monkeypatch, tmp_path):
+    from services import new_unit_fill
+
+    path = tmp_path / "storage-units.xlsx"
+    book = openpyxl.Workbook()
+    book.active.title = "storage_units"
+    book.active.append(["name", "max_hours", "p_nom"])
+    book.active.append(["Battery", None, 0])
+    book.save(path)
+
+    assert new_unit_fill.empty_cells_xlsx(path).by_unit == {"Battery": ["max_hours"]}
+
+    monkeypatch.setitem(excel_layout.LIMITS, "columns", 2)
+    _block_native_readers(monkeypatch)
+    with pytest.raises(excel_layout.ImportLimitError, match="columns"):
+        new_unit_fill.empty_cells_xlsx(path)
 
 
 def test_readback_and_import_readers_check_before_opening(reader_input, monkeypatch):
@@ -417,7 +439,7 @@ def test_optional_excel_check_refuses_without_gridspine_before_native_read(
     import builtins
 
     from harness import pending_readback, series_readback
-    from services import assurance_artifacts, chat_tools, upload_service
+    from services import assurance_artifacts, chat_tools, new_unit_fill, upload_service
     from services.study_chain import data_request
 
     path, data = reader_input
@@ -463,6 +485,7 @@ def test_optional_excel_check_refuses_without_gridspine_before_native_read(
         ),
         lambda: chat_tools.read_excel_sheet("example"),
         lambda: chat_tools.demand_series(ctx, demand),
+        lambda: new_unit_fill.empty_cells_xlsx(path),
     ):
         with pytest.raises(HTTPException) as raised:
             read()

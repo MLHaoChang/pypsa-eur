@@ -14,13 +14,13 @@ from db.models import Session as SessionRow
 from db.session import get_db
 from deps import current_session
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
-from models.schemas import ExcelImportSummary, ImportSummary, MatpowerImportSummary
+from models.schemas import CsvImportSummary, ExcelImportSummary, ImportSummary, MatpowerImportSummary
 from services import active_project, assumed_rating, change_log_service
 from services.asset_schema import ranges
 from services.network_read import ctx_read
 from services.period_utils import active_assets
 from sqlalchemy.orm import Session as DBSession
-from services.pypsa_service import PyPSAService
+from services.pypsa_service import PyPSAService, refuse_unreadable
 from services.upload_guard import read_capped, safe_extract
 from starlette.responses import StreamingResponse
 
@@ -785,6 +785,7 @@ def _parse_candidate(what: str, parse, *, check_names: bool = True):
         # A zip of no PyPSA tables, a workbook of no component sheets or a
         # MATPOWER file of no `mpc.bus` rows "parses" to an empty network.
         raise _unreadable(what)
+    refuse_unreadable(candidate)
     _refuse_reserved_buses(candidate)
     if check_names:
         _refuse_invalid_names(candidate)
@@ -876,8 +877,10 @@ async def import_csv(
     session: SessionRow | None = Depends(current_session),
 ):
     import zipfile as _zip
+    from services import new_unit_fill
     from services.adequacy.eh_columns import normalise_eh_columns
     data = await read_capped(file)
+    filled: list[str] = []
     with tempfile.TemporaryDirectory() as tmpdir:
 
         def parse(c):
@@ -885,6 +888,8 @@ async def import_csv(
                 safe_extract(zf, tmpdir)
             _map_csv_folder(tmpdir, _unescape_formula)
             c.import_from_csv_folder(tmpdir)
+            # A storage unit's empty cells get what a new unit gets in the app (services/new_unit_fill.py).
+            filled.extend(new_unit_fill.fill(c, new_unit_fill.empty_cells_csv(tmpdir)))
 
         n = _parse_candidate("CSV bundle (a .zip of PyPSA CSV tables)", parse)
         normalise_eh_columns(n)
@@ -896,10 +901,10 @@ async def import_csv(
     change_log_service.log(
         "import", "Network", file.filename or "network_csv.zip",
         f"Imported CSV zip '{file.filename}': {summary.buses} buses, {summary.generators} generators, {summary.snapshots} snapshots"
-        + _rederived_note(rederived),
+        + _rederived_note(rederived) + "".join(f" {line}" for line in filled),
     )
     _unbind_session(db, session)
-    return summary
+    return CsvImportSummary(**summary.model_dump(), notes=filled)
 
 
 @router.post("/import/excel")
@@ -924,11 +929,13 @@ async def import_excel(
     flagged = ranges.import_flags(n)
     with PyPSAService.get_lock():
         _replace_with(n)
-    summary = ExcelImportSummary(**_build_summary(n, flagged).model_dump(), report=prep.report.to_dict())
+    summary = ExcelImportSummary(
+        **_build_summary(n, flagged).model_dump(), report=prep.report.to_dict(), notes=prep.notes
+    )
     change_log_service.log(
         "import", "Network", file.filename or "network.xlsx",
         f"Imported Excel '{file.filename}': {summary.buses} buses, {summary.generators} generators"
-        + _rederived_note(prep.rederived),
+        + _rederived_note(prep.rederived) + "".join(f" {line}" for line in prep.notes),
     )
     _unbind_session(db, session)
     return summary

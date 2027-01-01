@@ -8,7 +8,8 @@ import { extrasPatch, useSolveMode } from './properties/cardKit'
 import { useCatalog } from '../hooks/useCatalog'
 import { useAssetSchema } from '../hooks/useAssetSchema'
 import FieldsPending from './properties/FieldsPending'
-import { SCHEMA_CLASSES, type AssetSchema } from '../api/assetSchema'
+import { SCHEMA_CLASSES, newUnitStart, type AssetSchema, type NewUnitDefaults } from '../api/assetSchema'
+import { NEW_UNIT_DEFAULTS_FAILED, useNewUnitDefaultsState } from '../hooks/useNewUnitDefaults'
 import { costBasisOf, tidy, unitLabel } from '../utils/assetForm'
 import { creationScope, loadExtras, saveExtras } from '../utils/extrasStore'
 import { nk } from '../utils/queryKeys'
@@ -36,7 +37,10 @@ interface FieldSpec {
   key: string
   label: string
   type: 'text' | 'number' | 'checkbox' | 'bus' | 'select'
-  // In the STORED unit (S1d): `withDescriptor` converts it for display.
+  // In the STORED unit (S1d): `withDescriptor` converts it for display. A number or a tick is written here only
+  // when it is the engine's own default (or zero for an input that is not a column). Every other starting value
+  // is the backend's (`services/asset_schema/new_unit_defaults.py`), which `withDescriptor` takes from
+  // `useNewUnitDefaults`; a second copy here fails `tests/test_new_unit_defaults.py`.
   defaultValue?: string
   options?: string[]
   unit?: string
@@ -80,14 +84,14 @@ const genFields = (carrier: string): FieldSpec[] => [
   { key: 'lifetime', label: 'Lifetime', type: 'number', half: true },
 ]
 
-const storFields = (carrier: string, hours = '4'): FieldSpec[] => [
+const storFields = (carrier: string): FieldSpec[] => [
   { key: 'name',                label: 'Name',           type: 'text',   required: true },
   { key: 'bus',                 label: 'Attach to Bus',   type: 'bus',    required: true },
   { key: 'carrier',             label: 'Carrier',         type: 'text',   defaultValue: carrier },
   { key: 'p_nom',               label: 'P nom',           type: 'number', defaultValue: '0',    unit: 'MW',    half: true },
-  { key: 'max_hours',           label: 'Max hours',       type: 'number', defaultValue: hours,  unit: 'h',     half: true },
-  { key: 'efficiency_store',    label: 'η store',         type: 'number', defaultValue: '0.95',                half: true },
-  { key: 'efficiency_dispatch', label: 'η dispatch',      type: 'number', defaultValue: '0.95',                half: true },
+  { key: 'max_hours',           label: 'Max hours',       type: 'number',  unit: 'h',     half: true },
+  { key: 'efficiency_store',    label: 'η store',         type: 'number',                half: true },
+  { key: 'efficiency_dispatch', label: 'η dispatch',      type: 'number',                half: true },
   // Sizing and cost under the edit card's keys (StorageCard), so a battery
   // no longer needs an edit straight after creation. The bounds are revealed
   // by Extendable, and p_nom_max has no default, as for generators above.
@@ -144,9 +148,9 @@ export const FIELD_MAP: Record<string, (FieldSpec | BusFieldSpec)[]> = {
         '132/33 kV','132/20 kV','110/33 kV','110/20 kV','33/11 kV','20/0.4 kV','Custom'] },
     { key: 'v_nom_0',      label: 'Declared HV voltage', type: 'number', defaultValue: '0', unit: 'kV',  half: true },
     { key: 'v_nom_1',      label: 'Declared LV voltage', type: 'number', defaultValue: '0', unit: 'kV',  half: true },
-    { key: 's_nom',        label: 'S nom',          type: 'number', defaultValue: '100',  unit: 'MVA', half: true },
+    { key: 's_nom',        label: 'S nom',          type: 'number',  unit: 'MVA', half: true },
     { key: 'r',            label: 'Resistance r',   type: 'number', defaultValue: '0.0', unit: 'pu', half: true },
-    { key: 'x',            label: 'Reactance x',    type: 'number', defaultValue: '0.1', unit: 'pu', half: true },
+    { key: 'x',            label: 'Reactance x',    type: 'number', unit: 'pu', half: true },
     { key: 'tap_ratio',    label: 'Tap ratio',      type: 'number', defaultValue: '1.0',              half: true },
     { key: 'phase_shift',  label: 'Phase shift',    type: 'number', defaultValue: '0.0', unit: '°',   half: true },
     { key: 's_nom_extendable', label: 'Let the optimiser size it', type: 'checkbox', defaultValue: 'false' },
@@ -158,14 +162,14 @@ export const FIELD_MAP: Record<string, (FieldSpec | BusFieldSpec)[]> = {
     { key: 'bus0',             label: 'From Bus',      type: 'bus',      required: false },
     { key: 'bus1',             label: 'To Bus',        type: 'bus',      required: false },
     { key: 'carrier',          label: 'Carrier',       type: 'select',   defaultValue: 'AC', options: ['AC','DC'], half: true },
-    { key: 'length',           label: 'Length',        type: 'number',   defaultValue: '10', unit: 'km',    half: true },
+    { key: 'length',           label: 'Length',        type: 'number', unit: 'km',    half: true },
     // r/x/b entered per km; SUBMIT_TRANSFORM multiplies by length before
     // sending PyPSA-native absolute Ohm / Siemens values. Defaults reflect
     // typical 380 kV overhead-line per-km values (r ~ 0.03, x ~ 0.3, b ~ 0).
-    { key: 'r_per_km',         label: 'r',             type: 'number',   defaultValue: '0.03',unit: 'Ω/km', half: true },
-    { key: 'x_per_km',         label: 'x',             type: 'number',   defaultValue: '0.3', unit: 'Ω/km', half: true },
+    { key: 'r_per_km',         label: 'r',             type: 'number', unit: 'Ω/km', half: true },
+    { key: 'x_per_km',         label: 'x',             type: 'number', unit: 'Ω/km', half: true },
     { key: 'b_per_km',         label: 'b',             type: 'number',   defaultValue: '0',   unit: 'S/km', half: true },
-    { key: 's_nom',            label: 'S nom',         type: 'number',   defaultValue: '100', unit: 'MVA',  half: true },
+    { key: 's_nom',            label: 'S nom',         type: 'number', unit: 'MVA',  half: true },
     { key: 's_nom_extendable', label: 'S nom extendable', type: 'checkbox', defaultValue: 'false' },
     { key: 'inv_per_km_overnight', label: 'Overnight cost per km', type: 'number', half: true },
     { key: 'lifetime', label: 'Lifetime', type: 'number', half: true },
@@ -175,8 +179,8 @@ export const FIELD_MAP: Record<string, (FieldSpec | BusFieldSpec)[]> = {
     { key: 'bus0',         label: 'Electricity bus (input)', type: 'bus',    required: true,  busCarrierFilter: 'non-h2' } as BusFieldSpec,
     { key: 'bus1',         label: 'H₂ bus (output)',         type: 'bus',    required: true,  busCarrierFilter: 'h2' } as BusFieldSpec,
     { key: 'carrier',      label: 'Carrier',                 type: 'text',   defaultValue: 'H2' },
-    { key: 'p_nom',        label: 'Capacity (electricity in)',         type: 'number', keepLabel: true, defaultValue: '100', unit: 'MW',    half: true },
-    { key: 'efficiency',   label: 'Efficiency',          type: 'number', keepLabel: true, defaultValue: '0.70',               half: true },
+    { key: 'p_nom',        label: 'Capacity (electricity in)',         type: 'number', keepLabel: true, unit: 'MW',    half: true },
+    { key: 'efficiency',   label: 'Efficiency',          type: 'number', keepLabel: true,               half: true },
     { key: 'p_min_pu',     label: 'p_min_pu',               type: 'number', defaultValue: '0',                  half: true },
     { key: 'p_nom_extendable', label: 'Let the optimiser size it',         type: 'checkbox', defaultValue: 'false' },
     { key: 'overnight_cost', label: 'Overnight cost', type: 'number', half: true },
@@ -190,28 +194,28 @@ export const FIELD_MAP: Record<string, (FieldSpec | BusFieldSpec)[]> = {
     { key: 'bus0',         label: 'Electricity bus (input)',   type: 'bus',    required: true,  busCarrierFilter: 'non-h2' } as BusFieldSpec,
     { key: 'bus1',         label: 'Product bus (output)',      type: 'bus',    required: true } as BusFieldSpec,
     { key: 'carrier',      label: 'Carrier',                   type: 'text',   defaultValue: 'process' },
-    { key: 'p_nom',        label: 'Capacity (electricity in)', type: 'number', keepLabel: true, defaultValue: '100', unit: 'MW', half: true },
-    { key: 'product_per_t', label: 'Product per tonne',        type: 'number', defaultValue: '1', rateBus: 'bus1', half: true,
+    { key: 'p_nom',        label: 'Capacity (electricity in)', type: 'number', keepLabel: true, unit: 'MW', half: true },
+    { key: 'product_per_t', label: 'Product per tonne',        type: 'number', rateBus: 'bus1', half: true,
       hint: 'How much the product bus counts for one tonne: 1 for a bus in tonnes, the energy content (MWh/t) for a bus in MWh.' },
-    { key: 'el_kwh_per_t', label: 'Electricity per tonne',     type: 'number', defaultValue: '1000', unit: 'kWh/t', half: true },
+    { key: 'el_kwh_per_t', label: 'Electricity per tonne',     type: 'number', unit: 'kWh/t', half: true },
     { key: 'in1_bus',      label: 'Input 1 bus',               type: 'bus',    required: true } as BusFieldSpec,
     { key: 'in1_rate',     label: 'Input 1 per tonne',         type: 'number', rateBus: 'in1_bus', half: true },
     { key: 'in2_bus',      label: 'Input 2 bus (optional)',    type: 'bus' } as BusFieldSpec,
     { key: 'in2_rate',     label: 'Input 2 per tonne',         type: 'number', rateBus: 'in2_bus', half: true },
     { key: 'in3_bus',      label: 'Input 3 bus (optional)',    type: 'bus' } as BusFieldSpec,
     { key: 'in3_rate',     label: 'Input 3 per tonne',         type: 'number', rateBus: 'in3_bus', half: true },
-    { key: 'committable',  label: 'Must start and stop (unit commitment)', type: 'checkbox', defaultValue: 'true' },
-    { key: 'p_min_pu',     label: 'Min load',                  type: 'number', keepLabel: true, defaultValue: '0.4', half: true },
-    { key: 'min_up_time',  label: 'Min up time',               type: 'number', keepLabel: true, defaultValue: '24', unit: 'h', half: true },
-    { key: 'min_down_time', label: 'Min down time (restart)',  type: 'number', keepLabel: true, defaultValue: '8', unit: 'h', half: true },
+    { key: 'committable',  label: 'Must start and stop (unit commitment)', type: 'checkbox' },
+    { key: 'p_min_pu',     label: 'Min load',                  type: 'number', keepLabel: true, half: true },
+    { key: 'min_up_time',  label: 'Min up time',               type: 'number', keepLabel: true, unit: 'h', half: true },
+    { key: 'min_down_time', label: 'Min down time (restart)',  type: 'number', keepLabel: true, unit: 'h', half: true },
   ],
   fuel_cell: [
     { key: 'name',         label: 'Name',                    type: 'text',   required: true },
     { key: 'bus0',         label: 'H₂ bus (input)',          type: 'bus',    required: true,  busCarrierFilter: 'h2' } as BusFieldSpec,
     { key: 'bus1',         label: 'Electricity bus (output)',type: 'bus',    required: true,  busCarrierFilter: 'non-h2' } as BusFieldSpec,
     { key: 'carrier',      label: 'Carrier',                 type: 'text',   defaultValue: 'H2' },
-    { key: 'p_nom',        label: 'Capacity (H₂ in)',          type: 'number', keepLabel: true, defaultValue: '50',  unit: 'MW',   half: true },
-    { key: 'efficiency',   label: 'Efficiency',          type: 'number', keepLabel: true, defaultValue: '0.55',              half: true },
+    { key: 'p_nom',        label: 'Capacity (H₂ in)',          type: 'number', keepLabel: true,  unit: 'MW',   half: true },
+    { key: 'efficiency',   label: 'Efficiency',          type: 'number', keepLabel: true,              half: true },
     { key: 'p_nom_extendable', label: 'Let the optimiser size it',         type: 'checkbox', defaultValue: 'false' },
     { key: 'overnight_cost', label: 'Overnight cost', type: 'number', half: true },
     { key: 'lifetime', label: 'Lifetime', type: 'number', half: true },
@@ -232,11 +236,11 @@ export const FIELD_MAP: Record<string, (FieldSpec | BusFieldSpec)[]> = {
     { key: 'lifetime', label: 'Lifetime', type: 'number', half: true },
   ],
   renewable: genFields('wind'),
-  battery:   storFields('battery', '4'),
-  psh:       storFields('hydro',   '6'),
-  hydrogen:  storFields('H2',      '24'),
-  caes:      storFields('air',     '12'),
-  flywheel:  storFields('flywheel','0.25'),
+  battery:   storFields('battery'),
+  psh:       storFields('hydro'),
+  hydrogen:  storFields('H2'),
+  caes:      storFields('air'),
+  flywheel:  storFields('flywheel'),
   // Power-to-Heat: Link from electricity → heat. The `carrier` field doubles
   // as the device-type discriminator (resistive vs heat-pump-air vs ground);
   // selecting a value also updates the efficiency default via a side-effect
@@ -250,8 +254,8 @@ export const FIELD_MAP: Record<string, (FieldSpec | BusFieldSpec)[]> = {
       busCarrierFilter: 'electricity' } as BusFieldSpec,
     { key: 'bus1',         label: 'Heat bus (output)',       type: 'bus', required: true,
       busCarrierFilter: 'heat' } as BusFieldSpec,
-    { key: 'p_nom',        label: 'Capacity (electricity in)',         type: 'number', keepLabel: true, defaultValue: '50',  unit: 'MW',    half: true },
-    { key: 'efficiency',   label: 'Efficiency / COP',                 type: 'number', keepLabel: true, defaultValue: '3.5',                half: true },
+    { key: 'p_nom',        label: 'Capacity (electricity in)',         type: 'number', keepLabel: true,  unit: 'MW',    half: true },
+    { key: 'efficiency',   label: 'Efficiency / COP',                 type: 'number', keepLabel: true,                half: true },
     { key: 'p_nom_extendable', label: 'Let the optimiser size it',          type: 'checkbox', defaultValue: 'false' },
     { key: 'overnight_cost', label: 'Overnight cost', type: 'number', half: true },
     { key: 'lifetime', label: 'Lifetime', type: 'number', half: true },
@@ -269,9 +273,9 @@ export const FIELD_MAP: Record<string, (FieldSpec | BusFieldSpec)[]> = {
     { key: 'bus2',         label: 'Heat bus (output)',       type: 'bus', required: true,
       busCarrierFilter: 'heat' } as BusFieldSpec,
     { key: 'carrier',      label: 'Carrier',                 type: 'text',   defaultValue: 'gas' },
-    { key: 'p_nom',        label: 'Capacity (fuel in)',         type: 'number', keepLabel: true, defaultValue: '100', unit: 'MW',    half: true },
-    { key: 'efficiency',   label: 'Electrical efficiency',            type: 'number', keepLabel: true, defaultValue: '0.4',                half: true },
-    { key: 'efficiency2',  label: 'Thermal efficiency', type: 'number', keepLabel: true, like: 'efficiency', defaultValue: '0.4',                half: true },
+    { key: 'p_nom',        label: 'Capacity (fuel in)',         type: 'number', keepLabel: true, unit: 'MW',    half: true },
+    { key: 'efficiency',   label: 'Electrical efficiency',            type: 'number', keepLabel: true,                half: true },
+    { key: 'efficiency2',  label: 'Thermal efficiency', type: 'number', keepLabel: true, like: 'efficiency',                half: true },
     { key: 'p_nom_extendable', label: 'Let the optimiser size it',          type: 'checkbox', defaultValue: 'false' },
     { key: 'overnight_cost', label: 'Overnight cost', type: 'number', half: true },
     { key: 'lifetime', label: 'Lifetime', type: 'number', half: true },
@@ -284,9 +288,9 @@ export const FIELD_MAP: Record<string, (FieldSpec | BusFieldSpec)[]> = {
     { key: 'bus',              label: 'Heat bus',       type: 'bus',  required: true,
       busCarrierFilter: 'heat' } as BusFieldSpec,
     { key: 'carrier',          label: 'Carrier',        type: 'text', defaultValue: 'heat' },
-    { key: 'e_nom',            label: 'Energy capacity',type: 'number', defaultValue: '100', unit: 'MWh', half: true },
+    { key: 'e_nom',            label: 'Energy capacity',type: 'number', unit: 'MWh', half: true },
     { key: 'e_nom_extendable', label: 'Let the optimiser size it',     type: 'checkbox', defaultValue: 'false', half: true },
-    { key: 'e_cyclic',         label: 'Cyclic state-of-charge', type: 'checkbox', defaultValue: 'true' },
+    { key: 'e_cyclic',         label: 'Cyclic state-of-charge', type: 'checkbox' },
     { key: 'overnight_cost', label: 'Overnight cost', type: 'number', half: true },
     { key: 'lifetime', label: 'Lifetime', type: 'number', half: true },
   ],
@@ -461,15 +465,20 @@ const DEPENDENT_DEFAULTS: Record<string, (key: string, value: string) => Partial
  * from the stored unit into the display one (0.95 → 95 %). A field the schema
  * does not describe (a Bus's, r/x/b per km) is returned as it is.
  */
-export function withDescriptor(f: FieldSpec, schema: AssetSchema | undefined): FieldSpec {
+export function withDescriptor(
+  f: FieldSpec, schema: AssetSchema | undefined, newUnit?: NewUnitDefaults, itemId?: string,
+): FieldSpec {
   if (f.type !== 'number' && f.type !== 'checkbox') return f
+  // What a new unit starts from: the palette item's own value, else the class's, else the field's literal.
+  const own = newUnitStart(newUnit, itemId, f.key)
+  const start = own === undefined ? f : { ...f, defaultValue: String(own) }
   const d = schema?.groups.flatMap(g => g.fields).find(x => x.key === (f.like ?? f.key))
-  if (!d) return f
+  if (!d) return start
   const label = f.keepLabel ? f.label : d.label
-  if (f.type === 'checkbox') return { ...f, label }
-  const defaultValue = f.defaultValue === undefined || f.defaultValue === ''
-    ? f.defaultValue : tidy(parseFloat(f.defaultValue) * d.scale)
-  return { ...f, label, unit: d.unit_display ? unitLabel(d.unit_display) : undefined, scale: d.scale, defaultValue }
+  if (f.type === 'checkbox') return { ...start, label }
+  const defaultValue = start.defaultValue === undefined || start.defaultValue === ''
+    ? start.defaultValue : tidy(parseFloat(start.defaultValue) * d.scale)
+  return { ...start, label, unit: d.unit_display ? unitLabel(d.unit_display) : undefined, scale: d.scale, defaultValue }
 }
 
 /** A stored-unit value (a dependent default) in a field's display unit. */
@@ -486,17 +495,29 @@ const STORAGE_PRICING_NOTE = 'Price the power and energy parts on the asset’s 
 /**
  * Waits for the class's asset schema before the form exists: the form's
  * starting values are display units, which only the schema knows (a default
- * of 0.95 shown under "%" would save 0.0095).
+ * of 0.95 shown under "%" would save 0.0095). Waits for the starting values
+ * too: they are the backend's, and the form holds none to open on.
  */
 export default function CreationForm({ item }: { item: CreationRequest }) {
   const cls = COMPONENT_TYPE[item.id] ?? ''
   const described = SCHEMA_CLASSES.has(cls)
   const { data: schema } = useAssetSchema(described ? cls : null)
-  if (described && !schema) return <p className="p-3 text-xs text-muted">Loading…</p>
-  return <CreationFormBody item={item} schema={schema} />
+  const { data: newUnits, failed, retry } = useNewUnitDefaultsState()
+  if (failed) {
+    return (
+      <p className="p-3 text-xs text-muted" role="alert">
+        {NEW_UNIT_DEFAULTS_FAILED}{' '}
+        <button type="button" className="underline text-text" onClick={retry}>Try again</button>
+      </p>
+    )
+  }
+  if ((described && !schema) || !newUnits) return <p className="p-3 text-xs text-muted">Loading…</p>
+  return <CreationFormBody item={item} schema={schema} newUnit={newUnits[cls]} />
 }
 
-function CreationFormBody({ item, schema }: { item: CreationRequest; schema: AssetSchema | undefined }) {
+function CreationFormBody({ item, schema, newUnit }: {
+  item: CreationRequest; schema: AssetSchema | undefined; newUnit: NewUnitDefaults | undefined
+}) {
   const currentProject = useUIStore(s => s.currentProject)
   // A drop onto the 3D site view (D16): the site restricts the terminal
   // bus to its members (offered AND validated), prefills the primary one,
@@ -515,7 +536,7 @@ function CreationFormBody({ item, schema }: { item: CreationRequest; schema: Ass
   const [picking, setPicking] = useState(false)
   const { data: catalog } = useCatalog(COMPONENT_TYPE[item.id] ?? null)
 
-  const baseFields = useMemo(() => (FIELD_MAP[item.id] ?? []).map(f => withDescriptor(f, schema)), [item.id, schema])
+  const baseFields = useMemo(() => (FIELD_MAP[item.id] ?? []).map(f => withDescriptor(f, schema, newUnit, item.id)), [item.id, schema, newUnit])
   const qKey = QUERY_KEY[item.id] ?? ''
   const prefix = AUTO_PREFIX[item.id] ?? 'Asset'
 
@@ -601,7 +622,7 @@ function CreationFormBody({ item, schema }: { item: CreationRequest; schema: Ass
   // 05d), so a value typed per tonne is not stored x1000. The initial values above stay in the class's units.
   const sizeBus = (form.bus ?? form.bus0 ?? '') || null
   const { data: liveSchema, unitsReady, unitsFailed, retryUnits } = useAssetSchema(SCHEMA_CLASSES.has(COMPONENT_TYPE[item.id] ?? '') ? COMPONENT_TYPE[item.id] : null, null, sizeBus)
-  const fields = useMemo(() => (FIELD_MAP[item.id] ?? []).map(f => withDescriptor(f, liveSchema ?? schema)), [item.id, liveSchema, schema])
+  const fields = useMemo(() => (FIELD_MAP[item.id] ?? []).map(f => withDescriptor(f, liveSchema ?? schema, newUnit, item.id)), [item.id, liveSchema, schema, newUnit])
   const [errors, setErrors] = useState<Record<string, string>>({})
 
   const set = (k: string, v: string) => {

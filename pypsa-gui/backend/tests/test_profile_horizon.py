@@ -181,16 +181,19 @@ def _project(client, install_network, stamp_year, steps="h", periods=8760):
     return "Horizon Farm"
 
 
-def _generate(client, project, **extra):
+def _request_generation(client, project, **extra):
+    resp = client.post(f"/api/projects/{project}/profiles/generate", json={
+        "points": [{"id": "g_wind", "lon": 8.0, "lat": 50.0}], "technology": "wind", **extra})
+    assert resp.status_code in (200, 202), resp.text
+    return resp.json()["id"]
+
+
+def _generated_profile(client, project, jid):
     import time
     import uuid
 
     from services import solve_queue as sq
 
-    resp = client.post(f"/api/projects/{project}/profiles/generate", json={
-        "points": [{"id": "g_wind", "lon": 8.0, "lat": 50.0}], "technology": "wind", **extra})
-    assert resp.status_code in (200, 202), resp.text
-    jid = resp.json()["id"]
     deadline = time.time() + 60
     while time.time() < deadline:
         job = sq.solve_queue.get_job(uuid.UUID(jid))
@@ -202,6 +205,10 @@ def _generate(client, project, **extra):
     return next(p for p in pending if p["job_id"] == jid)
 
 
+def _generate(client, project, **extra):
+    return _generated_profile(client, project, _request_generation(client, project, **extra))
+
+
 def test_generate_without_a_year_uses_the_snapshots_year(client, install_network):
     project = _project(client, install_network, 2023)
     rec = _generate(client, project)
@@ -210,9 +217,12 @@ def test_generate_without_a_year_uses_the_snapshots_year(client, install_network
 
 def test_generate_with_future_snapshots_uses_the_last_completed_year(client, install_network):
     project = _project(client, install_network, 2041)
-    rec = _generate(client, project)
+    before = dt.datetime.now(dt.UTC).year - 1
+    jid = _request_generation(client, project)
+    after = dt.datetime.now(dt.UTC).year - 1
+    rec = _generated_profile(client, project, jid)
     assert rec["year_source"] == "default"
-    assert rec["weather_year"] == dt.datetime.now(dt.timezone.utc).year - 1
+    assert rec["weather_year"] in (before, after)
 
 
 def test_an_explicit_year_wins(client, install_network):

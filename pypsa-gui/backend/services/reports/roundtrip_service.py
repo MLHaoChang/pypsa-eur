@@ -32,7 +32,7 @@ import logging
 import pathlib
 from typing import Any
 
-from models.report import ReportDocument, ReportMeta
+from models.report import ReportDocument, ReportMeta, TableRef
 from services.reports import store, templates
 
 __all__ = [
@@ -160,7 +160,7 @@ def diff_versions(a_doc: ReportDocument, b_doc: ReportDocument) -> list[dict]:
     """
     One row per section id in the union of both versions — `a`'s order,
     then `b`'s additions — with `change` = `added` (only in b), `removed`
-    (only in a), `changed` (the blocks differ by JSON equality), else
+    (only in a), `changed` (blocks, section notes or referenced tables differ), else
     `unchanged`; `source_a` / `source_b` the sections' `source`; `heading`,
     `pending_instruction` and `comments` from `b` (from `a` for a removed
     section).
@@ -175,7 +175,15 @@ def diff_versions(a_doc: ReportDocument, b_doc: ReportDocument) -> list[dict]:
             change = "added"
         elif sb is None:
             change = "removed"
-        elif _blocks_json(sa) != _blocks_json(sb):
+        elif (
+            _blocks_json(sa) != _blocks_json(sb)
+            or sa.note != sb.note
+            or any(
+                a_doc.tables.get(block.table_id) != b_doc.tables.get(block.table_id)
+                for block in sa.blocks
+                if isinstance(block, TableRef)
+            )
+        ):
             change = "changed"
         else:
             change = "unchanged"

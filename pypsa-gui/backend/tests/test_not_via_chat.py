@@ -73,6 +73,8 @@ def test_the_issue_rows_are_declared():
         'study_chain_data_request': ('unbuilt', None),
         'dc_operational_gap': ('manual', 'results'), 'results_headline_strip': ('manual', 'results'),
         'library_uploads_and_tariff_edit': ('manual', 'library'),
+        'library_shelves_read': ('unbuilt', None),
+        'library_years_and_regions': ('unbuilt', None),
         'power_trace_spectrum': ('unbuilt', None),
         'model_import': ('unbuilt', None),  # project-io 04; 05 S3 reads a preview (read_import_preview), never imports
         'parameter_catalogue': ('unbuilt', None),  # expert-catalogue 01a; the guide pages (find_parameter took the catalogue, 05)
@@ -136,6 +138,8 @@ def test_the_issue_rows_are_declared():
 
 
 @pytest.mark.parametrize('goal,entry_id', [
+    ('library values by region', 'library_years_and_regions'),
+    ('library values over the years', 'library_years_and_regions'),
     ('Share this project with Anna', 'project_members'), ('Change my password', 'sign_in_and_password'),
     ('Set my Anthropic API key', 'assistant_keys_and_profiles'), ('Pause the solve queue', 'solve_queue_instance_controls'),
     ('Unpause the solve queue', 'solve_queue_instance_controls'),
@@ -174,6 +178,8 @@ def test_refusal_goals_find_their_entry(discovery, goal, entry_id):
 
 
 @pytest.mark.parametrize('goal', [
+    'show the yearly costs', 'compare regional prices', 'yearly cash flow',
+    'shelf life of the battery',
     'get_component_schema', 'run the simulation', 'show the load flow results', 'parameter changes chart delivery',
     # Business case 14 (GK B (56) B7): the preset is a chat tool now (apply_business_case_preset).
     'Apply the business case preset', 'Fill the business case from the template preset',

@@ -19,6 +19,7 @@
   "include": [
     "vitest.setup.ts",
     "src/test/fixtures/assetSchema.json",
+    "src/test/fixtures/newUnitDefaults.json",
     "vite.config.ts",
     "vite.gallery.config.ts",
     "vite.auth-gate.ts",

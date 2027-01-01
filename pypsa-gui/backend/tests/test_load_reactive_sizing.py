@@ -296,8 +296,7 @@ def test_loads_that_cannot_be_read_never_break_the_fingerprint(folder, monkeypat
 
 
 def test_the_comparison_has_no_grown_year(folder):
-    """`_pq` reads the loads after the solve, with growth undone. The loop never has any: it takes one year, and
-    growth applies to investment periods only."""
+    """Flat years ignore period scalers. Unscaled staged loads stay at 50 MW in the sizing comparison."""
     from services.adequacy.demand import load_scale_factors
     from services.solver_service import SolverConfig
 
@@ -305,8 +304,16 @@ def test_the_comparison_has_no_grown_year(folder):
     config.load_scalers = {"2030": 2.0}
     assert not load_scale_factors(_tiny(), config)
     n = _periodic([50.0, 50.0], [2030, 2035])
-    out = run_sizing(n, SolverConfig(), _inputs(), storage_dir=folder)
-    assert out["status"] == "failed" and "period" in out["verdict"]
+    out = run_sizing(
+        n, SolverConfig(multi_investment_periods=True), _inputs(), storage_dir=folder
+    )
+    final = out["final"]
+    assert (final["status"], final["condition"]) == ("ok", "optimal")
+    transformer = next(
+        check for check in final["checks"] if check["name"] == "transformer"
+    )
+    assert transformer["value"] == pytest.approx(50.0 / 0.98)
+    assert n.loads_t.p_set["dc"].tolist() == [50.0, 50.0]
 
 
 def test_the_sizing_refuses_an_infinite_demand_by_name(folder):

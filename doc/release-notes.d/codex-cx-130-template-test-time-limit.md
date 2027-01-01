@@ -1,0 +1,1 @@
+- Give slow energy hub template tests 30 minutes to finish and include the last job state in timeout messages.
