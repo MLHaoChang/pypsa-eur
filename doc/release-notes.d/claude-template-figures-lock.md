@@ -1,0 +1,1 @@
+* Test(pypsa-gui): The inputs, solved figures and Energy Hub study of every shipped template are locked. A change that moves one fails until the lock file is written anew, and the file's diff shows the figures before and after.

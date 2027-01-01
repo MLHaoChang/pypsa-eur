@@ -1,0 +1,283 @@
+{
+ "eh_ammonia_staged": {
+  "template": "eh_ammonia_staged",
+  "defaults_pack": "2026-12-25",
+  "basis": "sum over 18 years",
+  "cost_total": 176431536.4543106,
+  "co2_t": 36906.99313841436,
+  "mwh": {
+   "grid_supply": 105448.6,
+   "wind_farm": 10263622.3,
+   "solar_park": 2622709.3,
+   "wind_new_2027": 0.0,
+   "solar_new_2027": 0.0,
+   "wind_new_2030": 0.0,
+   "solar_new_2030": 0.0,
+   "wind_new_2035": 0.0,
+   "solar_new_2035": 80979.9,
+   "__buy_nh3": 557030.1,
+   "__lost_nh3": 0.0
+  },
+  "built": {
+   "generators": {
+    "wind_new_2027": -0.0,
+    "solar_new_2027": -0.0,
+    "wind_new_2030": -0.0,
+    "solar_new_2030": -0.0,
+    "wind_new_2035": -0.0,
+    "solar_new_2035": 13.237
+   },
+   "links": {
+    "electrolyser_new_2027": -0.0,
+    "electrolyser_new_2030": 18.659,
+    "electrolyser_new_2035": 10.66
+   },
+   "storage_units": {
+    "bess_new_2027": -0.0,
+    "bess_new_2030": -0.0,
+    "bess_new_2035": -0.0
+   },
+   "stores": {
+    "h2_storage": 33.742,
+    "nh3_tank": 205.204
+   }
+  }
+ },
+ "eh_concentrator_staged": {
+  "template": "eh_concentrator_staged",
+  "defaults_pack": "2026-12-25",
+  "basis": "sum over 18 years",
+  "cost_total": 235073117.38400376,
+  "co2_t": 650256.6054886753,
+  "mwh": {
+   "grid_supply": 1857876.0,
+   "mine": 169944000.0,
+   "__lost_concentrate": 1830.2,
+   "pv_new_2027": 802550.4,
+   "pv_new_2030": 681638.4,
+   "pv_new_2035": 335987.8
+  },
+  "built": {
+   "generators": {
+    "pv_new_2027": 40.0,
+    "pv_new_2030": 35.099,
+    "pv_new_2035": 26.165
+   },
+   "links": {},
+   "storage_units": {
+    "bess_new_2027": -0.0,
+    "bess_new_2030": 5.211,
+    "bess_new_2035": -0.0
+   },
+   "stores": {
+    "coarse_ore_stockpile_new_2027": -0.0,
+    "coarse_ore_stockpile_new_2030": -0.0,
+    "coarse_ore_stockpile_new_2035": -0.0
+   }
+  }
+ },
+ "eh_datacenter": {
+  "template": "eh_datacenter",
+  "defaults_pack": "2026-12-25",
+  "basis": "a year",
+  "cost_total": 48127670.778579995,
+  "co2_t": 148186.05132879163,
+  "mwh": {
+   "grid_supply": 350400.0,
+   "genset_1 + genset_2 + genset_3 + genset_4": 31970.8,
+   "rooftop_pv": 9687.0,
+   "genset_new": 29339.7
+  },
+  "built": {
+   "generators": {
+    "genset_new": 36.667
+   },
+   "links": {},
+   "storage_units": {
+    "bess_new": -0.0,
+    "bess_smoothing_new": -0.0
+   }
+  }
+ },
+ "eh_datacenter_staged": {
+  "template": "eh_datacenter_staged",
+  "defaults_pack": "2026-12-25",
+  "basis": "sum over 18 years",
+  "cost_total": 630881504.4514813,
+  "co2_t": 1441206.096218462,
+  "mwh": {
+   "grid_supply": 5810214.1,
+   "genset_1 + genset_2 + genset_3 + genset_4": 4145.3,
+   "rooftop_pv": 174366.3,
+   "genset_new_2027": 5424.0,
+   "genset_new_2030": 0.0,
+   "genset_new_2035": 0.0
+  },
+  "built": {
+   "generators": {
+    "genset_new_2027": 3.333,
+    "genset_new_2030": 0.754,
+    "genset_new_2035": 17.044
+   },
+   "links": {},
+   "storage_units": {
+    "bess_smoothing_new": -0.0,
+    "bess_new_2027": -0.0,
+    "bess_new_2030": -0.0,
+    "bess_new_2035": -0.0
+   }
+  }
+ },
+ "eh_h2_hub": {
+  "template": "eh_h2_hub",
+  "defaults_pack": "2026-12-25",
+  "basis": "a year",
+  "cost_total": 7775920.712202628,
+  "co2_t": 4317.133363494664,
+  "mwh": {
+   "grid_supply": 12334.7,
+   "wind_farm": 350693.8,
+   "solar_park": 193740.3,
+   "wind_new": 79250.0,
+   "solar_new": 36638.4
+  },
+  "built": {
+   "generators": {
+    "wind_new": 36.799,
+    "solar_new": 40.722
+   },
+   "links": {
+    "fuel_cell": 10.0
+   },
+   "storage_units": {
+    "bess_new": -0.0
+   },
+   "stores": {}
+  }
+ },
+ "eh_h2_hub_staged": {
+  "template": "eh_h2_hub_staged",
+  "defaults_pack": "2026-12-25",
+  "basis": "sum over 18 years",
+  "cost_total": 170231479.71569708,
+  "co2_t": 83953.8950410316,
+  "mwh": {
+   "grid_supply": 239868.3,
+   "wind_farm": 6073194.2,
+   "solar_park": 3255778.5,
+   "wind_new_2027": 0.0,
+   "solar_new_2027": 0.0,
+   "wind_new_2030": 641371.0,
+   "solar_new_2030": 265414.3,
+   "wind_new_2035": 506243.9,
+   "solar_new_2035": 152564.8
+  },
+  "built": {
+   "generators": {
+    "wind_new_2027": -0.0,
+    "solar_new_2027": -0.0,
+    "wind_new_2030": 21.315,
+    "solar_new_2030": 21.285,
+    "wind_new_2035": 24.921,
+    "solar_new_2035": 18.443
+   },
+   "links": {
+    "electrolyser_new_2027": -0.0,
+    "electrolyser_new_2030": 11.194,
+    "electrolyser_new_2035": 14.43
+   },
+   "storage_units": {
+    "bess_new_2027": -0.0,
+    "bess_new_2030": -0.0,
+    "bess_new_2035": -0.0
+   },
+   "stores": {}
+  }
+ },
+ "eh_ipp_hybrid": {
+  "template": "eh_ipp_hybrid",
+  "defaults_pack": "2026-12-25",
+  "basis": "a year",
+  "cost_total": -6069371.927810522,
+  "co2_t": 0.0,
+  "mwh": {
+   "grid": -223074.3,
+   "wind_farm": 158661.5,
+   "pv_plant": 64412.8
+  },
+  "built": {
+   "generators": {
+    "wind_farm": 60.0,
+    "pv_plant": 41.667
+   },
+   "links": {},
+   "storage_units": {
+    "bess": -0.0
+   }
+  }
+ },
+ "eh_microgrid": {
+  "template": "eh_microgrid",
+  "defaults_pack": "2026-12-25",
+  "basis": "a year",
+  "cost_total": 3574236.51547,
+  "co2_t": 9151.309178242005,
+  "mwh": {
+   "mainland_supply": 0.0,
+   "pv_plant": 28238.0,
+   "wind_turbines": 16755.4,
+   "diesel_1 + diesel_2 + diesel_3": 11862.9,
+   "diesel_new": 0.0
+  },
+  "built": {
+   "generators": {
+    "diesel_new": -0.0
+   },
+   "links": {},
+   "storage_units": {
+    "bess_new": 6.0
+   }
+  }
+ },
+ "eh_microgrid_staged": {
+  "template": "eh_microgrid_staged",
+  "defaults_pack": "2026-12-25",
+  "basis": "sum over 18 years",
+  "cost_total": 46127512.36454,
+  "co2_t": 12372.516340128197,
+  "mwh": {
+   "mainland_supply": 0.0,
+   "pv_plant": 155417.4,
+   "wind_turbines": 182592.6,
+   "diesel_1 + diesel_2 + diesel_3": 16038.4,
+   "diesel_new_2027": 0.0,
+   "pv_new_2027": 321513.1,
+   "wind_new_2027": 166751.5,
+   "diesel_new_2030": 0.0,
+   "pv_new_2030": 256130.5,
+   "wind_new_2030": 0.0,
+   "diesel_new_2035": 0.0,
+   "pv_new_2035": 148314.3,
+   "wind_new_2035": 30265.0
+  },
+  "built": {
+   "generators": {
+    "diesel_new_2027": -0.0,
+    "pv_new_2027": 10.0,
+    "wind_new_2027": 3.758,
+    "diesel_new_2030": -0.0,
+    "pv_new_2030": 10.0,
+    "wind_new_2030": -0.0,
+    "diesel_new_2035": -0.0,
+    "pv_new_2035": 9.108,
+    "wind_new_2035": 1.275
+   },
+   "links": {},
+   "storage_units": {
+    "bess_new_2027": 6.0,
+    "bess_new_2030": 5.046,
+    "bess_new_2035": 2.133
+   }
+  }
+ }
+}
