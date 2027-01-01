@@ -465,6 +465,19 @@ if runs=$(command -v gh >/dev/null &&
   bad=$(awk -F'\t' -v drop="$label" 'BEGIN { n = split(drop, l, "\n")
     for (i = 1; i <= n; i++) if (split(l[i], f, " ") == 2) gone[f[2]] = 1 } !($4 in gone)' <<<"$bad")
   echo "$total check run(s) on $head"
+  quick_context=own
+  if ((!batches_only)) || [[ $kind == batch ]]; then
+    quick_context=landing
+  fi
+  if ! quick=$(python3 -I "$script_dir/ci_required.py" --quick-checks "$quick_context" --head "$head" --adopted-base "$base_sha" <<<"$runs"); then
+    quick=unavailable
+    fail=1
+    reasons+=("checks: Quick checks requirements unavailable")
+  elif [[ -n $quick ]]; then
+    printf '  required on this head and not green: %s\n' "$(paste -sd, - <<<"$quick" | sed 's/,/, /g')"
+    fail=1
+    reasons+=("checks: Quick checks requirements not met")
+  fi
   [[ -n $waived ]] && printf '%s' "$waived"
   if grep -qx untested <<<"$label"; then
     echo "  own tests skipped, needs the batch's full test"
@@ -492,7 +505,7 @@ if runs=$(command -v gh >/dev/null &&
     ((running)) && msg+=("$running running")
     ((failed)) && msg+=("$failed failed")
     reasons+=("checks: $(IFS=,; echo "${msg[*]}" | sed 's/,/, /g')")
-  elif ! grep -qx untested <<<"$label"; then
+  elif ! grep -qx untested <<<"$label" && [[ -z $quick ]]; then
     echo "all success or skipped"
   fi
 else
