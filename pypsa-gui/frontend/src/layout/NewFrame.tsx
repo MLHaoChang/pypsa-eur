@@ -1,15 +1,20 @@
 // SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 // SPDX-License-Identifier: MIT
-import { useState, type ReactNode } from 'react'
+import { useContext, useState, type ReactNode } from 'react'
+import { AuthContext } from '../auth/authContext'
 import { Frame, focusPage } from '../frame/Frame'
 import { StepList } from '../frame/StepList'
 import { GROUPS, STEPS, stepOfPanel, stepOfSection, stepsFor } from '../frame/steps'
 import { useMediaQuery } from '../hooks/useMediaQuery'
 import { useOpenProjectIsStudy, useOpenProjectKindPending } from '../hooks/useOpenProjectKind'
+import { useProjectFlow } from '../hooks/useProjectFlow'
+import { GuidedPlace } from '../pages/guided/place/GuidedPlace'
+import { usePlaceProgress } from '../pages/guided/place/placeProgress'
+import { StepDrafts, StepDraftScope } from '../pages/guided/shell/stepDraft'
 import { STEP_SECTION, useHubDesignStore } from '../pages/hubDesign/hubDesignStore'
 import { useUIStore } from '../store/uiStore'
 import type { StepGroup } from '../ui/contracts'
-import { openStep, useLastStep } from './openStep'
+import { closePlaceStep, openStep, useLastStep } from './openStep'
 import Sidebar from './Sidebar'
 
 /** Below this width the list would leave the page too little room. */
@@ -18,7 +23,7 @@ const NARROW = '(max-width: 1100px)'
 const groupOf = (stepId: string | null): StepGroup => STEPS.find(s => s.id === stepId)?.group ?? 'site'
 
 /** The step list over today's sections. Goes when the pages of the steps are rebuilt. */
-function useSteps() {
+function useSteps(project: string | null) {
   const panel = useUIStore(s => s.activeSlidePanel)
   const section = useUIStore(s => s.activeSection)
   const card = useHubDesignStore(s => s.step)
@@ -26,6 +31,7 @@ function useSteps() {
   const assistant = useUIStore(s => s.assistantDockOpen)
   const readOnly = useUIStore(s => s.readOnly)
   const last = useLastStep(s => s.last)
+  const placeProgress = usePlaceProgress(project)
   const [menu, setMenu] = useState(false)
   // Only a step's own page marks a step: not the library, the settings or the bare map.
   const step = panel === 'hubDesign' ? stepOfSection(section ?? STEP_SECTION[card], last) : stepOfPanel(panel)
@@ -58,13 +64,28 @@ function useSteps() {
         }}
         onOpen={open}
         onToggleGroup={group => setClicked({ current, open: { ...byHand, [group]: !isOpen(group) } })}
-        // The server says nothing about a step yet, so none reads "done" or "assumed".
-        states={{}}
+        states={project ? { place: placeProgress } : {}}
         steps={stepsFor('guided')}
       />
     </div>
   )
   return { list, folded }
+}
+
+function PlacePage({ project, scope, mode }: { project: string; scope: string; mode: 'guided' | 'expert' }) {
+  const { flow, section, isError } = useProjectFlow()
+  const ordered = stepsFor(mode)
+  const next = ordered[ordered.findIndex(step => step.id === 'place') + 1]
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto text-ui" data-no-panel-close>
+      <div className="mx-auto w-full max-w-ui-page px-10 pt-8 pb-15">
+        <GuidedPlace project={project} scope={scope}
+          resultOutOfDate={!isError && !!flow && !flow.deferred && section('results')?.freshness === 'stale'}
+          onBack={() => { closePlaceStep(); focusPage() }}
+          onNext={() => { if (next) openStep(next.id, mode); focusPage() }} />
+      </div>
+    </div>
+  )
 }
 
 /**
@@ -75,15 +96,20 @@ function useSteps() {
  * an open project there are no steps, as on the start page and the project list.
  */
 export function NewFrame({ header, bands, statusBar, assistant, children }: { header: ReactNode; bands: ReactNode; statusBar: ReactNode; assistant: ReactNode; children: ReactNode }) {
+  const actor = useContext(AuthContext)?.user?.id
   const mode = useUIStore(s => s.uiMode)
-  const { list, folded } = useSteps()
   const project = useUIStore(s => s.currentProject)
+  // A scenario is a separately opened project in the current app.
+  const projectId = useUIStore(s => s.lastProjectId)
+  const scope = project ? projectId ?? project : null
+  const { list, folded } = useSteps(project)
+  const placeDraft = useLastStep(s => s.placeOrigin?.draftId)
   const isStudy = useOpenProjectIsStudy()
   const kindPending = useOpenProjectKindPending()
   const hideSidebar = mode === 'guided' && !isStudy
   const showSteps = hideSidebar && !!project && !kindPending
   return (
-    <Frame
+    <StepDrafts key={actor}><Frame
       assistant={assistant}
       bands={bands}
       fill
@@ -96,7 +122,11 @@ export function NewFrame({ header, bands, statusBar, assistant, children }: { he
       </>}
     >
       {showSteps && folded && <div className="flex-none border-b border-line px-4 py-2">{list}</div>}
-      <div className="flex min-h-0 flex-1 overflow-hidden">{children}</div>
-    </Frame>
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        {placeDraft !== undefined && project && scope && !kindPending && !isStudy
+          ? <StepDraftScope id={placeDraft}><PlacePage key={placeDraft} project={project} scope={scope} mode={mode} /></StepDraftScope>
+          : children}
+      </div>
+    </Frame></StepDrafts>
   )
 }
