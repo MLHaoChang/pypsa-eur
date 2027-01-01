@@ -1484,7 +1484,9 @@ def _eh_microgrid(staged: bool) -> dict:
         "tunable": [{"component": c, "attr": a} for c, a in tunable],
         "envelope": {
             "edits": edits,
-            "runs": [{"tool": "solve_queue_enqueue"}, {"tool": "generate_report"}],
+            "runs": [{"tool": "solve_queue_enqueue"},
+                     {"tool": "run_margin_loop", "restore": "final"},
+                     {"tool": "generate_report"}],
             "budget": {"solves": MG_BUDGET_SOLVES, "rounds": 6, "wall_time_h": 8.0},
         },
         "kpis": copy.deepcopy(EH_SITE["kpis"]),

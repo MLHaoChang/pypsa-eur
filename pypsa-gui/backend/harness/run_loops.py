@@ -276,6 +276,39 @@ def _solves_left(path, task):
     return (envelope.get("budget") or {}).get("solves", 0) - run_envelope.solves_used(envelope)
 
 
+def _microgrid_profile(profile):
+    return profile.get("id") in {"eh_microgrid", "eh_microgrid_staged"}
+
+
+def _step_engine(task, profile, rule, step):
+    """Select the engine for the fallback created by this run's result gate."""
+    engine = rule["engine"]
+    if (
+        _microgrid_profile(profile)
+        and task["run"].get("guided_margin_attempted") is True
+        and step.get("guided_margin") is True
+        and step.get("tool") == "run_margin_loop"
+        and engine["tool"] == "run_coupling_loop"
+    ):
+        return {**engine, "tool": "run_margin_loop", "restore": "final"}
+    return engine
+
+
+def _guided_margin_ready(task, rule_id):
+    step = engine_step(task, rule_id)
+    loop = (step or {}).get("result", {}).get("loop") if isinstance(step, dict) else None
+    if not isinstance(loop, dict) or step.get("superseded") or step.get("status") != "completed":
+        return False
+    rows = loop.get("iterations")
+    if not isinstance(rows, list) or not rows or not isinstance(rows[-1], dict):
+        return False
+    last = rows[-1]
+    try:
+        return bool(last.get("plateau")) and float(last.get("ens_mwh")) <= 0.0
+    except (TypeError, ValueError):
+        return False
+
+
 def after_failed_result(path, task, gate, profile):
     """The solve stage's or the result gate's gate failed (L2, §6.2). True
     when a round is now due (the stage stays active); False when the stage
@@ -305,6 +338,20 @@ def after_failed_result(path, task, gate, profile):
         # Study harness 12c (GK B (47) Q4): a loop the cap cut short ends on the cap, not as unconverged.
         capped = any(r["rule"] in engines and r["facts"][0].get("value") == run_gates.LOOP_BUDGET_SPENT
                      for r in gate["rules"])
+        if (_microgrid_profile(profile)
+                and not run.get("guided_margin_attempted") and not moved and not capped
+                and engines & set(failing)):
+            rule_id = next(iter(engines & set(failing)))
+            if _guided_margin_ready(task, rule_id):
+                old = engine_step(task, rule_id)
+                old["superseded"] = True
+                n = 1 + sum(s["id"].split(".")[0] == RESULT_STAGE for s in task["steps"])
+                task["steps"].append({"id": f"{RESULT_STAGE}.{n}", "tool": "run_margin_loop",
+                                      "engine": rule_id,
+                                      "args": {"max_solves": 3, "restore": "final"},
+                                      "status": "pending", "guided_margin": True})
+                run["guided_margin_attempted"] = True
+                return True
         return stop("inputs_changed" if moved else run_gates.LOOP_BUDGET_SPENT if capped
                     else "not_converged" if engines & set(failing) else "result_failed")
     capture = _not_applied(gate)
@@ -756,11 +803,12 @@ def card_engine(path, task, profile, ctx=None):
     if step is None or step["status"] != "pending" or "card" in step or not run_envelope.never_granted(path, task):
         return False
     rule = next(r for r in engine_rules(profile) if r["id"] == step["engine"])
-    engine = rule["engine"]
+    engine = _step_engine(task, profile, rule, step)
     overhead = _overhead(engine["tool"])
     step["card"] = {"tool": engine["tool"], "rule": rule["id"],
                     "max_solves": run_envelope.carded_clamp(task, profile, engine["max_solves"], overhead),
-                    "overhead": overhead, "restore": engine["restore"], "target_lole_h": _card_target(ctx)}
+                    "overhead": overhead, "restore": engine["restore"], "target_lole_h": _card_target(ctx),
+                    **({"label": "may add equipment"} if step.get("guided_margin") else {})}
     task["status"], task["pause"] = "paused_at_card", {"card": RESULT_STAGE, "after": None}
     return True
 
@@ -841,7 +889,8 @@ def start_engine(path, ctx, step, *, instance):
     task = json.loads(path.read_text())
     profile = run_profiles.resolve(task["run"]["profile"])
     rule = next(r for r in engine_rules(profile) if r["id"] == step["engine"])
-    engine = rule["engine"]
+    current_step = next(s for s in task["steps"] if s["id"] == step["id"])
+    engine = _step_engine(task, profile, rule, current_step)
     study = run_gates.ENGINE_TOOLS[engine["tool"]]
     attempt = uuid.uuid4().hex
     claimed = {}
