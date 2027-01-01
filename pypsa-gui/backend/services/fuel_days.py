@@ -270,7 +270,11 @@ def outage(
             served += supplied
             shortage_segment(now + supplied, length - supplied)
         now = edge
-        if due is not None and now == due:
+        # A decimal lead time can round just past the outage boundary.
+        if due is not None and (
+            now == due
+            or (now == duration and math.isclose(now, due, rel_tol=0.0, abs_tol=1e-12))
+        ):
             remaining = tank
             deliveries.append(Delivery(now, tank))
             due = None

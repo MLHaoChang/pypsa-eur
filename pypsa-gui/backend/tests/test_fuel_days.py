@@ -322,3 +322,12 @@ def test_tank_and_delivery_monotonicity_at_constant_burn():
     assert quick.hours_without_fuel <= slow.hours_without_fuel
     for result in (quick, slow):
         assert result.hours_served + result.hours_without_fuel == 30.0
+
+
+def test_delivery_at_decimal_outage_endpoint():
+    result = outage([0.0, 2.0], 5.0, 1.1, [0.1, 2.0], 0, 1.2)
+    assert [item.at_h for item in result.deliveries] == [1.2]
+    assert result.hours_without_fuel == 0.0
+
+    later = outage([0.0, 2.0], 5.0, 1.100001, [0.1, 2.0], 0, 1.2)
+    assert later.deliveries == ()
