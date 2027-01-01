@@ -180,6 +180,7 @@ def lole_verdict(
     n_samples,
     max_draws,
     rare_outages=None,
+    withheld: str | None = None,
     *,
     from_full=None,
 ) -> dict:
@@ -190,6 +191,10 @@ def lole_verdict(
     ``lole_ci``. One more draw as heavy as the heaviest seen says nothing about
     an outage that was not drawn, so their hours count on that arm too. A line's
     ``at_least_h`` (``rare_outages.joint_line``): what that arm is not below.
+
+    ``withheld`` says why no estimate of this project can pass
+    (``critical_load_gate``): it is then ``not_confident`` with that reason, and
+    ``withheld`` is in the result; a miss stays a miss.
 
     ``from_full``: the result from full stores where the run-up was cut
     (``run_up.over_both_starts``): the goal is reached or missed only when both agree (``undecided_by_start``)."""
@@ -217,6 +222,14 @@ def lole_verdict(
     if lole > target:
         out["verdict"] = "miss"
         return out
+    if withheld:
+        return {
+            **out,
+            "verdict": "not_confident",
+            "confident": False,
+            "settle_reason": withheld,
+            "withheld": withheld,
+        }
     rare_h = sum(float(r["upper_h"]) for r in rare_outages or ())
     # E4-39: nor is the figure below what is worked out for outages together.
     least = max(
@@ -577,6 +590,17 @@ def settle_text(goal: dict) -> str:
     return f"more draws alone will not settle it ({goal.get('settle_reason')})"
 
 
+def _after(base_restored: bool) -> str:
+    return (
+        "The study ran on a copy, so your network is unchanged and does "
+        "not hold that plan."
+        if base_restored
+        else "The closing re-solve of your original plan did not complete, "
+        "so the network you have now may be neither your own plan nor "
+        "that one: re-solve before you use it."
+    )
+
+
 def not_confident_copy(
     mc: dict, target_h: float, lever: str, base_restored: bool = True,
     years: float = 1.0,
@@ -590,6 +614,13 @@ def not_confident_copy(
     not be the user's plan rather than claiming it is (GK A (26)). ``target_h``
     and the estimate count the whole horizon of ``years``."""
     goal = mc["goal"]
+    if goal.get("withheld"):
+        return (
+            f"Reliability goal not decided: no plan was confirmed to meet {target_h:g} h. The "
+            f"nearest, at {lever}, estimates {float(mc['lole_hours']):.3g} h, at "
+            f"or below the goal, but it is not a pass. {goal['withheld']} "
+            + _after(base_restored)
+        )
     hi = mc["lole_ci"][1]
     event = goal.get("event_h")
     # UX (20): no figure here; on a one-draw estimate it equals the estimate

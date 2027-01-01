@@ -34,6 +34,9 @@ three back.
 
 from __future__ import annotations
 
+
+import numpy as np
+
 from services import dc_candidates, dc_cooling_plant
 
 #: The ambient fields a patch may state (DC COH 05a); a stated one is "entered".
@@ -117,7 +120,10 @@ def update_dc_load(
 ) -> dict:
     """Apply ``patch`` to the stored spec and, when PUE or critical share
     moved, to ``network``'s it_load and cooling series. Returns
-    ``{"spec": <stored spec>, "series_changed": bool}``.
+    ``{"spec": <stored spec>, "series_changed": bool}``, and ``critical_bus``
+    when the edit moved the template's former fixed critical share to the IT
+    load (E6-04): its peak in MW (``before_mw``, ``after_mw``) and the most the
+    old bus was below the old IT load in one hour (``short_mw``).
 
     ``network`` is the live network to edit (None: the project is not open,
     which refuses a PUE or critical-share change). A series that no longer
@@ -136,7 +142,7 @@ def update_dc_load(
         project_spec,
     )
     from services.dc_assumed import drop_changed, stored_list
-    from services.dc_load_profile import DcLoadError
+    from services.dc_load_profile import DcLoadError, check_critical_load
     from services.template_marker import write_lock
 
     unknown = sorted(set(patch) - set(PATCH_KEYS))
@@ -211,6 +217,44 @@ def update_dc_load(
     series_changed = any(
         _stated(checked, k) != _stated(spec, k) for k in SERIES_KEYS if k in patch
     )
+    # Cleared by the edit, or moved below because it was the template's.
+    share_now_follows_it = (
+        spec.critical_share is not None
+        and checked.critical_share is None
+        and checked.cooling is None
+    )
+    kept = False
+    short_mw = 0.0
+    if series_changed or patch.get("critical_share") is not None:
+        # A stored share below the IT load never blocks an edit that leaves the
+        # load as it is, such as the backup's.
+        stored_share = (
+            "critical_share" not in patch
+            and checked.cooling is None
+            and checked.critical_share is not None
+        )
+        if stored_share and _series_stay(network, tpl, tid, checked, planning):
+            kept = True
+        elif stored_share and _share_is_the_templates(project_dir, tpl):
+            # With no room beside the curtailable share it stays, with its notice
+            # (``dc_load_inputs``); a PUE that cannot hold the losses is refused.
+            least = checked.it_share_at_design()
+            share_now_follows_it = least + checked.curtailable_share <= 1.0 + 1e-9
+            kept = not share_now_follows_it and least <= 1.0
+        try:
+            if (
+                share_now_follows_it
+            ):  # again, for what reads the critical load (a layout's counts)
+                raw["critical_share"] = None
+                checked = tpl.dc_load_spec(tid, raw, planning).model_copy(
+                    update=provenance
+                )
+            if not kept:
+                check_critical_load(checked)
+        except DcLoadError as exc:
+            raise DcLoadUpdateError(
+                _labelled(str(exc), exc.field, patch), exc.field
+            ) from None
     units = dc_candidates.changed(spec, checked)
     if units and (network is None or solver_state is None):
         raise DcLoadUpdateError(
@@ -261,6 +305,15 @@ def update_dc_load(
                 None,
                 "dc_series_edited",
             )
+        if share_now_follows_it:
+            needed = _series_of(
+                network,
+                tpl,
+                tid,
+                spec.model_copy(update={"critical_share": None}),
+                planning,
+            )["it_load"]
+            short_mw = max(0.0, float((needed - saved["it_load"]).max()))
         plant = dc_cooling_plant.capture(network)
         try:
             tpl.apply_dc_profile_to_network(network, tid, checked, planning)
@@ -332,7 +385,29 @@ def update_dc_load(
         "spec": meta["dc_load"]["spec"],
         "series_changed": series_changed or bool(units),
         "spec_changed": _values(meta["dc_load"]["spec"]) != _values(old.get("spec")),
+        **(
+            {
+                "critical_bus": {
+                    "before_mw": float(saved["it_load"].max()),
+                    "after_mw": float(network.loads_t.p_set["it_load"].max()),
+                    "short_mw": short_mw,
+                }
+            }
+            if share_now_follows_it
+            and saved is not None
+            and not np.allclose(network.loads_t.p_set["it_load"], saved["it_load"])
+            else {}
+        ),
     }
+
+
+def _share_is_the_templates(project_dir, tpl) -> bool:
+    """The stored critical share was never typed (``services.dc_assumed``)."""
+    from services.adequacy.dc_backup import _meta
+    from services.dc_assumed import with_assumed
+
+    block = with_assumed(_meta(project_dir), tpl)["dc_load"]
+    return "critical_share" in (block.get("assumed") or [])
 
 
 def _apply_candidates(tpl, tid, planning, checked, units, network, solver_state):
@@ -558,10 +633,25 @@ def _phases(stored: list, value) -> list:
 
 def _matches_spec(network, tpl, tid, spec, planning, current) -> bool:
     """Whether the two series are what ``spec`` produces (nobody edited them)."""
+    return bool(_series_of(network, tpl, tid, spec, planning).equals(current))
+
+
+def _series_stay(network, tpl, tid, spec, planning) -> bool:
+    """Whether ``spec`` leaves the open project's two series as they are."""
+    if network is None or not set(_LOADS) <= set(network.loads_t.p_set.columns):
+        return False
+    return _matches_spec(
+        network, tpl, tid, spec, planning, network.loads_t.p_set[_LOADS].copy()
+    )
+
+
+def _series_of(network, tpl, tid, spec, planning):
+    """The two series ``spec`` produces; ``network`` is left as it was."""
+    current = network.loads_t.p_set[_LOADS].copy()
     plant = dc_cooling_plant.capture(network)
     try:
         tpl.apply_dc_profile_to_network(network, tid, spec, planning)
-        return bool(network.loads_t.p_set[_LOADS].equals(current))
+        return network.loads_t.p_set[_LOADS].copy()
     finally:
         network.loads_t.p_set[_LOADS] = current
         dc_cooling_plant.restore(network, plant)

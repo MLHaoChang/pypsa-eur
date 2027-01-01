@@ -160,7 +160,8 @@ _UNDO_PREFIXES = ("/api/network/", "/api/io/")
 # Exact paths that must never trigger a snapshot (the undo endpoint itself,
 # and the info probe which is a GET anyway but listed for safety). Taking an
 # integrated design over makes its own step, which it cannot do without.
-_UNDO_EXCLUDE = {"/api/network/undo", "/api/network/undo/info", "/api/network/integrated-design/take"}
+_UNDO_EXCLUDE = {"/api/network/undo", "/api/network/undo/info", "/api/network/integrated-design/take",
+                 "/api/network/integrated-design/undo"}
 
 
 def _authentication_required() -> JSONResponse:

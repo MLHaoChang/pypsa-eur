@@ -16,6 +16,7 @@ from pydantic import BaseModel as _BaseModel
 
 from models.schemas import Finite as _Finite
 from services.pypsa_service import PyPSAService
+from services.adequacy import critical_load_gate
 from services.adequacy import study_rules
 from services.adequacy.demand import with_loads_off
 from services.adequacy.private_study import (
@@ -232,6 +233,7 @@ def start_mc(
 
         ranged, alike = range_certificate.site_ranges(n, site)
         no_data = without_data(side, storage=inputs.storage)
+        load_note = critical_load_gate.short_note(project_dir)  # E6-04
         uncounted = not_counted(
             n, buses=set(side.buses.index), storage=inputs.storage, cfg=pair.cfg,
             grids=sides(site)[1:],
@@ -274,7 +276,7 @@ def start_mc(
                 grid_side, inputs, common_cause_block, ram_inputs_basis, maintenance_block,
                 activity_block, has_process, population, snapshot_fp, margin_payload,
                 margin_missing, site, hub, scope, copied, pair.cfg, island,
-                ranged, alike, no_data, uncounted, several, fleet_with)
+                ranged, alike, no_data, uncounted, several, fleet_with, load_note)
 
     with PyPSAService.get_lock():
         # STUDY-GATE-1 (issue 48): the gate reads the project's network inside
@@ -300,8 +302,8 @@ def start_mc(
          common_cause_block, ram_inputs_basis, maintenance_block, activity_block,
          has_process, population, snapshot_fp, margin_payload,
          margin_missing, site, hub, scope, copied, solver_config, island,
-         ranged, alike, no_data, uncounted, several,
-         fleet_with) = study_solve.read_pair(study_ctx, snapshot, network=n)
+         ranged, alike, no_data, uncounted, several, fleet_with,
+         load_note) = study_solve.read_pair(study_ctx, snapshot, network=n)
 
     # Adequacy loops 01 (AL-7): the one refusal every loop site shares.
     _refusal = site_shortfall.nothing_fails(site)
@@ -463,6 +465,7 @@ def start_mc(
                 except BatchStopped:
                     metrics, goal = range_certificate.stopped_short(metrics, shown, goal_of)
             goal, assumed, missing = range_certificate.hold_check(goal, assumed, no_data)
+            goal, assumed = critical_load_gate.withheld_goal(goal, assumed, load_note)
             write_if_current(
                 study_ctx, KEY, record,
                 status="aborted" if stop_event.is_set() else "done",

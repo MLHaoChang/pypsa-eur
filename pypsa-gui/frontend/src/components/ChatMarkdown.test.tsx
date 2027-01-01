@@ -142,6 +142,12 @@ describe('assistant prose link policy (A5.3)', () => {
     expect(container.querySelector('img, script, a, [onerror], [href], [src]')).toBeNull()
   })
 
+  it('a picture in a report text is not fetched either', () => {
+    const { container } = render(<ChatMarkdown externalLinks="link">{'![chart](https://pictures.example/c.png)'}</ChatMarkdown>)
+    expect(container.querySelector('img')).toBeNull()
+    expect(screen.getByTestId('chat-image-as-text').textContent).toBe('[image: chart]')
+  })
+
   it('the report viewer keeps its external links', () => {
     render(<ChatMarkdown externalLinks="link">{'[docs](https://docs.pypsa.org/)'}</ChatMarkdown>)
     expect(screen.getByRole('link', { name: 'docs' }).getAttribute('href')).toBe('https://docs.pypsa.org/')

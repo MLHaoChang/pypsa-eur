@@ -10,6 +10,8 @@ on, PUE is derived from the plant: its ``source`` says so and the stated
 
 from __future__ import annotations
 
+import math
+
 from services.dc_load_update import AMBIENT_KEYS, LABELS
 
 TEMPLATE = "template default"
@@ -17,10 +19,10 @@ USER = "user"
 PLANT = "cooling plant (derived)"
 
 
-def read_inputs(project_dir, tpl, network=None) -> dict:
+def read_inputs(project_dir, tpl, network=None, *, studied: bool = False) -> dict:
     """``{"template", "inputs": [...], "candidates", "candidate_pack"}`` for a data-centre project. ``network``
     (the open project's) supplies the plant's derived PUE; without it that
-    value is None. Raises ``DcBackupError`` for a project with no dc_load."""
+    value is None. ``studied``: the project holds an Energy Hub study. Raises ``DcBackupError`` for a project with no dc_load."""
     from services import dc_cooling_plant
     from services.adequacy.dc_backup import _meta, project_spec
     from services.dc_assumed import with_assumed
@@ -80,15 +82,7 @@ def read_inputs(project_dir, tpl, network=None) -> dict:
                 else None,
             ),
         },
-        {
-            "key": "critical_share",
-            "label": "Critical share",
-            "value": spec.critical_share,
-            "unit": "fraction",
-            "display_unit": "%",
-            "display_value": round(spec.critical_share * 100, 6),
-            "source": src("critical_share"),
-        },
+        _critical(spec, src("critical_share"), studied),
         _pue(spec, network, src("pue_at_design"), dc_cooling_plant),
     ]
     units = {
@@ -117,6 +111,56 @@ def read_inputs(project_dir, tpl, network=None) -> dict:
         "candidates": view(tpl, spec, user_set),
         "candidate_pack": pack_view(network, tpl),
     }
+
+
+def critical_shortfall(spec) -> str | None:
+    """How far a stored critical share is below the IT load with its losses, in
+    words; None when the critical bus carries it."""
+    share, least = spec.critical_share, spec.it_share_at_design()
+    if share is None or spec.cooling is not None or share >= least - 1e-9:
+        return None
+    it_mw = max(p.it_mw for p in spec.phases)
+    facility = spec.pue_at_design * it_mw
+    return (
+        f"The critical bus carries less than the IT load: {share * facility:.1f} MW "
+        f"against {least * facility:.1f} MW of IT load with its losses, at the design PUE "
+        f"and {it_mw:g} MW of IT. The difference has no backup."
+    )
+
+
+def _critical(spec, source: str, studied: bool) -> dict:
+    """The critical share; None follows the IT load, and the % shown is then its
+    share at the design PUE. A stored share below the IT load (a project made
+    before E6-04) carries a ``notice``; nothing is changed by reading it."""
+    share, least = spec.critical_share, spec.it_share_at_design()
+    row = {
+        "key": "critical_share",
+        "label": "Critical share",
+        "value": share,
+        "unit": "fraction",
+        "display_unit": "%",
+        "display_value": round((least if share is None else share) * 100, 6),
+        "source": TEMPLATE if share is None else source,
+    }
+    short = critical_shortfall(spec)
+    if short is not None:
+        row["notice"] = short + (
+            " The Energy Hub study was worked out with this shortfall."
+            if studied
+            else ""
+        )
+        room = 1.0 - spec.curtailable_share
+        row["notice_fix"] = least <= room + 1e-9
+        if not row["notice_fix"]:
+            pue = math.ceil(least * spec.pue_at_design / room * 100 - 1e-9) / 100
+            row["notice"] += (
+                f" The app cannot correct this here, because the curtailable share of "
+                f"{spec.curtailable_share * 100:g} % leaves at most {room * 100:g} % for the "
+                f"critical bus. With its losses the IT load needs "
+                f"{math.ceil(least * 1000 - 1e-9) / 10:g} %. Only if the real PUE at design is "
+                f"{pue:g} or more, enter it: then both fit."
+            )
+    return row
 
 
 def _pue(spec, network, source: str, plant_mod) -> dict:

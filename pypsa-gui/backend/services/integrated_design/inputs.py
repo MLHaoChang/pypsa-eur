@@ -161,6 +161,7 @@ CAMPUS_DATA = ("campus_assets.yaml", "wecc_generic.yaml")
 #: The functions and constants the engine uses of modules that do much else, so an edit elsewhere in them changes nothing.
 #: Modules that those use for a figure or an answer: pinned whole, but not followed further.
 ALSO_PINNED = (
+    "services.adequacy.critical_load_gate",
     "services.adequacy.dc_backup",
     "services.adequacy.front",
     "services.adequacy.fuel_source",
