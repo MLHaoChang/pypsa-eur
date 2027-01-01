@@ -236,3 +236,29 @@ def test_home_change_requires_the_existing_team_ledger(monkeypatch, tmp_path):
     new.path.parent.mkdir(parents=True)
     new.path.write_bytes(old.path.read_bytes())
     assert new.summary() == old.summary()
+
+
+@pytest.mark.parametrize("amount", [-1, 1.5, "10", True, None])
+def test_corrupt_booked_amount_refuses_without_changing_ledger(tmp_path, amount):
+    import json
+
+    ledger = _initialized_ledger(1.0, tmp_path)
+    rid = ledger.reserve("claude-sonnet-5", 10, 10, "booked")
+    ledger.settle(rid, {"input_tokens": 10, "output_tokens": 10})
+    state = json.loads(ledger.path.read_text())
+    state["requests"][0]["nano"] = amount
+    ledger.path.write_text(json.dumps(state))
+    before = ledger.path.read_bytes()
+    with pytest.raises(CapReached, match="invalid booked amount"):
+        ledger.reserve("claude-sonnet-5", 10, 10, "second")
+    assert ledger.path.read_bytes() == before
+
+
+def test_negative_calculated_settlement_keeps_the_reservation(tmp_path):
+    ledger = _initialized_ledger(1.0, tmp_path)
+    rid = ledger.reserve("claude-sonnet-5", 10, 10, "booked")
+    before = ledger.path.read_bytes()
+    with pytest.raises(CapReached, match="negative cost"):
+        ledger.settle(rid, {"input_tokens": -100})
+    assert ledger.path.read_bytes() == before
+    assert ledger.summary()["own_unsettled"] == 1
