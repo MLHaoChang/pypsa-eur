@@ -334,7 +334,7 @@ def finish(
     if status not in FINAL:
         raise ValueError(f"a feedback run ends {', '.join(FINAL)}, not {status}")
     out: dict = {}
-    verdict = public_text(str(verdict))
+    verdict = R.carried(public_text(str(verdict)))
 
     def ended(log) -> dict:
         out.clear()

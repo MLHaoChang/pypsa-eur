@@ -2230,6 +2230,7 @@ def get_status():
     objective = s["objective"]
     basis_network = network
     from services.failure_taxonomy import last_run_note
+    from services.user_timeseries import averaged_peak_line
 
     note = last_run_note(network, s["status"], s["condition"], dispatch, s.get("solver_config"))
     if dispatch == "none":
@@ -2257,6 +2258,8 @@ def get_status():
         "failure": s.get("last_failure"),
         # Whose results are shown after a run that was stopped or failed; None otherwise (E1-62).
         "last_run_note": note,
+        # Averaged peaks are lower (STEP-AVERAGE-1): said over every Results tab.
+        "loads_note": None if dispatch == "none" else averaged_peak_line(basis_network),
         # 'fresh' | 'stale' | 'none' — see comment above.
         "dispatch": dispatch,
         "solved_at": solved_at,

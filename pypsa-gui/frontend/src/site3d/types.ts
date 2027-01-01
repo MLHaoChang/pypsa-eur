@@ -26,6 +26,9 @@ export interface Site {
   /** Keyed `"<Class>:<name>"`, e.g. `"Generator:Gas gensets"`. */
   placements: Record<string, Placement>
   context_fetched_at?: string
+  /** An example site's own large wind and solar fields (`"<Class>:<name>"`), counted away from
+   *  the plot while the boundary is still `boundary` (SITE-EXAMPLE-1). */
+  away?: { units: string[]; boundary: LngLatTuple[] }
 }
 
 export interface AssetFootprint {

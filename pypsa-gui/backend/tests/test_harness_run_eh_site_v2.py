@@ -221,7 +221,9 @@ def test_the_goal_stays_out_of_the_input_fingerprint_and_the_investment_case_dig
 @pytest.fixture
 def goal_host(site, session, profile, monkeypatch):
     """The open (host) project with a stages table and one turn the owner
-    typed, which states the reliability goal."""
+    typed, which states the reliability goal: one the site reaches with the bad
+    case of its failure data, since these tests are about the flow. With 2 h/yr
+    the run rightly stops at the result (16 h/yr in the bad case)."""
     owner = tasks._authority()[2]
     real = run_intake.host_for
     acl = real(PyPSAService.get_active_context(), owner, site[0])
@@ -235,7 +237,7 @@ def goal_host(site, session, profile, monkeypatch):
     turn = {
         "ts": time.time(),
         "session_id": "s-1",
-        "user": "It is a hospital. Grid connection is 12 MW. Reliability goal is 2 h/yr.",
+        "user": "It is a hospital. Grid connection is 12 MW. Reliability goal is 100 h/yr.",
         "assistant": [],
         TURN_AUTHOR_KEY: owner,
         run_intake.ORIGIN_KEY: "user",
@@ -269,7 +271,7 @@ def goal_host(site, session, profile, monkeypatch):
     goal = {
         "param": run_profiles.GOAL_PARAM,
         "turn_id": tid,
-        "quote": "Reliability goal is 2 h/yr",
+        "quote": "Reliability goal is 100 h/yr",
         "unit": "h/yr",
     }
     return {"citations": citations, "goal": goal}
@@ -323,7 +325,7 @@ def test_a_v2_grant_shows_the_goal_and_stores_it_on_the_new_project_only(
     with db_session.SessionLocal() as db:
         row = db.get(Project, uuid.UUID(intent["project_id"]))
     # Read back from the saved project, as a later open would.
-    assert base_context(row).solver_state["solver_config"].target_lole_h == 2.0
+    assert base_context(row).solver_state["solver_config"].target_lole_h == 100.0
     envelope = json.loads(run_envelope.path_for(new_path).read_text())
     assert (
         envelope["chain"][0]["fingerprint"]
