@@ -37,7 +37,7 @@ function fixture(taken: readonly string[] = [], disabled?: string, blankAvailabl
 
 beforeEach(() => {
   vi.resetAllMocks()
-  useUIStore.setState({ currentProject: null, lastProjectId: null, unsavedNetwork: null, readOnly: false })
+  useUIStore.setState({ currentProject: null, lastProjectId: null, unsavedNetwork: null, projectMismatch: null, saveHeldForResults: false, readOnly: false })
   mocks.template.mockResolvedValue(saved)
   mocks.list.mockResolvedValue([{ id: 'example-project-id', name: request.name }])
   mocks.quietSave.mockResolvedValue(true)

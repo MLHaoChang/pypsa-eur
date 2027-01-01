@@ -11,6 +11,7 @@ import { startNewText as text } from '../../../texts/pages/startNew'
 import { blockerMessage } from '../../../utils/blockerMessage'
 import { nameClashFrom } from '../../../utils/nameClashToast'
 import { saveBeforeLeaving } from '../../../utils/projectActions'
+import { mismatchSentence, type ProjectMismatch } from '../../../utils/projectMismatch'
 
 export type StartRequest = { name: string; templateId: string; params?: Record<string, unknown> }
 type Binding = { name: string | null; id: string | null; file: string | null }
@@ -21,16 +22,25 @@ type FailureAction = 'create' | 'save' | 'open'
 function currentBinding(): Binding {
   const { currentProject, lastProjectId, unsavedNetwork } = useUIStore.getState()
   return currentProject
-    ? { name: currentProject, id: lastProjectId, file: null }
+    ? { name: currentProject, id: lastProjectId === currentProject ? null : lastProjectId, file: null }
     : { name: null, id: null, file: unsavedNetwork }
 }
 
 function sameBinding(before: Binding, now: Binding) {
-  return before.name === now.name && before.id === now.id && before.file === now.file
+  return before.name === now.name && (before.id === null || before.id === now.id) && before.file === now.file
 }
 
 function checkBinding(before: Binding) {
-  if (!sameBinding(before, currentBinding())) throw new Error(text.activeChanged)
+  const now = currentBinding()
+  if (!sameBinding(before, now)) throw new Error(text.activeChanged)
+  // The projects list fills in the ID of a tab first restored by name.
+  // Once known, keep comparing that concrete ID across later awaits.
+  before.id ??= now.id
+}
+
+function checkOpeningMismatch(before: ProjectMismatch | null, name: string) {
+  const now = useUIStore.getState().projectMismatch
+  if (now !== before && now?.backend !== name) throw new Error(text.activeChanged)
 }
 
 export function useStartCreation({ taken, disabled, blankAvailable, onOpened }: {
@@ -64,18 +74,23 @@ export function useStartCreation({ taken, disabled, blankAvailable, onOpened }: 
     if (!saved) return
     setStage('opening')
     checkBinding(binding)
+    const mismatch = useUIStore.getState().projectMismatch
     const projects = await projectsApi.list()
     checkBinding(binding)
+    checkOpeningMismatch(mismatch, saved.name)
     const matches = projects.filter(project => project.name === saved.name)
     const id = matches.length === 1 ? matches[0].id : undefined
     if (!id) throw new Error(text.openFailed)
     if (activate) {
       await projectsApi.activate(id)
       checkBinding(binding)
+      checkOpeningMismatch(mismatch, saved.name)
     }
     const store = useUIStore.getState()
     store.noteNewProjectCreated(saved.blank ? 'blank' : 'template')
     store.setCurrentProject(saved.name, id)
+    // If a subscriber changed the latch during binding, leave its newer state.
+    if (useUIStore.getState().projectMismatch === store.projectMismatch) store.setProjectMismatch(null)
     onOpened(id)
   }
 
@@ -100,6 +115,12 @@ export function useStartCreation({ taken, disabled, blankAvailable, onOpened }: 
         return
       }
       throw failure
+    }
+    // The template endpoint has already activated the created project on
+    // the server. Block outgoing writes before attempting the identity lookup.
+    const store = useUIStore.getState()
+    if (store.currentProject && store.currentProject !== created.current.name) {
+      store.setProjectMismatch({ tab: store.currentProject, backend: created.current.name })
     }
     setCreatedName(created.current.name)
     await identify(binding)
@@ -138,7 +159,8 @@ export function useStartCreation({ taken, disabled, blankAvailable, onOpened }: 
     setStage('checking')
     const undo = await networkApi.undoInfo()
     checkBinding(binding)
-    if (undo.unsaved || (binding.name ? undo.depth > 0 : binding.file)) {
+    const inFile = undo.in_file ?? !(undo.unsaved || (!!binding.name && undo.depth > 0))
+    if (!inFile || binding.file || (binding.name && useUIStore.getState().saveHeldForResults)) {
       waiting.current = pending
       setConfirming(binding.name ?? binding.file ?? text.loadedNetwork)
       setConfirmingUnbound(!binding.name)
@@ -260,7 +282,34 @@ export function useStartCreation({ taken, disabled, blankAvailable, onOpened }: 
       setCreatedName(undefined)
     },
     async openCreated() {
-      if (created.current && !waiting.current) await run(() => checkDirty({ binding: currentBinding() }))
+      const saved = created.current
+      if (!saved || waiting.current) return
+      await run(async () => {
+        setStage('opening')
+        const binding = currentBinding()
+        const mismatch = useUIStore.getState().projectMismatch
+        const { loaded_project: backend } = await networkApi.getMeta()
+        checkBinding(binding)
+        const store = useUIStore.getState()
+        if (store.projectMismatch !== mismatch) throw new Error(text.activeChanged)
+        if (backend === saved.name) {
+          // Undo and save would target the new project, not the displayed tab.
+          await identify(binding, true)
+          return
+        }
+        if (backend !== binding.name) {
+          if (binding.name && backend) {
+            const current = { tab: binding.name, backend }
+            store.setProjectMismatch(current)
+            throw new Error(mismatchSentence(current))
+          }
+          throw new Error(text.recoveryBindingUnknown)
+        }
+        // The fresh sample confirms alignment. Clear the latch so an explicit
+        // save of the displayed project can use the ordinary write path.
+        if (mismatch) store.setProjectMismatch(null)
+        await checkDirty({ binding })
+      })
     },
     async retry() {
       const saved = created.current
