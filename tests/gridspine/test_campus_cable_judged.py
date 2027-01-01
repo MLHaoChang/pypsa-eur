@@ -283,10 +283,9 @@ def test_an_unjudged_cable_stays_in_the_optimisers_overload_checks(
     assert state.stands_against(state.open_limits, 100.0, 50.0)
     assert not state.stands_against(state.open_limits, 40.0, 50.0)
     row = out["investment"].set_index("need").loc["cable CB1"]
-    assert (row["status"], row["capex_eur"]) == (
-        "unresolved",
-        0.0,
-    ) and "Not judged: CB1" in row["reason"]
+    # one row for the cable; nothing is bought for an open limit, so its cost is empty, never 0
+    assert row["status"] == "unresolved" and math.isnan(row["capex_eur"])
+    assert "Not judged: CB1" in row["reason"]
 
 
 def test_a_gap_that_only_the_recheck_of_every_hour_sees_keeps_the_search_unfinished(

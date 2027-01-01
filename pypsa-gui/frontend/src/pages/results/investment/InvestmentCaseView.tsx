@@ -375,6 +375,13 @@ function CampusEquipmentBlock({ report }: { report: InvestmentCaseReportPayload 
             : `${c.illustrative} of ${c.rows.length} campus costs are`} assumed in the campus asset
           {' '}library, not quotes.</p>
       )}
+      {c.notCosted !== 0 && (
+        <p className={c.notCosted == null ? 'text-muted' : ''} data-testid="ic-campus-not-costed">
+          {c.notCosted == null
+            ? `The ${c.studyRun} did not record which campus items have no cost. Run it again to see them.`
+            : `${c.notCosted === 1 ? '1 campus item has no cost and is' : `${c.notCosted} campus items have no cost and are`} not in this case. The ${c.studyRun}’s investment table gives the ${c.notCosted === 1 ? 'reason' : 'reasons'}.`}
+        </p>
+      )}
       {c.lifeNotes.map((t, i) => (
         <p key={i} className="text-muted" data-testid="ic-campus-life">{t}</p>
       ))}

@@ -39,6 +39,12 @@ margin) and the load (1444 A) need two bays of 1250 A each, 4 -> 6 bays at
 stay, as its three runs share two bays; only the reason is new. The pins of
 those three files are from that change, everything else is master's.
 
+E6-09 (step B) adds the count ``not_costed`` to ``campus_invest_scope.json``. The hash is taken without it, and the
+count is tested by itself: in the hub every item has a cost. With the cable
+no library cable carries the current, so that need has empty costs where it had
+0: the pin of its purchase table is from that change, and with the 0 put back
+it is the one from before (8f92bcc88f8adfd7).
+
 Changed since: ``campus_short_circuit.csv`` (E2-08) has the minimum at the end
 temperature (``ikss_min_end_ka``), and the cable's own minimum is a little lower.
 """
@@ -99,7 +105,8 @@ _VOLATILE = {
         "load_demands",
         "branch_years",
         "years_rule",
-    )
+    ),
+    "campus_invest_scope.json": ("not_costed",),
 }
 
 
@@ -244,7 +251,7 @@ MASTER = {
         "campus_invest_scope.json": "6e60f75a13a78b55",
         "campus_invest_taps.csv": "52b585d00d11e42b",
         "campus_invested.yaml": "0cb841bf1d3dbc79",
-        "campus_investment.csv": "8f92bcc88f8adfd7",
+        "campus_investment.csv": "866c30e781fb1dbf",
         "campus_lf_bus.csv": "e1ae3d91122faf5b",
         "campus_lf_pcc.csv": "ea633a0f65b7d384",
         "campus_lf_trafo.csv": "1a73b808b72eb918",
@@ -265,5 +272,7 @@ MASTER = {
 @pytest.mark.parametrize("cabled", [False, True], ids=["hub", "hub_with_cable"])
 def test_the_run_files_are_as_master_wrote_them(tmp_path, cabled):
     got = run_hashes(tmp_path, cabled)
+    scope = json.loads((tmp_path / "run" / "campus_invest_scope.json").read_text())
+    assert scope["not_costed"] == int(cabled)
     assert NEW_FILES <= set(got)
     assert {k: v for k, v in got.items() if k not in NEW_FILES} == MASTER[cabled]

@@ -213,6 +213,7 @@ from gridspine.static.campus_invest import (
     leave_open, open_candidates, ranked_annual, reactive_scope,
     select_assets, study_from, study_open_limits, taps_dispatch, with_measures,
 )
+from gridspine.static.campus_not_costed import not_costed_count
 from gridspine.static.campus_ratings import CableAssumptions
 from gridspine.static.campus_reactive import _SUPPLIERS, ALWAYS_ON, ReactiveResult, compensation_bus
 from gridspine.static.branch_years import per_period
@@ -1413,7 +1414,8 @@ def _result(c8, prob, best, hist, c8_cost, stop, best_open):
             "dispatch": _dispatch_table(study), "spec": spec, "history": c8["history"],
             "unresolved": [{"need": n.key, "reason": n.unresolved} for n in open_],
             "pcc": _pcc_table(study), "short_circuit": study.short_circuit, 
-            "scope": {**c8["scope"], "horizon": horizon, **reactive_scope(study, prob.req, prob.st.profile)},
+            "scope": {**c8["scope"], "horizon": horizon, **reactive_scope(study, prob.req, prob.st.profile),
+                      "not_costed": not_costed_count(investment)},
             "taps": study.taps,
             "milp_history": hist, "comparison": _comparison(c8, prob, best), "fallback": None, "summary": summary}
     return leave_open(out, best_open)
