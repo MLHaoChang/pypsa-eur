@@ -266,9 +266,9 @@ class _Part:
         )
         if self.depth == 1:
             ns, _, tag = qualified.rpartition("|")
-            if ns in _SHEET_NAMESPACES:
+            if ns in _SHEET_NAMESPACES or tag in {"comments", "table"}:
                 self.kind = tag
-                self.prefix = ns + "|"
+                self.prefix = ns + "|" if ns else ""
             if self.expected_sheet and self.kind != "worksheet":
                 self.invalid_sheet()
         if self.element is not None:

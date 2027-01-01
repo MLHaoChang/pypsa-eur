@@ -331,7 +331,7 @@ def test_optional_record_counters_use_local_names():
 
     tables = xlsx_safe._XmlBudget()
     part = xlsx_safe._Part(False, tables)
-    part.start(prefix + "table", {})
+    part.start("table", {})
     assert tables.tables == 1
 
 
