@@ -9,8 +9,9 @@ shows exact changes before the existing “Use this design” click. It never
 changes the open project by itself.
 
 The first package adds a chat start for templates that have both a supported
-design engine route and a native reliability check. Unsupported requests stop before approval. The microgrid is the first
-full test. Eligible runs end on the existing checked design page. It does
+design engine route and a native reliability check. Unsupported requests stop
+before approval. The microgrid is the first full test. Eligible runs end on
+the existing checked design page. It does
 not create a second scenario system, stage list, adoption path, or model
 planner. Closing the browser is fine; today a design job does not survive an
 application restart (`integrated_design/job.py:execute`), so restart means
@@ -19,7 +20,7 @@ reconcile a receipt and start again, never pretend it finished.
 Questions and consequences:
 
 1. **Use the shipped microgrid for the first full test (recommended).**
-   The same entry works with each template the design engine supports.
+   The same entry works for other templates as they meet both conditions above.
 2. **Adopt into the open project through “Use this design” (recommended),**
    with its existing list, fresh check and undo; a separate copy adds another
    destination and rights path.
