@@ -211,7 +211,7 @@ from gridspine.drivers.freshness import JUDGING_RULES
 from gridspine.schema.campus import HOURLY_CSV, P_TOL_MW, PCC_CSV, TIE_OPEN_TOL_MW, validate_hourly, validate_pcc
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.refusal import load_yaml
-from gridspine.schema.sources import is_assumed
+from gridspine.schema.sources import is_assumed, is_stated
 from gridspine.schema.switches import contacts, refuse_beside_island, refuse_built, refuse_switches
 from gridspine.static.cable_r import BASIS_NOTE, with_basis
 from gridspine.static.branch_years import (
@@ -258,6 +258,15 @@ from gridspine.static.every_hour import HOURS_RULE, alike_hours, judge_hours
 from gridspine.static.parallel import used
 from gridspine.static.planning_hours import FAIL, INTACT_UNSOLVED, LOAD_LOST_TOL_MW, PASS, not_judged_table, outage_table, period_hours
 from gridspine.static.switches import SWITCH_COLUMNS
+from gridspine.static.fault_level_assumed import (  # noqa: F401  (ASSUMED_FAULT_RULE: the backend's seam)
+    ASSUMED_FAULT_RULE,
+    annotate_faults,
+    annotate_ratings,
+    assumed_sk_max,
+    assumption,
+    fault_tables,
+    mark_compliance,
+)
 from gridspine.static.campus_taps import PCC_TAP_CONTROL  # noqa: F401  (re-exported: the backend's seam)
 from gridspine.templates.campus_assets import DEFAULT_PATH as ASSET_LIBRARY_PATH  # noqa: F401  (the backend's seam)
 from gridspine.templates.campus_assets import load_asset_library
@@ -1597,6 +1606,12 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
     switch_faults = pd.concat(switch_faults, ignore_index=True) if campus.switches else None
     requirement = {"q_limit_mvar": req.q_limit_mvar, "clause": req.clause, "source": req.source,
                    "profile": profile, "pf": pf, "p_ref_mw": p_ref, "p_ref_from": p_ref_from}
+    said = assumption(campus)
+    if said:
+        requirement["assumed_fault_rule"] = ASSUMED_FAULT_RULE
+        requirement["assumed_fault_said"] = said
+        short_circuit, switch_faults = annotate_faults(campus, _installed(hourly), short_circuit, switch_faults,
+                                                       should_stop)
     if campus.tie_normally_open:
         requirement["tie_open"] = True
     net = campus.net
@@ -1677,6 +1692,7 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
         compliance = _compliance_not_judged(run_dir, compliance)
         sizing = _sizing_not_judged(campus, sizing, run_unstated(run_dir))
     compliance = withhold(compliance, branch_differences(run_dir))
+    compliance = mark_compliance(compliance, short_circuit, switch_faults, assumed=said)
     _write_text_atomic(run_dir / SIZING_TRAFO_CSV, sizing.to_csv(index=False))
     _write_text_atomic(run_dir / COMPLIANCE_CSV, compliance.to_csv(index=False))
     # Beside the compliance table, never in it (the measure loop reads that):
@@ -1696,6 +1712,11 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
     return {"transformers": sizing, "compensation": comp, "requirement": requirement,
             "short_circuit": short_circuit, "compliance": compliance, "ibr_capability": ibr,
             "ibr_q_curve": curve, "reported_requirements": reported}
+
+
+def _installed(hourly) -> dict:
+    """``{period: unit ids}`` of the units that exist in each period, as the short-circuit study takes them."""
+    return {period: set(block.loc[block["status"] == 1, "unit_id"]) for period, block in hourly.groupby("period")}
 
 
 def _with_bays(run_dir: Path, sg: pd.DataFrame, lib: dict, margin: float, profile: dict | None,
@@ -1730,7 +1751,8 @@ def _with_bays(run_dir: Path, sg: pd.DataFrame, lib: dict, margin: float, profil
 
 def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria(),
                 switchgear: SwitchgearAssumptions = SwitchgearAssumptions(),
-                cables: CableAssumptions = CableAssumptions(), profile: str | None = None, profile_dirs=()) -> dict:
+                cables: CableAssumptions = CableAssumptions(), profile: str | None = None, profile_dirs=(),
+                should_stop=None) -> dict:
     """Choose a switchgear rating per bus and a cable per run from a sized
     run (DC review 09, ``static/campus_ratings``): reads the short-circuit
     table and the per-case cable currents ``size_campus`` wrote, writes
@@ -1740,7 +1762,8 @@ def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria
     below the chosen one. ``library`` is a path, or None for the shipped
     library; ``criteria.margin`` is the same margin the transformers get.
     ``profile``, as for ``size_campus``, gives the lowest voltage that a note
-    on the bays names; None takes the assumed one."""
+    on the bays names; None takes the assumed one.
+    A True ``should_stop()`` ends it (``parallel.Stopped``, nothing written)."""
     run_dir = Path(run_dir)
     lib = load_asset_library(library)
     campus = load_run_campus(run_dir, rate_campus)
@@ -1748,6 +1771,9 @@ def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria
     f_hz = int(round(float(net.f_hz)))
     short_circuit = pd.read_csv(_require(run_dir, SHORT_CIRCUIT_CSV), dtype={"bus": str})  # a name may be digits only
     sg = choose_switchgear(short_circuit, lib, f_hz, criteria.margin, switchgear)
+    if assumed_sk_max(campus):
+        sg = annotate_ratings(campus, _installed(campus_tables(run_dir)[0]), sg, criteria.margin, switchgear,
+                              should_stop)
     code = None if profile is None else load_grid_code(profile, extra_dirs=profile_dirs)
     sg = _with_bays(run_dir, sg, lib, criteria.margin, code, campus.branch_years)
     lines = pd.read_csv(_require(run_dir, LF_LINE_CSV))
@@ -1887,14 +1913,17 @@ def invest_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriter
     out["compliance"] = _compliance_not_judged(run_dir, out["compliance"])
     _reactive_not_judged(run_dir, out)
     _bays_as_drawn(run_dir, out["investment"])
-    _write_text_atomic(run_dir / INVESTMENT_CSV, out["investment"].to_csv(index=False))
-    _write_text_atomic(run_dir / COST_CSV, out["cost"].to_csv(index=False))
-    _write_text_atomic(run_dir / INVESTED_YAML, yaml.safe_dump(out["spec"], sort_keys=False))
     demands = _load_demands(run_dir)
-    out["compliance"] = withhold(withhold_leading(out["compliance"], demands), branch_differences(run_dir))
+    # before the first file, so that a stop here leaves none; the joint choice is written also after a stop
+    out["compliance"] = _mark_invested(hourly, spec, out["spec"], withhold(withhold_leading(out["compliance"], demands),
+                                                                           branch_differences(run_dir)),
+                                       None if method == "milp" else should_stop)
     if left := leading_left_out(demands):
         # Beside ``band_distance``: it was measured without these loads' reactive power.
         out["scope"]["leading_left_out"] = left
+    _write_text_atomic(run_dir / INVESTMENT_CSV, out["investment"].to_csv(index=False))
+    _write_text_atomic(run_dir / COST_CSV, out["cost"].to_csv(index=False))
+    _write_text_atomic(run_dir / INVESTED_YAML, yaml.safe_dump(out["spec"], sort_keys=False))
     _write_text_atomic(run_dir / COMPLIANCE_INVESTED_CSV, out["compliance"].to_csv(index=False))
     _write_text_atomic(run_dir / INVEST_HISTORY_CSV, out["history"].to_csv(index=False))
     _write_text_atomic(run_dir / INVEST_DISPATCH_CSV, out["dispatch"].to_csv(index=False))
@@ -1904,6 +1933,24 @@ def invest_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriter
         _write_text_atomic(run_dir / MILP_HISTORY_CSV, out["milp_history"].to_csv(index=False))
         _write_text_atomic(run_dir / MILP_COMPARISON_CSV, out["comparison"].to_csv(index=False))
     return out
+
+
+def _mark_invested(hourly, spec, bought_spec, table, should_stop=None) -> pd.DataFrame:
+    """The invest step's scorecard with each side's switchgear passes carrying their condition (E6-24): the file as
+    described, and the invested file with its own ratings."""
+    described = build_campus(spec)
+    if not assumed_sk_max(described):
+        return table
+    installed = _installed(hourly)
+    for campus, columns in ((described, ("status_as_is", "detail", "on_assumed")),
+                            (build_campus(bought_spec),
+                             ("status_with_measures", "detail_with_measures", "on_assumed_with_measures"))):
+        found = {p: fault_tables(at_period(campus, int(p)), u) for p, u in installed.items()}
+        buses = pd.concat([b.assign(period=p) for p, (b, *_) in found.items()], ignore_index=True)
+        switches = pd.concat([s for _, s, _ in found.values()], ignore_index=True) if campus.switches else None
+        table = mark_compliance(table, *annotate_faults(campus, installed, buses, switches, should_stop), *columns,
+                                assumed=assumption(campus))
+    return table
 
 
 # --- the verdicts at another load power factor (LOAD-PF-1) --------------------
@@ -2002,12 +2049,7 @@ def _pcc_sk_min(pcc: dict) -> float:
 def _stated_sk_max(pcc: dict) -> float | None:
     """The PCC's highest fault level when someone stated it, the project included. A value the draft had to assume
     is no maximum, whatever its number: it is a copy of the other end, or typical for the voltage."""
-    return float(pcc["sk_max_mva"]["value"]) if _is_stated(pcc.get("sk_max_mva")) else None
-
-
-def _is_stated(value) -> bool:
-    """Whether someone stated this campus value, rather than the draft assuming it (``schema.sources``)."""
-    return isinstance(value, dict) and not is_assumed(value.get("source"))
+    return float(pcc["sk_max_mva"]["value"]) if is_stated(pcc.get("sk_max_mva")) else None
 
 
 def _sk_source(campus: dict, n) -> tuple[str, bool]:
@@ -2027,7 +2069,7 @@ def _sk_source(campus: dict, n) -> tuple[str, bool]:
     if math.isfinite(given) and given > 0:
         if math.isclose(sk, given, rel_tol=1e-9):
             return SK_FROM_NETWORK, False
-    elif not _is_stated(pcc["sk_min_mva"]) and math.isclose(sk, _typical_sk(float(pcc["vn_kv"]))[0], rel_tol=1e-9):
+    elif not is_stated(pcc["sk_min_mva"]) and math.isclose(sk, _typical_sk(float(pcc["vn_kv"]))[0], rel_tol=1e-9):
         return SK_TYPICAL, True
     return SK_CAMPUS, False
 
@@ -2506,7 +2548,7 @@ def _filter_site(run_dir, profile, profile_dirs):
                    background_pct=dict(background["orders_pct"]) if background else {},
                    not_judged=_unjudged_note(unstated) if unstated else "",
                    generation=synchronous_generation(n), sk_max_mva=_stated_sk_max(pcc),
-                   sk_min_stated=_is_stated(pcc["sk_min_mva"]),
+                   sk_min_stated=is_stated(pcc["sk_min_mva"]),
                    limits=hm.limits_from_profile(code)[0])
     return site, code, campus, spec
 

@@ -40,6 +40,9 @@ export interface ComplianceRow {
    *  the row's own figures. The whole reason is `CampusResults.links_reason`. */
   links_note?: string
   as_drawn?: string
+  /** A switchgear verdict that rests on an assumed highest fault level: what it rests on, per side (E6-24). */
+  on_assumed?: string | null
+  on_assumed_with_measures?: string | null
   check: 'pcc_reactive' | 'pcc_voltage' | 'campus_voltage' | 'transformer_loading' | 'switchgear' | 'cable_loading'
     | 'pcc_q_band' | 'pcc_power_factor'
     // a campus with switches only
@@ -123,6 +126,8 @@ export interface FaultLevel {
   rating_source: string | null
   adequate: boolean | null
   detail: string
+  /** The pass rests on an assumed highest fault level: the condition in words (E6-24). */
+  on_assumed?: string | null
   /** Campus with switches only: the switch position of the highest current in words, "" for the normal one. */
   position?: string
 }
@@ -140,6 +145,10 @@ export interface Requirement {
   pf: number | null
   p_ref_mw: number
   p_ref_from: string
+  /** Set when the highest grid fault level was assumed (E6-24). */
+  assumed_fault_rule?: string
+  /** The sentence naming that level and the field to fill in. */
+  assumed_fault_said?: string
 }
 
 // ── the investment step (plan C9) ───────────────────────────────────────────
@@ -1762,7 +1771,7 @@ export interface DcArchitectureCompare {
 
 /** One row of the equipment schedule (GET /campus-electrical/{name}/equipment-schedule). */
 export type EquipmentFlag = 'declared_below_chosen' | 'beyond_ladder' | 'not_evaluated' | 'not_rated'
-  | 'no_library_cable' | 'withstand_not_evaluated' | 'partly_evaluated' | 'not_judged'
+  | 'no_library_cable' | 'withstand_not_evaluated' | 'partly_evaluated' | 'fault_level_assumed' | 'not_judged'
   | 'positions_not_calculated' | 'hours_without_supply'
 export interface EquipmentScheduleRow {
   kind: string; kind_label: string; asset: string; location: string | null
