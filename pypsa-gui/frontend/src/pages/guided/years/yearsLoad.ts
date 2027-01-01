@@ -116,9 +116,8 @@ function shares(rows: readonly LoadRow[], years: readonly number[], year: number
   return rows.map(() => 1)
 }
 
-function splitTenths(total: number, weights: readonly number[]): number[] {
-  // Make the source decimals commensurate for exact fractional remainders.
-  // Independent rounding can overspend the total and make a small row negative.
+function decimalShares(weights: readonly number[]) {
+  // Use one decimal scale for exact totals and fractional remainders.
   const decimals = weights.map(weight => {
     const [coefficient, exponent = '0'] = weight.toString().split('e')
     const [whole, fraction = ''] = coefficient.split('.')
@@ -126,7 +125,11 @@ function splitTenths(total: number, weights: readonly number[]): number[] {
   })
   const scale = decimals.reduce((least, decimal) => Math.min(least, decimal.power), 0)
   const shares = decimals.map(({ digits, power }) => digits * 10n ** BigInt(power - scale))
-  const sum = shares.reduce((acc, share) => acc + share, 0n)
+  return { shares, sum: shares.reduce((acc, share) => acc + share, 0n), scale }
+}
+
+function splitTenths(total: number, weights: readonly number[], { shares, sum } = decimalShares(weights)): number[] {
+  // Independent rounding can overspend the total and make a small row negative.
   const allocations = shares.map((share, index) => {
     const scaled = BigInt(total) * share
     return { index, value: Number(scaled / sum), remainder: scaled % sum }
@@ -158,9 +161,12 @@ export function roundLoadDisplay(table: YearsLoad): YearsLoad {
     for (const year of [null, ...table.years]) {
       const values = group.map(row => amount(row, year))
       if (!values.every((value): value is number => value !== null && validLoad(value))) continue
-      const tenths = inTenths(values.reduce((sum, value) => sum + value, 0))
+      const exact = decimalShares(values)
+      const divisor = 10n ** BigInt(-exact.scale)
+      const doubled = 2n * exact.sum * BigInt(TENTHS)
+      const tenths = Number((doubled + divisor) / (2n * divisor))
       if (!Number.isSafeInteger(tenths)) continue
-      const rounded = tenths === 0 ? values.map(() => 0) : splitTenths(tenths, values)
+      const rounded = tenths === 0 ? values.map(() => 0) : splitTenths(tenths, values, exact)
       group.forEach((row, index) => {
         const value = rounded[index]
         if (year === null) row.today = value
