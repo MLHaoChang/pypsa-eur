@@ -126,6 +126,7 @@ try:
     from gridspine.ingest.contingency_list import read_contingency_list
     from gridspine.ingest.load_pf import CARD, demand_sources, pf_on_loads, stated_demands
     from gridspine.producers.campus import infinite_values, state_default_load_pf
+    from gridspine.schema.sources import is_stated
     from gridspine.static.campus_compliance import REACTIVE_NOT_JUDGED, UNSOLVED
     from gridspine.static import harmonic_filter as hf
     from gridspine.static import harmonic_scan as hs
@@ -151,7 +152,7 @@ except ImportError as exc:                      # pragma: no cover - build-shape
     cs = SizingCriteria = parallel = hf = hs = process_chain = rs = rt = ss = bh = hm = None
     CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = clip = load_yaml = RUNNING_RULE = SWITCH_BLOCKS = None
     CABLE_JUDGING_RULE = EVENT_RULE = HOURS_RULE = hours_out_of_date = frequency_out_of_date = judged_every_hour = FAULT_RULE = UNSOLVED = REACTIVE_NOT_JUDGED = None
-    NOT_CALCULATED = position_text = short_reason = None
+    NOT_CALCULATED = position_text = short_reason = is_stated = None
 
     class ContractError(Exception):
         """Stand-in so the `except ContractError` clauses below still parse."""
@@ -1958,6 +1959,7 @@ RUN_UNIT_NOT_BUILT = "unit_not_built"
 RUN_CABLE_FULL_CURRENT = "cable_full_current"
 RUN_BAYS_BEFORE_THE_RULE = "bays"
 RUN_OTHER_YEARS = "other_years"
+RUN_ASSUMED_LEVEL = "assumed_level_unsaid"
 RUN_GRID_CODE_CHANGED = "grid_code"
 RUN_GRID_CODE_UNKNOWN = "grid_code_unknown"
 
@@ -1993,6 +1995,24 @@ def _judged_chosen_hours_only(d: Path) -> bool:
     return not (run / cs.HOURS_JSON).is_file() or hours_out_of_date(json.loads((run / cs.HOURS_JSON).read_text()))
 
 
+def _level_assumed(campus_yaml: str) -> bool:
+    return not is_stated(load_yaml(Path(campus_yaml).read_bytes())["campus"]["pcc"]["sk_max_mva"])
+
+
+def _assumed_level_unsaid(run: Path) -> bool:
+    """The run judged switchgear on an assumed highest fault level and is from before its results said so (E6-24):
+    its campus file's level is not stated and its record names no ``cs.ASSUMED_FAULT_RULE``."""
+    record, campus = run / cs.REQUIREMENT_JSON, run / cs.CAMPUS_YAML
+    if not (record.is_file() and campus.is_file() and (run / cs.COMPLIANCE_CSV).is_file()):
+        return False
+    try:
+        if json.loads(record.read_text()).get("assumed_fault_rule") == cs.ASSUMED_FAULT_RULE:
+            return False
+        return _read_once(_level_assumed, campus)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, yaml.YAMLError):
+        return False                        # a file that does not read is refused where the results are read
+
+
 def _older_checks(d: Path) -> list[str]:
     """What the app calculates now and the run does not, though none of its inputs moved."""
     run = d / "run"
@@ -2001,7 +2021,8 @@ def _older_checks(d: Path) -> list[str]:
                                        (RUN_UNIT_NOT_BUILT, _counted_unbuilt(run)),
                                        (RUN_CABLE_FULL_CURRENT, _cable_bought_at_full_current(d)),
                                        (RUN_BAYS_BEFORE_THE_RULE, _old_bays(run)),
-                                       (RUN_OTHER_YEARS, _units_in_other_years(run))) if applies]
+                                       (RUN_OTHER_YEARS, _units_in_other_years(run)),
+                                       (RUN_ASSUMED_LEVEL, _assumed_level_unsaid(run))) if applies]
 
 
 def _stale(project, d: Path) -> bool:
@@ -4229,8 +4250,9 @@ def run(project, settings: dict, *, progress=None, should_stop=None, hour_progre
                 from services.equipment_schedule import RATINGS_LIBRARY_FILE
                 kept = work / RATINGS_LIBRARY_FILE
                 kept.write_bytes(_effective_library(d).read_bytes())
-                cs.rate_campus(work, kept, criteria=criteria, cables=cables, profile=s["profile"],
-                               profile_dirs=profile_dirs)
+                with _aborted_on_stop("size"):
+                    cs.rate_campus(work, kept, criteria=criteria, cables=cables, profile=s["profile"],
+                                   profile_dirs=profile_dirs, should_stop=should_stop)
                 (work / PROFILE_USED_FILE).write_text(json.dumps(
                     {"profile": s["profile"], "sha256": profile_fingerprint(project, s["profile"])}))
                 stage("harmonic_scan")
