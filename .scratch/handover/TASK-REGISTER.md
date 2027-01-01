@@ -1,6 +1,6 @@
 # Task register
 
-Written by `tools/register.py` on 01 January 2027, 14:21 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `e09511f58484`.
+Written by `tools/register.py` on 01 January 2027, 14:22 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `e09511f58484`.
 
 **112 tasks**, and 84 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
@@ -193,8 +193,8 @@ Written by `tools/register.py` on 01 January 2027, 14:21 UTC; don't edit by hand
 | CX-194-r1 | 26 repair of #3601 | `codex/cx-194-list-of-solve-calls` | `pypsa-gui/backend/tests/test_energization_extendable.py` | OFFERED |
 | CX-195-r1 | 58 follow-up of CX-116 | `codex/cx-195-copied-text-one-cell` | `pypsa-gui/frontend/src/utils/clipboardTsv.test.ts`, `pypsa-gui/frontend/src/utils/clipboardTsv.ts` | OFFERED |
 | CX-196-r1 | 30 battery hours | `codex/cx-196-battery-hours-measured` | `pypsa-gui/backend/smoke/battery_hours.py`, `pypsa-gui/backend/tests/test_battery_hours_measure.py`, `.scratch/battery-hours/table.md`, `.scratch/battery-hours/plan.md` | OFFERED |
-| CX-200-r1 | 110 mock-up | `codex/cx-200-what-if-mockup` | `.scratch/what-if/mockup/index.html`, `.scratch/what-if/mockup/notes.md`, `.scratch/what-if/mockup/shots/**` | RESERVED_CODEX |
-| CX-201-r1 | 105 limits | `codex/cx-201-scenario-values-have-limits` | `pypsa-gui/backend/services/value_limits.py`, `pypsa-gui/backend/tests/test_value_limits.py` | RESERVED_CODEX |
+| CX-200-r1 | 110 mock-up | `codex/cx-200-what-if-mockup` | `.scratch/what-if/mockup/index.html`, `.scratch/what-if/mockup/notes.md`, `.scratch/what-if/mockup/shots/**` | OFFERED |
+| CX-201-r1 | 105 limits | `codex/cx-201-scenario-values-have-limits` | `pypsa-gui/backend/services/value_limits.py`, `pypsa-gui/backend/tests/test_value_limits.py` | OFFERED |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 

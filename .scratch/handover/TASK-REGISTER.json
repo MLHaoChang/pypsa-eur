@@ -1,5 +1,5 @@
 {
- "written": "01 January 2027, 14:21 UTC",
+ "written": "01 January 2027, 14:22 UTC",
  "master": "e09511f58484c1ab521938e575b4664cf1648e01",
  "driver": "Claude coordinates; Codex is an additional team (owner, HYBRID-TEAM-1)",
  "status_meaning": {
@@ -6481,9 +6481,9 @@
     ".scratch/what-if/mockup/notes.md",
     ".scratch/what-if/mockup/shots/**"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T14:21Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T14:22:14Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-B: check, then ACK or BLOCKED",
    "team": "CODEX-B",
    "session": "gridspine-codex-b",
@@ -6494,7 +6494,8 @@
    ],
    "not_allowed": "everything else. No app code; the approved pages stay as they are.",
    "validation": "a pass through all states in Chromium, light and dark, one picture each",
-   "reviewers": "GK app with UX (Guided, Expert, first click); then the owner sees it"
+   "reviewers": "GK app with UX (Guided, Expert, first click); then the owner sees it",
+   "offer": "posted"
   },
   {
    "id": "CX-201-r1",
@@ -6509,9 +6510,9 @@
     "pypsa-gui/backend/services/value_limits.py",
     "pypsa-gui/backend/tests/test_value_limits.py"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T14:21Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T14:22:09Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-A: check, then ACK or BLOCKED",
    "team": "CODEX-A",
    "session": "gridspine-pilot-root",
@@ -6522,7 +6523,8 @@
    ],
    "not_allowed": "everything else. Name in the HANDOFF the one line in the scenario table where the check has to be called; if check_assignment.py calls that file free, connect it yourself and say so.",
    "validation": "the new file with one deliberate fault for each rule; all shipped templates; listtests.sh once",
-   "reviewers": "GK A2, second pass"
+   "reviewers": "GK A2, second pass",
+   "offer": "posted"
   }
  ],
  "task_counts": {

@@ -45,7 +45,7 @@ In work: 0. Waiting in the queue: 19.
 | CX-160-r1 | The Expert conversations on OpenAI | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-164-r1 | Four export tests with the new island rule of #3408 | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-170-r1 | Hourly values of two loads can be read together when only one of them differs by year | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
-| CX-201-r1 | A value in a scenario is held to the same limits as a value typed in the editor | 105 | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
+| CX-201-r1 | A value in a scenario is held to the same limits as a value typed in the editor | 105 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 
 ## CODEX-B: Codex (`gridspine-codex-b`)
 
@@ -97,7 +97,7 @@ In work: 0. Waiting in the queue: 26.
 | CX-186-r1 | Result: what is built in each year, and where the year's energy comes from and goes | 54 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-187-r1 | Guided steps 9 and 10: what must never be exceeded, and how clean it must be | 51 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-188-r1 | Guided step 11: how much may it cost | 51 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
-| CX-200-r1 | A clickable mock-up: try a value at several others and compare with the base case | 110 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
+| CX-200-r1 | A clickable mock-up: try a value at several others and compare with the base case | 110 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 
 ## CODEX-C: Codex (`gridspine-codex-c`)
 
