@@ -63,7 +63,7 @@ def _openai_rate(model: str, input_tokens: int) -> tuple[int, int, int, int]:
     try:
         uncached, creation, cached, output = OPENAI_RATES[model]
     except KeyError as exc:
-        raise CapReached(f"no confirmed OpenAI price for model {model!r}") from exc
+        raise CapReached(f"no confirmed OpenAI price for model {model}") from exc
     if input_tokens > OPENAI_LONG_PROMPT:
         return uncached * 2, creation * 2, cached * 2, output * 3 // 2
     return uncached, creation, cached, output

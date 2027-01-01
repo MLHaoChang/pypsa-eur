@@ -67,7 +67,7 @@ def _read_scenarios(legacy=SCENARIOS, teams=TEAM_SCENARIOS):
                     "scenario IDs must contain letters, numbers, dashes or underscores"
                 )
             if name in cases:
-                raise ValueError(f"duplicate scenario ID {name!r}")
+                raise ValueError(f"duplicate scenario ID {name}")
             cases[name] = case
     return list(cases.values())
 
@@ -112,7 +112,7 @@ def _live_profile(preset_id: str, model: str | None) -> llm_config.LLMProfile:
         (entry for entry in llm_config.load_presets() if entry["id"] == preset_id), None
     )
     if preset is None or (model is None and not preset.get("suggested_models")):
-        raise ValueError(f"no model is configured for preset {preset_id!r}")
+        raise ValueError(f"no model is configured for preset {preset_id}")
     profile = llm_config.LLMProfile(
         id=f"live-{preset_id}",
         label=preset["label"],
@@ -138,7 +138,7 @@ def _live_provider(profile: llm_config.LLMProfile, client):
         profile, client=client if profile.wire == "anthropic" else None
     )
     if provider is None:
-        raise ValueError(f"provider {profile.preset!r} cannot be built: {reason}")
+        raise ValueError(f"provider {profile.preset} cannot be built: {reason}")
     if profile.wire == "openai":
         if client is None:
             raise ValueError("the live runner requires a metered HTTP client")
