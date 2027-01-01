@@ -44,6 +44,8 @@ def _run_dir(project):
 
 def _frequency_checked(project):
     (_run_dir(project) / ce.cs.FREQ_EVENTS_CSV).write_text("period,hour,event\n")
+    (_run_dir(project) / ce.cs.FREQ_SUMMARY_JSON).write_text("{}")
+    ce._record_plan_rule(_run_dir(project))
 
 
 def fake_recommend(seen, *, fail=None):

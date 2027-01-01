@@ -340,6 +340,28 @@ def test_renewables_are_the_generators_the_parametric_mutation_scales():
         undo()
 
 
+def test_a_weather_stress_reaches_a_solar_park_with_failure_data():
+    """Its failures and its weather are two things: a dark month dims it whether or not it can also fail."""
+    n = _net(load=np.full(8760, 10.0), pv=np.full(8760, 0.5))
+    n.generators.loc["pv", "carrier"] = "solar"
+    n.generators.loc["pv", "outage_rate_value"] = 0.02
+    n.generators.loc["pv", "mttr_hours"] = 50.0
+    n.add("Generator", "ocgt", bus="el", carrier="gas", p_nom=5.0, p_max_pu=0.9)
+    assert ST.profile_borne_generators(n, {"el"}) == ["pv"]
+    assert np.allclose(B.year_from_network(n).renew, 15.0 * 0.5)
+    undo = ST._parametric_mutate({**DARK, "renewable_availability_multiplier": 0.5})(n)
+    assert n.generators_t.p_max_pu["pv"].iloc[0] == 0.25
+    undo()
+    year = {"pv": [0.1] * 8760, "ocgt": [0.1] * 8760}
+    undo = ST._profiles_mutate({**DARK, "generators_p_max_pu": year})(n)
+    assert n.generators_t.p_max_pu["pv"].iloc[0] == 0.1
+    assert n.generators.at["ocgt", "p_max_pu"] == 0.9
+    undo()
+    # A weak year lowers a profile that includes the outages too.
+    n.generators["p_max_pu_includes_outages"] = n.generators.index == "pv"
+    assert ST.profile_borne_generators(n, {"el"}) == ["pv"]
+
+
 def test_time_base_follows_the_years_real_days_and_steps():
     """C2: a leap year has 366 days; a 15-minute axis weighs its steps in hours."""
     leap = pd.date_range("2032-01-01", periods=366 * 24, freq="h")

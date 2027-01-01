@@ -40,10 +40,16 @@ export function axisLabel({ label, unit }: Axis) {
 }
 
 const grouped = new Intl.NumberFormat('en', { maximumSignificantDigits: 6 })
+const exact = new Intl.NumberFormat('en', { maximumSignificantDigits: 21 })
 const scientific = new Intl.NumberFormat('en', { notation: 'scientific', maximumSignificantDigits: 6 })
 
 export function chartNumber(value: number) {
   const size = Math.abs(value)
   const formatted = size !== 0 && (size < 1e-4 || size >= 1e15) ? scientific.format(value) : grouped.format(value || 0)
   return formatted.replace(/^-/, '−')
+}
+
+/** Tabular values retain the precision of their source number. */
+export function tableNumber(value: number) {
+  return exact.format(value || 0).replace(/^-/, '−')
 }

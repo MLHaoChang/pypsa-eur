@@ -605,6 +605,9 @@ def _older(project, monkeypatch, what):
     """Leave the run without a check the app makes now, its inputs as they are."""
     if what == "chosen_hours":
         (ce.campus_dir(project) / "run" / ce.cs.HOURS_JSON).unlink()
+    elif what == "bays":
+        rated = ce.campus_dir(project) / "run" / ce.cs.SWITCHGEAR_RATING_CSV
+        pd.read_csv(rated).drop(columns="bays_note").to_csv(rated, index=False)
     else:
         check = {
             "links_unchecked": "unstated_not_recorded",

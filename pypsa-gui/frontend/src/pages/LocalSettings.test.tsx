@@ -18,7 +18,7 @@
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi, onTestFinished } from 'vitest'
 import LocalSettings from './LocalSettings'
 import { fetchLocalSettings, type LocalSettingsState } from '../api/localSettings'
 import { fetchLLMSettingsOrNull, type LLMSettingsPayload } from '../api/llmSettings'
@@ -84,6 +84,15 @@ describe('desktop-vs-web visibility', () => {
     const { container } = renderPane()
     await waitFor(() => expect(container.firstChild).toBeNull())
     expect(screen.queryByText('Anthropic API key')).toBeNull()
+  })
+
+  it('in the new page frame has the settings that everybody has, also then', async () => {
+    vi.stubEnv('VITE_NEW_FRAME', '1')
+    onTestFinished(() => { vi.unstubAllEnvs() })
+    vi.mocked(fetchLocalSettings).mockResolvedValue(null)
+    const { container } = renderPane()
+    expect(await screen.findByRole('radio', { name: 'Dark' })).toBeTruthy()
+    await waitFor(() => expect(container.querySelectorAll('section')).toHaveLength(1))
   })
 
   it('on web (local-settings 404s) still renders the assistant section when llm-settings is reachable', async () => {

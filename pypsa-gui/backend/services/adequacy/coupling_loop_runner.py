@@ -18,6 +18,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel as _BaseModel
 
 from models.schemas import Finite as _Finite
+from services.adequacy import critical_load_gate
 from services.adequacy.demand import with_loads_off
 from services.adequacy.island_config import project_island
 from services.adequacy.joint_ends import at_bad_ends, worse_end
@@ -32,6 +33,7 @@ from services.adequacy.lole_verdict import (
     not_confident_copy,
 )
 from services.adequacy.enough_draws import MAX_LOOP_DRAWS
+from services.adequacy.range_certificate import loop_limit
 from services.adequacy.range_text import (
     met_condition,
     missing_note,
@@ -350,6 +352,7 @@ def start_coupling_loop(
             + outages_text
         )
         no_data = without_data(n, storage=inputs.storage)
+        most = loop_limit(n, read[0], draws) or MAX_LOOP_DRAWS
 
     # Adequacy loops 01 (AL-7): the one refusal every loop site shares.
     _refusal = site_shortfall.nothing_fails(read[0])
@@ -363,22 +366,22 @@ def start_coupling_loop(
 
     # [S11] the up-front resolution floor. One shortfall hour in one draw
     # contributes that hour's WEIGHT to the mean, so the smallest non-zero
-    # LOLE a loop can resolve is `min positive weight / MAX_LOOP_DRAWS`. A target
+    # LOLE a loop can resolve is `min positive weight / most`. A target
     # under it is undecidable: every verdict the run could reach — met or
     # missed — would be an artefact of the sample size, and the study would
     # answer with a confident number that means nothing.
     _w = inputs.weights[inputs.weights > 0]
-    floor_h = (float(_w.min()) / MAX_LOOP_DRAWS) if _w.size else None
+    floor_h = (float(_w.min()) / most) if _w.size else None
     if floor_h is not None and target < floor_h:
         need = int(math.ceil(float(_w.min()) / target))
         raise HTTPException(
             422,
             f"target_lole_h={target:g} h is below this study's resolution "
-            f"floor of {floor_h:g} h at {MAX_LOOP_DRAWS} draws: a single shortfall "
+            f"floor of {floor_h:g} h at {most} draws: a single shortfall "
             "hour in a single draw already exceeds it, so no verdict here "
             "could distinguish a compliant plan from a lucky sample. It would "
             f"take about {need} draws, and a loop makes at most "
-            f"{MAX_LOOP_DRAWS} for one plan. Allow more shortfall.",
+            f"{most} for one plan. Allow more shortfall.",
         )
 
     eps0 = getattr(body, "eps0", None)
@@ -511,7 +514,7 @@ def start_coupling_loop(
         def judged(case):
             metrics = site_shortfall.draw(
                 case, target, first=draws, seed=seed, stop_event=stop_event,
-                progress=on_drawing)  # fmt: skip
+                limit=most, progress=on_drawing)  # fmt: skip
             return site_shortfall.withheld(case, metrics, target)
 
         # E4-27: every plan is drawn until it is decided, on the same random
@@ -548,7 +551,7 @@ def start_coupling_loop(
         "basis": basis,
         "horizon_years": nyears,
         "draws": draws,
-        "draws_limit": MAX_LOOP_DRAWS,
+        "draws_limit": most,
         # Where the plan being priced stands (`enough_draws.PlanDraws.drew`).
         "drawing": None,
         "seed": seed,
@@ -811,6 +814,7 @@ def start_coupling_loop(
                     max_solves=max_solves,
                     stop_event=stop_event,
                     on_iteration=on_iteration,
+                    withheld=critical_load_gate.with_next(load_note[0]),
                 )
             except BaseException as exc:  # noqa: BLE001
                 # The controller is total by construction; this is the belt
@@ -917,6 +921,7 @@ def start_coupling_loop(
     live_n, shared_lock = n, lock
     private_stack: list = [None]
     private_revision: list = [None]
+    load_note: list = [None]  # why no plan of this project can pass (E6-04)
 
     def worker():
         nonlocal n, lock, base_cfg
@@ -937,6 +942,7 @@ def start_coupling_loop(
                 )
                 private_revision[0] = preflight_revision
                 mark_basis(record, study_ctx, private, KEY, ram_basis=ram_basis)
+                load_note[0] = private.critical_load_note
                 n, lock = private.network, private.lock
                 topology.enter_context(preserve_bus_topology(n, lock))
                 # DC chain 17: the RAM stage's firm floor, from a fresh record

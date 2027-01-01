@@ -59,7 +59,11 @@ export function FramePlot({ x, y, y2, series, marks = [], clock, xHeading }: Fra
     xs.push(p.x)
     if (isValue(p.y)) ys.push(p.y)
   }
-  const secondary = y2 && isValue(y2.min) && isValue(y2.max) && y2.min < y2.max
+  const primaryFixed = isValue(y.min) && isValue(y.max) && y.min < y.max
+  const dataBounds = safeMinMax(ys)
+  const inferZero = !isValue(y.min) && y2?.min === 0 && dataBounds.min >= 0
+    && (isValue(y.max) ? y.max : dataBounds.max) > 0
+  const secondary = y2 && isValue(y2.min) && isValue(y2.max) && y2.min < y2.max && (primaryFixed || inferZero)
     ? plotAxis(y2, [y2.min, y2.max], true) : undefined
   const numericMarks = marks.filter(mark => isValue(mark.value))
   for (const mark of numericMarks) {
@@ -67,7 +71,7 @@ export function FramePlot({ x, y, y2, series, marks = [], clock, xHeading }: Fra
     if (mark.axis === 'y' && !secondary) ys.push(mark.value)
   }
   const xx = plotAxis(x, xs, x.type !== 'number')
-  const yy = plotAxis(y, ys, !!secondary)
+  const yy = plotAxis(secondary && inferZero ? { ...y, min: 0 } : y, ys, !!secondary)
   const inPlot = (mark: typeof numericMarks[number]) => (mark.axis === 'x' ? xx : yy).includes(mark.value)
   const yAt = (value: number) => 100 - yy.at(value)
   const xTicks = clock ? calendarTicks(xx.low, xx.high, clock) : x.type === 'year' ? xx.ticks.filter(Number.isInteger) : xx.ticks

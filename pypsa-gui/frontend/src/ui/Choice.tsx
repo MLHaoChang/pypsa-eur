@@ -7,29 +7,33 @@ import { GroupName, HiddenInput } from './Hidden'
 const CELL = 'ui-focus-inside relative inline-flex min-h-ui-control cursor-pointer items-center gap-2 rounded-ui px-ui-control-x text-ui whitespace-nowrap has-aria-disabled:cursor-not-allowed has-aria-disabled:text-off'
 
 /** A choice in a group, with its reason in view when it cannot be taken. */
-function Cell({ option, look, checked, onPick, disabled, icon }: {
+function Cell({ option, look, checked, onPick, onAgain, disabled, icon }: {
   option: Option
   look: string
   checked: boolean
   onPick: () => void
+  onAgain?: () => void
   disabled?: DisabledReason
   icon?: ReactNode
 }) {
   const base = useId()
   const own = option.disabled
+  const said = [option.about && `${base}-about`, own && `${base}-why`].filter(Boolean).join(' ') || undefined
   return (
     <span className="inline-flex flex-col items-start gap-1">
-      <label className={`${CELL} ${look}`}>
+      <label className={`${CELL} ${look}`} title={option.about}>
         <HiddenInput
           checked={checked}
-          describedBy={own ? `${base}-why` : undefined}
+          describedBy={said}
           disabled={own ?? disabled}
+          onAgain={onAgain}
           onPick={onPick}
         />
         {icon}
         {option.label}
         {option.detail && <span className="text-ui-small font-normal text-ink-600"> {option.detail}</span>}
       </label>
+      {option.about && <span hidden id={`${base}-about`}>{option.about}</span>}
       {own && <span className="text-ui-small text-ink-600" id={`${base}-why`}>{own}</span>}
     </span>
   )
@@ -52,7 +56,7 @@ function Group({ label, one, disabled, look, children }: {
   )
 }
 
-export function Switch<Id extends string>({ label, options, value, onChange, disabled }: SwitchProps<Id>) {
+export function Switch<Id extends string>({ label, options, value, onChange, onAgain, disabled }: SwitchProps<Id>) {
   return (
     <Group disabled={disabled} label={label} look="inline-flex flex-wrap rounded-ui bg-plain-tint" one>
       {options.map(o => (
@@ -61,6 +65,7 @@ export function Switch<Id extends string>({ label, options, value, onChange, dis
           disabled={disabled}
           key={o.id}
           look={`border has-checked:font-semibold ${o.id === value ? 'border-line bg-bg' : 'border-transparent'}`}
+          onAgain={onAgain}
           onPick={() => onChange(o.id)}
           option={o}
         />

@@ -99,6 +99,7 @@ from routers import (
     durable_conversation,
     clustering,
     adequacy_worksheet,
+    shapes,
     eh_front,
     firm_power,
     contingency_dispatch,
@@ -118,6 +119,7 @@ from routers import (
     io,
     library,
     library_references,
+    library_shelves,
     local_settings,
     market_prices,
     memory,
@@ -159,7 +161,8 @@ _UNDO_PREFIXES = ("/api/network/", "/api/io/")
 # Exact paths that must never trigger a snapshot (the undo endpoint itself,
 # and the info probe which is a GET anyway but listed for safety). Taking an
 # integrated design over makes its own step, which it cannot do without.
-_UNDO_EXCLUDE = {"/api/network/undo", "/api/network/undo/info", "/api/network/integrated-design/take"}
+_UNDO_EXCLUDE = {"/api/network/undo", "/api/network/undo/info", "/api/network/integrated-design/take",
+                 "/api/network/integrated-design/undo"}
 
 
 def _authentication_required() -> JSONResponse:
@@ -1510,6 +1513,7 @@ app.include_router(library.router, prefix="/api/library", tags=["library"])
 app.include_router(market_prices.router, prefix="/api/market-prices", tags=["market-prices"])
 # The shipped (common) cost references: read-only, the same for every org.
 app.include_router(library_references.router, prefix="/api/library/references", tags=["library"])
+app.include_router(library_shelves.router, prefix="/api/library/shelves", tags=["library"])
 # The Parameter catalogue (expert-catalogue 01a): project-free, the same for every org and caller.
 app.include_router(catalogue.router, prefix="/api/catalogue", tags=["catalogue"])
 app.include_router(network.router, prefix="/api/network", tags=["network"])
@@ -1600,6 +1604,10 @@ app.include_router(compare.router, prefix="/api/projects", tags=["compare"])
 _projects_router_guard = [Depends(fs_permission.require_file_access)]
 app.include_router(
     adequacy_worksheet.router, prefix="/api/projects", tags=["adequacy"],
+    dependencies=_projects_router_guard,
+)
+app.include_router(
+    shapes.router, prefix="/api/projects", tags=["shapes"],
     dependencies=_projects_router_guard,
 )
 app.include_router(

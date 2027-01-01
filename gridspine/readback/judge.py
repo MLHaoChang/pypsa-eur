@@ -72,6 +72,9 @@ quantity; ``f`` frequency in Hz; ``connected`` a 0/1 status. Pre-fault and
 pre-step values are means over ``pre_window_s`` (default
 ``PRE_WINDOW_S``) before ``t_event``.
 
+A record with holes is judged only where its samples can show the verdict:
+see "holes in the record" below.
+
 numpy only.
 """
 
@@ -926,6 +929,203 @@ def _droop(case, profile):
     ]
 
 
+# --- holes in the record ---------------------------------------------------------------------------------------
+#
+# A check passes only on what the samples can show. It is held to half of the
+# shortest curve segment or time limit a hole overlaps (a hole that long is
+# already too long: an excursion can hide at each end); a mean to samples no
+# more than a quarter of its window apart and at least MEAN_SAMPLES of them.
+
+MEAN_SAMPLES = 5
+#: A time or ramp is read at the first sample showing the state, so it is already
+#: the longest (lowest) possible one and a pass stands. For a fail, the sample
+#: spacing in front counts from this share of its limit: it can turn a fail into
+#: unknown, never into a pass. Every time here starts at t_event or t_clear; one
+#: starting at a moment read from samples would need the spacing in front of the
+#: start too.
+FRONT_SHARE = 0.1
+
+
+def _hole(t, a, b, hold):
+    """Why the samples leave ``[a, b]`` unread for ``hold`` s or more, or ""."""
+    b = min(b, float(t[-1]))
+    if b <= a:
+        return ""
+    edges = np.concatenate(([a], t[(t > a) & (t < b)], [b]))
+    k = int(np.argmax(np.diff(edges)))
+    x, y = float(edges[k]), float(edges[k + 1])
+    if y - x < hold * (1 - 1e-6):
+        return ""
+    return f"no sample from {x:g} to {y:g} s ({y - x:g} s); this check needs less than {hold:g} s there"
+
+
+def _thin_mean(t, a, b, what):
+    """Why the mean over ``[a, b]`` rests on too few samples, or ""."""
+    n = int(np.count_nonzero((t >= a - 1e-9) & (t <= b + 1e-9)))
+    if n < MEAN_SAMPLES:
+        return f"{what}: {n} samples from {a:g} to {b:g} s; a mean needs at least {MEAN_SAMPLES}"
+    why = _hole(t, a, b, (b - a) / 4 * (1 + 3e-6))
+    return f"{what}: {why}" if why else ""
+
+
+def _means(case, check):
+    """Why a mean ``check`` rests on is not shown by the samples, or ""."""
+    t = case.frame.time
+    pre = (case.t_event - case.pre_window, case.t_event, "pre-event mean")
+    end = (float(t[-1]) - case.end_window, float(t[-1]), "end-of-record mean")
+    windows = {
+        "reactive_current_rise": [
+            pre,
+            (case.t_event, case.t_clear, "mean over the fault"),
+        ],
+        "active_power_recovery": [pre],
+        "active_power_ramp": [pre],
+        "rise_time": [pre],
+        "settling_time": [pre],
+        "overshoot": [pre],
+        "droop": [pre, end],
+    }.get(check, [])
+    if case.kind == "setpoint_step" and case.target is None and windows:
+        windows = [*windows, end]
+    for a, b, what in windows:
+        why = _thin_mean(t, a, b, what)
+        if why:
+            return why
+    return ""
+
+
+def _curve_hole(case, env, end):
+    """
+    A hole in a curve segment, up to ``end``: each segment holds its own. The
+    curve's last value applies to the end of the record, held like its last segment.
+    """
+    times = [case.t_event + p[0] for p in env["points"]]
+    spans = [(a, b, b - a) for a, b in zip(times, times[1:]) if b > a]
+    if spans:
+        spans.append((times[-1], end, spans[-1][2]))
+    for a, b, length in spans:
+        why = _hole(case.frame.time, a, min(b, end), length / 2)
+        if why:
+            return why
+    return ""
+
+
+def _connected_hold(case, profile):
+    """
+    ``stays_connected`` has no limit of its own: half the ride-through curve's
+    shortest segment; without a curve, half the shortest time limit of the
+    case's other checks, or of the profile where they have none (droop).
+    """
+    if case.kind in ("lvrt", "hvrt"):
+        points = profile["lvrt_curve" if case.kind == "lvrt" else "hvrt_curve"][
+            "points"
+        ]
+        lengths = [b[0] - a[0] for a, b in zip(points, points[1:]) if b[0] > a[0]]
+    else:
+        step = (
+            profile.get("setpoint_step_response")
+            if case.kind == "setpoint_step"
+            else None
+        )
+        envs = [step] if step else [e for e in profile.values() if isinstance(e, dict)]
+        lengths = [
+            e[k]
+            for e in envs
+            for k in ("rise_time_s", "settling_time_s", "time_s")
+            if e.get(k, 0) > 0
+        ]
+    return min(lengths) / 2 if lengths else None
+
+
+def _gap_reason(case, profile, row, rows):
+    """Why the holes in the record leave ``row``'s verdict open, or ""."""
+    check, status = row["check"], row["status"]
+    t = case.frame.time
+    if status not in (PASS, FAIL):
+        return ""
+    why = _means(case, check)
+    if why:  # a mean decides a fail as much as a pass
+        return why
+    if check in ("voltage_within_curve", "stays_connected"):
+        if status == FAIL:  # a sample shows it
+            return ""
+        curve = case.kind in ("lvrt", "hvrt")
+        end = float(t[-1])
+        if curve:
+            left = [
+                r["at_s"]
+                for r in rows
+                if r["check"] == "voltage_within_curve" and r["status"] == FAIL
+            ]
+            end = left[0] if left else end
+        if check == "voltage_within_curve":
+            return _curve_hole(
+                case,
+                profile["lvrt_curve" if case.kind == "lvrt" else "hvrt_curve"],
+                end,
+            )
+        hold = _connected_hold(case, profile)
+        if hold is None:
+            return "no curve segment or time limit says how close the samples must be"
+        return _hole(t, case.t_event, end, hold)
+    if check == "droop":
+        return ""
+    if check == "overshoot":
+        if status == FAIL:
+            return ""
+        env = profile["setpoint_step_response"]
+        return _hole(
+            t, case.t_event, float(t[-1]), env["rise_time_s"] / 2
+        )  # a peak counts to the end
+    # a time (or the ramp read off the recovery time)
+    if check in ("active_power_recovery", "active_power_ramp"):
+        start, limit = case.t_clear, profile["active_power_recovery"]["time_s"]
+    elif check == "reactive_current_rise":
+        start, limit = (
+            case.t_event,
+            profile["reactive_current_injection"]["rise_time_s"],
+        )
+    else:
+        start, limit = case.t_event, profile["setpoint_step_response"][f"{check}_s"]
+    until = start + limit
+    if check == "reactive_current_rise":
+        until = min(until, case.t_clear)
+    measured, at = row["measured"], row["at_s"]
+    if measured is None or at is None:  # never reached, never settled
+        if check == "settling_time" or (
+            check.startswith("active_power") and t[-1] >= until
+        ):
+            return ""  # the last samples show it
+        return _hole(t, start, until, limit / 2)
+    if status == PASS:
+        # settled and recovered mean held to the end of the record, so a hole behind the limit counts
+        held = check == "settling_time" or check.startswith("active_power")
+        return _hole(t, start, float(t[-1]) if held else until, limit / 2)
+    k = int(np.searchsorted(t, at - 1e-12))
+    front = float(t[k] - t[k - 1]) if k > 0 else 0.0
+    if front < limit * FRONT_SHARE:
+        return ""
+    late = f"the time is known only to within the {front:g} s before the sample at {at:g} s"
+    if check == "active_power_ramp":
+        took = at - start
+        return (
+            late
+            if front >= took or measured * took / (took - front) >= row["limit"]
+            else ""
+        )
+    return late if measured - front <= limit * (1 + 1e-9) else ""
+
+
+def _hold_gaps(case, profile, rows):
+    """``rows`` with each verdict the samples cannot show made unknown."""
+    reasons = [_gap_reason(case, profile, row, rows) for row in rows]
+    for row, why in zip(rows, reasons):
+        if why:
+            row["status"] = UNKNOWN
+            row["detail"] = f"{why}; {row['detail']}" if row["detail"] else why
+    return rows
+
+
 def judge(frame: ChannelFrame, case: dict, profile: dict) -> dict:
     """``{case_id, kind, status, rows}`` for one case (see the module docstring)."""
     c = _Case(frame, case)
@@ -945,4 +1145,5 @@ def judge(frame: ChannelFrame, case: dict, profile: dict) -> dict:
         rows.append(
             _stays_connected(c, None, "PoC breaker status", c.frame.time >= c.t_event)
         )
+    rows = _hold_gaps(c, profile, rows)
     return {"case_id": c.id, "kind": c.kind, "status": case_status(rows), "rows": rows}

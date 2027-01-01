@@ -284,6 +284,7 @@ def _grid_code(run, project) -> ViewData | None:
         d.notes.append(f"{run.name}: {PURCHASES_OUT_OF_DATE}")
     if res.get("not_calculated"):
         d.notes.append(res["not_calculated"])
+    d.notes += [f"{run.name}: {note}" for note in res.get("branch_years") or ()]
     comp = res.get("compliance") or []
     for status in sorted({str(r.get(f)) for r in comp
                           for f in ("status_as_is", "status_with_measures")}):
@@ -337,6 +338,7 @@ def _electrical_design(run, project) -> ViewData | None:
         d.notes.append(f"{run.name}: {PURCHASES_OUT_OF_DATE}")
     if res.get("not_calculated"):
         d.notes.append(res["not_calculated"])
+    d.notes += [f"{run.name}: {note}" for note in res.get("branch_years") or ()]
     cost = res.get("cost") or []
     if cost:
         d.notes += [f"{run.name}: {m}" for m in campus_cost.marks(
@@ -364,6 +366,14 @@ def _electrical_design(run, project) -> ViewData | None:
         d.notes.append(f"{run.name}: the purchases are not calculated, so no cost is shown.")
     elif res.get("investment") is None:
         d.notes.append(f"{run.name}: the last run did not invest; no costs.")
+    if res.get("investment") is not None:
+        n_out = res.get("not_costed")
+        d.keys.append(Key("Items without a cost", "count", {HORIZON: n_out}))
+        if n_out is None:
+            d.notes.append(f"{run.name}: this run did not record which items have no cost; run the study again to see them.")
+        elif n_out:
+            d.notes.append(f"{run.name}: {n_out} {'item has no cost and is' if n_out == 1 else 'items have no cost and are'} "
+                           f"not in these costs; the Investment table gives the {'reason' if n_out == 1 else 'reasons'}.")
     d.keys.append(Key("Unresolved needs", "count",
                       {HORIZON: None if res.get("unresolved") is None
                        else len(res.get("unresolved") or [])}))

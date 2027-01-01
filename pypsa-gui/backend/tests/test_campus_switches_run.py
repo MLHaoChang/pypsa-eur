@@ -58,7 +58,7 @@ def test_a_campus_with_switches_runs_and_says_what_is_not_calculated(hub, positi
     out = ce.run(hub, {"k": 1})["results"]
     assert out["transformers"] and out["short_circuit"] and out["selection"]
     assert out["not_calculated"] == (
-        "This campus has switches. Not calculated yet: harmonics, voltage stability, voltage control, voltage dips "
+        "This campus has switches. Not calculated yet: harmonic filter, harmonic emissions, voltage stability, voltage control, voltage dips "
         "and restart, sub-synchronous screens, planning criteria, grid strength, other load power factors, "
         "purchases, equipment schedule, PSS/E and PowerFactory files."
     )
@@ -155,7 +155,8 @@ def test_nothing_of_the_run_before_the_switches_is_left(hub):
     assert owner_assets_flags(hub) == ("campus_study_purchases_not_calculated",)
     after = ce.run(hub, {"k": 1})["results"]
     assert (
-        after["harmonic_scan"] == {"error": NOT_CALCULATED}
+        after["harmonic_scan"].get("error") is None  # the scan reads switches
+        and after["harmonic_filter"]["error"] == NOT_CALCULATED
         and after["investment"] is None
     )
     # the parts a run with switches refuses are the ones of the earlier run that were not shown
@@ -330,3 +331,53 @@ def test_the_campus_file_is_read_once_for_all_who_ask_about_switches(hub, monkey
 def test_the_page_compares_with_the_sentence_the_engine_writes():
     page = Path(__file__).parents[2] / "frontend/src/api/campusElectrical.ts"
     assert f"NOT_CALCULATED = '{NOT_CALCULATED}'" in page.read_text()
+
+
+def test_at_most_200_resonance_rows_go_to_the_page_and_the_rest_is_counted():
+    def row(verdict, h_r=5.0):
+        return {"h_r": h_r, "verdict": verdict}
+
+    few = [row("clear"), row("flag"), row("not evaluated", None)]
+    assert ce._resonance_shown(few) == {
+        "resonance": few,
+        "resonance_counts": {"found": 2, "inside": 1, "open": 1, "more": 0},
+    }
+    rows = [
+        *[row("clear")] * 150,
+        *[row("not evaluated")] * 150,
+        *[row("flag")] * 100,
+        row("not evaluated", None),
+    ]
+    out = ce._resonance_shown(rows)
+    shown = out["resonance"]
+    assert len(shown) == ce.MAX_RESONANCE_ROWS == 200
+    # the row for positions not scanned and every flag stay, then rows not judged; none that reads clear
+    assert [r["verdict"] for r in shown] == [
+        *["not evaluated"] * 99,
+        *["flag"] * 100,
+        "not evaluated",
+    ]
+    assert shown[-1]["h_r"] is None
+    assert out["resonance_counts"] == {
+        "found": 400,
+        "inside": 100,
+        "open": 151,
+        "more": 201,
+    }
+
+
+def test_a_stop_in_the_harmonic_scan_ends_the_run_and_is_no_scan_error(
+    tmp_path, monkeypatch
+):
+    def stopped(run, profile, profile_dirs, should_stop=None):
+        assert should_stop is stop
+        raise ce.Stopped("the harmonic scan was stopped")
+
+    stop = lambda: True  # noqa: E731
+    monkeypatch.setattr(ce.cs, "harmonic_scan_campus", stopped)
+    with pytest.raises(ce.Stopped):
+        ce._harmonic_scan(tmp_path, "profile", (), stop)
+    assert not (tmp_path / ce.HARMONIC_SCAN_ERROR).exists()
+    with pytest.raises(ce.CampusRunAborted, match="aborted during harmonic_scan"):
+        with ce._aborted_on_stop("harmonic_scan"):
+            ce._harmonic_scan(tmp_path, "profile", (), stop)

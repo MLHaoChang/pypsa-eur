@@ -5,7 +5,7 @@ import { chartWords } from '../../../texts/parts/charts'
 import { Button } from '../../Button'
 import { StatusWord } from '../../StatusWord'
 import { FramePlot } from './FramePlot'
-import { axisLabel, chartNumber, isValue } from './chartScale'
+import { axisLabel, isValue, tableNumber } from './chartScale'
 import { chartClock, type FrameChartProps } from './frameAxes'
 
 /** Gives all chart drawings one figure, header, state and data disclosure. */
@@ -28,7 +28,7 @@ export function ChartFrame(props: FrameChartProps) {
   }).sort((a, b) => a - b) : []
   const clock = x.type === 'time' ? chartClock(timeZone, timeBounds) : undefined
   const xHeading = axisLabel(clock ? { ...x, unit: clock.timeZone } : x)
-  const formatX = (value: number) => clock ? clock.format(value, true) : x.type === 'year' ? String(value) : chartNumber(value)
+  const formatX = (value: number) => clock ? clock.format(value, true) : x.type === 'year' ? String(value) : tableNumber(value)
 
   return (
     <figure className="grid min-w-0 gap-3 rounded-ui-card border border-line bg-bg p-ui-card text-ui text-text"
@@ -76,7 +76,7 @@ export function ChartFrame(props: FrameChartProps) {
             <tr key={`${s.id}-${i}`} className="border-b border-line">
               <th scope="row" className="p-2 font-normal">{s.label}</th>
               <td className="p-2 text-right">{formatX(p.x)}</td>
-              <td className="p-2 text-right">{isValue(p.y) ? chartNumber(p.y) : chartWords.notCalculated}</td>
+              <td className="p-2 text-right">{isValue(p.y) ? tableNumber(p.y) : chartWords.notCalculated}</td>
             </tr>
           )))}</tbody>
         </table>}

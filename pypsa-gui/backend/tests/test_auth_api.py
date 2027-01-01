@@ -13,6 +13,7 @@ from db.models import AuthToken, OrgMembership, Organization, Session, User
 from db import session as db_session_module
 from services.auth_service import hash_password, issue_password_token, verify_password
 from settings import get_settings
+from tests.own_database import db_engine  # noqa: F401
 
 pytestmark = pytest.mark.auth_smoke
 

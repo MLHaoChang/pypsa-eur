@@ -38,19 +38,19 @@ both sides. It adds what a closed switch carries for a fault on either side.
 The calculation runs on a copy; ``campus.net`` is not changed. Allowed to
 import pandapower (``static/``).
 """
+import copy
 import json
 import math
 from typing import NamedTuple
 
 import pandas as pd
 
-from gridspine.schema.contracts import ContractError
-from gridspine.schema.switches import positions_with_one_out, contacts, refuse_built
+from gridspine.schema.switches import contacts, refuse_built
 from gridspine.static import voltage_factor as VF
 from gridspine.static.island_sc import machine_net
 from gridspine.static.island_sc_seq import NOT_SETTLED
 from gridspine.static.series_caps import PROTECTION, series_caps
-from gridspine.static.switches import dead_buses, joined, with_position
+from gridspine.static.switches import dead_buses, in_position, joined, study_positions
 
 #: Rated peak withstand current over rated short-time current (IEC 62271-1).
 PEAK_FACTOR = {50: 2.5, 60: 2.6}
@@ -100,6 +100,15 @@ def judge(ik_ka: float, ip_ka: float, rated_ka: float, f_hz: int):
     return True, f"Ik'' {ik_ka:.2f} kA and peak {ip_ka:.2f} kA within {rated_ka:g} kA / {peak_rated:.2f} kA"
 
 
+def _unfed(campus) -> set:
+    """The buses that the campus's period joins to the grid in no position of the switches."""
+    if campus.period is None:
+        return set()
+    net = copy.deepcopy(campus.net)
+    net.switch["closed"] = True
+    return dead_buses(net)
+
+
 def _end_of_fault_ka(campus, installed, island, net) -> dict:
     """``{bus index: (kA, settled)}``: the minimum at each bus with the cables as hot as
     ``fault_heat.CLEARING_S`` of that fault leave them. The temperatures come
@@ -127,9 +136,12 @@ def campus_fault_levels(campus, installed, *, island=False, minimum=True, end_of
     switches. Without ``minimum`` the min case is left out (NaN).
     ``end_of_fault`` adds ``ikss_min_end_ka``, the minimum for protection with
     the cables as hot as the fault leaves them, and refuses switches too;
-    ``ikss_min_ka`` has them at their operating limit."""
+    ``ikss_min_ka`` has them at their operating limit. A bus that no branch in
+    service joins to the grid in this period, in any position of the switches,
+    has no row: it has no fault level."""
     if island or end_of_fault:
         refuse_built(campus)
+    unfed = _unfed(campus)
     dead = dead_buses(campus.net) if campus.switches else set()
     net = machine_net(campus, installed, island=island)
     VF.calc_sc(net, case="max", ip=True)
@@ -149,6 +161,8 @@ def campus_fault_levels(campus, installed, *, island=False, minimum=True, end_of
                 if bypassed else "")
     rows = []
     for i in net.bus.index:
+        if i in unfed:
+            continue
         name = str(net.bus.at[i, "name"])
         row = {"bus": name, "vn_kv": float(net.bus.at[i, "vn_kv"]),
                "ikss_max_ka": float(ik_max.at[i]), "ip_max_ka": float(ip_max.at[i]),
@@ -183,14 +197,7 @@ def fault_positions(campus) -> tuple:
     interlocks forbid otherwise: any other one has one source more without it.
     ``total`` is None when there are too many to list.
     """
-    try:
-        full, total = positions_with_one_out(campus, MAX_FAULT_POSITIONS)
-    except ContractError:                              # more combinations than are tried
-        full, total = [], None
-    if full:
-        return full, total
-    some, _ = positions_with_one_out(campus, math.inf, max_operations=1)
-    return some[:MAX_FAULT_POSITIONS], total
+    return study_positions(campus, MAX_FAULT_POSITIONS)
 
 
 def _elements(net) -> list:
@@ -207,11 +214,6 @@ def not_calculated(done, total) -> str:
     return f"Not judged: {total - done} of {total} switch positions are not calculated"
 
 
-def _in_position(campus, position, out):
-    placed = with_position(campus, position, out=[out] if out else [])
-    for table in ("trafo", "line"):
-        placed.net[table].loc[placed.net[table]["name"] == out, "in_service"] = False
-    return placed
 
 
 def _utilisation(ik_ka, ip_ka, f_hz):
@@ -311,7 +313,7 @@ def position_fault_levels(campus, installed) -> FaultLevels:
     levels, carried = [], []
 
     def calculate(position, out):
-        placed = _in_position(campus, position, out)
+        placed = in_position(campus, position, out)
         moved = {k: p for k, p in position.items() if p != campus.switches[k]["normal_position"]}
         at = {"moved": json.dumps(moved, sort_keys=True), "out": out}
         found = campus_fault_levels(placed, installed, minimum=not levels)
