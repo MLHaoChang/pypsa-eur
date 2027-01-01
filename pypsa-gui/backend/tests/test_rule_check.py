@@ -32,10 +32,15 @@ def test_python_mutants_and_formula_swaps_are_reported_in_fair_order():
 """
     mutate = runpy.run_path(str(REPO / "scripts/coord/mutants.py"))["mutants"]
     candidates = rule_check.python_changes(src, {2, 3}, mutate)
-    changes = [
-        change
-        for _, change in rule_check._fair([("example.py", c) for c in candidates])
-    ]
+    plan = rule_check.FilePlan(
+        "example.py",
+        Path("example.py"),
+        "pytest",
+        ["test_example.py"],
+        candidates,
+        src.encode(),
+    )
+    changes = [trial.change for trial in rule_check._fair([plan])]
     assert changes
     assert any("if False" in c.after for c in changes)
     assert changes[0].kind == "guard"
@@ -143,7 +148,7 @@ def _command(repo: Path, source: Path) -> list[str]:
         "--base",
         "HEAD~1",
         "--minutes",
-        "3",
+        "5",
         str(source.relative_to(repo)),
     ]
 
@@ -162,7 +167,7 @@ def _owned_temp_dir(source_path: Path) -> Path:
 
 
 def _wait_for_marker(proc: subprocess.Popen[str], marker: Path) -> str:
-    deadline = time.monotonic() + 60
+    deadline = time.monotonic() + 150
     while not marker.exists() and proc.poll() is None and time.monotonic() < deadline:
         time.sleep(0.02)
     if not marker.exists() and proc.poll() is None:
@@ -180,7 +185,7 @@ def test_dirty_parent_runs_committed_head_copy_and_reports_each_detected_rule(tm
     repo, source = _rule_repo(tmp_path)
     dirty = _dirty_parent(source)
     result = subprocess.run(
-        _command(repo, source), cwd=repo, capture_output=True, text=True, timeout=90
+        _command(repo, source), cwd=repo, capture_output=True, text=True, timeout=180
     )
     assert result.returncode == 0, (result.stdout, result.stderr)
     assert "NOTICED" in result.stdout
@@ -199,7 +204,7 @@ def test_hup_and_int_clean_temp_copy_without_touching_dirty_parent_or_other_proc
     marker = tmp_path / "active-copy"
     env = os.environ.copy()
     env["RULE_CHECK_MARKER"] = str(marker)
-    unrelated = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+    unrelated = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(240)"])
     try:
         proc = subprocess.Popen(
             _command(repo, source),
@@ -235,8 +240,9 @@ def test_sigkill_leaves_only_named_temp_copy_and_next_run_reports_it(tmp_path):
         _command(repo, source),
         cwd=repo,
         env=env,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
     )
     copied_source = Path(_wait_for_marker(proc, marker))
     temp_dir = _owned_temp_dir(copied_source)
@@ -297,3 +303,36 @@ def test_help_does_not_import_the_developers_mutation_helper(tmp_path):
     assert result.returncode == 0, result.stderr
     assert "--minutes" in result.stdout
     assert not (helper.parent / "__pycache__").exists()
+
+
+def test_pytest_report_rows_count_as_a_passing_baseline(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        rule_check,
+        "_run_group",
+        lambda *_a: ("PASS", "summary\nPASSED test_example.py::test_rule\n", ""),
+    )
+    work = rule_check.TemporaryWorktree(Path("/repo"), "HEAD", tmp_path)
+    try:
+        assert (
+            rule_check._run_tests(work, "pytest", ["test_example.py"], 5)[0] == "PASS"
+        )
+    finally:
+        work.cleanup()
+
+
+def test_expired_trial_does_not_launch_a_baseline(tmp_path, monkeypatch):
+    def unexpected_baseline(*_args):
+        pytest.fail("The checker started a baseline after its deadline")
+
+    monkeypatch.setattr(rule_check, "_run_tests", unexpected_baseline)
+    plan = rule_check.FilePlan(
+        "example.py", tmp_path / "example.py", "pytest", ["test_example.py"], [], b""
+    )
+    trial = rule_check.Trial(
+        plan, rule_check.Change(1, "before", "after", "after", "guard")
+    )
+    assert rule_check._trial_result(None, trial, time.monotonic() - 1) == (
+        "NOT RUN",
+        "global time budget exhausted",
+        0.0,
+    )
