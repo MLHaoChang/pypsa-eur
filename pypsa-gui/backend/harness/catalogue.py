@@ -4137,9 +4137,13 @@ TOOLS: list[dict[str, Any]] = [
         "back-calculated and flagged); 'asset_schema': the field descriptors an asset card "
         "shows for component (grouped, in order); 'attribute_catalog': PyPSA's attribute "
         "metadata for component; 'assumed_ranges': each machine an asset's outage_range can name, "
-        "with its good and bad case and their sources. asset_schema and attribute_catalog need component. "
+        "with its good and bad case and their sources; 'new_unit_defaults': per component class, what a new "
+        "unit gets when nothing is entered (defaults: what you and any request get; form and ways: the "
+        "starting values of the creation form's items, the quick add and the connect dialogs where they "
+        "differ). asset_schema and attribute_catalog need component. "
         "Safety: read.",
-        {"view": {"type": "string", "enum": ["asset_costs", "asset_schema", "attribute_catalog", "assumed_ranges"]},
+        {"view": {"type": "string", "enum": ["asset_costs", "asset_schema", "attribute_catalog", "assumed_ranges",
+                                             "new_unit_defaults"]},
          "component": {"type": "string", "enum": COMPONENT_CLASS_ENUM}},
         ["view"],
     ),
@@ -4808,7 +4812,8 @@ TOOL_ROUTES: dict[str, list] = {
     "get_asset_reference": [("GET", "/api/network/asset_costs"),
                             ("GET", "/api/network/asset_schema/{component}"),
                             ("GET", "/api/network/catalog/{component}"),
-                            ("GET", "/api/network/assumed_ranges")],
+                            ("GET", "/api/network/assumed_ranges"),
+                            ("GET", "/api/network/new_unit_defaults")],
     "geocode_place": [("GET", "/api/geocode")],
     "derive_lengths_from_geometry": [("POST", "/api/network/lengths/from_geometry")],
     "rescale_line_impedances": [("POST", "/api/network/lines/rescale_impedances")],

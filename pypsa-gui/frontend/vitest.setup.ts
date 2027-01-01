@@ -162,6 +162,18 @@ beforeAll(() => {
 // `test_the_frontend_fixture_matches_the_descriptors` keeps equal to
 // `services/asset_schema/fields.py`. A test that wants the real hook calls
 // `vi.unmock('./src/hooks/useAssetSchema')`.
+// The starting values of a new unit (`useNewUnitDefaults`) come the same way, from the generated copy
+// `src/test/fixtures/newUnitDefaults.json`, which the backend test
+// `test_the_frontend_fixture_is_the_route_s_body` keeps equal to the route's body.
+vi.mock('./src/hooks/useNewUnitDefaults', async () => {
+  const fixture = (await import('./src/test/fixtures/newUnitDefaults.json')).default
+  return {
+    NEW_UNIT_DEFAULTS_FAILED: 'Could not read the starting values of a new unit.',
+    useNewUnitDefaults: () => fixture,
+    useNewUnitDefaultsState: () => ({ data: fixture, failed: false, retry: () => {} }),
+  }
+})
+
 vi.mock('./src/hooks/useAssetSchema', async () => {
   const fixture = (await import('./src/test/fixtures/assetSchema.json')).default as Record<string, unknown>
   return {

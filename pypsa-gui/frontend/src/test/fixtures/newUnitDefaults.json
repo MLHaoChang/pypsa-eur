@@ -1,0 +1,148 @@
+{
+ "Bus": {
+  "defaults": {
+   "unit": "MW"
+  },
+  "form": {
+   "bus": {}
+  },
+  "ways": {}
+ },
+ "Line": {
+  "defaults": {
+   "length": 1.0,
+   "x": 0.01,
+   "carrier": "AC"
+  },
+  "form": {
+   "line": {
+    "length": 10.0,
+    "r_per_km": 0.03,
+    "x_per_km": 0.3,
+    "s_nom": 100.0
+   }
+  },
+  "ways": {
+   "quick_add": {
+    "s_nom": 100.0,
+    "r": 0.01,
+    "x": 0.1
+   },
+   "connect": {
+    "s_nom": 100.0,
+    "x": 0.1
+   }
+  }
+ },
+ "Link": {
+  "defaults": {},
+  "form": {
+   "electrolyzer": {
+    "p_nom": 100.0,
+    "efficiency": 0.7
+   },
+   "fuel_cell": {
+    "p_nom": 50.0,
+    "efficiency": 0.55
+   },
+   "process_unit": {
+    "p_nom": 100.0,
+    "product_per_t": 1.0,
+    "el_kwh_per_t": 1000.0,
+    "committable": true,
+    "p_min_pu": 0.4,
+    "min_up_time": 24,
+    "min_down_time": 8
+   },
+   "power_to_heat": {
+    "p_nom": 50.0,
+    "efficiency": 3.5
+   },
+   "chp": {
+    "p_nom": 100.0,
+    "efficiency": 0.4,
+    "efficiency2": 0.4
+   }
+  },
+  "ways": {}
+ },
+ "Generator": {
+  "defaults": {},
+  "form": {
+   "thermal": {},
+   "renewable": {}
+  },
+  "ways": {}
+ },
+ "StorageUnit": {
+  "defaults": {
+   "max_hours": 6.0,
+   "efficiency_store": 0.9,
+   "efficiency_dispatch": 0.9,
+   "cyclic_state_of_charge": true,
+   "state_of_charge_initial": 0.5
+  },
+  "form": {
+   "battery": {
+    "max_hours": 4.0,
+    "efficiency_store": 0.95,
+    "efficiency_dispatch": 0.95
+   },
+   "psh": {
+    "efficiency_store": 0.95,
+    "efficiency_dispatch": 0.95
+   },
+   "hydrogen": {
+    "max_hours": 24.0,
+    "efficiency_store": 0.95,
+    "efficiency_dispatch": 0.95
+   },
+   "caes": {
+    "max_hours": 12.0,
+    "efficiency_store": 0.95,
+    "efficiency_dispatch": 0.95
+   },
+   "flywheel": {
+    "max_hours": 0.25,
+    "efficiency_store": 0.95,
+    "efficiency_dispatch": 0.95
+   }
+  },
+  "ways": {}
+ },
+ "Store": {
+  "defaults": {},
+  "form": {
+   "thermal_storage": {
+    "e_nom": 100.0,
+    "e_cyclic": true
+   }
+  },
+  "ways": {}
+ },
+ "Load": {
+  "defaults": {},
+  "form": {
+   "load_elec": {},
+   "load_h2": {},
+   "load_heat": {}
+  },
+  "ways": {}
+ },
+ "Transformer": {
+  "defaults": {
+   "x": 0.1
+  },
+  "form": {
+   "transformer": {
+    "s_nom": 100.0
+   }
+  },
+  "ways": {
+   "connect": {
+    "s_nom": 100.0,
+    "tap_ratio": 1.0
+   }
+  }
+ }
+}
