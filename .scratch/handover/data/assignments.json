@@ -5901,7 +5901,7 @@
     "pypsa-gui/backend/services/assistant_tools.py": "the read at 236 to 245 only",
     "pypsa-gui/backend/routers/io.py": "_map_xlsx_strings only",
     "pypsa-gui/backend/services/study_chain/data_request.py": "_read_answers only",
-    "pypsa-gui/backend/services/assurance_artifacts.py": "parse_table only",
+    "pypsa-gui/backend/services/assurance_artifacts.py": "parse_table only; _verify_table passes the 503 \"Excel import is unavailable\" on",
     "pypsa-gui/backend/harness/pending_readback.py": "the one read",
     "pypsa-gui/backend/harness/series_readback.py": "the one read"
    }
