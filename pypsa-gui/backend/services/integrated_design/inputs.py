@@ -73,6 +73,7 @@ RULE_MODULES = (
         for name in (
             "mc",
             "mc_zonal",
+            "planned_stops",
             "battery_relief",
             "grid_connection",
             "copt",

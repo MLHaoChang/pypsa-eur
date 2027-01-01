@@ -81,6 +81,7 @@ RULE_MODULES = {
     "services.adequacy.maintenance",
     "services.adequacy.eh_stages",
     "services.adequacy.mc_zonal",
+    "services.adequacy.planned_stops",
     "services.adequacy.battery_relief",
     "services.adequacy.grid_connection",
     "services.adequacy.slack",

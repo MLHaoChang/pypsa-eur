@@ -273,8 +273,8 @@ def _snapshots(monkeypatch) -> list:
     made: list = []
     real = front_runner._snapshot_sidecars
 
-    def _spy(project_dir):
-        out = real(project_dir)
+    def _spy(project_dir, **kw):
+        out = real(project_dir, **kw)
         made.append(out[0])
         return out
 
