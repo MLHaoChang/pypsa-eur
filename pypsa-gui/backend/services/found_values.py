@@ -659,6 +659,10 @@ def from_networks(
                 value = imp.at[name, field]
                 field_exists = field in cur.columns
                 old = cur.at[name, field] if exists and field_exists else None
+                if isinstance(value, np.bool_):
+                    value = bool(value)
+                if isinstance(old, np.bool_):
+                    old = bool(old)
                 old_present = exists and field_exists
                 old_is_limit = isinstance(old, numbers.Real) and math.isinf(old)
                 old_missing = not old_present or (
@@ -687,7 +691,7 @@ def from_networks(
                 try:
                     if field in defaults.index:
                         unit = defaults.at[field, "unit"]
-                        if unit == "n/a":
+                        if not isinstance(unit, str) or unit == "n/a":
                             unit = None
                 except (AttributeError, KeyError, TypeError):
                     pass
