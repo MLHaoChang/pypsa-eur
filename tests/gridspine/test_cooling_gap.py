@@ -133,3 +133,31 @@ def test_invalid_part_and_supply_values_are_refused():
         gap(part, -1)
     with pytest.raises(CoolingGapError, match="supply time"):
         gap(part, float("nan"))
+
+
+def test_missing_restart_explanation_is_independent_of_part_order():
+    parts = [CoolingPart("pumps", 1, 0, None), CoolingPart("chillers", 2, 0, None)]
+    stands = Range(300, 300, 300, "measured")
+    forward = check(parts, 60, stands)
+    assert forward == check(list(reversed(parts)), 60, stands)
+    assert forward.reason == "missing restart time for chillers, pumps"
+
+
+def test_overlap_identifies_the_uncertain_input():
+    fixed_restart = CoolingPart("chillers", 2, 0, Range(300, 300, 300, "measured"))
+    variable_restart = CoolingPart("chillers", 2, 0, Range(200, 300, 400, "measured"))
+    fixed_stands = Range(350, 350, 350, "measured")
+    variable_stands = Range(250, 350, 450, "measured")
+    assert check([fixed_restart], 60, variable_stands).reason == (
+        "the range for how long the hall stands overlaps the longest cooling gap"
+    )
+    assert check([variable_restart], 60, fixed_stands).reason == (
+        "restart time range crosses hall hold-up"
+    )
+    assert check([variable_restart], 60, variable_stands).status == "not decided"
+
+
+def test_numeric_inputs_use_their_validated_values():
+    part = CoolingPart("chillers", "2", "1", Range("2", "10", "12", "measured"))
+    assert gap(part, "10").seconds == 19.0
+    assert return_steps([part], "10") == [(20.0, 2.0)]

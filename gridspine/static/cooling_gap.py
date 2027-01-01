@@ -25,7 +25,8 @@ class Range:
 
     def __post_init__(self):
         for field in ("low", "value", "high"):
-            _nonnegative(getattr(self, field), f"range {field}")
+            value = _nonnegative(getattr(self, field), f"range {field}")
+            object.__setattr__(self, field, value)
         if self.low > self.value or self.value > self.high:
             raise CoolingGapError("range value must be between low and high")
         if not isinstance(self.source, str) or not self.source.strip():
@@ -44,8 +45,10 @@ class CoolingPart:
     def __post_init__(self):
         if not isinstance(self.name, str) or not self.name.strip():
             raise CoolingGapError("part name must not be empty")
-        _nonnegative(self.mw, f"{self.name}: MW")
-        _nonnegative(self.on_ups_s, f"{self.name}: UPS time")
+        object.__setattr__(self, "mw", _nonnegative(self.mw, f"{self.name}: MW"))
+        object.__setattr__(
+            self, "on_ups_s", _nonnegative(self.on_ups_s, f"{self.name}: UPS time")
+        )
         if self.restart_s is not None and not isinstance(self.restart_s, Range):
             raise CoolingGapError(f"{self.name}: restart must be a Range or None")
 
@@ -75,7 +78,7 @@ class Check:
 def _nonnegative(value: float, field: str) -> float:
     try:
         number = float(value)
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, OverflowError) as exc:
         raise CoolingGapError(f"{field} must be a finite number") from exc
     if not math.isfinite(number) or number < 0:
         raise CoolingGapError(f"{field} must be finite and 0 or more")
@@ -120,7 +123,7 @@ def check(
     if stands is not None and not isinstance(stands, Range):
         raise CoolingGapError("stands must be a Range or None")
     gaps = [(part.name, gap(part, supply_s)) for part in parts]
-    missing = [name for name, item in gaps if item.seconds is None]
+    missing = sorted({name for name, item in gaps if item.seconds is None})
     if stands is None or missing:
         fields = []
         if stands is None:
@@ -142,12 +145,15 @@ def check(
             max(0.0, representative - stands.value),
             "longest cooling gap exceeds hall hold-up",
         )
-    return Check(
-        "not decided",
-        representative,
-        None,
-        "restart or stands range overlaps the decision boundary; those values matter",
-    )
+    if low == high:
+        reason = (
+            "the range for how long the hall stands overlaps the longest cooling gap"
+        )
+    elif stands.low == stands.high:
+        reason = "restart time range crosses hall hold-up"
+    else:
+        reason = "restart time and hall hold-up ranges overlap"
+    return Check("not decided", representative, None, reason)
 
 
 def return_steps(
