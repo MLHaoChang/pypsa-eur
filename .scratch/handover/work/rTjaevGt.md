@@ -1,6 +1,6 @@
 # Merge lead (7), session_01G7qCujeeqpxzhbrTjaevGt
 
-As of 1 January 2027, 13:55Z. Role: merges every PR, in batches, after the reviewers' OKs on the exact heads. Batches so far: `.scratch/merge-batches/LIST.md`. News: `.scratch/news/NEWS.md`.
+As of 1 January 2027, 13:58Z. Role: merges every PR, in batches, after the reviewers' OKs on the exact heads. Batches so far: `.scratch/merge-batches/LIST.md`. News: `.scratch/news/NEWS.md`.
 
 ## Live
 The last line here is master.
@@ -12,9 +12,9 @@ The last line here is master.
 - Batch 98 (#3785), 09:29Z, master 1bd6e6a07307a74e3e87d003f3e33f897d01c488.
 - Batch 99 (#3789), 09:54Z, master 2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f.
 - Batch 100 (#3807), 13:48Z, master 25351ecfd06766b8fb3af87dd850ea7ffd8efdc8.
+- Batch 101 (#3808), 13:58Z, master e09511f58484c1ab521938e575b4664cf1648e01.
 
 ## Next, all approved, no clash, in this order (each built on the one before)
-- 101 is open: #3808 @eab550d4 (branch -197), on 100's exact head: #3741 @ba53d8c9, #3778 @6809e169, #3629 @42562e8f, #3650 @62124191 (owner said yes to both), #3763 @bbd7cba3, #3694 @c9cab296, #3755 @3b059e5f, #3761 @e2f1e3a5, #3756 @f48b86da, #3757 @eb4f00ad, #3790 @d13e624c, #3776 @183b8b1a, #3774 @b77c09a6, #3775 @a3566555, #3797 @1a816a4b, #3791 @3e52c34f. Five removal lines for #3650.
 - In repair: #3408, #3766, #3788, #3802. #3633 is replaced by CX-159.
 - 102 is open: #3814 @7232d8af (branch -198), on 101's exact head: #3657 @129b70ad, #3640 @7bb771d3, #3642 @9663b7e1, #3644 @0acea20c, #3803 @c91f5573, #3805 @0b4cced4, #3748 @19de56de, #3786 @80405036, #3771 @fe4239de, #3772 @4b0c843c, #3779 @3f163a3d, #3782 @fe1844ab, #3793 @a479b360, #3796 @4d54c0ba, #3770 @14d6650b, #3753 @5d8707a4, #3759 @e22b3982. Three removal lines for #3748.
 - 103 in preparation: #3601 @4bc584b4, #3615 @34b60eca, #3632 @1d506119, #3622 @4851ff3a, #3626 @e739251f, #3627 @7bf0d0ae, #3671 @d8afdc04, #3801 @03a54dcb, #3804 @306f4880; some need a line in a list test first.
