@@ -120,7 +120,8 @@ def _engine_defaults() -> dict[tuple[str, str], Any]:
 
 
 def _default_of(scope: str, spec: FieldSpec) -> dict[str, Any]:
-    """Shown, never written (§3.2). `library` defaults arrive with the Library packs (slice 03)."""
+    """Shown, never written (§3.2): what an emptied entry of an existing unit stands for, the engine's default. What a
+    NEW unit gets is `new_unit_defaults`, not this. `library` defaults arrive with the Library packs (slice 03)."""
     v = _engine_defaults().get((scope, spec.key))
     if v is None or spec.kind in ("bus", "carrier"):
         return {"value": None, "source": "none"}

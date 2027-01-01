@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useEffect, useLayoutEffect, useRef, useState, useId, createContext, useContext } from 'react'
 import { useThemeTick } from '../utils/useThemeTick'
 import { useElementWidth } from '../hooks/useElementWidth'
+import { useConnectDefaults, type ConnectDefaults } from '../hooks/useConnectDefaults'
 import { fitWhenVisible } from './topologyFit'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
@@ -1558,23 +1559,29 @@ const TRANSFORMER_PRESETS_UI: Record<string, { v_nom_0: string; v_nom_1: string;
   '20/0.4 kV':  { v_nom_0: '20',  v_nom_1: '0.4', s_nom: '1',   x: '0.06' },
 }
 
-function NewConnectionDialog({
-  source, target, sourceVNom, targetVNom, anchorX, anchorY, onConfirm, onClose,
-}: NewConnectionDialogProps) {
+/** Opens once the starting values are read from the backend; the dialog holds none of its own. */
+function NewConnectionDialog(props: NewConnectionDialogProps) {
+  const start = useConnectDefaults(props.onClose)
+  return start ? <NewConnectionDialogBody {...props} start={start} /> : null
+}
+
+function NewConnectionDialogBody({
+  source, target, sourceVNom, targetVNom, anchorX, anchorY, onConfirm, onClose, start,
+}: NewConnectionDialogProps & { start: ConnectDefaults }) {
   const [kind, setKind] = useState<ConnectionKind>('line')
   const [name, setName] = useState('')
   // Line fields
   const [carrier, setCarrier] = useState<'AC' | 'DC'>('AC')
-  const [sNom, setSNom] = useState('100')
-  const [reactance, setReactance] = useState('0.1')
-  const [length, setLength] = useState('1')
+  const [sNom, setSNom] = useState(start.line.s_nom)
+  const [reactance, setReactance] = useState(start.line.x)
+  const [length, setLength] = useState(start.line.length)
   // Transformer fields
   const [trType, setTrType] = useState('Custom')
   const [trVNom0, setTrVNom0] = useState(sourceVNom > 0 ? String(sourceVNom) : '')
   const [trVNom1, setTrVNom1] = useState(targetVNom > 0 ? String(targetVNom) : '')
-  const [trSNom, setTrSNom] = useState('100')
-  const [trX, setTrX] = useState('0.1')
-  const [trTapRatio, setTrTapRatio] = useState('1.0')
+  const [trSNom, setTrSNom] = useState(start.transformer.s_nom)
+  const [trX, setTrX] = useState(start.transformer.x)
+  const [trTapRatio, setTrTapRatio] = useState(start.transformer.tap_ratio)
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
@@ -1620,9 +1627,9 @@ function NewConnectionDialog({
         kind: 'line',
         name: name.trim() || `${source}–${target}`,
         carrier,
-        s_nom: parseFloat(sNom) || 100,
-        x: parseFloat(reactance) || 0.1,
-        length: parseFloat(length) || 1,
+        s_nom: parseFloat(sNom) || Number(start.line.s_nom),
+        x: parseFloat(reactance) || Number(start.line.x),
+        length: parseFloat(length) || Number(start.line.length),
       })
     } else {
       onConfirm({
@@ -1631,9 +1638,9 @@ function NewConnectionDialog({
         type: trType === 'Custom' ? '' : trType,
         v_nom_0: parseFloat(trVNom0) || 0,
         v_nom_1: parseFloat(trVNom1) || 0,
-        s_nom: parseFloat(trSNom) || 100,
-        x: parseFloat(trX) || 0.1,
-        tap_ratio: parseFloat(trTapRatio) || 1.0,
+        s_nom: parseFloat(trSNom) || Number(start.transformer.s_nom),
+        x: parseFloat(trX) || Number(start.transformer.x),
+        tap_ratio: parseFloat(trTapRatio) || Number(start.transformer.tap_ratio),
       })
     }
   }

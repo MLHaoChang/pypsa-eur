@@ -184,6 +184,7 @@ export default function VintagePeriodBoundsModal({ componentClass, name, onClose
                   <td className="py-1.5 font-mono">{r.period}</td>
                   <td className="py-1 pr-2">
                     <input
+                      aria-label={`Min (${unit}), ${r.period}`}
                       type="number"
                       value={r.min}
                       onChange={e => setCell(i, 'min', e.target.value)}
@@ -193,6 +194,7 @@ export default function VintagePeriodBoundsModal({ componentClass, name, onClose
                   </td>
                   <td className="py-1 pl-2">
                     <input
+                      aria-label={`Max (${unit}), ${r.period}`}
                       type="number"
                       value={r.max}
                       onChange={e => setCell(i, 'max', e.target.value)}
