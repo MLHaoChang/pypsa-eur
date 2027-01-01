@@ -3561,7 +3561,8 @@
     "pypsa-gui/frontend/src/pages/economics/AssetCostsTable.keyboard.test.tsx",
     "pypsa-gui/frontend/src/pages/TimeSeriesManager.tsx",
     "pypsa-gui/frontend/src/pages/TimeSeriesManager.keyboard.test.tsx",
-    "doc/release-notes.d/codex-cx-076-tables-by-keyboard.md"
+    "doc/release-notes.d/codex-cx-076-tables-by-keyboard.md",
+    "pypsa-gui/frontend/src/pages/results/FmeaTab.tsx"
    ],
    "state": "OFFERED",
    "last_update": "2026-12-31T12:08:27Z",
@@ -3581,7 +3582,10 @@
    "not_allowed": "everything else. The five result pages that use `SortHeader` are read only; `BottomPanel.tsx`, `Economics.tsx` and `BranchLoading.tsx` belong to open pull requests. ",
    "validation": "the hook as a table of cases, `SortHeader` by keyboard, both row tables by keyboard, written first. Mutants: \"empty values first when descending\", \"the row acts twice\", \"`setSortDir` back inside the updater\" (killed by the StrictMode test), \"`aria-sort` on the button\". Commands from `pypsa-gui/frontend`: your files, then `npx vitest run src/pages/results/CapacityExpansion.test.tsx src/pages/results/LostLoadTab.test.tsx src/pages/results/StorageCycling.test.tsx src/pages/economics src/pages/TimeSeriesManager` and every `FmeaTab.*` and `Dispatch*` test, and the type check.",
    "reviewers": "UX (focus ring, no change of look), GK app. The coordinator calls them.",
-   "offer": "posted"
+   "offer": "posted",
+   "released": {
+    "pypsa-gui/frontend/src/pages/results/FmeaTab.tsx": "the two Guided SortHeader calls"
+   }
   },
   {
    "id": "CX-077-r1",
@@ -6565,8 +6569,8 @@
    "reviewers": "GK app, GK A2, Security with second pass, UX for the texts",
    "offer": "posted",
    "released": {
-    "pypsa-gui/backend/services/run_profiles.py": "new functions, and the step list of the Guided reliability stage",
-    "pypsa-gui/backend/harness/run_loops.py": "new functions, and the place where a loop ends without reaching the goal and the next step is chosen",
+    "pypsa-gui/backend/services/run_profiles.py": "new functions, and the step list of the Guided reliability stage; the envelope's runs entry of _eh_microgrid (keep the plan only when the goal is met)",
+    "pypsa-gui/backend/harness/run_loops.py": "new functions, and the place where a loop ends without reaching the goal and the next step is chosen; start_engine and card_engine, for the step that is pending",
     "pypsa-gui/backend/services/run_gates.py": "new functions, and the gate that decides whether the run goes on after the loop"
    }
   },
