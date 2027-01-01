@@ -588,3 +588,23 @@ def test_guided_margin_rechecks_stale_native_receipts_once(
     assert not assistant_tasks._inputs_moved(task, "accepted-plan")
     assert assistant_tasks._inputs_moved(task, "unrelated-edit")
     assert assistant_tasks._inputs_moved(task, None)
+
+
+def test_guided_report_uses_the_passed_result_fingerprint():
+    task = _task({"status": "met", "applied": True})
+    run = task["run"]
+    run.update(stage="report", guided_native_recheck=True)
+    run["stages"].update(
+        input_gate={"status": "passed", "gate": {"fingerprint": "initial-plan"}},
+        result_gate={"status": "passed", "gate": {"fingerprint": "accepted-plan"}},
+    )
+    task["steps"].append(
+        {"id": "report.1", "tool": "generate_report", "native": "report", "status": "pending"}
+    )
+
+    assert not assistant_tasks._inputs_moved(task, "accepted-plan")
+    assert assistant_tasks._inputs_moved(task, "unrelated-edit")
+    assert assistant_tasks._inputs_moved(task, None)
+
+    run.pop("guided_native_recheck")
+    assert assistant_tasks._inputs_moved(task, "accepted-plan")
