@@ -267,7 +267,7 @@ def test_paid_cli_stops_before_building_a_provider_during_the_hold(monkeypatch, 
             "--cap-usd",
             "1",
             "--only",
-            "c-project-scope",
+            "e-mg-site",
         ],
     )
     with pytest.raises(SystemExit) as refused:
