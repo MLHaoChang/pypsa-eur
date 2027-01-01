@@ -42,6 +42,7 @@ _SHEET_NAMESPACES = frozenset(
     }
 )
 _CELL = re.compile(r"([A-Z]{1,3})([1-9][0-9]*)")
+_COLUMN_ONLY = re.compile(r"[A-Z]{1,3}")
 _ROW = re.compile(r"[1-9][0-9]*")
 _MAX_XML_DEPTH = 128
 _MAX_XML_NAMES = 32_768
@@ -53,6 +54,8 @@ _MAX_SHARED_TEXTS = 5_000_000
 _MAX_XML_ATTRIBUTES = 2_000_000
 _MAX_XML_ATTRIBUTE_BYTES = 64 * 1024 * 1024
 _MAX_MERGED_RANGES = 100_000
+_MAX_COMMENTS = 100_000
+_MAX_TABLES = 400
 _PACKAGE_NS = "http://schemas.openxmlformats.org/package/2006/"
 _RELATIONSHIP_NAMESPACES = (
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
@@ -80,6 +83,11 @@ _XML_REL_TYPES = frozenset(
         "custom-properties",
         "drawing",
         "chart",
+        "comments",
+        "table",
+        "pivottable",
+        "pivotcachedefinition",
+        "pivotcacherecords",
         "externallink",
     }
 )
@@ -151,6 +159,8 @@ class _XmlBudget:
         self.shared_texts = 0
         self.attributes = 0
         self.attribute_bytes = 0
+        self.comments = 0
+        self.tables = 0
 
 
 class _Part:
@@ -180,6 +190,9 @@ class _Part:
         self.cells_seen = 0
         self.rows_seen = 0
         self.merged_ranges = 0
+        self.merged_cells = 0
+        self.cell_parts: set[str] = set()
+        self.text_levels: set[int] = set()
         self.cell: tuple[int, int] | None = None
         self.formulas: set[tuple[int, int]] | None = set() if formulas else None
         self.sheet_data = self.in_row = self.in_cell = False
@@ -254,31 +267,57 @@ class _Part:
         elif self.kind == "styleSheet" and qualified == self.prefix + "xf":
             self.styles += 1
             _bounded("styles", self.styles, _MAX_STYLES)
+        if self.kind == "comments" and qualified == self.prefix + "comment":
+            self.budget.comments += 1
+            _bounded("comments", self.budget.comments, _MAX_COMMENTS)
+        if self.kind == "table" and qualified == self.prefix + "table":
+            self.budget.tables += 1
+            _bounded("tables", self.budget.tables, _MAX_TABLES)
         if self.kind == "sst" and qualified == self.prefix + "si":
+            self.text_levels.clear()
             self.budget.shared_texts += 1
             _bounded("shared_texts", self.budget.shared_texts, _MAX_SHARED_TEXTS)
         elif not self.data_element(qualified):
             self.budget.other_elements += 1
             _bounded("xml_elements", self.budget.other_elements, _MAX_OTHER_ELEMENTS)
 
+    def data_text(self, qualified: str, direct_depth: int) -> bool:
+        if self.depth == direct_depth and qualified == self.prefix + "r":
+            self.text_levels.discard(direct_depth + 1)
+        if qualified != self.prefix + "t" or self.depth not in (
+            direct_depth,
+            direct_depth + 1,
+        ):
+            return False
+        if self.depth in self.text_levels:
+            return False
+        self.text_levels.add(self.depth)
+        return True
+
     def data_element(self, qualified: str) -> bool:
         if self.kind == "sst":
-            return self.depth in (3, 4) and qualified == self.prefix + "t"
+            return self.data_text(qualified, 3)
         if self.kind != "worksheet" or not self.in_row:
             return False
         if self.depth == 3:
             return qualified == self.prefix + "row"
         if self.depth == 4:
             return self.in_cell and qualified == self.prefix + "c"
-        if self.depth == 5:
-            return self.in_cell and qualified in (
+        if (
+            self.depth == 5
+            and self.in_cell
+            and qualified
+            in (
                 self.prefix + "v",
                 self.prefix + "f",
                 self.prefix + "is",
             )
-        return (
-            self.inline_text and self.depth in (6, 7) and qualified == self.prefix + "t"
-        )
+        ):
+            if qualified in self.cell_parts:
+                return False
+            self.cell_parts.add(qualified)
+            return True
+        return self.inline_text and self.data_text(qualified, 6)
 
     @staticmethod
     def invalid_sheet() -> None:
@@ -288,7 +327,23 @@ class _Part:
         if qualified == self.prefix + "mergeCell":
             self.merged_ranges += 1
             _bounded("merged_ranges", self.merged_ranges, _MAX_MERGED_RANGES)
-        if self.depth == 4 and self.in_row and qualified != self.prefix + "c":
+            first, _, last = attrs.get("ref", "").partition(":")
+            start_row, start_col = _coordinates(first)
+            end_row, end_col = _coordinates(last or first)
+            if end_row < start_row or end_col < start_col:
+                self.invalid_sheet()
+            self.bounds(end_row, end_col)
+            self.merged_cells += (end_row - start_row + 1) * (end_col - start_col + 1)
+            _limit("cells", self.merged_cells)
+        if (
+            self.depth == 4
+            and self.in_row
+            and qualified
+            not in (
+                self.prefix + "c",
+                self.prefix + "extLst",
+            )
+        ):
             self.invalid_sheet()
         if qualified == self.prefix + "sheetData" and self.depth == 2:
             self.sheet_data = True
@@ -297,7 +352,17 @@ class _Part:
                 self.invalid_sheet()
             ref = attrs.get("ref")
             if ref:
-                row, col = _coordinates(ref.rsplit(":", 1)[-1].replace("$", ""))
+                start, separator, end = ref.replace("$", "").rpartition(":")
+                if (
+                    separator
+                    and _COLUMN_ONLY.fullmatch(start)
+                    and _COLUMN_ONLY.fullmatch(end)
+                ):
+                    row, col = 1, _column(end)
+                    if _column(start) > col:
+                        self.invalid_sheet()
+                else:
+                    row, col = _coordinates(end)
                 # A header read visits at most the first row; keep its width bound.
                 self.bounds(1 if self.header_only else row, col)
         elif qualified == self.prefix + "row":
@@ -325,6 +390,8 @@ class _Part:
             if self.depth != 4 or not self.in_row:
                 self.invalid_sheet()
             self.in_cell = True
+            self.cell_parts.clear()
+            self.text_levels.clear()
             ref = attrs.get("r")
             row, self.col = _coordinates(ref) if ref else (self.row, self.col + 1)
             self.cells_seen += 1
@@ -450,6 +517,11 @@ class _Catalog:
                 "custom-properties",
                 "drawing",
                 "chart",
+                "comments",
+                "table",
+                "pivottable",
+                "pivotcachedefinition",
+                "pivotcacherecords",
                 "externallink",
             ):
                 if part in self.members or kind not in _OPTIONAL_XML_PARTS:
@@ -655,7 +727,7 @@ def _check_archive(
         _bounded("styles", styles, _MAX_STYLES)
         if part.kind == "worksheet":
             sheets += 1
-            cells += max(part.cells_seen, part.height * part.width)
+            cells += max(part.cells_seen, part.height * part.width, part.merged_cells)
             _limit("sheets", sheets)
             _limit("workbook_cells", cells)
             if part.formulas:
@@ -728,7 +800,8 @@ def check_xlsx(
 
 
 def check_excel(source: str | pathlib.Path | bytes) -> None:
-    """Apply the shared XLSX package limits when ``source`` is a ZIP workbook.
+    """
+    Apply the shared XLSX package limits when ``source`` is a ZIP workbook.
 
     Pandas also accepts legacy binary XLS files. Keep that compatibility while
     ensuring every OOXML workbook is checked before a native reader opens it.

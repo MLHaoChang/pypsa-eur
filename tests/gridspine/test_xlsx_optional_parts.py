@@ -5,8 +5,8 @@ from io import BytesIO
 from zipfile import ZipFile
 
 import openpyxl
-from openpyxl.chart import BarChart, Reference
 import pytest
+from openpyxl.chart import BarChart, Reference
 
 from gridspine.ingest import excel_layout, xlsx_safe
 
@@ -120,3 +120,92 @@ def test_a_named_shared_string_table_must_exist():
             changed.writestr(part, content)
     with pytest.raises(excel_layout.ImportFormatError):
         xlsx_safe.check_xlsx(data.getvalue())
+
+
+def test_small_merge_areas_count_together(monkeypatch):
+    part = xlsx_safe._Part(False, xlsx_safe._XmlBudget(), sheet=True)
+    prefix = "http://schemas.openxmlformats.org/spreadsheetml/2006/main|"
+    part.start(prefix + "worksheet", {})
+    part.start(prefix + "mergeCells", {})
+    monkeypatch.setitem(excel_layout.LIMITS, "cells", 3)
+    part.start(prefix + "mergeCell", {"ref": "A1:B1"})
+    part.end(prefix + "mergeCell")
+    assert part.merged_cells == 2
+    with pytest.raises(excel_layout.ImportLimitError, match="cells"):
+        part.start(prefix + "mergeCell", {"ref": "B1:C1"})
+
+
+def test_small_real_comments_and_tables_are_counted(monkeypatch):
+    from openpyxl.comments import Comment
+    from openpyxl.worksheet.table import Table
+
+    book = openpyxl.Workbook()
+    sheet = book.active
+    sheet.append(["Name", "Value", "Item", "Amount"])
+    sheet.append(["Example", 1, "Example", 2])
+    sheet["A2"].comment = Comment("Ordinary note", "Example")
+    sheet["C2"].comment = Comment("Another note", "Example")
+    sheet.add_table(Table(displayName="Examples", ref="A1:B2"))
+    sheet.add_table(Table(displayName="Items", ref="C1:D2"))
+    out = BytesIO()
+    book.save(out)
+
+    monkeypatch.setattr(xlsx_safe, "_MAX_COMMENTS", 2, raising=False)
+    monkeypatch.setattr(xlsx_safe, "_MAX_TABLES", 2, raising=False)
+    xlsx_safe.check_xlsx(out.getvalue())
+    monkeypatch.setattr(xlsx_safe, "_MAX_COMMENTS", 1)
+    with pytest.raises(excel_layout.ImportLimitError, match="comments"):
+        xlsx_safe.check_xlsx(out.getvalue())
+    monkeypatch.setattr(xlsx_safe, "_MAX_COMMENTS", 2)
+    monkeypatch.setattr(xlsx_safe, "_MAX_TABLES", 1)
+    with pytest.raises(excel_layout.ImportLimitError, match="tables"):
+        xlsx_safe.check_xlsx(out.getvalue())
+
+
+@pytest.mark.parametrize("variant", ["column dimension", "empty row extension"])
+def test_ordinary_worksheet_variants_preserve_values(variant):
+    output = BytesIO()
+    workbook = openpyxl.Workbook()
+    workbook.active.append(["label", "value"])
+    workbook.active.append(["Example", 17])
+    original = BytesIO()
+    workbook.save(original)
+    with ZipFile(original) as source, ZipFile(output, "w") as changed:
+        for part in source.namelist():
+            content = source.read(part)
+            if part == "xl/worksheets/sheet1.xml":
+                if variant == "column dimension":
+                    marker = b'<dimension ref="A1:B2"/>'
+                    assert marker in content
+                    content = content.replace(marker, b'<dimension ref="A:B"/>', 1)
+                else:
+                    assert b"</row>" in content
+                    content = content.replace(b"</row>", b"<extLst/></row>", 1)
+            changed.writestr(part, content)
+    data = output.getvalue()
+    xlsx_safe.check_xlsx(data)
+    reader = openpyxl.load_workbook(BytesIO(data), read_only=True)
+    try:
+        assert list(reader.active.values) == [("label", "value"), ("Example", 17)]
+    finally:
+        reader.close()
+
+
+def test_ordinary_rich_text_keeps_each_run():
+    from openpyxl.cell.rich_text import CellRichText, TextBlock
+    from openpyxl.cell.text import InlineFont
+
+    workbook = openpyxl.Workbook()
+    workbook.active["A1"] = CellRichText(
+        TextBlock(InlineFont(b=True), "Example "),
+        TextBlock(InlineFont(i=True), "value"),
+    )
+    output = BytesIO()
+    workbook.save(output)
+    data = output.getvalue()
+    xlsx_safe.check_xlsx(data)
+    reopened = openpyxl.load_workbook(BytesIO(data), read_only=True)
+    try:
+        assert tuple(reopened.active.values) == (("Example value",),)
+    finally:
+        reopened.close()
