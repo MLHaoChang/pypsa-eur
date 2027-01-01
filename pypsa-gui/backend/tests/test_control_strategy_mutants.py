@@ -34,6 +34,10 @@ def tagged(value, source="assumed"):
     return {"value": value, "source": source}
 
 
+def ratings(**fields):
+    return {name: tagged(value) for name, value in fields.items()}
+
+
 def dump(path, data):
     path.write_text(json.dumps(data))
 
@@ -56,23 +60,24 @@ def requirements():
     }
 
 
-def network(path, connection):
+def network(path, connection, converters):
     net = pypsa.Network()
     net.add("Bus", "site", v_nom=20)
     if connection != "none":
         net.add("Bus", "grid", v_nom=20)
-        net.buses["eh_poc"] = [False, connection != "unmarked"]
+        net.buses["eh_poc"] = [connection == "multiple", connection != "unmarked"]
         net.add(
             "Link",
             "grid_import",
             bus0="grid",
             bus1="site",
             p_nom=30,
-            p_max_pu=0 if connection == "open" else 1,
+            p_max_pu=0 if connection in ("open", "multiple") else 1,
         )
         net.links["eh_role"] = ["grid_import"]
-    net.add("StorageUnit", "bess_new", bus="site", p_nom=10, carrier="battery")
-    net.add("Generator", "solar", bus="site", p_nom=10, carrier="solar")
+    if converters:
+        net.add("StorageUnit", "bess_new", bus="site", p_nom=10, carrier="battery")
+        net.add("Generator", "solar", bus="site", p_nom=10, carrier="solar")
     net.add("Load", "demand", bus="site", p_set=12)
     net.export_to_netcdf(str(path))
 
@@ -91,7 +96,7 @@ def study_row(bus, sk, q=0, **extra):
 
 
 class ProjectFiles:
-    def __init__(self, path, connection):
+    def __init__(self, path, connection, converters):
         self.project = SimpleNamespace(
             storage_path=str(path),
             name="Strategy fixture",
@@ -107,7 +112,7 @@ class ProjectFiles:
         self.run.mkdir()
         self.manifest = self.run / ce.cs.CAMPUS_MANIFEST
         self.profile = self.run / ce.PROFILE_USED_FILE
-        network(self.net, connection)
+        network(self.net, connection, converters)
 
     def pin_run(self, profile=PROFILE):
         dump(
@@ -115,7 +120,6 @@ class ProjectFiles:
             {
                 "campus_sha256": hashlib.sha256(self.campus.read_bytes()).hexdigest(),
                 "network_sha256": hashlib.sha256(self.net.read_bytes()).hexdigest(),
-                ce.cs.BRANCH_YEARS_KEY: True,
             },
         )
         run_side = self.run / self.side.name
@@ -158,15 +162,14 @@ def no_prepared_rerun(monkeypatch):
 @pytest.fixture
 def project_files(tmp_path):
     def make(*, connection="closed", converters=True, template=False):
-        files = ProjectFiles(tmp_path, connection)
+        files = ProjectFiles(tmp_path, connection, converters)
         units = {
-            "load": {
-                "kind": "load",
-                "bus": "site",
-                "pypsa_name": "demand",
-                "p_mw": tagged(12),
-                "pf": tagged(0.98),
-            },
+            "load": dict(
+                kind="load",
+                bus="site",
+                pypsa_name="demand",
+                **ratings(p_mw=12, pf=0.98),
+            ),
         }
         side = (
             json.loads((TEMPLATE / "island_config.json").read_text())
@@ -174,62 +177,43 @@ def project_files(tmp_path):
             else {"units": {}, "requirements": requirements()}
         )
         if converters:
-            settings = {
-                "control": "gfl_qu",
-                "pf_rated": tagged(0.97, "user"),
-                "qu_points": tagged([[0.9, 0.3], [1.0, 0.0], [1.1, -0.3]]),
-            }
-            units["battery"] = {
-                "kind": "bess",
-                "bus": "site",
-                "pypsa_name": "bess_new",
-                "p_mw": tagged(10),
-                "e_mwh": tagged(20),
-                "s_mva": tagged(10),
-                "k_sc": tagged(1.2),
-                "rx_sc": tagged(0.1),
-                "island": settings,
-            }
-            units["pv"] = {
-                "kind": "pv",
-                "bus": "site",
-                "pypsa_name": "solar",
-                "p_mw": tagged(10),
-                "s_mva": tagged(10),
-                "k_sc": tagged(1.2),
-                "rx_sc": tagged(0.1),
-            }
-            if template:
-                units["battery"]["island"] = {
+            common = ratings(p_mw=10, s_mva=10, k_sc=1.2, rx_sc=0.1)
+            if not template:
+                side["units"]["bess_new"] = {
+                    "kind": "bess",
+                    "control": "gfl_qu",
+                    "pf_rated": tagged(0.97, "user"),
+                    "qu_points": tagged([[0.9, 0.3], [1.0, 0.0], [1.1, -0.3]]),
+                }
+            units["battery"] = dict(
+                kind="bess",
+                bus="site",
+                pypsa_name="bess_new",
+                e_mwh=tagged(20),
+                **common,
+                island={
                     k: v for k, v in side["units"]["bess_new"].items() if k != "kind"
-                }
-            else:
-                side["units"]["bess_new"] = {"kind": "bess", **settings}
-        pcc = {
-            "bus": "grid" if connection != "none" else "site",
-            "vn_kv": 20,
-            "vm_pu": tagged(1),
-            "sk_min_mva": tagged(150),
-            "sk_max_mva": tagged(200),
-            "rx_min": tagged(0.1),
-            "rx_max": tagged(0.1),
-        }
-        buses = {"site": {"vn_kv": 20}} if pcc["bus"] == "grid" else {}
-        cables = (
-            {
-                "tie": {
-                    "from_bus": "grid",
-                    "to_bus": "site",
-                    "length_km": tagged(1),
-                    "r_ohm_per_km": tagged(0.2),
-                    "x_ohm_per_km": tagged(0.1),
-                    "c_nf_per_km": tagged(200),
-                    "max_i_ka": tagged(0.3),
-                }
-            }
-            if buses
-            else {}
+                },
+            )
+            units["pv"] = dict(kind="pv", bus="site", pypsa_name="solar", **common)
+        pcc = dict(
+            bus="grid" if connection != "none" else "site",
+            vn_kv=20,
+            **ratings(vm_pu=1, sk_min_mva=150, sk_max_mva=200, rx_min=0.1, rx_max=0.1),
         )
+        buses = {"site": {"vn_kv": 20}} if pcc["bus"] == "grid" else {}
+        cable = dict(
+            from_bus="grid",
+            to_bus="site",
+            **ratings(
+                length_km=1,
+                r_ohm_per_km=0.2,
+                x_ohm_per_km=0.1,
+                c_nf_per_km=200,
+                max_i_ka=0.3,
+            ),
+        )
+        cables = {"tie": cable} if buses else {}
         files.campus.write_text(
             yaml.safe_dump(
                 {
@@ -266,6 +250,7 @@ def ready(project_files):
         ("unmarked", "unmarked_connection"),
         ("open", "open_connection"),
         ("closed", None),
+        ("multiple", None),
     ],
 )
 def test_proposal_without_a_run_names_the_grid_connection(
@@ -279,7 +264,23 @@ def test_proposal_without_a_run_names_the_grid_connection(
         [],
     )
     if connection == "none":
-        assert proposal["reason"] == NO_GRID
+        assert proposal == {
+            "state": "not_run",
+            "reason": NO_GRID,
+            "cause": "no_connection",
+            "label": "screening; confirm in EMT/RMS",
+            "rows": [],
+            "poc": None,
+            "escr_eff": {},
+            "reachable": None,
+            "ledger": [],
+            "missing": [],
+            "k_gfm_assumed": [],
+            "cut_off": [],
+            "loss": None,
+            "applied": None,
+            "basis": None,
+        }
 
 
 def test_proposal_without_converters_explains_finished_run(project_files):
@@ -486,7 +487,7 @@ def test_apply_card_and_readback_agree_with_persisted_settings(ready, enabled):
     assert side["bess_new"]["tau_f_s"] == {"value": 0.1, "source": "assumed"}
     assert side["bess_new"]["k_gfm_min"] == {"value": 1.0, "source": "assumed"}
     assert side["solar"]["qu_points"] == {
-        "value": typed["pv", "qu_points"]["new"],
+        "value": Q_POINTS,
         "source": "assumed",
     }
     assert result["hub_resolve_needed"] is enabled
@@ -544,3 +545,241 @@ def test_shipped_template_already_at_proposed_control_is_unchanged(project_files
         cst.apply(files.project)
     assert exc.value.status_code == 422
     assert files.contents() == before
+
+
+@pytest.mark.parametrize(
+    "input_file", ["manifest", "campus", "strength", "strength verdict"]
+)
+def test_proposal_unreadable_inputs_have_a_typed_refusal(ready, input_file):
+    if input_file == "strength verdict":
+        (ready.run / ce.cs.STRENGTH_CSV).unlink()
+        (ready.run / ce.STRENGTH_ERROR).write_text("{")
+    else:
+        {
+            "manifest": ready.manifest,
+            "campus": ready.campus,
+            "strength": ready.run / ce.cs.STRENGTH_CSV,
+        }[input_file].write_text("{")
+    with pytest.raises(HTTPException) as exc:
+        cst.proposal(ready.project)
+    assert exc.value.status_code == 422
+    assert exc.value.detail["error_kind"] == "control_strategy_input_unreadable"
+
+
+@pytest.mark.parametrize("rating", [0, float("inf"), "-not a number-"])
+def test_proposal_missing_poc_does_not_use_an_invalid_rating(ready, rating):
+    campus = yaml.safe_load(ready.campus.read_text())
+    campus["campus"]["pcc"]["sk_min_mva"] = tagged(rating)
+    ready.campus.write_text(yaml.safe_dump(campus, sort_keys=False))
+    ready.pin_run()
+    result = cst.proposal(ready.project)
+    assert (result["state"], result["missing"]) == ("incomplete", ["grid"])
+
+
+def test_proposal_closed_for_a_switched_campus(ready):
+    campus = yaml.safe_load(ready.campus.read_text())
+    campus["campus"]["switches"] = {"a switch": {}}
+    ready.campus.write_text(yaml.safe_dump(campus, sort_keys=False))
+    ready.pin_run()
+    result = cst.proposal(ready.project)
+    assert result["state"] == "not_run"
+    assert result["rows"] == []
+    assert result["reason"] == ce.NOT_CALCULATED
+
+
+def test_proposal_partial_result_names_the_unjudged_connection(ready):
+    dump(
+        ready.run / ce.STRENGTH_META,
+        {ce.cs.UNSTATED: {"reason": "Two ties may be one connection"}},
+    )
+    write_strength(ready.run, [study_row("grid", 150)])
+    result = cst.proposal(ready.project)
+    assert result["missing"] == ["site"]
+    assert result["not_judged"] == "Two ties may be one connection"
+    assert (
+        result["reason"] == "Grid strength not judged: Two ties may be one connection"
+    )
+
+
+def test_card_rows_returns_the_stale_refusal_kind(ready):
+    ready.profile.unlink()
+    with pytest.raises(HTTPException) as exc:
+        cst.card_rows(ready.project)
+    assert exc.value.status_code == 409
+    assert exc.value.detail == {
+        "error_kind": "edit_preview_stale",
+        "message": cst.proposal(ready.project)["reason"],
+    }
+
+
+def test_plan_accepts_exact_byte_limit_and_refuses_one_less(ready, monkeypatch):
+    size = len(cst._plan(ready.project)["sidecar_text"].encode())
+    monkeypatch.setattr(ce, "MAX_ISLAND_BYTES", size)
+    assert cst.card_rows(ready.project)
+    monkeypatch.setattr(ce, "MAX_ISLAND_BYTES", size - 1)
+    before = ready.contents()
+    with pytest.raises(
+        HTTPException, match=f"the island config would be larger than {size - 1} bytes"
+    ) as exc:
+        cst.apply(ready.project)
+    assert exc.value.status_code == 422
+    assert ready.contents() == before
+
+
+def test_plan_refuses_invalid_campus_before_writing(ready):
+    campus = yaml.safe_load(ready.campus.read_text())
+    campus["campus"]["f_hz"] = 0
+    ready.campus.write_text(yaml.safe_dump(campus, sort_keys=False))
+    ready.pin_run()
+    before = ready.contents()
+    with pytest.raises(HTTPException, match="campus.f_hz must be 50 or 60") as exc:
+        cst.apply(ready.project)
+    assert exc.value.status_code == 422
+    assert ready.contents() == before
+
+
+def test_pending_changed_units_keep_explicit_blocks_under_a_project_preset(ready):
+    side = json.loads(ready.side.read_text())
+    side["preset"] = "grid_following"
+    side["units"]["bess_new"]["preset"] = None
+    dump(ready.side, side)
+    ready.pin_run()
+    cst.apply(ready.project)
+    written = json.loads(ready.side.read_text())
+    assert written["preset"] == "grid_following"
+    for name, mode in [("bess_new", "gfm_droop"), ("solar", "gfl_qu")]:
+        assert written["units"][name]["preset"] is None
+        assert written["units"][name]["control"] == mode
+
+
+def test_pending_equal_q_curve_refuses_to_apply(project_files):
+    files = project_files()
+    write_strength(files.run, [study_row("site", 50)])
+    files.put_unit(
+        "battery",
+        {
+            "control": "gfm_droop",
+            "pf_rated": tagged(0.97, "user"),
+            "droop_pct": tagged(4),
+            "q_droop_pct": tagged(4),
+            "tau_f_s": tagged(0.1),
+            "i_max_pu": tagged(1.2),
+            "k_gfm_min": tagged(1),
+        },
+    )
+    files.put_unit(
+        "pv",
+        {
+            "control": "gfl_qu",
+            "pf_rated": tagged(0.96, "user"),
+            "qu_points": tagged(Q_POINTS),
+        },
+    )
+    before = files.contents()
+    with pytest.raises(HTTPException, match="nothing to apply"):
+        cst.apply(files.project)
+    assert files.contents() == before
+
+
+def test_apply_failed_campus_write_preserves_original_files_and_receipt(
+    ready, monkeypatch
+):
+    from services import atomic_io
+
+    old_write = atomic_io.atomic_write_text
+    study = ready.campus_dir / ce.ISLAND_STUDY_FILE
+    dump(study, {"validation": "previous study"})
+    before = ready.contents()
+
+    def fail_campus_write(path, value):
+        if path == ready.campus:
+            raise OSError("disk full writing campus")
+        old_write(path, value)
+
+    monkeypatch.setattr(atomic_io, "atomic_write_text", fail_campus_write)
+    with pytest.raises(OSError, match="disk full writing campus"):
+        cst.apply(ready.project)
+    assert ready.contents() == before
+    assert json.loads(study.read_text()) == {"validation": "previous study"}
+    assert cit.applied_record(ready.project) is None
+
+
+def test_new_block_clips_new_vsm_and_preserves_user_values():
+    old = {
+        "control": "gfl_qu",
+        "pf_rated": tagged(0.98, "user"),
+        "k_gfm_min": tagged(1.4, "user"),
+        "neg_seq": tagged(1.2, "user"),
+    }
+    row = {
+        "mode": "gfm_vsm",
+        "q_droop_pct": 5,
+        "i_max_pu": 1.3,
+        "gfm_droop_pct_range": (2, 3),
+        "h_s_range": (5, 6),
+    }
+    block = cst._new_block("bess", {}, old, row, 3, [])
+    assert block == {
+        **old,
+        "control": "gfm_vsm",
+        "droop_pct": tagged(3),
+        "q_droop_pct": tagged(5),
+        "i_max_pu": tagged(1.3),
+        "H_v_s": tagged(5),
+    }
+
+
+@pytest.mark.parametrize(
+    ("mode", "q_mode", "old_control", "noted"),
+    [
+        ("load", None, None, False),
+        ("gfl_qu", None, "gfl_pq", False),
+        ("gfl_qu", "q_of_v", "gfl_fw", True),
+        ("gfl_qu", "constant_pf", "gfl_fw", False),
+        ("gfl_fw", "q_of_v", "gfl_fw", False),
+    ],
+)
+def test_new_block_keeps_controls_when_q_settings_cannot_apply(
+    mode, q_mode, old_control, noted
+):
+    notes = []
+    row = {"mode": mode, "q_mode": q_mode, "q_droop_pct": 4}
+    assert (
+        cst._new_block("battery", {}, {"control": old_control}, row, 3, notes) is None
+    )
+    assert bool(notes) is noted
+    if noted:
+        assert "proposed Q(V) droop 4 % goes to the EMT model" in notes[0]
+
+
+@pytest.mark.parametrize("q_mode", [None, "q_of_v"])
+def test_new_block_writes_rating_scaled_frequency_watt_settings(q_mode):
+    notes = []
+    row = {"mode": "gfl_fw", "q_mode": q_mode, "q_droop_pct": 4}
+    block = cst._new_block("battery", {"p_mw": tagged(2.1)}, {}, row, 3, notes)
+    assert block == {
+        "control": "gfl_fw",
+        "pf_rated": tagged(0.95),
+        "fw_deadband_hz": tagged(0.2),
+        "fw_delay_s": tagged(0.1),
+        "fw_k_mw_per_hz": tagged(pytest.approx(7)),
+        "fw_ramp_mw_per_s": tagged(pytest.approx(3)),
+        "fw_p_limit_mw": tagged(2.1),
+    }
+    assert bool(notes) is (q_mode is not None)
+
+
+@pytest.mark.parametrize(
+    ("mode", "q_mode", "reason"),
+    [
+        ("unsupported", None, "mode unsupported"),
+        ("gfl_qu", "unsupported", "Q mode unsupported"),
+        ("gfl_fw", None, "needs a positive rating"),
+    ],
+)
+def test_new_block_refuses_unrepresentable_controls(mode, q_mode, reason):
+    with pytest.raises(HTTPException, match=reason) as exc:
+        cst._new_block(
+            "battery", {"p_mw": tagged(0)}, {}, {"mode": mode, "q_mode": q_mode}, 3, []
+        )
+    assert exc.value.status_code == 422
