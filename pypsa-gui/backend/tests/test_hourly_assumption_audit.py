@@ -162,6 +162,7 @@ ALLOWED: dict[str, tuple[int, str]] = {
     # The renewable profile generator (spec: profile generation via atlite /
     # synthetic sources). Its product IS an hourly weather-year axis by
     # design; the apply path pins that shape before aligning to a network.
+    "profile_gen/calendar_shape.py": (1, "builds and validates the complete hourly UTC source year"),
     "profile_gen/synthetic.py": (3, "the generator's own axis: one full weather year of "
                                     "hourly steps (8760, or 8784 with Feb 29 in a leap year) — "
                                     "a declared hourly product, like study/packs.py, not an "
@@ -242,6 +243,7 @@ def test_the_inventory_is_pinned():
     # Integrated design slice 1: adequacy/eh_study.py +1, a repair longer than a full year (repair_note).
     # solver/minimum_times.py (1), the upper bound of a minimum up or down time.
     # snapshot_index.py (4) turns calendar step lengths into hours and back.
-    assert sum(c for c, _ in ALLOWED.values()) == 132
-    assert len(ALLOWED) == 69
+    # CX-141: profile_gen/calendar_shape.py (1) builds the hourly UTC source year.
+    assert sum(c for c, _ in ALLOWED.values()) == 133
+    assert len(ALLOWED) == 70
     assert all(reason for _, reason in ALLOWED.values())
