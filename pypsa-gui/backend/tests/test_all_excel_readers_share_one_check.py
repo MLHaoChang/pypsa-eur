@@ -408,3 +408,63 @@ def test_native_copy_preserves_excel_cell_types(tmp_path):
         ]
     finally:
         loaded.close()
+
+
+def test_optional_excel_check_refuses_without_gridspine_before_native_read(
+    reader_input, monkeypatch
+):
+    import base64
+    import builtins
+
+    from harness import pending_readback, series_readback
+    from services import assurance_artifacts, chat_tools, upload_service
+    from services.study_chain import data_request
+
+    path, data = reader_input
+    meta = SimpleNamespace(
+        filename=path.name,
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+    project = SimpleNamespace(name="Example", directory=path.parent)
+    monkeypatch.setattr(chat_tools, "_authorized_project", lambda _id: project)
+    monkeypatch.setattr(chat_tools, "_require_active_project", lambda: project.name)
+    monkeypatch.setattr(upload_service, "get_upload_meta", lambda *a, **k: meta)
+    monkeypatch.setattr(upload_service, "get_upload_path", lambda *a, **k: path)
+    monkeypatch.setattr(
+        assistant_tools, "_file", lambda _id: (None, None, None, meta, path)
+    )
+    monkeypatch.setattr(assistant_tools, "get_file_delivery", lambda _id: {})
+    real_import = builtins.__import__
+
+    def optional_import(name, *args, **kwargs):
+        if name.startswith("gridspine"):
+            raise ModuleNotFoundError(name)
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", optional_import)
+    _block_native_readers(monkeypatch)
+    args = {"project_id": "example", "file_id": "example"}
+    upload = {"filename": path.name, "csv_content_b64": base64.b64encode(data)}
+    demand = {
+        "file_id": "example",
+        "time_col": "timestamp",
+        "value_col": "value",
+        "load_name": "Load",
+    }
+    ctx = SimpleNamespace(network=SimpleNamespace(loads=pd.DataFrame(index=["Load"])))
+    for read in (
+        lambda: series_readback._expected_frame("upload_load_profile", upload),
+        lambda: pending_readback._file_points(args, ["value"]),
+        lambda: assistant_tools.inspect_import("example"),
+        lambda: data_request.read_answers(data, []),
+        lambda: assurance_artifacts.parse_table("xlsx", data),
+        lambda: chat_tools.read_excel_sheet("example"),
+        lambda: chat_tools.demand_series(ctx, demand),
+    ):
+        with pytest.raises(HTTPException) as raised:
+            read()
+        assert raised.value.status_code == 503
+        assert (
+            raised.value.detail["message"]
+            == "Excel import is unavailable in this build."
+        )

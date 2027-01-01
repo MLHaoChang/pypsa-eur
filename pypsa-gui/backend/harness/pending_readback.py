@@ -163,6 +163,7 @@ def _file_points(args: dict, loads: list[str]) -> set[str] | None:
     import pandas as pd
 
     from services import chat_tools, upload_service
+    from services.excel_workbook import ExcelImportUnavailable, check_excel_header
 
     try:
         proj = chat_tools._authorized_project(str(args.get("project_id") or ""))
@@ -175,11 +176,11 @@ def _file_points(args: dict, loads: list[str]) -> set[str] | None:
         )
         excel = str(meta.filename).lower().endswith((".xlsx", ".xls"))
         if excel:
-            from gridspine.ingest.xlsx_safe import check_excel_header
-
             check_excel_header(path)
         frame = pd.read_excel(path, nrows=0) if excel else pd.read_csv(path, nrows=0)
         return {str(c) for c in frame.columns} & set(loads)
+    except ExcelImportUnavailable:
+        raise
     except Exception:  # noqa: BLE001 - an unreadable file leaves the points open
         logger.warning("pending read-back: upload header unreadable", exc_info=True)
         return None

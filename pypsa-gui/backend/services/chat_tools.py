@@ -7106,7 +7106,7 @@ def read_excel_sheet(
             actual_sheet = "(csv)"
             available_sheets = ["(csv)"]
         else:
-            from gridspine.ingest.xlsx_safe import check_excel
+            from services.excel_workbook import check_excel
 
             check_excel(blob)
             # Open the workbook via ExcelFile so we can (a) enumerate every
@@ -7218,7 +7218,7 @@ def demand_series(ctx, args: dict) -> dict:
         if is_csv:
             df = pd.read_csv(blob)
         else:
-            from gridspine.ingest.xlsx_safe import check_excel
+            from services.excel_workbook import check_excel
 
             check_excel(data)
             # Reject the placeholder string `(first sheet)` the older

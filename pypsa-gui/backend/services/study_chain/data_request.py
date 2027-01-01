@@ -231,11 +231,12 @@ def _read_answers(
     come from the ledger row, never from the returned cells. An answer is
     ``{key, value, provenance, status, sheet}``; a problem names the sheet, the
     cell and the allowed range or the reason. A bad row is not applied."""
-    L = _layout()
     from openpyxl import load_workbook
-    from gridspine.ingest.xlsx_safe import check_excel
+
+    from services.excel_workbook import check_excel
 
     check_excel(data, full_load=True)
+    L = _layout()
     wb = load_workbook(io.BytesIO(data), read_only=False, data_only=True)
     asked = {r["key"]: r for rows in request_rows(ledger).values() for r in rows}
     seen: set[str] = set()
