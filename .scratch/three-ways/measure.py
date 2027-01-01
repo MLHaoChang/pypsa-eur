@@ -183,15 +183,16 @@ def render(document):
     return "\n".join(lines) + "\n"
 
 
+def replace_text(path, contents):
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(contents)
+    temporary.replace(path)
+
+
 def save(path, document):
     document["rows"] = compare(document["rows"])
-    for output, contents in (
-        (path, json.dumps(document, indent=2, allow_nan=False) + "\n"),
-        (path.with_suffix(".md"), render(document)),
-    ):
-        temporary = output.with_suffix(output.suffix + ".tmp")
-        temporary.write_text(contents)
-        temporary.replace(output)
+    replace_text(path, json.dumps(document, indent=2, allow_nan=False) + "\n")
+    replace_text(path.with_suffix(".md"), render(document))
 
 
 def normalize_refusal(row):
@@ -474,6 +475,12 @@ def all_cells(path):
         for row in document["rows"]:
             normalize_refusal(row)
         save(path, document)
+    elif path.exists():
+        # A stopped run can leave the derived report behind the saved JSON.
+        report = path.with_suffix(".md")
+        expected = render(document)
+        if not report.exists() or report.read_text() != expected:
+            replace_text(report, expected)
 
     def run(cell):
         name, way, weeks, base, disabled = cell
