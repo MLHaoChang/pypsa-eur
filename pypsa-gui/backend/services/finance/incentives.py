@@ -179,6 +179,7 @@ def build_incentives(case: FinanceCase, tl: Timeline, op: Operating,
                 continue
             share = _share_by_date(inc.phase_out, cs)
         statutory = us and inc.kind in ("itc", "ptc")
+        fuel_cells: set[str] = set()      # this line's assets under §48E(j)
         if statutory:
             if cs is None:
                 reasons.append(f"input_missing:construction_start:{tag}")
@@ -211,15 +212,53 @@ def build_incentives(case: FinanceCase, tl: Timeline, op: Operating,
             tech = {k: {c.lower() for c in v} for k, v in tech.items()}
             unknown = [a for a in assets if not any(
                 a.carrier.lower() in tech[k] for k in ("wind_solar", "other_zero_emission",
-                                                       "storage", "not_qualifying"))]
+                                                       "storage", "not_qualifying", "fuel_cell",
+                                                       "clean_hydrogen"))]
             if unknown:
                 reasons.extend(f"incentive_technology_unclassified:{a.name}:{a.carrier}"
                                for a in unknown)
                 continue
+            # Fuel cells (§48E(j)) and clean hydrogen (§45V) have rules of their own (task 92).
+            fc_rule = h2_rule = None
+            if any(a.carrier.lower() in tech["fuel_cell"] for a in assets) and inc.kind == "itc":
+                fc_rule = rule("fuel_cell_itc")
+                if fc_rule is None:
+                    continue
+            if any(a.carrier.lower() in tech["clean_hydrogen"] for a in assets) \
+                    and inc.kind == "ptc":
+                h2_rule = rule("clean_hydrogen_credit")
+                if h2_rule is None:
+                    continue
             keep = []
+            refused = False
             for a in assets:
                 cr = a.carrier.lower()
-                if cr in tech["not_qualifying"]:
+                if cr in tech["fuel_cell"]:
+                    if inc.kind == "ptc":
+                        # §45Y was not changed for fuel cells: no rule read, none assumed.
+                        reasons.append(f"fuel_cell_ptc_not_established:{a.name}:{tag}")
+                        refused = True
+                    elif cs <= date.fromisoformat(fc_rule["construction_begins_after"]):
+                        # Earlier construction falls under §48, which the pack does not hold.
+                        reasons.append(f"fuel_cell_itc_construction_not_after:{a.name}:"
+                                       f"{fc_rule['construction_begins_after']}:{tag}")
+                        refused = True
+                    else:
+                        keep.append(a)
+                        fuel_cells.add(a.name)
+                elif cr in tech["clean_hydrogen"]:
+                    if inc.kind == "itc":
+                        line.flags.append(f"incentive_ineligible:{tag}:technology:{a.name}")
+                    elif cs >= date.fromisoformat(h2_rule["construction_begins_before"]):
+                        line.flags.append(
+                            f"incentive_ineligible:{tag}:hydrogen_construction_begins_before_"
+                            f"{h2_rule['construction_begins_before']}:{a.name}")
+                    else:
+                        # In time for §45V, but the credit is per kg and by emissions
+                        # class, which a case does not state: 0, and said.
+                        line.flags.append(
+                            f"incentive_not_valued:{tag}:hydrogen_credit_per_kg:{a.name}")
+                elif cr in tech["not_qualifying"]:
                     line.flags.append(f"incentive_ineligible:{tag}:technology:{a.name}")
                 elif inc.kind == "ptc" and cr in tech["storage"]:
                     line.flags.append(f"incentive_ineligible:{tag}:ptc_not_for_storage:{a.name}")
@@ -229,6 +268,8 @@ def build_incentives(case: FinanceCase, tl: Timeline, op: Operating,
                     line.flags.append(f"incentive_ineligible:{tag}:wind_solar_termination:{a.name}")
                 else:
                     keep.append(a)
+            if refused:
+                continue
             assets = keep
             line.assets = tuple(a.name for a in assets)
         elif inc.feoc_flag:
@@ -247,6 +288,13 @@ def build_incentives(case: FinanceCase, tl: Timeline, op: Operating,
                 reasons.append(f"itc_twice_same_asset:{tag}")      # review B5
                 continue
             rate = inc.rate
+            flat_rate = None              # the fuel cells' own rate, when not stated
+            if rate is None and fuel_cells:
+                # 30 %, "not ... increased or otherwise adjusted": no wage-rule step.
+                flat_rate = fc_rule["rate"]
+                flags.append("fuel_cell_cap_of_section_48_not_confirmed_not_applied")
+                if names == fuel_cells:
+                    rate = flat_rate
             if rate is None and statutory:
                 r = rule("clean_electricity_itc")
                 if r is None:
@@ -321,6 +369,13 @@ def build_incentives(case: FinanceCase, tl: Timeline, op: Operating,
                 reasons.append(f"grant_exceeds_itc_base:{tag}")        # review r2-1
                 continue
             amount = rate * base * share
+            if flat_rate is not None and names != fuel_cells:
+                # Fuel cells beside other assets: each group at its own rate.
+                fc_assets = [a for a in assets if a.name in fuel_cells]
+                fc_base, _ = _basis(fc_assets, fin.contingency_share, paid, tag)
+                fc_base = max(0.0, fc_base - sum(grant_on.get(a.name, 0.0) for a in fc_assets))
+                amount += (flat_rate - rate) * fc_base * share
+                rate = None               # two rates in one line: none to show
             if inc.amount is not None and amount > inc.amount:
                 amount = inc.amount
                 line.flags.append(f"itc_capped:{tag}")

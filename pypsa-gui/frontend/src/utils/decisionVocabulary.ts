@@ -624,6 +624,7 @@ export const HELP: Record<string, string> = {
   "energy_on_partial_coverage": "The modelled hours do not cover the whole billing period, so the energy of the missing hours is not billed and the bill's total is not shown.",
   "capacity_on_partial_coverage": "The modelled hours do not cover the whole billing period, so the capacity charge cannot be billed in full and the bill's total is not shown.",
   "ratchet_seed_missing": "The demand charge looks back at peaks from months before the modelled period, which are not known, so the bill could be higher and its total is not shown.",
+  "contracted_demand_exceeded": "The site uses more than the contracted demand of its minimum bill, or plans a larger grid connection, so the minimum bill may be too low. Check the contracted demand.",
   "tiers_on_represented_volume": "The tiered prices are applied to the volume each modelled week stands for, not to a month's metered volume.",
   "variant_not_engine_solved": "This bar or reference could not be recalculated the same way as the rest of the study, so it is left out rather than mixed with figures from another method.",
   "monthly_shows_sampled_months_only": "The monthly breakdown shows only the months the sampled weeks fall in; it is not a calendar bill."

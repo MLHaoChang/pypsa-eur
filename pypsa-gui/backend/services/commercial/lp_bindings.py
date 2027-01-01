@@ -1399,6 +1399,17 @@ def _demand_spec(n, cfg: CommercialConfig) -> tuple[dict | None, list[str], list
     first_period = None if not isinstance(n.snapshots, pd.MultiIndex) \
         else int(min(n.investment_periods))
     for k in keys:
+        floor = item_by_id[k["item"]].minimum_demand
+        if floor is not None:
+            # The minimum bill on the contracted demand (task 92): a constant
+            # floor of the meter-history kind, billed ≥ share × contracted.
+            ratchets.append({"key": k["key"], "share": floor.share,
+                             "floor_mw": floor.contracted_kw / _KWH_PER_MWH,
+                             "kind": "minimum_demand"})
+            # One contracted figure holds for every stage (GK A2 #8): said when there are several.
+            if first_period is not None and len(n.investment_periods) > 1 \
+                    and "minimum_demand_one_contract_for_all_stages" not in notes:
+                notes.append("minimum_demand_one_contract_for_all_stages")
         r = item_by_id[k["item"]].ratchet
         if r is None:
             continue
@@ -1692,7 +1703,7 @@ def add_demand_terms(n) -> None:
                               >= 0, name=f"ic_ratchet_{i}")
         else:
             m.add_constraints(billed.sel(key=r["key"]) >= r["share"] * r["floor_mw"],
-                              name=f"ic_ratchet_{i}")
+                              name=f"ic_{r.get('kind', 'ratchet')}_{i}")
     for i, (key, floor) in enumerate(spec.get("floors", {}).items()):
         m.add_constraints(peak.sel(key=key) >= float(floor), name=f"ic_peak_floor_{i}")
     link_p = m["Link-p"]
@@ -1832,6 +1843,11 @@ def _demand_record(n, spec: dict, flow, exp, *, billed, solved_peak) -> dict | N
             else:
                 floor = max(floor, r["share"] * r["floor_mw"])
         out[key]["billed_mw"] = floor
+    # The minimum on the contracted demand is named in the record, so a reader never
+    # takes a billed demand above the peak for a ratchet (GK A2 #9).
+    for r in spec.get("ratchets", []):
+        if r.get("kind") == "minimum_demand" and r["key"] in out:
+            out[r["key"]]["minimum_mw"] = r["share"] * r["floor_mw"]
     return out
 
 

@@ -95,8 +95,10 @@ def _charged(item, rate_k, frag_rows) -> bool:
 
 
 def _peak_split(item, group, members: dict[str, np.ndarray], export: np.ndarray, idx,
-                local, dur, month_key) -> tuple[dict[str, float] | None, str | None]:
-    """(participant → amount of the item, None) or (None, reason)."""
+                local, dur, month_key,
+                choices: list[str] | None = None) -> tuple[dict[str, float] | None, str | None]:
+    """(participant → amount of the item, None) or (None, reason). `choices` collects the
+    rules the app chose where the tariff names none (`minimum_demand`)."""
     dl = group.demand_lines
     rows = dl[dl["tariff_item"] == item.id] if len(dl) else dl
     if group.per_item_sampled.get(item.id) is None:
@@ -138,7 +140,17 @@ def _peak_split(item, group, members: dict[str, np.ndarray], export: np.ndarray,
             continue
         month, k = str(r["month"]), names.index(str(r["period"]))
         src = month
-        if item.ratchet is not None and billed > peak * (1 + 1e-12) + 1e-9:
+        floor = item.minimum_demand
+        if floor is not None and billed > peak * (1 + 1e-12) + 1e-9 \
+                and abs(floor.floor_kw - billed) <= 1e-9 * max(1.0, billed):
+            # The minimum on the contracted demand binds (task 92): no month's peak set
+            # it. The app's choice (GK A2 #5): split by the members' shares in the month's
+            # own peak, and say so; a month without a peak has no split.
+            if choices is not None and "minimum_demand" not in choices:
+                choices.append("minimum_demand")
+            if peak <= 0:
+                return None, "minimum_demand_month_without_peak"
+        elif item.ratchet is not None and billed > peak * (1 + 1e-12) + 1e-9:
             src = floor_source_month(item.ratchet, month, k, charged)
             if src is None or abs(item.ratchet.share * charged[(src, k)] - billed) > \
                     1e-9 * max(1.0, billed):
@@ -200,9 +212,12 @@ def period_hub(idx: pd.DatetimeIndex, members: dict[str, np.ndarray], export: np
         for item in tariff.items:
             if not is_peak_item(item):
                 continue
+            choices: list[str] = []
             split, reason = _peak_split(item, group, members, export, idx, local, dur,
-                                        month_key)
+                                        month_key, choices)
             splits[item.id] = split
+            if split is not None:
+                flags.extend(f"allocation_choice:{item.id}:{c}" for c in choices)
             if reason:
                 reasons[item.id] = reason
                 flags.append(f"allocation_not_established:{item.id}:{reason}")

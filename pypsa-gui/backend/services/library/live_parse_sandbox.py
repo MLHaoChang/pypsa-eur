@@ -409,7 +409,12 @@ def _rules_match(tariff: M.Tariff, profile: TariffProfile) -> bool:
                 p.end_hour,
             ):
                 return False
-            if item.tiers or item.ratchet or p.tier_rates is not None:
+            if (
+                item.tiers
+                or item.ratchet
+                or item.minimum_demand
+                or p.tier_rates is not None
+            ):
                 return False
             if (item.measured_on, item.direction) != ("import", "cost"):
                 return False

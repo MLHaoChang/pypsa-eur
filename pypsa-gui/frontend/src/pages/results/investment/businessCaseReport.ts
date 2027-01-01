@@ -133,6 +133,13 @@ const REASON_SECTION: Record<string, string> = {
 
 const plain = (s: string | undefined) => (s ?? '').replace(/[_:]/g, ' ').trim()
 // An asset or line in its display name (RAW-NAMES-1): `genset_1` reads "Genset 1".
+/** "2025-12-31" → "31 December 2025"; anything else as it came. */
+const longDate = (iso: string | undefined) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso ?? '')
+  const month = m ? ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September',
+    'October', 'November', 'December'][Number(m[2]) - 1] : undefined
+  return m && month ? `${Number(m[3])} ${month} ${m[1]}` : (iso ?? 'the law\'s date')
+}
 const forThe = (a: string[]) => (a[0] ? ` for ${displayName(a[0])}` : '')
 
 /** Why a linked output was not read (`linked_outputs.NotEvaluated.reason`), in words. */
@@ -163,6 +170,11 @@ export const REASON_CODE_WORDS: Record<string, (args: string[]) => string> = {
   // An escalation class, not an asset: its id in words.
   escalation_missing: a => `an escalation rate${a[0] ? ` for ${plain(a[0])}` : ''}`,
   feoc_flag_missing: () => 'the FEOC flag',
+  // The law's date rides behind the asset (task 92): the credit starts with construction after it.
+  fuel_cell_itc_construction_not_after: a =>
+    `a construction start after ${longDate(a[1])} for the fuel cell credit${a[0] ? ` of “${displayName(a[0])}”` : ''}`,
+  fuel_cell_ptc_not_established: a =>
+    `an investment credit instead of a production credit${a[0] ? ` for “${displayName(a[0])}”` : ''}`,
   generation_missing: () => 'the generation',
   grace_not_inside_tenor: () => 'a grace period inside the tenor',
   grace_with_sculpting: () => 'no grace period on a sculpted tranche',

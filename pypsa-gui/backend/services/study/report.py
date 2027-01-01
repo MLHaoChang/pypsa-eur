@@ -389,6 +389,10 @@ HELP: dict[str, str] = {
     "ratchet_seed_missing": (
         "The demand charge looks back at peaks from months before the modelled period, "
         "which are not known, so the bill could be higher and its total is not shown."),
+    "contracted_demand_exceeded": (
+        "The site uses more than the contracted demand of its minimum bill, or plans a "
+        "larger grid connection, so the minimum bill may be too low. Check the contracted "
+        "demand."),
     "tiers_on_represented_volume": (
         "The tiered prices are applied to the volume each modelled week stands for, not "
         "to a month's metered volume."),

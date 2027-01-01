@@ -15,7 +15,7 @@ import math
 from datetime import date
 from typing import Annotated, Any, Callable, Literal, Union
 
-from pydantic import AfterValidator, BaseModel, Field, model_serializer, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_serializer, model_validator
 
 # ------------------------------------------------------------------ enums
 
@@ -322,6 +322,23 @@ class Ratchet(BaseModel):
         return self
 
 
+class MinimumDemand(BaseModel):
+    """A minimum bill on the contracted demand (task 92): the billed demand of the item is at
+    least `share` × `contracted_kw` in every charged month, whatever the site used. Grid and
+    generation charges are separate items, each with its own share. The minimum is once a month,
+    so the item has one window over all hours (it may name months); it is a cost on import, per kW
+    and month. One contracted figure holds for every stage of the site."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    share: float = Field(gt=0, le=1)
+    contracted_kw: float = Field(gt=0, allow_inf_nan=False)
+
+    @property
+    def floor_kw(self) -> float:
+        return self.share * self.contracted_kw
+
+
 class TariffItem(BaseModel):
     id: str = Field(min_length=1)
     kind: TariffItemKind
@@ -329,9 +346,19 @@ class TariffItem(BaseModel):
     periods: list[TariffPeriod] = Field(min_length=1)
     tiers: list[Tier] | None = None
     ratchet: Ratchet | None = None
+    minimum_demand: MinimumDemand | None = None
     settlement: Settlement = "15min"
     measured_on: MeasuredOn = "import"
     direction: Direction = "cost"
+
+    @model_serializer(mode="wrap")
+    def _omit_no_minimum(self, handler):
+        # An item without a minimum serialises as before the field, so stored configs,
+        # template sidecars and input fingerprints keep their bytes (task 92).
+        out = handler(self)
+        if isinstance(out, dict) and self.minimum_demand is None:
+            out.pop("minimum_demand", None)
+        return out
 
     @model_validator(mode="before")
     @classmethod
@@ -382,6 +409,20 @@ class TariffItem(BaseModel):
                 raise ValueError("tier thresholds must be strictly increasing")
         if self.ratchet is not None and self.kind != "demand":
             raise ValueError("ratchet only applies to demand items")
+        if self.minimum_demand is not None:
+            if self.kind != "demand":
+                raise ValueError("minimum_demand only applies to demand items")
+            p0 = self.periods[0]
+            if len(self.periods) != 1 or p0.weekdays or p0.start_hour is not None:
+                # Once a month on the contracted demand: a second window would bill it twice.
+                raise ValueError(f"item {self.id}: minimum_demand needs one window over all "
+                                 "hours of the month (months may be named)")
+            if self.direction != "cost" or self.measured_on == "export":
+                raise ValueError(f"item {self.id}: minimum_demand applies to a cost on import, "
+                                 "not to an item that pays the site or is measured on export")
+            if self.unit != "per_kw_month":
+                raise ValueError(f"item {self.id}: minimum_demand is in contracted kW and needs "
+                                 "the unit per_kw_month")
         with_rates = [per for per in self.periods if per.tier_rates is not None]
         if with_rates and not self.tiers:
             raise ValueError(f"item {self.id!r}: tier_rates need the item's tiers (thresholds)")
