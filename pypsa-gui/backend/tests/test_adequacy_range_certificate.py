@@ -752,7 +752,7 @@ def test_the_preview_says_where_a_check_can_need_many_years(ranged, carrier, sai
     """Assumed failure data and generators that have to start: said before the study, since it can take an hour."""
     from services.adequacy.eh_readiness import eh_readiness
 
-    n = _hub(**({"local0": "diesel_engine"} if ranged else {}))
+    n = _hub(**({"local0": "wide"} if ranged else {}))
     n.generators["carrier"] = ["wood", "wood", "wood"]
     n.generators.loc["local0", "carrier"] = carrier
     n.generators["start_failure_rate"] = float("nan")
