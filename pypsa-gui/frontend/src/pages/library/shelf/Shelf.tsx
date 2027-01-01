@@ -241,10 +241,11 @@ export function Shelf({ shelf, unit, onNavigate, ...props }: ShelfProps) {
   const counts = read.data?.counts
   const total = counts ? shelfIds.reduce((sum, id) => sum + counts[id].total, 0) : 0
   const projectId = openProject?.id ?? null
+  const shouldReadFit = !!projectId && openProject?.fits === undefined && total > 0
   const fit = useQuery({
     queryKey: libraryKeys.fit(props.scope, projectId, total),
     queryFn: ({ signal }) => shelvesApi.fit(projectId ?? '', total, signal),
-    enabled: !!projectId && openProject?.fits === undefined && total > 0,
+    enabled: shouldReadFit,
   })
   const project = openProject && { ...openProject, fits: openProject.fits ?? fit.data ?? {} }
   const title = w.sections[shelf].title
@@ -269,6 +270,8 @@ export function Shelf({ shelf, unit, onNavigate, ...props }: ShelfProps) {
         <Loading state="unreadable" what={w.error} onRetry={() => void read.refetch()} /> : (
           <>
             {!!read.data.unreadable && <p role="status">{w.unreadable(read.data.unreadable)}</p>}
+            {shouldReadFit && fit.isFetching && <p role="status">{w.readingFit}</p>}
+            {shouldReadFit && fit.isError && !fit.isFetching && <p role="status">{w.fitReadError}</p>}
             <div className="flex flex-wrap items-start gap-ui-card" role="group" aria-label={w.filters}>
               {filters.map(filter => {
                 const values = [...new Set(entries.flatMap(entry => filterValues(entry, filter, project)))]
