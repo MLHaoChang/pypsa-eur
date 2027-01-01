@@ -135,7 +135,7 @@ In work: 0. Waiting in the queue: 34.
 | CX-120-r1 | A script that takes new rules out and shows which ones no test notices | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-122-r1 | Saving never takes a used name, and Delete all removes only what was shown | 24 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-136-r1 | All Excel readers share one check of the file's size | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
-| CX-138-r1 | Equipment for 380 kV also fits a 400 kV site, and the other way round | - | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-138-r1 | Equipment for 380 kV also fits a 400 kV site, and the other way round | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 
 ## CODEX-D: Codex (`gridspine-codex-d`)
 

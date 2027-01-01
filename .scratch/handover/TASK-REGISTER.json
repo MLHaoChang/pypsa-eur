@@ -1,5 +1,5 @@
 {
- "written": "01 January 2027, 04:50 UTC",
+ "written": "01 January 2027, 04:51 UTC",
  "master": "bab0341b5ee4b11cf852d72d3122dcadedf04776",
  "driver": "Claude coordinates; Codex is an additional team (owner, HYBRID-TEAM-1)",
  "status_meaning": {
@@ -4483,9 +4483,9 @@
     "pypsa-gui/backend/tests/test_library_project_fit.py",
     "doc/release-notes.d/codex-cx-138-380-and-400-kv-one-level.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T04:50Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T04:51:11Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -4496,7 +4496,8 @@
    ],
    "not_allowed": "everything else.",
    "validation": "380 and 400 fit in both directions; the neighbours above keep their answer; an entry with two voltages still needs both",
-   "reviewers": "GK app, GK A2 (the rule)."
+   "reviewers": "GK app, GK A2 (the rule).",
+   "offer": "posted"
   }
  ],
  "task_counts": {
