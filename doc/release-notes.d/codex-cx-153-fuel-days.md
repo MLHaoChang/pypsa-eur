@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): Add pure fuel tank endurance and delivery timing calculations in physical fuel energy. The app does not use these calculations yet; its current reliability result and delivery note remain unchanged.

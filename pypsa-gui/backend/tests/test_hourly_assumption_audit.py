@@ -54,6 +54,9 @@ ALLOWED: dict[str, tuple[int, str]] = {
                                           "frequency f = λ_cc·8760 (docstring) — 8760 h/yr, a unit"),
     "solver/battery_wear.py": (1, "issue 05: the wear charge is per year; 8760 h turns a period's "
                                   "represented hours into years — units"),
+    "fuel_days.py": (4, "repeating fuel series require a complete 8760- or 8784-step hourly "
+                       "calendar (two checks and their messages); nonrepeating series use "
+                       "the supplied step widths"),
     "solver/island_fuel.py": (1, "E4-19: steps × the axis' own step length against 8,760 h tells a full year, whose "
                                  "outages are read one by one, from selected weeks — a unit"),
     "solver/co2_cap.py": (3, "DC review 02 CO2 limit goal: the cap's constant is "
@@ -242,6 +245,7 @@ def test_the_inventory_is_pinned():
     # Integrated design slice 1: adequacy/eh_study.py +1, a repair longer than a full year (repair_note).
     # solver/minimum_times.py (1), the upper bound of a minimum up or down time.
     # snapshot_index.py (4) turns calendar step lengths into hours and back.
-    assert sum(c for c, _ in ALLOWED.values()) == 132
-    assert len(ALLOWED) == 69
+    # Fuel endurance: fuel_days.py (4), the repeating-series calendar checks.
+    assert sum(c for c, _ in ALLOWED.values()) == 136
+    assert len(ALLOWED) == 70
     assert all(reason for _, reason in ALLOWED.values())
