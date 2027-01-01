@@ -203,6 +203,9 @@ CHANGES_NO_FIGURE = {
         "FINGERPRINTS": "the names of a solve's record of its project, which is no figure"
     },
     "services.solver.runtime": {"_safe_log": "writes to the log"},
+    "services.solver.stopped": {
+        "stop_words": "formats the reason for an already stopped solve; no figure reads it"
+    },
     "services.solver_service": {
         "SolverConfig": "the settings, whose values are pinned",
         "_canonical_load_carrier_key": "passes on the one of services.solver.assumptions",

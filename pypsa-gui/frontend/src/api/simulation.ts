@@ -618,6 +618,9 @@ export interface CouplingIteration {
 export type CouplingLoopStatus =
   | 'running' | 'met' | 'not_confident' | 'unreachable' | 'budget_exhausted' | 'aborted' | 'failed'
 
+/** `budget_exhausted` only: solves that did not finish ended the search (E8-10). */
+export type LoopUnsolved = 'no_result' | 'not_decided' | null
+
 /** E4-27: where the plan being priced stands; `rare_runs` while outages too rare to draw are simulated on their own. */
 export type LoopDrawingState = LoopDraws | { rare_runs: true }
 
@@ -635,6 +638,7 @@ export interface CouplingLoopPayload {
   /** E4-03: the time steps' length; absent when every step is one hour. */
   clock?: StepClock | null
   status: CouplingLoopStatus
+  unsolved?: LoopUnsolved
   /** LC-41b: true after an edit since the study started; null while running. */
   edited_since_study?: boolean | null
   /** The server's reason when it is out of date with no edit; absent otherwise. */
@@ -778,6 +782,7 @@ export interface MarginLoopPayload {
   /** The badge/column suffix — "%" here, "‱" on the cap loop. */
   lever_unit: string
   status: MarginLoopStatus
+  unsolved?: LoopUnsolved
   /** HORIZON-basis hours — the panel converts the user's h/yr entry. */
   target_lole_h: number
   basis: string

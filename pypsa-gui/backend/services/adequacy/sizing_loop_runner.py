@@ -67,6 +67,7 @@ from services.solver.envelope_floors import (BUILD_ONE_EARLIER, BY_PERIOD, _flag
                                              least_smoothing, marked_out_of_service, smoothing_held, periods_without_smoothing,
                                              phases_by_period, smoothing_reaches, swing_note)
 from services.solver import built_rings, inactive_parts, open_branches
+from services.solver.stopped import optimum_only, stop_words
 from services.solver.load_smoothing_store import floors_with_smoothing
 from services.solver.pcs_statcom import (
     hours_in,
@@ -267,11 +268,15 @@ def _label_uc(out: dict, inp: SizingInputs, config=None) -> None:
         out["verdict"] = (f"{out['verdict']}. The MIP stopped before proving optimality in "
                           f"{_plural(len(stops), 'solve')}. The basis note names each.")
     last = out.get("final") or {}
+    who = {"full_year": "the full-year solve", "library_sizes": "the solve at the library sizes"}.get(
+        last.get("basis"), f"round {last.get('round')}")
     if out.get("status") == "failed" and last.get("kind") == KIND_MIP_NO_INCUMBENT:
         limit = float(getattr(config, "mip_time_limit_s", 0) or 0)
-        who = {"full_year": "the full-year solve", "library_sizes": "the solve at the library sizes"}.get(
-            last.get("basis"), f"round {last.get('round')}")
         out["verdict"] = f"Failed: {who} found no feasible solution before the {limit:g} s MIP time limit."
+    elif out.get("status") == "failed" and last.get("status") == "warning" and (words := stop_words(last.get("condition"))):
+        # `words` ends with the limit's name: "hit the time limit", "stopped at a solver limit".
+        out["verdict"] = (f"Failed: {who} {words} before it finished, so it has no result. Raise or remove the "
+                          f"{' '.join(words.split()[-2:])} in the solver settings and run the sizing loop again.")
     if out["committed_basis"] == UC_RELAXED and out.get("status") != "failed":
         out["verdict"] = (f"{out['verdict']}. Unit commitment was relaxed for speed, so committed-unit results are "
                           "linearised, not binary.")
@@ -862,6 +867,10 @@ def solve_once(base, config, inp: SizingInputs, state: dict, *, reduce: bool, so
                 n, n.snapshots, solve, lambda text: logger.info("sizing loop: %s", text),
                 rounding=built_rings.rounding(n, cfg, solver_options or {}))
         watcher.disarm()
+        if info["uc"] != UC_BINARY:
+            # E8-10: the rounds are compared, so a solve a limit stopped is no round. A binary one keeps its
+            # own rule (`_classify_mip`).
+            status, condition = optimum_only(status, condition)
         if status != "ok" and not (condition == "time_limit" and info["uc"] == UC_BINARY):
             return {"status": status, "condition": condition, "info": info}
         status, condition = _classify_mip(n, cfg, condition, info, status)

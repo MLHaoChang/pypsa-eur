@@ -16,6 +16,7 @@ import { nk } from '../../utils/queryKeys'
 import { EditedSinceStudyBanner } from './EditedSinceStudyBanner'
 import { BatteryNote } from './BatteryNote'
 import { SiteAssumedNote, siteTakenText } from './SiteAssumedNote'
+import { rowSolveWords } from './solveWords'
 import { basisSuffix, type CoptPayload } from './adequacy'
 import { blockerMessage, ciRange, trim } from './McPanel'
 import { signFirstEuro } from '../../utils/format'
@@ -548,7 +549,7 @@ export function LoopPanel() {
                   data-testid="loop-status"
                   data-status={payload.status}
                 >
-                  {payload.not_decided ? verdictWord('inconclusive') : loopStatusWord(payload.status, !!payload.no_failure_data)}{siteTakenText(payload.site_assumed)}{payload.one_unit?.text}
+                  {payload.not_decided ? verdictWord('inconclusive') : loopStatusWord(payload.status, !!payload.no_failure_data, payload.unsolved)}{siteTakenText(payload.site_assumed)}{payload.one_unit?.text}
                 </span>
                 {/* The target the study was actually RUN against, in the
                     study's own basis — the same conversion the entry field
@@ -656,9 +657,7 @@ export function LoopPanel() {
                         data-testid={`loop-iter-${i}`}>
                       <td className="py-0.5 pr-3 text-right">{compact(r.eps_permyriad)}</td>
                       <td className="py-0.5 pr-3 font-sans">
-                        {r.solve_status}
-                        {r.condition && r.condition !== r.solve_status
-                          ? ` (${r.condition})` : ''}
+                        {rowSolveWords(r.solve_status, r.condition)}
                       </td>
                       <td className="py-0.5 pr-3 font-sans">{r.binding ?? '—'}</td>
                       <td className="py-0.5 pr-3 text-right"

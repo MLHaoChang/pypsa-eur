@@ -21,7 +21,7 @@ import threading
 import pandas as pd
 
 from services.pypsa_service import PyPSAService
-from services.solver import built_rings, inactive_parts
+from services.solver import built_rings, inactive_parts, stopped
 from services.solver.assumptions import (
     _normalise_dynamic_indexes,
     resolve_branch_outages,
@@ -632,6 +632,7 @@ def _run_myopic_foresight(
             "got a flat DatetimeIndex. Validation should reject this earlier."
         )
     periods = sorted(int(p) for p in network.investment_periods)
+    kept: list[str] = []          # the limit of each period that kept an unfinished plan
     if not periods:
         raise RuntimeError(
             "Myopic foresight needs at least one investment period configured."
@@ -883,7 +884,12 @@ def _run_myopic_foresight(
             _rescale_results_for_objective(network)
             op_status, op_condition = _no_solution_is_a_failure(network, op_status, op_condition, phase)
             if op_status != "ok" and "limit" in str(op_condition):
+                if stopped.is_stopped(op_condition):  # E8-10: the log says which period
+                    phase(f"Myopic period {current_period} was stopped ({op_condition}) before its optimum, "
+                          "so its dispatch is not solved. Aborting.")
                 return op_status, op_condition, iteration_undo
+            if stopped.is_stopped(op_condition):
+                kept.append(str(op_condition))
             if op_status != "ok":
                 phase(
                     f"Myopic period {current_period} is operationally INFEASIBLE "
@@ -1075,6 +1081,9 @@ def _run_myopic_foresight(
                 f"a chance to drift further from the optimum."
             )
             return status, condition, iteration_undo
+        # Count the outcome that supplies this period's results after any ring search.
+        if stopped.is_stopped(condition):
+            kept.append(str(condition))
 
         inactive_parts.zero_inactive_results(network, sns)
         # Post-iteration diagnostics. Together they make the LP's behaviour
@@ -1127,6 +1136,10 @@ def _run_myopic_foresight(
     # patching actually happens so the bug stays visible.
     _patch_passive_branch_holes(network, phase)
     phase(f"Myopic foresight complete: {len(periods)} period(s) solved.")
+    if kept:
+        condition = stopped.part_condition(kept[0], len(kept), len(periods), "period")
+        phase(f"Myopic: {condition}. Those periods keep the best plan found so far.")
+        return "ok", condition, iteration_undo
     return "ok", "optimal", iteration_undo
 
 
