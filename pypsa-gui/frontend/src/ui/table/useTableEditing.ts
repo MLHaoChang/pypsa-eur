@@ -4,10 +4,10 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEve
 import { tableText as words } from '../../texts/parts/table'
 import { parseTsv, resolvePasteShape, serialiseTsv, unguardCell } from '../../utils/clipboardTsv'
 import type { CellEdit, Column, DataTableProps } from '../contracts'
-import { clipboardText, editorText, validateCell } from './tableClipboard'
+import { clipboardText, editorText, prepareCell } from './tableClipboard'
 
 type Position = Pick<CellEdit, 'rowId' | 'columnId'>
-type Draft = CellEdit & { fault?: string }
+type Draft = CellEdit & { fault?: string; help?: string }
 const CONFIRM_ABOVE = 200
 const sameCell = (a: Position | null, b: Position) => a?.rowId === b.rowId && a.columnId === b.columnId
 const directions: Record<string, readonly [number, number]> = {
@@ -28,6 +28,11 @@ export function useTableEditing<Row>(
   const setDraft = (next: Draft | null) => {
     latestDraft.current = next
     setDraftState(next)
+  }
+  const changeDraft = (next: Draft) => {
+    const input = columns.find(column => column.id === next.columnId)?.edit?.input
+    const help = input?.type === 'number' ? prepareCell(input, next.text).help : undefined
+    setDraft({ ...next, help })
   }
   const [notice, setNotice] = useState<string>()
   const [copied, setCopied] = useState(false)
@@ -84,14 +89,16 @@ export function useTableEditing<Row>(
       setNotice(words.editUnavailable)
       return false
     }
-    const fault = locked(row, column) || validateCell(column.edit.input, value.text)
+    const prepared = prepareCell(column.edit.input, value.text)
+    const fault = locked(row, column) || prepared.fault
     if (fault) {
       setDraft({ ...value, fault })
       return false
     }
     setDraft(null)
-    if (editorText(column.value(row), column.edit.input) !== value.text) {
-      onEdit?.([{ rowId: value.rowId, columnId: value.columnId, text: value.text }])
+    const original = editorText(column.value(row), column.edit.input)
+    if (original !== value.text && original !== prepared.text) {
+      onEdit?.([{ rowId: value.rowId, columnId: value.columnId, text: prepared.text }])
     }
     return true
   }
@@ -159,12 +166,18 @@ export function useTableEditing<Row>(
         setNotice(words.noLongerAvailable)
         return
       }
-      const fault = locked(row, column) || (column.edit && validateCell(column.edit.input, edit.text))
-      if (fault || !column.edit) {
-        setNotice(fault || words.readOnly)
+      const reason = locked(row, column)
+      if (reason || !column.edit) {
+        setNotice(reason || words.readOnly)
         return
       }
-      if (edit.text !== editorText(column.value(row), column.edit.input)) changes.push(edit)
+      const prepared = prepareCell(column.edit.input, edit.text)
+      if (prepared.fault) {
+        setNotice(prepared.fault)
+        return
+      }
+      const original = editorText(column.value(row), column.edit.input)
+      if (original !== edit.text && original !== prepared.text) changes.push({ ...edit, text: prepared.text })
     }
     return changes
   }
@@ -262,7 +275,7 @@ export function useTableEditing<Row>(
 
   return {
     active, activeRow, draftRow, scroller, rowStart, rowEnd, columnStart, columnEnd, ranged,
-    draft, setDraft, cancel, commit, locked, enter, navigate, move, focusCell,
+    draft, setDraft: changeDraft, cancel, commit, locked, enter, navigate, move, focusCell,
     notice, pending, dismiss: () => setPending(null), confirm, headers, setHeaders,
     copyTable, hasSelection, copied,
   }

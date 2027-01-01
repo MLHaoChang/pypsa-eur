@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 // SPDX-License-Identifier: MIT
+import { enteredNumberMessage } from '../../texts/parts/number'
 import { tableText as words } from '../../texts/parts/table'
 import { guardCell } from '../../utils/clipboardTsv'
 import { parseInfinityToken } from '../../utils/gridEdit'
-import { parseEnteredNumber } from '../../utils/parseEnteredNumber'
+import { normaliseNumberMinus, parseEnteredNumber } from '../../utils/parseEnteredNumber'
 import type { Cell, FieldInput } from '../contracts'
 
 export const yesNoOptions = [
@@ -15,24 +16,29 @@ export function editorText(value: Cell, input: FieldInput): string {
   return String(value ?? '')
 }
 
-export function validateCell(input: FieldInput, text: string): string | undefined {
+export function prepareCell(input: FieldInput, text: string): { text: string; fault?: string; help?: string } {
   if (input.type === 'number') {
     const number = parseEnteredNumber(text)
-    if (number.kind === 'ambiguous') return words.ambiguousNumber(number.text, number.whole, number.decimal)
-    if (number.kind === 'invalid' && !parseInfinityToken(text)) return words.invalidNumber
+    if (number.kind === 'number') {
+      return { text: number.readAs ?? normaliseNumberMinus(text), help: enteredNumberMessage(number) }
+    }
+    if (number.kind === 'ambiguous' || (number.kind === 'invalid' && !parseInfinityToken(text))) {
+      return { text, fault: enteredNumberMessage(number) }
+    }
   }
   if (input.type === 'select' && text && !input.options.some(option => option.id === text && !option.disabled)) {
-    return words.invalidOption
+    return { text, fault: words.invalidOption }
   }
   if (input.type === 'yesNo' && text && !/^(?:yes|no|true|false|0|1)$/i.test(text.trim())) {
-    return words.invalidOption
+    return { text, fault: words.invalidOption }
   }
   if (input.type === 'date' && text) {
     const parsed = new Date(text)
     if (!/^\d{4}-\d{2}-\d{2}$/.test(text) || !Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== text) {
-      return words.invalidDate
+      return { text, fault: words.invalidDate }
     }
   }
+  return { text }
 }
 
 export function clipboardText(value: Cell): string {
