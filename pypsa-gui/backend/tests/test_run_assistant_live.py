@@ -247,3 +247,30 @@ def test_metered_responses_completion_settles_with_responses_usage(tmp_path):
     assert ledger.summary()["own_unsettled"] == 0
     assert wrapper.reported[0]["input_tokens"] == 5
     assert wrapper.reported[0]["cache_read_input_tokens"] == 3
+
+
+def test_paid_cli_stops_before_building_a_provider_during_the_hold(monkeypatch, capsys):
+    import sys
+    from tools import run_assistant_live
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("a provider was built during the paid-run hold")
+
+    monkeypatch.setattr(run_assistant_live, "_live_provider", unexpected)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "run_assistant_live.py",
+            "--provider",
+            "openai",
+            "--cap-usd",
+            "1",
+            "--only",
+            "c-project-scope",
+        ],
+    )
+    with pytest.raises(SystemExit) as refused:
+        run_assistant_live.main()
+    assert refused.value.code == 2
+    assert "Paid assistant runs are on hold" in capsys.readouterr().err
