@@ -109,7 +109,7 @@ def _reference(burn, tank, step_h, start, wraps):
             return elapsed + remaining / rate
         remaining -= rate * step_h
         elapsed += step_h
-    return elapsed if not wraps else None
+    return None
 
 
 def test_small_random_nonwrapping_results_match_plain_step_loop():
@@ -121,20 +121,14 @@ def test_small_random_nonwrapping_results_match_plain_step_loop():
         result = lasts(burn, tank, 1.0, months, False)
         expected = [_reference(burn, tank, 1.0, i, False) for i in range(len(burn))]
         finite = [value for value in expected if value is not None]
-        if finite:
-            assert result.shortest_h == pytest.approx(min(finite))
-        else:
-            assert result.shortest_h is None
+        assert result.shortest_h == pytest.approx(min(finite) if finite else 40.0)
+        assert result.shortest_at_least == (not finite)
         for m in range(4):
-            m_expected = [
-                expected[i]
-                for i in range(40)
-                if months[i] == m and expected[i] is not None
-            ]
-            if m_expected:
-                assert result.by_month[m] == pytest.approx(min(m_expected))
-            else:
-                assert result.by_month[m] is None
+            starts = [i for i in range(40) if months[i] == m]
+            observed = [expected[i] for i in starts if expected[i] is not None]
+            limit = min(observed) if observed else 40.0 - min(starts)
+            assert result.by_month[m] == pytest.approx(limit)
+            assert result.by_month_at_least[m] == (not observed)
 
 
 @pytest.mark.parametrize(
@@ -162,7 +156,7 @@ def test_outage_rejects_bad_delivery_and_duration():
 
 def test_non_wrapping_series_marks_unobserved_depletion_as_at_least():
     result = lasts([1.0, 1.0], 10.0, 1.0, ["Jan", "Jan"], False)
-    assert result.shortest_h == 1.0
+    assert result.shortest_h == 2.0
     assert result.shortest_at_least is True
     assert result.by_month_at_least == {"Jan": True}
 
@@ -331,3 +325,12 @@ def test_delivery_at_decimal_outage_endpoint():
 
     later = outage([0.0, 2.0], 5.0, 1.100001, [0.1, 2.0], 0, 1.2)
     assert later.deliveries == ()
+
+
+def test_sample_prefers_observed_depletion_and_longest_unobserved_month():
+    months = ["Jan"] * 160 + ["Feb"] * 8
+    result = lasts([10.0] * 168, 240.0, 1.0, months, False)
+    assert (result.shortest_h, result.days, result.start) == (24.0, 1.0, 0)
+    assert result.shortest_at_least is False
+    assert result.by_month == {"Jan": 24.0, "Feb": 8.0}
+    assert result.by_month_at_least == {"Jan": False, "Feb": True}
