@@ -1,5 +1,5 @@
 {
- "written": "01 January 2027, 04:38 UTC",
+ "written": "01 January 2027, 04:39 UTC",
  "master": "bab0341b5ee4b11cf852d72d3122dcadedf04776",
  "driver": "Claude coordinates; Codex is an additional team (owner, HYBRID-TEAM-1)",
  "status_meaning": {
@@ -4320,9 +4320,9 @@
     "tests/gridspine/test_island_statcom_on_a_later_board.py",
     "doc/release-notes.d/codex-cx-132-statcom-on-a-later-board.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T04:38Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T04:39:08Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-D: check, then ACK or BLOCKED",
    "team": "CODEX-D",
    "session": "gridspine-codex-d",
@@ -4333,7 +4333,8 @@
    ],
    "not_allowed": "everything else.",
    "validation": "a STATCOM on a later board leaves 2030 as the site without the board, flow and frequency; with a load beside it 2030 fails as today; a battery named like a STATCOM still counts",
-   "reviewers": "GK A2, second pass."
+   "reviewers": "GK A2, second pass.",
+   "offer": "posted"
   },
   {
    "id": "CX-134-r1",
@@ -4348,9 +4349,9 @@
     "pypsa-gui/backend/tests/test_owed_board_faults_and_grid_code.py",
     "doc/release-notes.d/codex-cx-134-owed-board-and-bay-tests.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T04:38Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T04:39:13Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-D: check, then ACK or BLOCKED",
    "team": "CODEX-D",
    "session": "gridspine-codex-d",
@@ -4361,7 +4362,8 @@
    ],
    "not_allowed": "everything else.",
    "validation": "the four above",
-   "reviewers": "GK A2, second pass."
+   "reviewers": "GK A2, second pass.",
+   "offer": "posted"
   },
   {
    "id": "CX-135-r1",
@@ -4377,9 +4379,9 @@
     "tests/gridspine/test_parallel_ends_with_its_parent.py",
     "doc/release-notes.d/codex-cx-135-grid-study-helpers-end.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T04:38Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T04:39:17Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-D: check, then ACK or BLOCKED",
    "team": "CODEX-D",
    "session": "gridspine-codex-d",
@@ -4390,7 +4392,8 @@
    ],
    "not_allowed": "everything else.",
    "validation": "helpers end after their parent, waiting, computing and during `init`; `_start` in a process without a parent ends nothing; two maps in a row give the serial result",
-   "reviewers": "GK A2, Security."
+   "reviewers": "GK A2, Security.",
+   "offer": "posted"
   },
   {
    "id": "CX-133-r1",
@@ -4410,9 +4413,9 @@
     "pypsa-gui/backend/tests/test_helpers_end_with_the_app.py",
     "doc/release-notes.d/codex-cx-133-helpers-end-with-the-app.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T04:38Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T04:39:22Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-D: check, then ACK or BLOCKED",
    "team": "CODEX-D",
    "session": "gridspine-codex-d",
@@ -4423,7 +4426,8 @@
    ],
    "not_allowed": "everything else.",
    "validation": "helpers of both pools end after their parent is ended, waiting and while solving; a normal run ends with the same result; a call outside a helper does nothing",
-   "reviewers": "Security, GK A2."
+   "reviewers": "Security, GK A2.",
+   "offer": "posted"
   },
   {
    "id": "CX-136-r1",
@@ -4449,9 +4453,9 @@
     "tests/gridspine/test_xlsx_optional_parts.py",
     "doc/release-notes.d/codex-cx-136-all-excel-readers-one-check.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T04:38Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T04:39:04Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -4462,7 +4466,8 @@
    ],
    "not_allowed": "everything else.",
    "validation": "each reader refuses over the limit in its own words; each reads a normal .xlsx, and .xls where it does today; optional parts missing; needed parts missing; the three sheets; the guard",
-   "reviewers": "Security first, then GK app and the second pass."
+   "reviewers": "Security first, then GK app and the second pass.",
+   "offer": "posted"
   }
  ],
  "task_counts": {

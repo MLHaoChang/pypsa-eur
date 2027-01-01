@@ -134,7 +134,7 @@ In work: 0. Waiting in the queue: 33.
 | CX-119-r1 | The assistant reads the Library: shelves, search and what fits the site | 78 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-120-r1 | A script that takes new rules out and shows which ones no test notices | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-122-r1 | Saving never takes a used name, and Delete all removes only what was shown | 24 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
-| CX-136-r1 | All Excel readers share one check of the file's size | - | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-136-r1 | All Excel readers share one check of the file's size | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 
 ## CODEX-D: Codex (`gridspine-codex-d`)
 
@@ -149,10 +149,10 @@ In work: 0. Waiting in the queue: 11.
 | CX-129-r1 | Eight tests that reviewers still ask for | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-130-r1 | The long template calculation test has room on a slow machine | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-131-r1 | A start button that waits says why, and the last run that ended is the one reported | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
-| CX-132-r1 | A STATCOM on a switchboard that is built later does not stop the island study | - | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
-| CX-134-r1 | Three rules of switchboard faults and the grid code of the bays have a test | - | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
-| CX-135-r1 | Helpers of a grid study end with the study | - | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
-| CX-133-r1 | Helper processes of a solve end with the app | - | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
+| CX-132-r1 | A STATCOM on a switchboard that is built later does not stop the island study | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
+| CX-134-r1 | Three rules of switchboard faults and the grid code of the bays have a test | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
+| CX-135-r1 | Helpers of a grid study end with the study | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
+| CX-133-r1 | Helper processes of a solve end with the app | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 
 ## Details
 
