@@ -44,7 +44,7 @@ In work: 1. Waiting in the queue: 19.
 | CX-158-r1 | A failed tool server keeps its first reason | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-160-r1 | The Expert conversations on OpenAI | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-164-r1 | Four export tests with the new island rule of #3408 | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
-| CX-170-r1 | Hourly values of two loads can be read together when only one of them differs by year | - | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
+| CX-170-r1 | Hourly values of two loads can be read together when only one of them differs by year | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 
 ## CODEX-B: Codex (`gridspine-codex-b`)
 

@@ -7022,9 +7022,9 @@
     "pypsa-gui/backend/routers/network_time_axis.py",
     "pypsa-gui/backend/tests/test_timeseries_mixed_years.py"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T13:04Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T13:05:33Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-A: check, then ACK or BLOCKED",
    "team": "CODEX-A",
    "session": "gridspine-pilot-root",
@@ -7037,7 +7037,8 @@
    ],
    "not_allowed": "everything else",
    "validation": "the new file, through the route, with one deliberate fault that turns it red; the existing tests of the route; listtests.sh once",
-   "reviewers": "GK A2, second pass"
+   "reviewers": "GK A2, second pass",
+   "offer": "posted"
   }
  ]
 }

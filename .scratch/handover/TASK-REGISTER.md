@@ -166,7 +166,7 @@ Written by `tools/register.py` on 01 January 2027, 13:05 UTC; don't edit by hand
 | CX-166-r1 | 0 assistant with real models | `codex/cx-166-cost-answer-that-adds-up` | `pypsa-gui/backend/services/chat_dispatchers/explanation.py`, `pypsa-gui/backend/services/cost_answer.py`, `pypsa-gui/backend/tests/test_cost_answer.py`, `doc/release-notes.d/codex-cx-166-cost-answer-that-adds-up.md` | OFFERED |
 | CX-167-r1 | 0 assistant with real models | `codex/cx-167-grid-readiness-short-table` | `pypsa-gui/backend/services/chat_dispatchers/campus_electrical.py`, `pypsa-gui/backend/tests/test_grid_readiness_answer.py`, `doc/release-notes.d/codex-cx-167-grid-readiness-short-table.md` | OFFERED |
 | CX-169-r1 | 114 design agent | `codex/cx-169-agent-mockup` | `.scratch/design-agent/mockup/index.html`, `.scratch/design-agent/mockup/notes.md`, `.scratch/design-agent/mockup/shots/**` | OFFERED |
-| CX-170-r1 | 0 small fix | `codex/cx-170-series-with-and-without-years` | `pypsa-gui/backend/routers/network_time_axis.py`, `pypsa-gui/backend/tests/test_timeseries_mixed_years.py` | RESERVED_CODEX |
+| CX-170-r1 | 0 small fix | `codex/cx-170-series-with-and-without-years` | `pypsa-gui/backend/routers/network_time_axis.py`, `pypsa-gui/backend/tests/test_timeseries_mixed_years.py` | OFFERED |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 
