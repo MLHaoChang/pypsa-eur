@@ -2,7 +2,8 @@
 export type CriticalLoadAtYear =
   | { state: 'unknown' }
   | { state: 'known'; mw: number; percent: number }
-export type LoadSplit = { mustStayOnMw: number; canWaitMw: number; canSwitchOffMw: number }
+export type LoadDisposition = { kind: 'wait'; waitMinutes: number } | { kind: 'switch-off' }
+export type LoadSplit = { state: 'unknown'; mustStayOnMw: number } | { state: 'known'; mustStayOnMw: number; canWaitMw: number; canSwitchOffMw: number; waitMinutes?: number }
 export type CriticalLoadYear = { year: number; loadMw: number; criticalMw: number }
 export type CriticalShare = { mw: number; percent: number }
 
@@ -17,7 +18,7 @@ export function criticalShareFromMw(loadMw: number, criticalMw: number): Critica
 /** Convert a percentage view into the same MW quantity. Percent is in 0–100 units. */
 export function criticalShareFromPercent(loadMw: number, percent: number): CriticalShare | null {
   if (!finiteNonnegative(loadMw) || !finiteNonnegative(percent) || percent > 100) return null
-  const mw = loadMw * percent / 100
+  const mw = loadMw * (percent / 100)
   return finiteNonnegative(mw) ? { mw, percent } : null
 }
 
@@ -35,18 +36,23 @@ export function firstCriticalLoadViolation(years: readonly CriticalLoadYear[]): 
   for (const row of ordered) {
     if (![row.year, row.loadMw, row.criticalMw].every(Number.isFinite) || row.loadMw < 0 || row.criticalMw < 0) continue
     // A tiny floating-point margin avoids treating representation noise as a real excess.
-    const tolerance = Number.EPSILON * Math.max(1, row.loadMw, row.criticalMw) * 8
+    const tolerance = Number.EPSILON * Math.max(row.loadMw, row.criticalMw) * 8
     if (row.criticalMw - row.loadMw > tolerance) return row.year
   }
   return null
 }
 
 /** For this initial model, all non-critical demand can switch off; waiting is zero. */
-export function splitLoad(loadMw: number, criticalMw: number): LoadSplit {
+export function splitLoad(loadMw: number, criticalMw: number, disposition?: LoadDisposition): LoadSplit {
   if (!finiteNonnegative(loadMw) || !finiteNonnegative(criticalMw) || criticalMw > loadMw) {
     throw new RangeError('Load and critical MW must be finite, nonnegative, and critical MW cannot exceed load MW.')
   }
-  return { mustStayOnMw: criticalMw, canWaitMw: 0, canSwitchOffMw: loadMw - criticalMw }
+  if (!disposition) return { state: 'unknown', mustStayOnMw: criticalMw }
+  if (disposition.kind === 'wait') {
+    if (!Number.isFinite(disposition.waitMinutes) || disposition.waitMinutes <= 0) return { state: 'unknown', mustStayOnMw: criticalMw }
+    return { state: 'known', mustStayOnMw: criticalMw, canWaitMw: loadMw - criticalMw, canSwitchOffMw: 0, waitMinutes: disposition.waitMinutes }
+  }
+  return { state: 'known', mustStayOnMw: criticalMw, canWaitMw: 0, canSwitchOffMw: loadMw - criticalMw }
 }
 
 /** Move an item one position earlier (-1) or later (+1), preserving the input at boundaries. */

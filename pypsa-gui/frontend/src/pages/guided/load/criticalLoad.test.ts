@@ -17,6 +17,7 @@ describe('critical load quantities', () => {
     expect(criticalShareFromMw(12, 12.01)).toBeNull()
     expect(criticalShareFromPercent(12, 100.01)).toBeNull()
     expect(criticalShareFromPercent(0, 0)).toEqual({ mw: 0, percent: 0 })
+    expect(criticalShareFromPercent(Number.MAX_VALUE, 100)).toEqual({ mw: Number.MAX_VALUE, percent: 100 })
   })
 
   it('distinguishes unset, zero, known, and unsupported persisted shares', () => {
@@ -38,6 +39,8 @@ describe('critical load quantities', () => {
     expect(firstCriticalLoadViolation([{ year: 2027, loadMw: 10, criticalMw: 10 }])).toBeNull()
     expect(firstCriticalLoadViolation([{ year: 2027, loadMw: 10, criticalMw: 10 + Number.EPSILON }])).toBeNull()
     expect(firstCriticalLoadViolation([{ year: 2027, loadMw: 0, criticalMw: 0.1 }])).toBe(2027)
+    expect(firstCriticalLoadViolation([{ year: 2028, loadMw: 0, criticalMw: Number.MIN_VALUE }])).toBe(2028)
+    expect(firstCriticalLoadViolation([{ year: 2029, loadMw: 1e-20, criticalMw: 1.001e-20 }])).toBe(2029)
   })
 
   it('splits seeded finite loads into nonnegative parts summing to the original', () => {
@@ -51,14 +54,18 @@ describe('critical load quantities', () => {
       }),
     ]
     for (const sample of cases) {
-      const split = splitLoad(sample.loadMw, sample.criticalMw)
-      expect(split).toEqual({ mustStayOnMw: sample.criticalMw, canWaitMw: 0, canSwitchOffMw: sample.loadMw - sample.criticalMw })
+      const split = splitLoad(sample.loadMw, sample.criticalMw, { kind: 'switch-off' })
+      expect(split).toEqual({ state: 'known', mustStayOnMw: sample.criticalMw, canWaitMw: 0, canSwitchOffMw: sample.loadMw - sample.criticalMw })
       expect(Math.abs(split.mustStayOnMw + split.canWaitMw + split.canSwitchOffMw - sample.loadMw))
         .toBeLessThanOrEqual(Number.EPSILON * Math.max(1, sample.loadMw) * 2)
-      expect(Object.values(split).every(value => Number.isFinite(value) && value >= 0)).toBe(true)
+      expect(Object.values(split).filter((value): value is number => typeof value === 'number').every(value => Number.isFinite(value) && value >= 0)).toBe(true)
     }
-    expect(() => splitLoad(1, 1.1)).toThrow(RangeError)
-    expect(() => splitLoad(Infinity, 0)).toThrow(RangeError)
+    expect(() => splitLoad(1, 1.1, { kind: 'switch-off' })).toThrow(RangeError)
+    expect(() => splitLoad(Infinity, 0, { kind: 'switch-off' })).toThrow(RangeError)
+    expect(splitLoad(10, 2)).toEqual({ state: 'unknown', mustStayOnMw: 2 })
+    expect(splitLoad(10, 2, { kind: 'switch-off' })).toEqual({ state: 'known', mustStayOnMw: 2, canWaitMw: 0, canSwitchOffMw: 8 })
+    expect(splitLoad(10, 2, { kind: 'wait', waitMinutes: 15 })).toEqual({ state: 'known', mustStayOnMw: 2, canWaitMw: 8, canSwitchOffMw: 0, waitMinutes: 15 })
+    expect(splitLoad(10, 2, { kind: 'wait', waitMinutes: 0 })).toEqual({ state: 'unknown', mustStayOnMw: 2 })
   })
 
   it('moves load order earlier and later by one position, stopping at either end', () => {
