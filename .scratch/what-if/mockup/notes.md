@@ -3,12 +3,12 @@
 
 # What-if mock-up
 
-Open [index.html](index.html) in Chromium. The local example keeps the 4 h battery and 50 €/MWh gas price fixed. Try battery durations of 2, 6 and 8 h or gas prices of 35, 65 and 90 €/MWh. All estimates and results are illustrative.
+Open [index.html](index.html) in Chromium. Follow **What may be built?**, **Prices and contracts**, then **What if?** for the example. It tries battery duration, gas price and battery investment one at a time and opens the comparison on annual cost. All estimates and results are illustrative.
 
-- **Values and approval.** Guided adds **Also try…** beside each value. **What if?** adds the fixed base row, estimated time, drag and keyboard order, and a choice of one or two simultaneous cases before Calculate. Skip runs just the base case.
+- **Values and approval.** Guided places **Also try…** alongside six values on the equipment and price pages (39–40), with navigation above the page. **What if?** shows the fixed base first and lets you set the priority and how many cases run together. Skip runs just the base case.
 - **Expert.** The value menu and the scenario table offer lists, a from/to/step range and a two-value combination. They show the count before adding against the 24-scenario cap. Ranges skip the fixed base value.
-- **Calculation and comparison.** The approved queue and shared comparison layouts (49, 65–66, 91–93) add priority changes for waiting cases and a **What matters most** view. It ranks the largest absolute change from the base per value group. Combined settings rank together. Example controls expose failure, undecided and outdated states. Only current completed cases contribute figures.
-- **Assistant.** The right-hand composer reuses the scenario review with a single approval. An abandoned proposal preserves the working list and last comparison. The example is in memory for the current tab.
+- **Calculation and comparison.** Page 91 supplies **What is different**, the dashed base line, and a comparison by goal and difference from the base case. **What matters most** ranks the largest absolute change among current results and shows the values tried. A single varied value prompts you to try a second. Combined settings rank together.
+- **Assistant.** Try “What if gas costs 90?” or “try the battery from 2 to 8 in steps of 2”. The right panel contains the proposal, order and single approval (90); the result context follows page 51. Abandoning a proposal preserves the working list and last comparison.
 
 ## Browser evidence
 
