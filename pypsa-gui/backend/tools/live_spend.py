@@ -28,8 +28,21 @@ RATES: dict[str, tuple[int, int, int, int, int]] = {
     # Prompts up to 100,000 tokens; a longer prompt is refused (other prices).
     "claude-haiku-5-5": (100, 125, 200, 10, 500),
 }
+# Standard rates, USD nanodollars per token. Read 2027-01-01 on the official
+# https://developers.openai.com/api/docs/models/<model> pages listed below.
+# Each row is uncached input, cache writes, cached input, output.
+OPENAI_RATES = {
+    "gpt-6-astra": (10_000, 12_500, 1_000, 50_000),
+    "gpt-6.1-sol": (2_000, 2_500, 100, 10_000),
+    "gpt-6-sol": (2_000, 2_500, 200, 10_000),
+    "gpt-6-luna": (100, 125, 10, 500),
+}
+OPENAI_CONTEXT_TOKENS = 1_050_000
+OPENAI_OUTPUT_TOKENS = 128_000
+OPENAI_LONG_PROMPT = 272_000
 HAIKU_PROMPT_LIMIT = 100_000
 SEARCH_NANO = 10_000_000  # web search: 10 USD per 1,000
+_PROCESS_NONCE = uuid.uuid4().hex
 # Request fields that change the price list; none is used by the app's chat.
 PRICE_CHANGING = ("speed", "inference_geo", "service_tier")
 REPO = Path(__file__).resolve().parents[3]
@@ -47,7 +60,24 @@ def spend_file() -> Path:
     return path
 
 
-def worst_cost(model: str, input_tokens: int, max_tokens: int) -> int:
+def _openai_rate(model: str, input_tokens: int) -> tuple[int, int, int, int]:
+    try:
+        uncached, creation, cached, output = OPENAI_RATES[model]
+    except KeyError as exc:
+        raise CapReached(f"no confirmed OpenAI price for model {model}") from exc
+    if input_tokens > OPENAI_LONG_PROMPT:
+        return uncached * 2, creation * 2, cached * 2, output * 3 // 2
+    return uncached, creation, cached, output
+
+
+def worst_cost(
+    model: str, input_tokens: int, max_tokens: int, *, wire="anthropic"
+) -> int:
+    if wire == "openai":
+        if not 0 < max_tokens <= OPENAI_OUTPUT_TOKENS:
+            raise CapReached("OpenAI request has no confirmed output bound")
+        rate = _openai_rate(model, input_tokens)
+        return input_tokens * max(rate[:3]) + max_tokens * rate[3]
     """Upper bound for one request: every input token written to the 1-hour cache."""
     if model not in RATES:
         raise CapReached(f"no confirmed price for model {model}")
@@ -59,7 +89,19 @@ def worst_cost(model: str, input_tokens: int, max_tokens: int) -> int:
     return input_tokens * max(rate[:4]) + max_tokens * rate[4]
 
 
-def actual_cost(model: str, usage: dict) -> int:
+def actual_cost(model: str, usage: dict, *, wire="anthropic") -> int:
+    if wire == "openai":
+        counts = [
+            int(usage.get(key) or 0)
+            for key in (
+                "input_tokens",
+                "cache_creation_input_tokens",
+                "cache_read_input_tokens",
+                "output_tokens",
+            )
+        ]
+        rate = _openai_rate(model, sum(counts[:3]))
+        return sum(tokens * nano for tokens, nano in zip(counts, rate, strict=True))
     rate = RATES[model]
     split = usage.get("cache_creation") or {}
     write_1h = int(split.get("ephemeral_1h_input_tokens") or 0)
@@ -100,12 +142,33 @@ class Ledger:
             os.replace(tmp, self.path)
 
     @staticmethod
+    def _process_id() -> str:
+        return f"{os.getpid()}:{_PROCESS_NONCE}"
+
+    @classmethod
+    def _own_unsettled(cls, rows: list[dict]) -> int:
+        owner = cls._process_id()
+        return sum(
+            not row["settled"] and row.get("process_id") == owner for row in rows
+        )
+
+    @staticmethod
     def total(state: dict) -> int:
         return sum(r["nano"] for r in state["requests"])
 
-    def reserve(self, model: str, input_tokens: int, max_tokens: int, case: str) -> str:
-        cost = worst_cost(model, input_tokens, max_tokens)
+    def reserve(
+        self,
+        model: str,
+        input_tokens: int,
+        max_tokens: int,
+        case: str,
+        *,
+        wire="anthropic",
+    ) -> str:
+        cost = worst_cost(model, input_tokens, max_tokens, wire=wire)
         with self._locked() as state:
+            if self._own_unsettled(state["requests"]):
+                raise CapReached("this process has an unsettled request")
             spent = self.total(state)
             if spent + cost > self.cap:
                 raise CapReached(
@@ -118,10 +181,12 @@ class Ledger:
                     "id": rid,
                     "case": case,
                     "model": model,
+                    "wire": wire,
                     "nano": cost,
                     "reserved_nano": cost,
                     "settled": False,
                     "pid": os.getpid(),
+                    "process_id": self._process_id(),
                     "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                 }
             )
@@ -137,7 +202,9 @@ class Ledger:
             row.update(
                 settled=True,
                 usage=usage or {},
-                nano=actual_cost(row["model"], usage) if usage else 0,
+                nano=actual_cost(row["model"], usage, wire=row.get("wire", "anthropic"))
+                if usage
+                else 0,
             )
 
     def summary(self) -> dict:
@@ -154,6 +221,7 @@ class Ledger:
             "booked_usd": sum(r["nano"] for r in rows) / 1e9,
             "requests": len(rows),
             "unsettled": sum(not r["settled"] for r in rows),
+            "own_unsettled": self._own_unsettled(rows),
             "tokens": {
                 k: sum(int(r.get("usage", {}).get(k) or 0) for r in rows) for k in keys
             },
@@ -236,6 +304,10 @@ class MeteredClient:
         self._count = count or self._count_with_api
         self.messages = _Messages(self)
         self.reported: list[dict] = []
+        self.offered: list[list[str]] = []
+        # The app harness renders provider exceptions as error frames. Runner
+        # callers inspect this typed refusal to stop the scripted run.
+        self.blocked: CapReached | None = None
 
     def _count_with_api(self, kwargs) -> int:
         keep = {
@@ -246,17 +318,29 @@ class MeteredClient:
         return int(self._client.messages.count_tokens(**keep).input_tokens * 1.05) + 512
 
     def _reserve(self, kwargs) -> str:
-        changed = [k for k in PRICE_CHANGING if kwargs.get(k) is not None]
-        if changed or "extra_body" in kwargs or "extra_headers" in kwargs:
-            raise CapReached(
-                f"request field changes the price list: {changed or 'extra_*'}"
+        try:
+            changed = [k for k in PRICE_CHANGING if kwargs.get(k) is not None]
+            if changed or "extra_body" in kwargs or "extra_headers" in kwargs:
+                raise CapReached(
+                    f"request field changes the price list: {changed or 'extra_*'}"
+                )
+            reservation = self.ledger.reserve(
+                kwargs["model"],
+                self._count(kwargs),
+                int(kwargs["max_tokens"]),
+                self.case,
             )
-        return self.ledger.reserve(
-            kwargs["model"], self._count(kwargs), int(kwargs["max_tokens"]), self.case
-        )
+        except CapReached as exc:
+            self.blocked = exc
+            raise
+        self.offered.append([tool["name"] for tool in kwargs.get("tools") or ()])
+        return reservation
 
     def _refused(self, rid: str, exc: Exception) -> None:
         # An error status before any output is not billed; anything else stays booked.
         status = getattr(exc, "status_code", None)
-        if isinstance(status, int) and status >= 400:
+        # Client errors are rejected before a billable response.  Server
+        # errors are ambiguous: the provider may have accepted and charged
+        # the request before returning 5xx, so keep the reservation booked.
+        if isinstance(status, int) and 400 <= status < 500:
             self.ledger.settle(rid, None)
