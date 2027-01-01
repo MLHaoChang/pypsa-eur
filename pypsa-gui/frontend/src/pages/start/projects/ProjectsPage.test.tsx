@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 // SPDX-License-Identifier: MIT
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -228,6 +228,96 @@ describe('ProjectsPage', () => {
     expect(remove.mock.calls).toEqual([['selected', false, false], ['selected', true, closesActive]])
     expect(useUIStore.getState().currentProject).toBe(closesActive ? null : active.name)
     expect(networkApi.resetNetwork).toHaveBeenCalledTimes(Number(closesActive))
+  })
+
+  it.each(['missing selected ID', 'renamed active ID', 'partial success', 'binding changes at confirmation', 'binding changes during reset'])(
+    'preserves the open binding after cascade: %s', async scenario => {
+      const root = project('Example selected', { id: 'selected', owner_email: 'fixture@invalid.test' })
+      const active = project('Example child', { id: 'active', owner_email: root.owner_email, parent_project: root.name })
+      const next = project('Example other', { id: 'other' })
+      const refreshed = [
+        ...(scenario === 'missing selected ID' ? [] : [root]),
+        scenario === 'renamed active ID' ? { ...active, name: 'Example renamed' } : active,
+        next,
+      ]
+      list().mockResolvedValue(refreshed)
+      useUIStore.setState({ currentProject: active.name, lastProjectId: active.id ?? null })
+      const swaps = scenario === 'binding changes during reset'
+      const switches = scenario === 'binding changes at confirmation'
+      const corroborated = swaps || switches || scenario === 'partial success'
+      if (swaps) vi.mocked(networkApi.resetNetwork).mockImplementationOnce(async () => {
+        useUIStore.setState({ currentProject: next.name, lastProjectId: next.id ?? null })
+        return undefined as never
+      })
+      const remove = vi.spyOn(projectActions, 'deleteProjectStoppingItsRun')
+        .mockRejectedValueOnce({ response: { status: 409, data: { detail: {
+          error_kind: 'descendants_exist', descendants: [active.name],
+        } } } })
+        .mockResolvedValueOnce(scenario === 'partial success'
+          ? { deleted: [root.name], failed: [active.name] }
+          : { deleted: [root.name, active.name], failed: [] })
+      const user = userEvent.setup()
+      show({}, [root, active, next])
+      await user.click(await screen.findByRole('button', { name: /more for Example selected/i }))
+      await user.click(screen.getByRole('menuitem', { name: 'Delete' }))
+      await user.click(screen.getByRole('button', { name: 'Delete' }))
+      const confirm = await screen.findByRole('button', { name: 'Delete all' })
+      expect(Boolean(screen.queryByText(/The open project will close/))).toBe(corroborated)
+      if (switches) act(() => useUIStore.setState({ currentProject: next.name, lastProjectId: next.id ?? null }))
+      await user.click(confirm)
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      expect(remove.mock.calls).toEqual([['selected', false, false], ['selected', true, corroborated && !switches]])
+      expect(networkApi.resetNetwork).toHaveBeenCalledTimes(Number(swaps))
+      expect(useUIStore.getState().currentProject).toBe(swaps || switches ? next.name : active.name)
+    },
+  )
+
+  it.each([['wrong status', 422], ['failed refresh', 409]] as const)(
+    'does not authorise a cascade on %s', async (reason, status) => {
+      const root = project('Example selected', { id: 'selected' })
+      const active = project('Example child', { id: 'active', parent_project: root.name })
+      list().mockRejectedValueOnce(new Error('Refresh unavailable'))
+      useUIStore.setState({ currentProject: active.name, lastProjectId: active.id ?? null })
+      const remove = vi.spyOn(projectActions, 'deleteProjectStoppingItsRun')
+        .mockRejectedValueOnce({ response: { status, data: { detail: {
+          error_kind: 'descendants_exist', descendants: [active.name], message: 'Server refusal',
+        } } } })
+      const user = userEvent.setup()
+      show({}, [root, active])
+      await user.click(await screen.findByRole('button', { name: /more for Example selected/i }))
+      await user.click(screen.getByRole('menuitem', { name: 'Delete' }))
+      await user.click(screen.getByRole('button', { name: 'Delete' }))
+      const dialog = within(await screen.findByRole('dialog'))
+      expect((await dialog.findByRole('alert')).textContent).toContain(status === 422 ? 'Server refusal' : 'Refresh unavailable')
+      expect(dialog.queryByRole('button', { name: 'Delete all' })).toBeNull()
+      expect(list()).toHaveBeenCalledTimes(reason === 'wrong status' ? 0 : 1)
+      expect(remove.mock.calls).toEqual([['selected', false, false]])
+      expect(networkApi.resetNetwork).not.toHaveBeenCalled()
+    },
+  )
+
+  it('asks for cascade confirmation without displaying a damaged list of child names', async () => {
+    const root = project('Example selected', { id: 'selected' })
+    const remove = vi.spyOn(projectActions, 'deleteProjectStoppingItsRun')
+      .mockRejectedValueOnce({ response: { status: 409, data: { detail: {
+        error_kind: 'descendants_exist', descendants: ['Example child', { name: 'Untrusted' }, 42, null],
+      } } } })
+      .mockRejectedValueOnce({ response: { status: 409, data: { detail: {
+        error_kind: 'descendants_exist', descendants: ['Example child'], message: 'Cascade was refused',
+      } } } })
+    const user = userEvent.setup()
+    show({}, [root])
+    await user.click(await screen.findByRole('button', { name: /more for Example selected/i }))
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }))
+    await user.click(screen.getByRole('button', { name: 'Delete' }))
+    const confirm = await screen.findByRole('button', { name: 'Delete all' })
+    const dialog = within(screen.getByRole('dialog'))
+    expect(dialog.getByText(/1 child scenario \(Example child\)/)).toBeTruthy()
+    expect(dialog.queryByText(/Untrusted|42|object Object/)).toBeNull()
+    await user.click(confirm)
+    expect((await dialog.findByRole('alert')).textContent).toContain('Cascade was refused')
+    expect(remove.mock.calls).toEqual([['selected', false, false], ['selected', true, false]])
+    expect(networkApi.resetNetwork).not.toHaveBeenCalled()
   })
 
   it('does not reset a different owner’s open workspace when deleting the selected same-name row', async () => {
