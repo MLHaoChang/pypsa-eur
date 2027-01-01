@@ -4,14 +4,14 @@ Written by `tools/assignments.py` from `data/assignments.json`. Don't edit by ha
 
 ## CODEX-A: Codex (`gridspine-pilot-root`)
 
-In work: 4. Waiting in the queue: 28.
+In work: 1. Waiting in the queue: 27.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
-| CX-001-r1 | The scenario table, part 1 | 105 | IN_DEVELOPMENT | CODEX-A: build, then draft PR and HANDOFF |
-| CX-002-r1 | How many runs at once, part 1 | 106 | IN_DEVELOPMENT | CODEX-A: build, then draft PR and HANDOFF |
+| CX-001-r1 | The scenario table, part 1 | 105 | RELEASED | live on master since 2026-12-31T23:58:25Z |
+| CX-002-r1 | How many runs at once, part 1 | 106 | RELEASED | live on master since 2026-12-31T23:58:25Z |
 | CX-003-r1 | The three ways to plan years in one place, with a test of every engine | 93 | IN_DEVELOPMENT | CODEX-A: build, then draft PR and HANDOFF |
-| CX-004-r1 | Measure a run's memory; side by side gives the same figures | 104 | IN_DEVELOPMENT | CODEX-A: build, then draft PR and HANDOFF |
+| CX-004-r1 | Measure a run's memory; side by side gives the same figures | 104 | RELEASED | live on master since 2026-12-31T23:58:25Z |
 | CX-012-r1 | What "calculate all" starts, skips and shows once | 107 | RELEASED | moved to CODEX-D as CX-127 |
 | CX-013-r1 | Which stages a scenario can take from its parent | 108 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-015-r1 | One design for several futures as one model: prototype and note | 112 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
@@ -38,20 +38,20 @@ In work: 4. Waiting in the queue: 28.
 | CX-090-r1 | A test holds the search loops, the Reliability tab and the study to one answer for a site with inner feeders | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-091-r1 | The optimisation of normal and emergency operation lets no supply reach a load against a one-way connection | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-094-r1 | Runs that go side by side share their helper processes instead of opening one set each | 106 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
-| CX-095-r1 | The time limit on the search for invalid characters measures the search, not the garbage collector | 113 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-095-r1 | The time limit on the search for invalid characters measures the search, not the garbage collector | 113 | RELEASED | live on master since 2026-12-31T20:27:19Z |
 | CX-123-r1 | A switchgear board that exists is charged only for the bays a design adds (replaces #3336) | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-124-r1 | The campus study checks that the site lasts the outage asked (replaces #3594) | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 
 ## CODEX-B: Codex (`gridspine-codex-b`)
 
-In work: 0. Waiting in the queue: 37.
+In work: 0. Waiting in the queue: 30.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
-| CX-040-r1 | Series views for charts: fewer points with the peaks kept, average day, week, duration curve | 47 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
-| CX-041-r1 | Scenario table in the browser: reading a typed cell, filling a row, pasting a block | 110 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
-| CX-042-r1 | Guided steps: what has been looked at, what is missing, what may be calculated | 14 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
-| CX-043-r1 | Find a project: search, filters and order as one pure module | 42 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-040-r1 | Series views for charts: fewer points with the peaks kept, average day, week, duration curve | 47 | RELEASED | live on master since 2026-12-31T20:27:19Z |
+| CX-041-r1 | Scenario table in the browser: reading a typed cell, filling a row, pasting a block | 110 | RELEASED | live on master since 2026-12-31T20:27:19Z |
+| CX-042-r1 | Guided steps: what has been looked at, what is missing, what may be calculated | 14 | RELEASED | live on master since 2026-12-31T23:58:25Z |
+| CX-043-r1 | Find a project: search, filters and order as one pure module | 42 | RELEASED | live on master since 2026-12-31T20:27:19Z |
 | CX-044-r1 | Which hours were calculated: one sentence for every result | 85 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-045-r1 | Tests for front-end rules that have no test | - | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-046-r1 | The same data asked for twice: an audit script and its list | 14 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
@@ -60,7 +60,7 @@ In work: 0. Waiting in the queue: 37.
 | CX-050-r1 | ValueOverYears: past, projection, band, stage years, points that can be dragged | 13 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-051-r1 | SeriesOverTime: year, week, day and sorted, with the peaks kept | 13 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-056-r1 | Start page 1: your projects, with menu, rename, copy and delete | 42 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
-| CX-057-r1 | States: empty, loading, calculating, partly finished, failed, out of date, goal missed, not decided, view only, no map, small window | 15 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-057-r1 | States: empty, loading, calculating, partly finished, failed, out of date, goal missed, not decided, view only, no map, small window | 15 | RELEASED | live on master since 2027-01-01T00:04:59Z |
 | CX-058-r1 | Start page 2: eight kinds of site, how to begin, create the project | 42 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-059-r1 | Guided 1: the shell of every step, and the place of the site | 45 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-060-r1 | Guided 2a: which years, and how much load: years, chart and table | 46 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
@@ -75,8 +75,8 @@ In work: 0. Waiting in the queue: 37.
 | CX-080-r1 | The land a unit type needs never falls when more units are built: the calculation beside the drawing, with a table old and new | 6 | RELEASED | moved to CODEX-D as CX-128 |
 | CX-081-r1 | Tests for five front-end files that decide what the user sees and have none of their own | - | RELEASED | moved to CODEX-D as CX-126 |
 | CX-083-r1 | A date that cannot exist is shown as recorded, and the layout of the open project can be saved with a slash at the end | - | OFFERED | CODEX-B: check, then ACK or BLOCKED |
-| CX-088-r1 | The props the chart, table and state parts were waiting for | 13 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
-| CX-087-r1 | The app builds on a Mac again: no two source files whose names differ only in upper and lower case | - | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-088-r1 | The props the chart, table and state parts were waiting for | 13 | RELEASED | live on master since 2027-01-01T00:04:59Z |
+| CX-087-r1 | The app builds on a Mac again: no two source files whose names differ only in upper and lower case | - | RELEASED | live on master since 2026-12-31T20:27:19Z |
 | CX-096-r1 | Project pages 2: calculations that run, wait, ended or failed | 43 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-097-r1 | Project pages 3: scenarios as a tree: add, rename, describe, delete with children | 43 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-098-r1 | Project pages 4: the scenario table: rows are what differs, columns the scenarios | 110 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
@@ -90,12 +90,12 @@ In work: 0. Waiting in the queue: 37.
 
 ## CODEX-C: Codex (`gridspine-codex-c`)
 
-In work: 0. Waiting in the queue: 39.
+In work: 0. Waiting in the queue: 32.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
-| CX-011-r1 | Kinds of findings and the confirmation rule | 102 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
-| CX-014-r1 | Compare any number of results, with differences to the base | 109 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-011-r1 | Kinds of findings and the confirmation rule | 102 | RELEASED | live on master since 2026-12-31T23:58:25Z |
+| CX-014-r1 | Compare any number of results, with differences to the base | 109 | RELEASED | live on master since 2026-12-31T20:27:19Z |
 | CX-010-r1 | Engine checks as items of the one list | 101 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-026-r1 | does the exported grid file hold the design it says it holds? | 59 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-030-r1 | Read an uploaded text or Word file | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
@@ -107,16 +107,16 @@ In work: 0. Waiting in the queue: 39.
 | CX-038-r1 | Extra reading of six pull requests on failure data, products and money, set B | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-036-r1 | Read a single line diagram drawn in draw.io | 49 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-035-r1 | Prove the control strategy's tests with planted faults | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
-| CX-052-r1 | One list of everything in the library, with counts and a search in plain words | 78 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-052-r1 | One list of everything in the library, with counts and a search in plain words | 78 | RELEASED | live on master since 2027-01-01T02:42:00Z |
 | CX-053-r1 | What a project card may say: kind, place, goal, and since when | 42 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-054-r1 | Library pages 1: home, search in plain words, shelf as cards and as table | 78 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-055-r1 | Reports page 1: list, make a report, follow the job, download | 58 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-063-r1 | Library pages 2: the page of one entry, and "Use in this project" | 78 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-064-r1 | Fill from a file 1: the list of found values with the choice what to use | 49 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
-| CX-066-r1 | Shipped template files (grid codes and others) are parsed once per process | 42 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-066-r1 | Shipped template files (grid codes and others) are parsed once per process | 42 | RELEASED | live on master since 2026-12-31T20:27:19Z |
 | CX-074-r1 | A person who may only view a project asks to edit it; who manages the people answers | 14 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
-| CX-082-r1 | Saving the people of a project keeps the roles you did not change | 14 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
-| CX-084-r1 | The server says that a report is being written for this project, without saying by whom | 58 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-082-r1 | Saving the people of a project keeps the roles you did not change | 14 | RELEASED | live on master since 2026-12-31T17:45:22Z |
+| CX-084-r1 | The server says that a report is being written for this project, without saying by whom | 58 | RELEASED | live on master since 2026-12-31T20:27:19Z |
 | CX-104-r1 | The values of one library entry over the years | 78 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-105-r1 | Library pages 3: a value over the years | 78 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-107-r1 | Library pages 4: compare entries side by side | 78 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
@@ -125,7 +125,7 @@ In work: 0. Waiting in the queue: 39.
 | CX-110-r1 | What one assistant request carries, and what a smaller tool list would save | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-106-r1 | The library's shelves over HTTP, with what fits a project | 78 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-111-r1 | Reports page 2: read a report and compare its versions | 58 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
-| CX-112-r1 | Dates with the day first are read right, or refused | 49 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-112-r1 | Dates with the day first are read right, or refused | 49 | RELEASED | live on master since 2026-12-31T23:58:25Z |
 | CX-113-r1 | All Excel readers share one check of the file's size | 49 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-114-r1 | A new project never lands on an existing one | 24 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-115-r1 | The last dates that are read with day and month swapped | 49 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
