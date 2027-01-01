@@ -174,3 +174,25 @@ def test_result_explains_the_treatment_of_fixed_and_retired_area():
         "fixed area" in note.lower() and "measured" in note.lower() for note in notes
     )
     assert any("retiring" in note.lower() and "zero" in note.lower() for note in notes)
+
+
+def test_rounding_at_free_area_and_margin_keeps_the_boundary_verdict():
+    rounded = added_m2([SPACE], {}, {SOLAR: 5.0 + 2e-10})
+    filled = judge(rounded, 50_000.0, 0.0)
+    assert (filled.status, filled.over_m2, filled.over_percent) == ("within", 0.0, 0.0)
+    almost_margin = added_m2([SPACE], {}, {SOLAR: 6.0 + 2e-10})
+    assert judge(almost_margin, 50_000.0, 0.2).status == "within_margin"
+
+
+def test_near_zero_growth_neither_uses_fixed_space_nor_becomes_unknown():
+    battery = ("Store", "battery")
+    other = ("Generator", "unchanged")
+    includes_fixed = Space(*battery, 100.0, 5000.0, "worked example")
+    measured = added_m2(
+        [includes_fixed],
+        {battery: 5.0, other: 10.0},
+        {battery: 5.000000001, other: 10.000000001},
+    )
+    assert measured.by_asset == {}
+    assert measured.known_m2 == 0.0
+    assert measured.unknown == ()
