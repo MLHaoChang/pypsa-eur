@@ -47,8 +47,12 @@ header { display:flex; align-items:center; gap:20px; padding:12px 25px; min-heig
 .segment button { min-height:36px; padding:4px 12px; border:1px solid transparent; border-radius:6px; background:transparent }
 .segment button[aria-pressed="true"] { background:var(--selected); border-color:var(--edge); font-weight:650 }
 .layout { display:grid; grid-template-columns:210px minmax(0,1fr); min-height:calc(100vh - 71px) }
-.layout:has(aside:not([hidden])) { grid-template-columns:190px minmax(0,1fr) 306px }
+.layout:has(aside:not([hidden])) { grid-template-columns:176px minmax(0,1fr) 386px }
 nav { padding:29px 16px; border-right:1px solid var(--line) }
+[data-mode="guided"] .layout { grid-template-columns:minmax(0,1fr); grid-template-rows:auto 1fr }
+[data-mode="guided"] .layout:has(aside:not([hidden])) { grid-template-columns:minmax(0,1fr) 380px }
+[data-mode="guided"] nav { grid-column:1/-1; display:flex; flex-wrap:wrap; align-items:center; gap:4px; padding:7px max(25px,calc((100% - 1000px)/2)); border:0; border-bottom:1px solid var(--line) }
+[data-mode="guided"] nav button { width:auto; text-align:center; padding-inline:12px }
 nav > p { margin:0 9px 10px; color:var(--muted); font-size:13px; font-weight:650 }
 nav button { display:block; width:100%; min-height:44px; text-align:left; padding:6px 10px; border:0; border-radius:7px; background:transparent }
 nav button[aria-current="page"] { background:var(--selected); font-weight:650 }
@@ -67,6 +71,15 @@ main { padding:36px clamp(22px,4.3vw,70px) 54px; min-width:0 }
 .button.primary:hover:enabled { filter:brightness(.92); background:var(--red) }
 .button.quiet { border-color:transparent; color:var(--blue) }
 :root[data-mode="expert"] .button:not(.primary) { min-height:30px; padding-block:4px; border-radius:4px }
+.equipment { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px }
+.equipment article { border:1px solid var(--line); border-radius:12px; overflow:hidden; display:grid; align-content:start }
+.equipment img { display:block; width:100%; height:112px; object-fit:contain; background:#f4f7f7 }
+.equipment h2 { padding:12px 12px 0; font-size:17px }
+.equipment .value { margin-inline:12px; display:flex; flex-wrap:wrap; gap:6px 10px; padding-block:9px }
+.equipment .value:last-child { border:0 }
+.equipment .value .button { margin-left:auto }
+.equipment .value-number { font-size:15px }
+.equipment p { margin:8px 12px 12px }
 .value-list { border-top:1px solid var(--line) }
 .value { display:grid; grid-template-columns:minmax(0,1fr) 112px auto; align-items:center; gap:14px; padding:16px 0; border-bottom:1px solid var(--line) }
 .value strong,.value small { display:block }
@@ -119,6 +132,9 @@ aside { border-left:1px solid var(--line); min-width:0 }
 .assistant-list { margin:0; padding-left:22px }
 .assistant-list li { padding-block:4px }
 @media(max-width:980px) {
+  [data-mode="guided"] .layout:has(aside:not([hidden])) { grid-template-columns:minmax(0,1fr) }
+  [data-mode="guided"] aside { grid-column:1 }
+  .equipment { grid-template-columns:repeat(auto-fit,minmax(165px,1fr)) }
   .layout,.layout:has(aside:not([hidden])) { grid-template-columns:145px minmax(0,1fr) }
   aside { grid-column:2; border-left:0; border-top:1px solid var(--line) }
 }
@@ -161,19 +177,30 @@ aside { border-left:1px solid var(--line); min-width:0 }
 
 const parameters = Object.freeze({
   battery: {label:'Battery duration', unit:'h', base:4, min:0.25, max:24, examples:[2,6,8], group:'Battery', plural:'battery durations'},
-  gas: {label:'Gas price', unit:'€/MWh', base:50, min:0, max:300, examples:[35,65,90], group:'Fuel', plural:'gas prices'}
+  gas: {label:'Gas price', unit:'€/MWh', base:50, min:0, max:300, examples:[35,65,90], group:'Fuel', plural:'gas prices'},
+  investment: {label:'Battery investment', unit:'k€/MWh', base:130, min:25, max:500, examples:[90,170], group:'Capital cost', plural:'battery investment values'},
+  grid: {label:'Grid connection capacity', unit:'MW', base:34, min:0, max:150, examples:[24,48], group:'Grid connection', plural:'grid capacities'},
+  electricity: {label:'Electricity price', unit:'€/MWh', base:72, min:0, max:500, examples:[55,100], group:'Electricity', plural:'electricity prices'},
+  carbon: {label:'CO₂ price', unit:'€/t', base:100, min:0, max:500, examples:[60,140], group:'Emissions', plural:'CO₂ prices'}
 });
 const keys = Object.keys(parameters);
+const inputGroups = { equipment:['battery','investment','grid'], prices:['gas','electricity','carbon'] };
+const equipmentArt = {
+  grid:'UklGRtAEAABXRUJQVlA4IMQEAABwKACdASrRAIsAPplGm0olpCIhq3HKeLATCWkA1JSotcR2rnYj1PKhi2icLeFMNWxqluDSbebrCHxHZXee3Emh9VDBqYzNRxE1hKHSU14yY85B7GnbNxvIZQLclxdrsslJP9rG141QDPdOdeS47O0m4KPW0XjE3GLk2l6q8wA2N9YmPbVD8/Pam1bz7HCLhsVCL7zBvhKNWdDARXNTOry25CsgYzPlsxe0th5gQBCDleuINQeAaFqOhyWB0kyROvA7fPoAPYDKddcMuK/VBjFuCguA9y7y1/ps3WhOxOxqUkrtzFkYtd3O1m0vgAuZxADHYSfUchde4RFEpuzlgWCHvXbusU07SmDxkMRzCN+cOs3AduIRGywGncfBYKMdqn0wrouRFEBHiqRFhyHyxmacjNe8E8YTsWWNXWiaN7y2W1TkhNoL7okT+jmGoAD+95m67u5PhDA69PdII1ZMw/O642JUwF+hSRNb5j1G4yuQpwFdFA7WHTw5v4mXsQ8miZpiMiCRBuYpur01Xe8I4yZ8eURXeP7x2AaKf+iI+o8UlaF8P0e7Oo0wadJRL2/e6U/EnzPN5lcCF6XprtWCH6m1MH+fG84m9+EQBjC1zboBELI3EbHZz7ndyVh2IG4u5Kq+cej16qX8srpBsqsE1YP/8bO/aB1mC6Xs6ci7lYBRZu6YFKUYkVrS3qUq2qkqOo3hJhLrZCC3IB44wu/YhfTbZe+Pqmlo2VzBB+nZTf1hFtcA3bgWPj11lcgvdZ0wOpYFm7hQ9m5iaEwawCqBhzMhEbyb62Sqe4UDZdkpumB9kdXZd+GM58SXEV5Dt4Q1Rlq5GIZ8Hg5TFYBaz2vx3KGBJA51frYd6oftYT76STWf5LLn82VN/k5mTfh1W7jE78UMiTTF7qSvT3CKXrAe7L9eUTwke5061Waga/ETZmnn0ir9eGBQnbAb8bzFMC5X+aDVeF6y3A6uw7dxxeQ+NSPDO4Z9Xaoiv730d/X3v3qFdGk7A3yvgVRp1Le4hXofpPNwl8qQ9B76BQmRpiSEK4AElHeiSWHB1yqCyGHXEzwXe2o/shUds+h8m3Y6Bxa489niD4MeSVPFEd+gLmaxZYNATaH5IdS4G1/YzqTYgwi3WsyiWJ8QDG/Qi3vYcFLvWQ59zQZCKKP50Dr4TCHl6klaHW+vjLMi8ou5nA9qcdGFhj7GQvHmNIqDjj/7QyVuxG/zSthbYQU2hHi9MoFimRfa2N2eLxWI70V2GCR/xlko1v8UGxfOwF0puUJMOYrXP2z2ewGMY/mBhM8KyO5vUBDuFIXq1dA1ZBSorJlXNzAqGn2YNh6n5u1zTlPQErXic/iutNTOJP2QQiUEps2F3YDDr48LNYG+yiGZZ9OJv6LpTI8yg3IFOxRy55/mPpFofPmQD9i3RI3EOvu+AJLlsRTuP6kbUHqn4UqG2eeqicdcLIxRkSEWgAtFuoiEMO1Wq4gWxvQ81CCC1qJ1BQrcJ2uT8aFfWmYC4I6Hdv2UxR8wYhFQX/lErbPNRshwOxkNUsgwC//Dz1l0LGoqWqz02L0QmT5Kd/oBvz8giotYifXHIVLjNvytu1TUG8stvgJEV7Ox+GT4Yi59wuBw93RwPuwurtQAAA==',
+  battery:'UklGRpwFAABXRUJQVlA4IJAFAADwLwCdASrUAIoAPplEm0klpCKhLPS64LATCWkA0Sp9nNgf+2QqRYeNv/U+H+/2IzmDZLhCbrGS5gj6rxwWD5BO6Qe9k5sQsT/04+hb/77EzXEGR07IpDan/jj//09O/v2VSw8M/nodobCZmgP5nRuZmQXriG30AFaRSMTdXOD71miUiBhc39JNWjiEfZPo+F29CMe1odSnHK2YsLv6aAHMWoKVl4CL5YDR0jnaTrhqHohaJLEWvd4VnKAj2RrJk9PDxRdI7J/oqKe0lWE2y0BsFqwzQAyzP4vLe4CUfIc/ZUy8L7h+mGcMXRq22Bz4Tbhpdq0OUERag5kFBIpx/hIT2kHgrTXwSj2WWZqmkewfOV0fRi+gn7rqzwt1TICOuSUwlwUqJYTB8iIWLNBNhzw6F1ie44MGwhSuKrDyjOe2ls+fXRHoRC3b6BKyV3EAfftjsnyXMlwz7NV4brcGQZezKaSwB9MQRiGK40KqYCyI59COL9gBNM9O9y5WAbdpXvvlS218LhDqAAD+9/V+22LNzUEXR5E/x/X08T60ywx2fv7J5bePfnFBTEryzMmT+JD/fxPd/GEe+lsxtkMohu4rhYbTNKc1uvzdK/rP0toO9R2G3F/uHpB+055jkaHGJfzPS+TtX2uBc9oLOmSDwZOnsPnUUbsj4Yg+/+eFNl4uZJXgZXU4tkZBRHWzpRCFcxMoJlXoZtoIk3iCjKzmPnw9KVAakd8bdEZPFWZiBisjPQ6/13dGXDL6REXiqitI2xctOXYHVacUXoRJ7XBPvDLgkd13IAvqrFyyGmVHi7vruLnCBMeVqSEBZtXndf9I1bdFBDIqKVhii41IxAxnAJe9u1D6Dk3yb5Pj6rvD9PbpbAhmIlDIoYOqOfxGI14N45L0q833fUNVm8Ax4a2pfxj5wAXeUcFGTosPXLzKDpfGEo+tmgpND66tDpx2C3DkouQD/C8gsi82qgeMUdAwmNn6tSUu8/NjVQ6Bwe50V7ik9IrS1Tb39zwwnKRhcyXaja0rnsmRdkvdpSonJWlwKC2Jx+kJ9nNDfoHkzq4paLX7km2oqsfhnfEMPb+Wnn2kiQJFcX7rnTA71AvgNInoLKKZNckLtQS3ZN8IEFoy2S4FNR5vEGJBZ4LEAYEZIr7g1NXJjWShlOX6xbuGhJtplx3VrcVUSN0p3Yz2hTwraYt9EvrYCGYUPjimk0MGYSbpot2MBig5h3wnFTGXtm48CqDP1z7yqjgcq0NcPIQ9IJ2HpE2JKVjjTDt79fDjmOk5KVDrkQed/S0r8Ro2oIYng2vYprm9JFeH1WnVRDSDknT4jsSMSuSmlBOV8vuy6hJY21wQZAkTxJErXWitiSwKNFr0/YXrIBNfKHPmlSdiIugz9pdnr7H7CZOOUL7FuJdjRtoffjdov8BGXTFcsvMDILm0J7NzIHclQkuUI02Rkkh8zO4FJzJbrrr1oGt99RT3EnaRNzzB2iMmC7+OI1d8pB7lE/BKqvl6+jncyUPXrTqnehXXkZuSAFZNBlaicZL3NgcJeE139ZUmojinYzUbg8TCfx9/v8mN2/j7/f22MqivMkLA9w3Dl63A43ghJ/AQItiheF41C2UiQppmHZv417T3v7RZCtV28UbaiJPm1nxmB5wyTxasZCodm0AAERtES7DwLnZHtNcNmwlBbP6E9TdOk7v1PYEUKIEWnplS7+gkMLDYcpJXRghQ5rp83XK0BR3dPNoZbAQSE2vM9HgGnAGPYvWxSBZAbfdY3hLm0BPoKIUW8f89Ma644I0ywaWbFfIfm25iiSA8ikmETQ+QcVYhD2PwSoL8pgAwcNTwoT+NgJuLSDpuJPfKuU/7YkQboSVfVUrUSSZfI8j490Yc8Ag1UQiplMEEEFx55AMRvKAAAA==',
+  backup:'UklGRkADAABXRUJQVlA4IDQDAACQIQCdASrRAIoAPplKnEmlpSKhLDZZILATCWlu3V6F80X35CfgAsruZDorjTzBfARM2TUFIQV0WkIzXCe+emsrQCGttw1c5SIbRp2tvFqwmzODpokHPheaD9p4ZKvBPByiPxH1Wi+gULdsPSfRFkVQciN5qpc/ozmjhMpbxiooBH2wQbdWKd5AHjeL+E9iEcnU4YDzulxpDX0WwyT7NOiOxMTeJX4J42Ndbserce1UJqnCkxTgcUvqXOSu7VZrZdzVZk9pJBTGUo30CeWSqN6NeCp4359Dy85+uYgyyO8Dec3RRwZKwJREJ2k/10E6t9ZtGtKe/7XGWYMWUxx9frJse74uZXS9I+kf4QlCTBP4/EzqXpncAP72r7NnEgkpSl3GIdFJ5qoF+no99Ecj3AS6ZFTPoiVJhw2KD5b4zdgb+E/b9pvSw3cdA3bsMwI3A0T/2VcFMxsE2fgsGskGAArPM1hENYUap7RgwxT6EYOCqQeKKfRK4EIpB6JYOs2Sb7h8nP7q2OQswe7WYfg94UH4nNdY4cWVHSDfhBMbZkwzOOgp5xkciogUMd169ZmOcYDOxn/rau7CF3Lc5+8TLzAFbOLc6BGe+gX9seq7WJinSA+a2tVWKB+tgcs7SLC89+L6K2KQz6YozYHEcIhbJzMDNjuxXVlHSpnJDVkJ9CsZrlFRl5qpFghd5pIZD2GLnbH0CaWnWQwi/WnIltFGHiFygOs2TvX6aMobAX2whGZZyC70cnLJ/f+NGyLj8G83faOvGWjH0GKQdWd4ofb+6TuzNJbr/IgOTN5H/15jQ48DIn5JhE+of1kiQ21RkuuIEgRlkozrttyiOgSwwoSvD6f8uROvRcR0EXvxrzoecUCgKq0ZXKGWwPrq/s4SxP8v3JIdPxrlCRU5XgM/gCQi0F50ikAX7rtSzQoSldyU+xGCgv9UPzI4rAHfWF1SEJnsOCcvfYUeEdBNU1OAt+9AVC2Vhtgi+RWbQTY8LSDMmY8OwqmdiTpSLxNPviRw2387q805oIkVTPqYa876GC8l1MQxNXMQKkPAgpFbzNIlBzNUt+5EExKeKlleZLhcu6QqxZz5hyAA'
+};
+const starter = {battery:[2,6,8],gas:[35,90],investment:[90,170]};
 const limits = Object.freeze({cases:24, slots:2});
 const metrics = {
-  cost:{label:'Annual cost', unit:'k€/year', base:480, effect:[22,1.8]},
-  size:{label:'Battery size', unit:'MWh', base:8, effect:[2,0]},
-  hours:{label:'Hours without supply', unit:'h/year', base:12, effect:[-1.15,-0.035]},
-  carbon:{label:'CO₂ emissions', unit:'t/year', base:420, effect:[-24,-1.35]}
+  cost:{label:'Annual cost', unit:'k€/year', base:480, effect:[22,1.8,0.6,4,1.2,0.15]},
+  size:{label:'Battery size', unit:'MWh', base:8, effect:[2,0,0,0,0,0]},
+  hours:{label:'Hours without supply', unit:'h/year', base:12, effect:[-1.15,-0.035,0,-0.24,0.02,0]},
+  carbon:{label:'CO₂ emissions', unit:'t/year', base:420, effect:[-24,-1.35,0,-1.4,0.35,-0.8]}
 };
 const statuses = {waiting:'Waiting',running:'Running',complete:'Complete',failed:'Failed',
   stopped:'Stopped',outdated:'Out of date',undecided:'Undecided'};
-const state = {page:'inputs',mode:'guided',theme:'light',draft:[],schedule:'ordered',
+const state = {page:'inputs',mode:'guided',theme:'light',inputGroup:'equipment',examplePending:true,draft:[],schedule:'ordered',
   editor:null,editorKind:'list',fields:{},message:'',run:null,last:null,metric:'hours',chart:'cases',assistant:false,prompt:'',proposal:null,assistantError:''};
 const content = document.querySelector('#content');
 const panel = document.querySelector('#assistant');
@@ -191,7 +218,7 @@ const scenarioName = changes => keys.filter(key => Object.hasOwn(changes,key))
 const caseID = changes => JSON.stringify(keys.map(key => changes[key] ?? null));
 const exampleRows = changes => ({id:caseID(changes),name:scenarioName(changes),changes});
 const base = Object.freeze({id:'base',name:'Base case',changes:Object.freeze({})});
-const baseText = keys.map(key => amount(parameters[key].base,parameters[key].unit)).join(' · ');
+const baseText = ['battery','gas'].map(key => amount(parameters[key].base,parameters[key].unit)).join(' · ');
 function estimates(row) {
   const changed = Object.keys(row.changes).length;
   if (changed > 1) return 8;
@@ -211,38 +238,72 @@ function go(page) {
   render();
   content.querySelector('h1').focus();
 }
+const inputPages = {equipment:'What may be built?',prices:'Prices and contracts'};
 function stepButton(page,label) {
+  const current = state.page === page || (state.page === 'inputs' && state.inputGroup === page) ||
+    (state.page === 'approval' && page === 'review');
+  const disabled = (page === 'run' || page === 'result') && !state.run;
   return `<button type="button" data-action="go" data-page="${page}"
-    ${(state.page === page || state.page === 'approval' && page === 'review') ? 'aria-current="page"' : ''} ${(page === 'run' || page === 'result') && !state.run ? 'disabled' : ''}>${label}</button>`;
+    ${current ? 'aria-current="page"' : ''} ${disabled ? 'disabled' : ''}>${label}</button>`;
 }
 function renderSteps() {
-  const steps = [['inputs','Values'],['review',whatIfLabel()],['run','Calculate'],['result','Results'],...(state.last ? [['last','Last comparison']] : [])];
-  document.querySelector('#steps').innerHTML = `<p>${state.mode === 'expert' ? 'Project' : 'Study steps'}</p>`+
+  const guided = state.mode === 'guided';
+  const inputs = guided ? Object.entries(inputPages) : [['inputs','Values']];
+  const steps = [...inputs,['review',whatIfLabel()],['run','Calculate'],['result','Results'],...(state.last ? [['last','Last comparison']] : [])];
+  document.querySelector('#steps').innerHTML = (guided ? '' : '<p>Project</p>')+
     steps.map(([page,label]) => stepButton(page,label)).join('');
 }
+function valueRow(key) {
+  const field = parameters[key];
+  const label = state.mode === 'guided' ? 'Also try '+field.label : field.label+' options';
+  return `<div class="value">
+    <div><strong>${field.label}</strong><small class="muted">${field.group} · Example base value</small></div>
+    <span class="value-number">${amount(field.base,field.unit)}</span>
+    ${button(state.mode === 'guided' ? 'Also try…' : 'Value menu ▾','edit','',`data-key="${key}" aria-label="${label}" aria-expanded="${state.editor === key}"`)}
+  </div>`;
+}
 function inputPage() {
-  return hero('What do you want to vary?', 'Try other values for the study. The base case stays at '+baseText+'.')+
-    `<div class="value-list" aria-label="Base values">${keys.map(key => {
-      const field = parameters[key];
-      const label = state.mode === 'guided' ? 'Also try '+field.label : field.label+' options';
-      return `<div class="value">
-        <div><strong>${field.label}</strong><small class="muted">${field.group} · Example base value</small></div>
-        <span class="value-number">${amount(field.base,field.unit)}</span>
-        ${button(state.mode === 'guided' ? 'Also try…' : 'Value menu ▾','edit','',`data-key="${key}" aria-label="${label}" aria-expanded="${state.editor === key}"`)}
-      </div>`;
-    }).join('')}</div>`+
-    (state.editor ? editor() : `<div class="row">${primary('Review what-if scenarios','review')}
+  const equipment = state.inputGroup === 'equipment';
+  const display = (name,art,details) => `<article><img width="220" height="135" alt="" src="data:image/webp;base64,${equipmentArt[art]}">
+    <h2>${name}</h2>${details}</article>`;
+  const body = equipment ? `<div class="equipment">
+    ${display('Grid connection','grid',valueRow('grid'))}
+    ${display('Batteries','battery',valueRow('battery')+valueRow('investment'))}
+    ${display('Backup engines','backup','<p class="small muted">May be built · 4 MW · From 2027</p>')}
+  </div>` : `<section class="stack"><h2>Projection for all prices</h2>
+    <div class="value-list">${inputGroups.prices.map(valueRow).join('')}</div></section>`;
+  const next = equipment ? button('Next: Prices and contracts','open-values','primary','data-key="prices"')
+    : primary('Review what-if scenarios','review');
+  return hero(inputPages[state.inputGroup],equipment ? 'Choose the equipment and capacity the study may use.' :
+    'Review the energy and emissions prices for Harbour fuel.')+
+    body+(state.editor ? editor() : `<div class="row">${next}
       ${startButton('Skip and calculate base case','skip','quiet')}</div>`)+
     (state.message && !state.editor ? `<p class="muted" role="status">${state.message}</p>` : '');
+}
+function openInputs(group,key) {
+  state.page = 'inputs';
+  state.inputGroup = group;
+  state.editor = null;
+  state.fields = {};
+  if (key) edit(key);
+  else go('inputs');
+}
+function openReview() {
+  if (state.examplePending) {
+    state.draft = Object.entries(starter).flatMap(([key,values]) => values.map(value => exampleRows({[key]:value})));
+    state.examplePending = false;
+  }
+  go('review');
 }
 function valueField(key,id = 'values') {
   const field = parameters[key];
   return `<label class="field" for="${id}"><span>Other ${field.plural} (${field.unit})</span>
     <input id="${id}" name="${id}" inputmode="decimal" placeholder="${field.examples.join(', ')}" value="${safe(state.fields[id] ?? '')}" aria-describedby="${id}-hint">
-    <small id="${id}-hint" class="muted">Separate values with commas. Allowed ${amount(field.min,field.unit)} to ${amount(field.max,field.unit)}.</small></label>`;
+    <small id="${id}-hint" class="muted">Separate values with commas. Write 2.5 for decimals. Allowed ${amount(field.min,field.unit)} to ${amount(field.max,field.unit)}.</small></label>`;
 }
 function editor() {
   const key = state.editor;
+  const other = key === 'battery' ? 'gas' : 'battery';
   const {unit,label} = parameters[key];
   const expert = state.mode === 'expert';
   const kind = expert ? state.editorKind : 'list';
@@ -251,7 +312,7 @@ function editor() {
     range:()=>`<div class="form-grid">${['From','To','Step'].map(name => `<label class="field">
       <span>${name} (${unit})</span><input name="${name.toLowerCase()}" inputmode="decimal"
       value="${safe(state.fields[name.toLowerCase()] ?? '')}"></label>`).join('')}</div>`,
-    combine:()=>keys.map(name => valueField(name,name)).join('')
+    combine:()=>[other,key].map(name => valueField(name,name)).join('')
   };
   return `<form id="edit-values" class="editor stack" data-key="${key}" data-kind="${kind}" novalidate>
     <h2>${kind === 'combine' ? 'Combine two values' : 'Also try '+label.toLowerCase()}</h2>
@@ -282,7 +343,7 @@ function editorChanges(form) {
   const {key,kind} = form.dataset;
   if (kind === 'list') return readValues(fields.values.value,key).map(value => ({[key]:value}));
   if (kind === 'combine') {
-    const [a,b] = keys;
+    const a = key, b = key === 'battery' ? 'gas' : 'battery';
     const one = readValues(fields[a].value,a), two = readValues(fields[b].value,b);
     return {count:one.length*two.length, make:()=>one.flatMap(left => two.map(right => ({[a]:left,[b]:right})))};
   }
@@ -339,6 +400,7 @@ function addScenarios(changes) {
   const fresh = freshScenarios(changes);
   if (state.draft.length+fresh.length > limits.cases) throw Error(capError(state.draft.length+fresh.length));
   if (!fresh.length) throw Error('These scenarios are already in the list.');
+  state.examplePending = false;
   state.draft.push(...fresh);
   state.message = fresh.length+' '+(fresh.length === 1 ? 'scenario' : 'scenarios')+' added.';
   state.editor = null;
@@ -641,6 +703,8 @@ function navigate(page) {
     state.proposal = null;
     state.assistant = false;
   }
+  if (page === 'review') return openReview();
+  if (Object.hasOwn(inputGroups,page)) return openInputs(page);
   go(page);
 }
 document.addEventListener('click', event => {
@@ -653,10 +717,11 @@ document.addEventListener('click', event => {
   const {action,key,page,index,direction,context,id,kind,status,chart} = control.dataset;
   const actions = {
     theme:()=>{state.theme = state.theme === 'light' ? 'dark' : 'light'; renderTheme();},
-    go:()=>navigate(page), values:()=>go('inputs'), review:()=>go('review'), queue:()=>go('run'),
+    go:()=>navigate(page), values:()=>go('inputs'), review:openReview, queue:()=>go('run'),
+    'open-values':()=>openInputs(key),
     edit:()=>{state.fields = {}; edit(key);},
     'edit-kind':()=>edit(state.editor,kind),
-    'add-from-table':()=>{state.page = 'inputs'; state.fields = {}; edit(key);},
+    'add-from-table':()=>openInputs(inputGroups.equipment.includes(key) ? 'equipment' : 'prices',key),
     remove:()=>{
       const rows = draftRows(context);
       const [row] = rows.splice(Number(index),1);
