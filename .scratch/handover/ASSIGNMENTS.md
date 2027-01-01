@@ -166,7 +166,7 @@ In work: 0. Waiting in the queue: 22.
 | CX-147-r1 | steam in tonnes per hour, energy and let-down between two pressures | 70 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-148-r1 | keep, overhaul, convert, replace or retire an existing unit: years and cost | 34 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-149-r1 | an electrolyser with smallest load, standby, part load and stack change | 90 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
-| CX-150-r1 | Planning with real starts: the six corrections before it can land | - | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
+| CX-150-r1 | Planning with real starts: the six corrections before it can land | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 
 ## Details
 

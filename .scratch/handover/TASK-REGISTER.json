@@ -4931,9 +4931,9 @@
     "pypsa-gui/backend/tests/test_switched_off_on_off_units.py",
     "pypsa-gui/backend/tests/test_window_state.py"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T09:41Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T09:42:50Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-D: check, then ACK or BLOCKED",
    "team": "CODEX-D",
    "session": "gridspine-codex-d",
@@ -4946,7 +4946,8 @@
    ],
    "not_allowed": "everything else. Engine numbers, templates' figures and goals stay as they are.",
    "validation": "the five named files on the base and on the joined commit; the tests of the files you change; pinned list and hash tests; Guards. No full suite.",
-   "reviewers": "GK A2 (decides point 5), Security with second pass, GK app; then the owner's yes at the exact head."
+   "reviewers": "GK A2 (decides point 5), Security with second pass, GK app; then the owner's yes at the exact head.",
+   "offer": "posted"
   }
  ],
  "task_counts": {
@@ -10001,7 +10002,7 @@
    "status": "PR_SUBMITTED",
    "platform": "codex",
    "assignment_id": "CX-061-r1",
-   "last_update": "2027-01-01T07:51:49Z",
+   "last_update": "2027-01-01T09:42:35Z",
    "assigned_to": "",
    "branch": "codex/cx-061-guided-load",
    "sha": "f3439942348b41157c598b8345af10090c80ed94",
@@ -10157,7 +10158,7 @@
    "status": "PR_SUBMITTED",
    "platform": "codex",
    "assignment_id": "CX-046-r1",
-   "last_update": "2027-01-01T05:51:53Z",
+   "last_update": "2027-01-01T09:42:36Z",
    "assigned_to": "",
    "branch": "codex/cx-046-request-audit",
    "sha": "3f163a3de5a85b785089a2dfa4b97ddc8d471986",

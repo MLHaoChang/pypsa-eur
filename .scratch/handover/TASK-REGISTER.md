@@ -147,7 +147,7 @@ Written by `tools/register.py` on 01 January 2027, 09:42 UTC; don't edit by hand
 | CX-147-r1 | 70 steam for the industrial plant (also task 36, point "steam") | `codex/cx-147-steam-levels` | `pypsa-gui/backend/services/steam_levels.py`, `pypsa-gui/backend/tests/test_steam_levels.py`, `doc/release-notes.d/codex-cx-147-steam-levels.md` | OFFERED |
 | CX-148-r1 | 34 the pure part | `codex/cx-148-existing-unit-options` | `pypsa-gui/backend/services/existing_unit_options.py`, `pypsa-gui/backend/tests/test_existing_unit_options.py`, `doc/release-notes.d/codex-cx-148-existing-unit-options.md` | OFFERED |
 | CX-149-r1 | 90 the pure part of PR 1 and PR 2 | `codex/cx-149-electrolyser-curve` | `pypsa-gui/backend/services/electrolyser_curve.py`, `pypsa-gui/backend/tests/test_electrolyser_curve.py`, `doc/release-notes.d/codex-cx-149-electrolyser-curve.md` | OFFERED |
-| CX-150-r1 | 0 landing | `codex/cx-150-real-starts-corrections` | `pypsa-gui/backend/tests/test_catalogue_settings.py`, `pypsa-gui/backend/tests/test_energization_extendable.py`, `pypsa-gui/backend/tests/test_hourly_assumption_audit.py`, `pypsa-gui/backend/tests/test_switched_off_on_off_units.py`, `pypsa-gui/backend/tests/test_window_state.py` | RESERVED_CODEX |
+| CX-150-r1 | 0 landing | `codex/cx-150-real-starts-corrections` | `pypsa-gui/backend/tests/test_catalogue_settings.py`, `pypsa-gui/backend/tests/test_energization_extendable.py`, `pypsa-gui/backend/tests/test_hourly_assumption_audit.py`, `pypsa-gui/backend/tests/test_switched_off_on_off_units.py`, `pypsa-gui/backend/tests/test_window_state.py` | OFFERED |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 

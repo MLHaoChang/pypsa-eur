@@ -6331,9 +6331,9 @@
     "pypsa-gui/backend/tests/test_switched_off_on_off_units.py",
     "pypsa-gui/backend/tests/test_window_state.py"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T09:41Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T09:42:50Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-D: check, then ACK or BLOCKED",
    "team": "CODEX-D",
    "session": "gridspine-codex-d",
@@ -6346,7 +6346,8 @@
    ],
    "not_allowed": "everything else. Engine numbers, templates' figures and goals stay as they are.",
    "validation": "the five named files on the base and on the joined commit; the tests of the files you change; pinned list and hash tests; Guards. No full suite.",
-   "reviewers": "GK A2 (decides point 5), Security with second pass, GK app; then the owner's yes at the exact head."
+   "reviewers": "GK A2 (decides point 5), Security with second pass, GK app; then the owner's yes at the exact head.",
+   "offer": "posted"
   }
  ]
 }
