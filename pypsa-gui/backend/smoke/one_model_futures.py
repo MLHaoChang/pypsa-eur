@@ -242,7 +242,8 @@ def run(template: str, futures: int, hours: int, check: bool) -> dict:
     reconstructed = investment + sum(row["operating"] / futures for row in scenario_rows)
     objective_gap = weighted - reconstructed
     unsupported = {"objective_gap": objective_gap,
-                   "reason": "unsupported objective terms or weighting"}
+                   "reason": "unsupported objective terms or effective weighting",
+                   "terms_not_allocated": ["objective residual"]}
     tolerance = max(1e-3, abs(weighted) * 1e-8)
     if abs(objective_gap) > tolerance:
         unsupported["status"] = "deferred"
