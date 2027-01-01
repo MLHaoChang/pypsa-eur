@@ -271,7 +271,9 @@ def _event_rule_text(rule) -> str:
             "takes only what it has stored at the start or the end of the hour, whichever is less. "
             "The start from a dead bus picks up the critical load of its own hour, in the order of the pickup blocks and with "
             "the last one cut to what is left, so the first blocks are the larger steps. All genset units left are synchronised "
-            "first, one after the other. A load that rises during a long outage is judged at its own hour." if rule == EVENT_RULE else
+            "first, one after the other. A load that rises during a long outage is judged at its own hour. "
+            "The unit trip is tried for every source that answers the frequency, one after the other, and the worst outcome is "
+            "shown. The loss of all PV is its own event." if rule == EVENT_RULE else
             "This run used an earlier rule for how an event is judged. Run the campus study again.")
 
 
@@ -412,6 +414,7 @@ def _summary_table(tid, title, summary, keys, group) -> dict:
 _LATER_COLUMNS = {
     "trip_s": "trip times",
     "trips": "how much of a genset the unit trip takes out",
+    "tried": "for how many sources the unit trip fails",
     "note": "what the simulated time does not show",
     "rating_mw": "the ratings of the UPSs",
     "it_mw": "the loads of the UPSs",
@@ -525,6 +528,7 @@ def _freq_tables(run_dir, missing) -> list:
     try:
         from gridspine.drivers import campus_study as cs
         from gridspine.static import frequency as F
+        from gridspine.static.branch_years import is_no_year
         from gridspine.static.cable_r import BASIS_COLUMN, display_note
     except ImportError:
         missing.append(FREQ_MISSING)
@@ -560,7 +564,7 @@ def _freq_tables(run_dir, missing) -> list:
             continue
         key = fname.removeprefix("campus_freq_").removesuffix(".csv")
         title = _FREQ_TITLES[key]
-        df, shown = _worst_first(df, fname, F)
+        df, shown = _worst_first(df, fname, F, is_no_year)
         title += shown
         if "ok" in df.columns and "binding" in df.columns:
             df = df.astype({"ok": object})
@@ -581,7 +585,7 @@ def _freq_tables(run_dir, missing) -> list:
 _VERDICT_COLUMNS = {"losses": "i4_viable", "planned": "feasible", "ups": "autonomy_ok"}
 
 
-def _worst_first(df, fname, F) -> tuple:
+def _worst_first(df, fname, F, is_no_year) -> tuple:
     """``(rows, words)`` of a frequency table, which has every hour of the
     plan: the failing rows first, the worst of them at the top, then the rest
     in the order run. At most ``FREQ_ROWS_SHOWN`` are shown; the words, for
@@ -599,10 +603,14 @@ def _worst_first(df, fname, F) -> tuple:
         order["worst"] = -pd.to_numeric(df["worst"], errors="coerce").fillna(0.0).where(fails, 0.0)
     left = len(df) - FREQ_ROWS_SHOWN
     said = [f"{int(fails.sum())} of {len(df)} rows fail"] if fails.any() or left > 0 else []
-    two = unjudged & _two_value_rows(df, F)
+    said_why = unjudged & _two_value_rows(df, F)
+    years = said_why & (df["binding"].map(is_no_year) if said_why.any() else False)
+    two = said_why & ~years
     if two.any():
         said.append(f"{int(two.sum())} not judged, a limit has two values")
-    if (rest := unjudged & ~two).any():
+    if years.any():
+        said.append(f"{int(years.sum())} not judged, a transformer or cable is counted before or after its years")
+    if (rest := unjudged & ~said_why).any():
         said.append(f"{int(rest.sum())} not judged")
     if not_run.any():
         said += [f"{n} {why}, not judged" for why, n in df.loc[not_run, "binding"].value_counts().items()]
@@ -622,7 +630,7 @@ def _not_run_rows(df, F):
 
 
 def _two_value_rows(df, F):
-    """The rows not judged because the limit has two values (``binding`` says which)."""
+    """The rows not judged because the limit has two values, or a branch no build year (``binding`` says which)."""
     if "binding" not in df.columns:
         return pd.Series(False, index=df.index)
     return df["binding"].astype(str).str.startswith(F.NOT_JUDGED)

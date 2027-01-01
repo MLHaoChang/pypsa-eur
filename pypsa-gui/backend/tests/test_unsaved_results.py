@@ -77,3 +77,83 @@ def test_saving_clears_the_unsaved_flag(client, install_network, session_state, 
     assert _undo_info(client)["unsaved"] is False, (
         "save wrote memory to disk, so nothing is unsaved any more"
     )
+
+
+# A save that keeps the undo steps (autosave, and the save before a project is left).
+
+
+def _edit(client, bus):
+    assert client.post("/api/network/buses", json={"name": bus, "v_nom": 110.0}).status_code < 300
+
+
+def _autosave(client):
+    r = client.post("/api/projects/autosave-probe", params={"clear_undo": False})
+    assert r.status_code < 300, r.text
+
+
+def _state(client):
+    info = _undo_info(client)
+    return info["unsaved"], info["in_file"]
+
+
+def test_an_autosave_puts_the_work_in_the_file_and_keeps_the_undo_steps(client, install_network):
+    install_network(build_network())
+    _edit(client, "one")
+    assert _state(client) == (True, False)
+
+    _autosave(client)
+    assert _state(client) == (True, True)
+    assert _undo_info(client)["depth"] > 0
+
+    _edit(client, "two")
+    assert _state(client) == (True, False)
+
+
+def test_an_undo_after_an_autosave_is_unsaved_work(client, install_network):
+    """The stack is empty again, but the file still holds the undone edit."""
+    install_network(build_network())
+    _edit(client, "one")
+    _autosave(client)
+    assert client.post("/api/network/undo").status_code == 200
+
+    assert _undo_info(client)["depth"] == 0
+    assert _state(client) == (True, False)
+
+    _autosave(client)
+    assert _state(client)[1] is True
+    assert client.post("/api/projects/autosave-probe").status_code < 300
+    assert _state(client) == (False, True)
+
+
+def test_results_after_or_during_an_autosave_are_not_in_the_file(client, install_network, session_ctx):
+    from services import dirty_state
+
+    install_network(build_network())
+    _autosave(client)
+    dirty_state.mark_dirty(session_ctx(client))
+    assert _state(client) == (True, False)
+
+    with dirty_state.keeping_undo(session_ctx(client)):
+        dirty_state.mark_dirty(session_ctx(client))
+    assert _state(client) == (True, False)
+
+
+def test_a_failed_autosave_changes_nothing_that_is_said(client, install_network, session_ctx):
+    import pytest
+    from services import dirty_state
+
+    install_network(build_network())
+    _autosave(client)
+    _edit(client, "one")
+    with pytest.raises(RuntimeError), dirty_state.keeping_undo(session_ctx(client)):
+        raise RuntimeError
+    assert _state(client) == (True, False)
+
+
+def test_a_copy_does_not_put_the_work_in_the_open_projects_file(client, install_network):
+    install_network(build_network())
+    _autosave(client)
+    _edit(client, "one")
+    r = client.post("/api/projects/copy-probe", params={"clear_undo": False})
+    assert r.status_code < 300, r.text
+    assert _state(client) == (True, False)

@@ -578,7 +578,6 @@ NOT_READ_BY_A_SOLVE = {
         _RECORD,
     ),
     "results_state.pkl": "the last solve's side results, wiped at the claim; the write-back carries the hub study over",
-    "adequacy_maintenance.json": "maintenance windows: fmeca and the Monte Carlo read them",
     "library_refs.json": "pins of the config's Library refs, bound into the network when the settings are saved",
     "market_pack.json": "what the last pack apply wrote; the write-back writes a pending one",
     "sensitivity_case.json": "names the base a case's marker is read from: the capture holds that marker",
@@ -627,6 +626,10 @@ NOT_CARRIED_NOT_READ = frozenset(
         "chat.jsonl",
         "study_solve.nc",
         "study_solve.json",
+        # The stored undo of a taken design: a run reads the network, never this.
+        "before.nc",
+        "before.json",
+        "record.json",
         "investment_sensitivity.json",
         "scenario_bundle_result.json",
         "scenario_bundle_ram.json",

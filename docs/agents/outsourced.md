@@ -3,6 +3,8 @@
 
 # Outsourced work
 
+**Closed on 31 December 2026 (owner decision HYBRID-TEAM-1): history only. Nothing in this list may be started, whatever its state says.** Work for Codex is in the task register, see `AGENTS.md`.
+
 Tasks handed to coding apps outside our session coordination. Before opening a session on a task, check this table, and don't start one whose files an outsourced task touches. The brief lists those files.
 
 An outsourced app opens one PR from its `outsource/<slug>` branch, with a body that starts with "Outsourced task <ID>". The coordinator finds it with `git ls-remote origin 'refs/heads/outsource/*'` and brings it in like any PR: the gatekeeper reviews harness changes, then premerge and the merge. When it merges, set the row's state to `merged <sha>` and the issue's `Status:` line to done.

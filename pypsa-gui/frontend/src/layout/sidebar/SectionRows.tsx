@@ -15,7 +15,7 @@ import { storedStudyRef, useDecisionStore } from '../../pages/decision/decisionS
 import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
 import { countOpen } from '../../utils/flowItems'
-import AssetPaletteInline, { DEMAND_PALETTE_SECTION } from './AssetPaletteInline'
+import AssetPaletteInline, { DEMAND_PALETTE_SECTION } from '../Palette'
 import { SItem, usePanelToggle } from './SidebarRows'
 import { showResultsTab } from '../flowNavigation'
 

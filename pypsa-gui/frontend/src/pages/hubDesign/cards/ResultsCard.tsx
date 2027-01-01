@@ -187,6 +187,8 @@ export function ResultsCard() {
     r.zero_reason === 'no_shortfall' && !r.criticality_eur_per_year
   const risks = rows.filter(r => !isNoShortfall(r)).slice(0, 3)
   const coped = rows.filter(isNoShortfall).map(r => riskName(r.name || r.mode_id))
+  // Machines the ranking left out because the study had too few calculation steps for all of them.
+  const unexamined = (report?.sections?.fmea_top?.payload as { not_examined?: string[] } | null | undefined)?.not_examined ?? []
   const noCost = noCostReason(report)
   // An older study's cost is withheld with its own note.
   const costNote = report?.cost_note ?? noCost
@@ -250,6 +252,7 @@ export function ResultsCard() {
     verdict: verdict === 'pass' || verdict === 'fail' || verdict === 'inconclusive' ? verdict : null,
     feederBound: summary.feeder_bound != null
       || (report ? certificationPayload(report) : null)?.undecided != null || summary.rare_outages_held != null,
+    criticalLoadShort: !!summary.critical_load_note,
     noFailureData: summary.no_failure_data_holds === true,
     assumed: assumedCases(summary.assumed_ranges, summary.verdict),
     belowFloor: (report ? certificationPayload(report) : null)?.below_floor === true,
@@ -341,7 +344,8 @@ export function ResultsCard() {
               {headline(review, report)}
             </p>
             {review.status === 'ok' && <AssumedDataLines said={review.summary?.assumed_ranges}
-              noData={review.summary?.no_failure_data_holds ? null : review.summary?.no_failure_data} testId="hub-results-assumed-data" />}
+              noData={review.summary?.no_failure_data_holds ? null : review.summary?.no_failure_data}
+              notCounted={review.summary?.not_counted} testId="hub-results-assumed-data" />}
             <WhyThisNumber figure="verdict" />
             <BatteryNote batteries={summary.batteries} unit="h/yr" perYear stage={summary.worst_stage} figureName={figureName('expected_shortfall')} />
           </>)}
@@ -456,6 +460,11 @@ export function ResultsCard() {
           {coped.length > 0 && (
             <span className="text-muted" data-testid="hub-results-no-shortfall">
               Also checked: {coped.join(', ')}: no shortfall, the site copes without {coped.length > 1 ? 'them' : 'it'}.
+            </span>
+          )}
+          {unexamined.length > 0 && (
+            <span className="text-muted" data-testid="hub-results-unexamined">
+              Not checked, for lack of calculation steps: {[...new Set(unexamined.map(riskName))].join(', ')}. To check {unexamined.length > 1 ? 'them' : 'it'}, raise Calculation steps before you run the study.
             </span>
           )}
         </div>

@@ -20,12 +20,18 @@ copy would hold duplicate or dangling plans (`test_bundle_provenance` pins it).
 
 from __future__ import annotations
 
+import codecs as _codecs
+import json as _json
 import os as _os
+import re as _re
 import stat as _stat
 import unicodedata as _unicodedata
 import zipfile as _zipfile
+import zlib as _zlib
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath as _Posix
+
+import numpy as _np
 
 #: The operations a project's contents travel through.
 BUNDLE = "bundle"  # export to .pypsaproj.zip and import from it
@@ -169,6 +175,7 @@ TABLE: tuple[Entry, ...] = (
             "run/campus_cost.csv",
             "run/campus_compliance_invested.csv",
             "run/campus_invest_scope.json",
+            "run/campus_branch_years.json",
             "island_study.json",
             # The project's grid code (GRID-04).
             "grid_code.json",
@@ -294,6 +301,9 @@ NOT_CARRIED: dict[str, str] = {
     "control_settings.json": "inside control_settings/: the sheet of the user's pick, bound to its chosen.json (DC 10a, GK A (50)); a copy picks its own",
     "control_settings.csv": "inside control_settings/: the sheet of the user's pick, bound to its chosen.json (DC 10a, GK A (50)); a copy picks its own",
     # Inside a folder the table carries whole.
+    "record.json": "inside integrated_design_undo/: the one stored undo of a taken design, for this project folder alone (Shapes 09)",
+    "before.json": "inside integrated_design_undo/, as record.json",
+    "before.nc": "inside integrated_design_undo/, as record.json",
     "solve_check.json": "inside gridspine/run/ (GridSpine coherence 01); a bundle import drops the network path it names",
     "comments.json": "inside reports/",
     "context.json": "inside sites/",
@@ -394,6 +404,75 @@ def _folded(member: str) -> str:
     )
 
 
+#: How many levels a JSON file of a project may have; none of the app's own comes near it.
+MAX_JSON_DEPTH = 100
+#: For each byte, the levels it adds.
+_LEVELS = _np.zeros(256, _np.int64)
+_LEVELS[[*b"[{"]], _LEVELS[[*b"]}"]] = 1, -1
+_NOT_NESTING = bytes(set(range(256)) - set(b'[]{}"\n'))
+_ESCAPED = _re.compile(rb"\\[^\n]")
+_CHUNK = 1 << 18
+
+
+def _nested(zf: _zipfile.ZipFile, info: _zipfile.ZipInfo) -> int:
+    """How many levels the JSON member ``info`` has, counted without parsing it; the most of a line for JSON lines.
+    It is read in pieces and counted only until it has more than ``MAX_JSON_DEPTH``."""
+    lines = info.filename.lower().endswith("l")
+    most = level = in_text = 0
+    rest, decode = b"", bytes
+    try:
+        with zf.open(info) as part:
+            code = _json.detect_encoding(part.peek(4)[:4])
+            if not code.startswith("utf-8"):
+                decode = _codecs.getincrementaldecoder(code)("replace").decode
+            for piece in iter(lambda: part.read(_CHUNK), b""):
+                if decode is not bytes:
+                    piece = decode(piece).encode("utf-8", "replace")
+                piece = rest + piece
+                if lines:
+                    piece = piece.replace(b"\r", b"\n")
+                piece = _ESCAPED.sub(b"", piece)
+                # The other half of a last backslash is in the next piece.
+                rest = piece[-1:] if piece.endswith(b"\\") else b""
+                marks = _np.frombuffer(
+                    piece.translate(
+                        None, _NOT_NESTING if lines else _NOT_NESTING + b"\n"
+                    ),
+                    _np.uint8,
+                )
+                if not marks.size:
+                    continue
+                # The last line end up to each mark: a text and the levels end with their line.
+                at = _np.arange(marks.size)
+                line = _np.maximum.accumulate(_np.where(marks == ord("\n"), at, -1))
+                quotes = _np.cumsum(marks == ord('"'))
+                texts = quotes - _np.where(line >= 0, quotes[line], -in_text)
+                steps = _np.cumsum(_np.where(texts % 2, 0, _LEVELS[marks]))
+                levels = steps - _np.where(line >= 0, steps[line], -level)
+                most, level, in_text = (
+                    max(most, int(levels.max())),
+                    int(levels[-1]),
+                    int(texts[-1] % 2),
+                )
+                if most > MAX_JSON_DEPTH:
+                    break
+    except (
+        _zipfile.BadZipFile,
+        _zlib.error,
+        EOFError,
+        NotImplementedError,
+        RuntimeError,
+    ):
+        return 0  # whoever unpacks it says what is wrong with the archive
+    return most
+
+
+def _shown(name: str) -> str:
+    """A bundle's file name as a sentence can hold it."""
+    name = "".join(c if c.isprintable() else "?" for c in name)
+    return name if len(name) <= 100 else name[:99] + "…"
+
+
 def screen_members(
     zf: _zipfile.ZipFile, *, max_unpacked: int | None = None
 ) -> tuple[list[str], list[str]]:
@@ -422,14 +501,14 @@ def screen_members(
             raise BundleRefused(
                 {
                     "error_kind": "bundle_unsafe_path",
-                    "message": f"The bundle holds '{name}', a path outside the project. Nothing was imported.",
+                    "message": f"The bundle holds '{_shown(name)}', a path outside the project. Nothing was imported.",
                 }
             )
         if _stat.S_ISLNK(info.external_attr >> 16):
             raise BundleRefused(
                 {
                     "error_kind": "bundle_unsafe_path",
-                    "message": f"The bundle holds '{name}' as a link. Nothing was imported.",
+                    "message": f"The bundle holds '{_shown(name)}' as a link. Nothing was imported.",
                 }
             )
         folded = _folded(name)
@@ -437,7 +516,7 @@ def screen_members(
             raise BundleRefused(
                 {
                     "error_kind": "bundle_name_clash",
-                    "message": f"The bundle holds both '{seen[folded]}' and '{name}', which are one file "
+                    "message": f"The bundle holds both '{_shown(seen[folded])}' and '{_shown(name)}', which are one file "
                     "on Windows and macOS. Nothing was imported.",
                 }
             )
@@ -458,8 +537,15 @@ def screen_members(
             raise BundleRefused(
                 {
                     "error_kind": "bundle_too_large",
-                    "message": f"The bundle's file '{name}' is larger than {MAX_YAML_BYTES // 10**6} MB. "
+                    "message": f"The bundle's file '{_shown(name)}' is larger than {MAX_YAML_BYTES // 10**6} MB. "
                     "Nothing was imported.",
+                }
+            )
+        if folded.endswith((".json", ".jsonl")) and _nested(zf, info) > MAX_JSON_DEPTH:
+            raise BundleRefused(
+                {
+                    "error_kind": "bundle_corrupt",
+                    "message": f"The bundle's file '{_shown(name)}' cannot be read. Nothing was imported.",
                 }
             )
         if name != MANIFEST:
@@ -472,7 +558,7 @@ def screen_members(
                 raise BundleRefused(
                     {
                         "error_kind": "bundle_unsafe_path",
-                        "message": f"The bundle holds '{seen[parent]}' as a file and '{name}' inside it. "
+                        "message": f"The bundle holds '{_shown(seen[parent])}' as a file and '{_shown(name)}' inside it. "
                         "Nothing was imported.",
                     }
                 )

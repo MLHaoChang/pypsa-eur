@@ -655,8 +655,11 @@ filled and dispatched only with a record of its own kind, and an unknown
 kind refuses (GK B (46) M2). The data-centre record is unchanged (M1).
 
 - **Record.** `{kind, version, settings_digest, solves: 1, digest}`, where
-  `settings_digest` is the canonical digest of the validated island sidecar.
-  No sidecar, or one that does not validate, leaves the step `unfrozen`
+  `settings_digest` is the canonical digest of the validated island sidecar
+  with what the solve reads from the campus file: its nominal frequency and the
+  steady limits that the two files hold differently (`island.with_campus`).
+  No sidecar, or one that does not validate or whose campus file cannot be
+  read, leaves the step `unfrozen`
   (`mg_no_island`, `mg_island_unreadable`); a record without a digest of
   64 hex characters, or of another version, stops it (`mg_args`).
 - **Run (GK B (46): M4-M8, C1-C3).** Synchronous, in the

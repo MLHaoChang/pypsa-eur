@@ -124,6 +124,8 @@ def everything(ctx) -> dict:
         str(p.relative_to(folder)): p.read_bytes()
         for p in folder.rglob("*")
         if p.suffix in (".json", ".yaml", ".csv")
+        # The stored undo of a take is no part of the project: it stays when the take is undone.
+        and p.parent.name != "integrated_design_undo"
     }
     return out
 
@@ -658,6 +660,7 @@ def test_an_open_link_without_a_minimum_leaves_and_comes_back(client, opened):
         p_nom_extendable=True,
         capital_cost=1.0,
         eh_role="",
+        outage_range="",
     )
     n.add("Store", "tank", bus=a, e_nom_extendable=True, capital_cost=1.0)
     before, told = everything(ctx), listed(client, name)

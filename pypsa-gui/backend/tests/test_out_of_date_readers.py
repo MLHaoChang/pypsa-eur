@@ -605,12 +605,16 @@ def _older(project, monkeypatch, what):
     """Leave the run without a check the app makes now, its inputs as they are."""
     if what == "chosen_hours":
         (ce.campus_dir(project) / "run" / ce.cs.HOURS_JSON).unlink()
+    elif what == "bays":
+        rated = ce.campus_dir(project) / "run" / ce.cs.SWITCHGEAR_RATING_CSV
+        pd.read_csv(rated).drop(columns="bays_note").to_csv(rated, index=False)
     else:
         check = {
             "links_unchecked": "unstated_not_recorded",
             "unit_not_built": "_counted_unbuilt",
             "cable_full_current": "_cable_bought_at_full_current",
             "other_years": "_units_in_other_years",
+            "assumed_level_unsaid": "_assumed_level_unsaid",
         }[what]
         monkeypatch.setattr(ce, check, lambda _: True)
 
@@ -788,3 +792,19 @@ def test_no_campus_run_is_not_out_of_date(hub):  # noqa: F811
     grid_code_setting.put(hub, "generic_assumed")
     assert ce.owner_assets_response(hub)["stale"] is False
     assert sources.read(hub, "GC-08") == ("pending", None)
+
+
+def test_only_a_run_on_an_assumed_level_without_the_rule_reads_older(tmp_path):
+    run = tmp_path
+    (run / ce.cs.COMPLIANCE_CSV).write_text("check\n")
+
+    def reads(source, record):
+        (run / ce.cs.CAMPUS_YAML).write_text(
+            f"campus: {{pcc: {{sk_max_mva: {{value: 1.0, source: {source}}}}}}}\n"
+        )
+        (run / ce.cs.REQUIREMENT_JSON).write_text(json.dumps(record))
+        return ce._assumed_level_unsaid(run)
+
+    assert reads("assumed", {})
+    assert not reads("assumed", {"assumed_fault_rule": ce.cs.ASSUMED_FAULT_RULE})
+    assert not reads("datasheet", {})

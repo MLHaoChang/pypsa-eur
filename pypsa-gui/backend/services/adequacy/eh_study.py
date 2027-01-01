@@ -197,6 +197,11 @@ def default_stages_for(pack: ArchetypePack) -> tuple[str, ...]:
 class _Study:
     """Mutable state of one run, shared by the stage handlers."""
 
+    #: The most draws of a case (``range_certificate``); None: ``enough_draws.MAX_LOOP_DRAWS``.
+    mc_most_draws: int | None = None
+    #: The same once a period misses the goal (``enough_draws.StageDraws``).
+    mc_miss_limit: int | None = None
+
     def __init__(self, **kw: Any) -> None:
         self.__dict__.update(kw)
         self._publish_solves()
@@ -733,7 +738,8 @@ def _stage_mc_certify(st: _Study) -> None:
             frozen, goal_h, rows=feeders, first=st.mc_draws, seed=st.mc_seed,
             seeded=study_seed, stop_event=st.stop_event, keep_stopped=True,
             cov_target=st.mc_cov_target, progress=getattr(st, "on_drawing", None),
-            every_stage=True, either=True)
+            limit=st.mc_most_draws, every_stage=True,
+            miss_limit=st.mc_miss_limit, either=True)
     except mc_mod.BatchStopped:
         return _stopped()
     except BatteryOrderUnknown as exc:
@@ -771,10 +777,13 @@ def _stage_mc_certify(st: _Study) -> None:
     dsr_on = bool(getattr(st.cfg, "dsr_buses", None)) and float(
         getattr(st.cfg, "dsr_price_eur_per_mwh", 0.0) or 0.0) > 0
     from services.adequacy.connected import store_order
+    from services.adequacy.joint_ends import sides
     from services.adequacy.one_unit import one_unit
-    from services.adequacy.range_text import without_data
+    from services.adequacy.range_text import not_counted, without_data
     no_data = without_data(st.network, buses=set(boundary["hub_buses"]),
                            storage=inputs.storage)
+    left_out = not_counted(st.network, storage=inputs.storage, cfg=st.cfg,
+                           buses=boundary["hub_buses"], grids=sides(frozen)[1:])
     order = store_order(inputs) if verdict == "fail" else None
     if order:
         note = f"{note + '; ' if note else ''}missed {order}"
@@ -843,6 +852,7 @@ def _stage_mc_certify(st: _Study) -> None:
         **({"rare_outages_held": rare_held} if rare_held else {}),
         **({"store_order": order} if order else {}),
         **({"no_failure_data": no_data} if no_data else {}),
+        **({"not_counted": left_out} if left_out else {}),
         **one_unit((*inputs.units, *(
             u for area in (getattr(zonal, "areas", None) or ())
             if area.grid is not None for u in area.grid.units))),
@@ -884,9 +894,19 @@ def _stage_mc_certify(st: _Study) -> None:
 
 def _stage_mc_certify_ranges(st: _Study) -> None:
     """The certificate, at both ends of every assumed range the plan's units take (``range_certificate``)."""
+    from services.adequacy import critical_load_gate
     from services.adequacy.range_certificate import certify
 
     certify(st, _stage_mc_certify, _fixed_plan)
+    # E6-04: a critical load below the IT load can miss the goal, never meet it. Last, over every case and stage.
+    status, payload, note = st.sections.get("certification") or (None, None, None)
+    held = critical_load_gate.withheld(payload, getattr(st, "critical_load_note", None))
+    if status != "ok" or held is payload:
+        return
+    if held["verdict"] != payload["verdict"]:
+        note, st.certified = held[critical_load_gate.FIELD], False
+        st.mark("mc_certify", "run", solves_charged=0, note=f"verdict {held['verdict']}")
+    st.sections["certification"] = (status, held, note)
 
 
 def _private_copy(network):
@@ -1212,7 +1232,9 @@ def _stage_fmea_top(st: _Study) -> None:
                 f"{sw.NO_LINK_RANKED} {not_swept}", named=named)
         return _not_established(
             "no Class-B-eligible Links (no Link carries occurrence data)")
-    cost = fmea_solve_cost(k)          # frozen base + K; restore skipped
+    examined, not_examined = fmea_links(contingencies, st.remaining())
+    needed = st.solves + fmea_solve_cost(k)
+    cost = fmea_solve_cost(len(examined))  # frozen base + K; restore skipped
     if cost > st.remaining():
         return _not_established(
             f"not run: the sweep needs {cost} solves and budget_solves leaves "
@@ -1228,7 +1250,7 @@ def _stage_fmea_top(st: _Study) -> None:
     try:
         rows, restore = sw.run_class_b_sweep(
             fcopy, st.lock, cfg, log_queue=st.log_queue,
-            stop_event=st.stop_event, restore_base=False)
+            stop_event=st.stop_event, only=set(examined), restore_base=False)
     except Exception as exc:  # noqa: BLE001 — degrade like every other stage
         logger.exception("fmea_top sweep failed")
         # A failed frozen base solve is a real LP solve; charge it.
@@ -1263,6 +1285,8 @@ def _stage_fmea_top(st: _Study) -> None:
     unsolved = [{"id": r["id"], "status": r["status"]}
                 for r in rows if not r.get("failure_mode")]
     notes = [FMEA_TOP_LINK_PRIMARY_NOTE]
+    if not_examined:
+        notes.append(not_examined_text(not_examined, needed))
     if closed:
         notes.append(f"import Link(s) closed by the pack excluded: {closed}")
     if _vintage_bounds_active(st.network):
@@ -1275,6 +1299,7 @@ def _stage_fmea_top(st: _Study) -> None:
         "rows": class_b_rows[:top_n],
         "top_n": top_n,
         "k_links": k,
+        **({"not_examined": not_examined} if not_examined else {}),
         "ranked": len(ranked),
         "unsolved": unsolved,
         "in_metric_scope_counts": {
@@ -1330,6 +1355,29 @@ def frontier_point_count(remaining: int, budget_solves: int) -> int:
     from services.adequacy.frontier import MAX_FRONTIER_POINTS
     return min(remaining, max(2, math.floor(FRONTIER_BUDGET_SHARE * budget_solves)),
                MAX_FRONTIER_POINTS)
+
+
+def fmea_links(contingencies: list[dict], remaining: int) -> tuple[list, list]:
+    """``(names to examine, names left out)`` of ``sweep.class_b_scan``'s Links.
+    All of them where the solves left allow it. Else those that supply
+    electricity, as one whole group: a machine of the process leaves the hours
+    without electricity as they are. Never a part of either group, since a
+    partial ranking would mislead."""
+    every = [c["meta"]["name"] for c in contingencies]
+    supply = [c["meta"]["name"] for c in contingencies
+              if c["meta"]["in_metric_scope"]]
+    if fmea_solve_cost(len(every)) <= remaining or not supply \
+            or fmea_solve_cost(len(supply)) > remaining:
+        return every, []
+    return supply, [x for x in every if x not in supply]
+
+
+def not_examined_text(names: list[str], needed: int) -> str:
+    """Which Links ``fmea_links`` left out of the ranking, and what would examine them."""
+    from services.adequacy.rare_outages import quoted
+
+    return (f"not examined, because the study has too few calculation steps for them: {quoted(names)}; "
+            f"it would need at least {needed}")
 
 
 def fmea_solve_cost(k_links: int) -> int:
@@ -1745,6 +1793,7 @@ def _run_eh_study(
         pack_notes=pack_notes,
         common_cause_note=private.common_cause_note,
         maintenance_note=private.maintenance_note,
+        critical_load_note=private.critical_load_note,
         # The request the pack came from: the sizing section reads the grid
         # connection with it (issue template-e2e 61).
         request=request,

@@ -77,7 +77,7 @@ const COLUMN_WORDS: Record<string, string> = {
   ik1_max_ka: '1-phase max (kA)', ik2_max_ka: '2-phase max (kA)', ik3_max_ka: '3-phase max (kA)',
   ik1_min_ka: '1-phase min (kA)', ik2_min_ka: '2-phase min (kA)', ik3_min_ka: '3-phase min (kA)',
   earth_path: 'Earth path', earth_assumed: 'Earth assumed', ic_e_ka: 'Earth current (kA)', note: 'Note',
-  method: 'Method', trips: 'What trips', earthed_grid: 'Earthed, grid', earthed_island: 'Earthed, island',
+  method: 'Method', trips: 'What trips', tried: 'Trips of all sources', earthed_grid: 'Earthed, grid', earthed_island: 'Earthed, island',
   lost_on_islanding: 'Lost on islanding', island_assumed: 'Island assumed', finding: 'Finding',
   i_pickup_e_ka: 'Earth pickup (kA)', relay_e_ka: 'Relay earth current (kA)', fault_e_ka: 'Fault earth current (kA)',
   grid_e_ka: 'Grid earth current (kA)', sensitivity: 'Sensitivity', direction: 'Direction', dp_source: 'Step source',
@@ -148,10 +148,12 @@ const sentence = (t: string) => t.charAt(0).toUpperCase() + t.slice(1)
  *  BESS, downward reserve". A name that matches none stays as the old sentence form. */
 const LIMIT_PATTERNS: [RegExp, (m: RegExpMatchArray) => string][] = [
   [/^island-n1-(up|down)-(.+)$/i, m => `Island N-1: loss of ${displayName(m[2])}, ${m[1].toLowerCase() === 'up' ? 'upward' : 'downward'} reserve`],
+  [/^island-n1-settled-(.+)$/i, m => `Island N-1: loss of ${displayName(m[1])}, downward reserve once the frequency has settled`],
   [/^island-e2-up(?:-(.+))?$/i, m => `Island: largest load step, upward reserve${m[1] ? ` (${displayName(m[1])})` : ''}`],
   [/^island-reserve-(?:energy(?:-start)?|(?:steady|e\d|n1)-up.*-(?:start|end))-(.+)$/i, m => `Island: energy kept in ${displayName(m[1])} for an outage`],
   [/^island-reserve-(?:room(?:-start)?|(?:steady|e\d|n1)-down.*-(?:start|end))-(.+)$/i, m => `Island: room kept in ${displayName(m[1])} for an outage`],
   [/^island-e5-up$/i, () => 'Island: loss of the PV output, upward reserve'],
+  [/^island-droop-(up|down)-(.+)$/i, m => `Island: droop of ${displayName(m[2])}, ${m[1].toLowerCase() === 'up' ? 'upward' : 'downward'} reserve`],
   [/^island-ups-bridge-(.+)$/i, m => `Island: UPS bridging, ${displayName(m[1])}`],
 ]
 export function limitWords(raw: string): string {

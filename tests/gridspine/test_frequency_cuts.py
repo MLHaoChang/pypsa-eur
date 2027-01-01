@@ -257,8 +257,10 @@ def test_the_campus_cuts_take_current_from_i3a_and_note_a_mismatch():
     assert inertia["unit"] == "MW·s" and inertia["heuristic"] and inertia["feasible"]
     # per (period, hour, scenario, kind): the tightest feasible row, and the E3 trip's infeasible one beside it
     assert not cuts.duplicated(["period", "hour", "scenario", "kind", "feasible"]).any()
-    both = cuts[cuts["kind"] == "inertia"]
-    assert list(both["feasible"]) == [True, False] and both.iloc[1]["event"] == "E3"
+    # the trip that decides E3 is the battery's, the only grid former: the units left lack room, which no cut gives
+    assert list(cuts.loc[cuts["kind"] == "inertia", "feasible"]) == [True]
+    (trip,) = cuts[cuts["event"] == "E3"].to_dict("records")
+    assert (trip["kind"], trip["feasible"], trip["outcome"]) == ("headroom_down", False, "not_fixable")
     per_event = []
     for _, r in st.events[(st.events["event"].isin(["E1", "E2", "E3", "E5"])) & st.events["i_max_pu"].isna()
                           & ~st.events["ok"].astype(bool)].iterrows():
@@ -448,6 +450,13 @@ def test_the_rebuilt_study_events_reproduce_the_studys_rows():
                                                p["study"], p["sweep_run"])
         assert (dt, t_end) == (1e-3, 20.0)
         m = F.metrics(run(units, t_end))
+        if r["trip_s"] == r["trip_s"]:
+            # the study stopped this run where the UPS window is left (the battery's trip, E3); the rebuilt
+            # run has no such stop and goes on, past the same window
+            assert r["event"] == "E3" and r["unit"] == "BESS1"
+            limits, _ = F._limits(camp)
+            assert F.judge(m, limits, 50.0, F.equipment(camp, 50.0)).ok is False
+            continue
         for col, got in (("nadir_hz", m.nadir_hz), ("df_qss_hz", m.df_qss_hz),
                          ("rocof_window_hz_per_s", m.rocof_window_hz_per_s)):
             assert got == pytest.approx(r[col], abs=1e-12), (r["event"], col)

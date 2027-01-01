@@ -27,7 +27,7 @@ def _text(value):
     return str(value) if value is not None else None
 
 
-def schema_page(component_class, model, native_defaults, asset_fields, *, query='', offset=0, limit=8):
+def schema_page(component_class, model, native_defaults, asset_fields, *, query='', offset=0, limit=8, extra=None):
     """
     Project three existing schemas without reading component rows.
 
@@ -39,7 +39,7 @@ def schema_page(component_class, model, native_defaults, asset_fields, *, query=
             or type(limit) is not int or not 1 <= limit <= 50):
         raise HTTPException(400, 'Use query <=80 characters, offset 0–1000000 and limit 1–50.')
     rows = field_rows(model, native_defaults, asset_fields)
-    return _page(component_class, rows, query, offset, limit)
+    return _page(component_class, rows, query, offset, limit, extra)
 
 
 def field_rows(model, native_defaults, asset_fields):
@@ -89,7 +89,7 @@ def field_rows(model, native_defaults, asset_fields):
     return rows
 
 
-def _page(component_class, rows, query, offset, limit):
+def _page(component_class, rows, query, offset, limit, extra=None):
     digest = hashlib.sha256(json.dumps(rows, sort_keys=True, allow_nan=False).encode()).hexdigest()
     term = query.strip().casefold()
     filtered = [row for row in rows if term in row['name'].casefold() or term in row['label'].casefold()]
@@ -98,6 +98,7 @@ def _page(component_class, rows, query, offset, limit):
            'has_more': offset < len(filtered),
            'note': 'Class metadata only. Native handlers validate writes; editability is not permission. '
                    'Read actual values on demand with get_component/list_components. Page with offset += returned.'}
+    out.update(extra or {})  # in before the rows, so the size limit counts it
     for row in filtered[offset:offset + limit]:
         out['items'].append(row)
         out['returned'] = len(out['items'])

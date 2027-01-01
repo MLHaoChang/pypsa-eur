@@ -255,6 +255,8 @@ def test_only_a_case_with_a_switched_off_plant_reads_out_of_date():
 
 
 SWITCHED = {"switched_off_beside": 1}
+# Settings the case can read: what it cannot read is version 0 of the rule that asks for it (`demand_months`).
+FINANCE = _fin().model_dump(mode="json")
 
 
 def test_a_case_with_a_switched_off_part_beside_the_plants_reads_out_of_date():
@@ -262,15 +264,17 @@ def test_a_case_with_a_switched_off_part_beside_the_plants_reads_out_of_date():
     commercial = _commercial(copy.deepcopy(OWNED))
     n = _net(False)
     n.add("Load", "hall", bus="site", p_set=1.0)
-    assert network_rules(n, commercial, {}) == {}
+    assert network_rules(n, commercial, FINANCE) == {}
     for plant, component in PLANTS.items():
         n.c[component].static.loc[plant, "active"] = False
-    assert network_rules(n, commercial, {}) == {}
+    assert network_rules(n, commercial, FINANCE) == {}
     n.loads.loc["hall", "active"] = False
-    assert network_rules(n, commercial, {}) == SWITCHED
-    assert network_rules(None, commercial, {}) == {
+    assert network_rules(n, commercial, FINANCE) == SWITCHED
+    assert network_rules(None, commercial, FINANCE) == {
         "switched_off_beside": 0,
         "running_costs": 0,
+        "demand_months": 0,
+        "losses_on_the_way": 0,
     }
 
 
@@ -287,7 +291,7 @@ def test_every_kind_of_part_beside_the_plants_counts(component):
         active=False,
         **(ends if component in ("Link", "Line", "Transformer") else {"bus": "site"}),
     )
-    assert network_rules(n, _commercial(copy.deepcopy(OWNED)), {}) == SWITCHED
+    assert network_rules(n, _commercial(copy.deepcopy(OWNED)), FINANCE) == SWITCHED
     # Nobody owns anything: the same part, and no plant to leave to the other digest.
     assert network_rules(n, None, None) == SWITCHED
 

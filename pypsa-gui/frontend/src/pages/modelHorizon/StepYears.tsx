@@ -62,6 +62,7 @@ export function StepYears({
               </span>
             ))}
             <input
+              aria-label="Add year"
               type="number"
               value={newPeriod}
               onChange={e => onNewPeriodChange(e.target.value)}

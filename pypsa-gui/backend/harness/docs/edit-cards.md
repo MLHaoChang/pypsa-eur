@@ -14,6 +14,14 @@ component (`frontend/src/components/EditCard.tsx`).
   holds for `confirm.GUIDED_UNCARDED` (`preview_project_changes`): it stores a
   record and changes nothing, so Guided gates it as Expert does and the apply
   card is the one approval (OJ-21).
+- **A preview with no apply call (ALT-01).** A preview shows no card. When
+  the model's answer would end a turn in which `preview_project_changes`
+  stored a preview and `apply_project_changes` was never called, the loop
+  writes one app note (`edit_routing.PREVIEW_NOT_APPLIED`, a user message with
+  `history.APP_NOTE_PREFIX`) and runs one more round: the model applies, which
+  shows the card, or says that nothing changed (a blank line parts the two answers on the page). Once per turn; not in a
+  checked-answer turn, and not when the apply tool is not offered. An app note
+  starts no turn for rewind and trimming, as a tool result does not.
 - **Preview.** `preview(tool, args)` returns `{version, kind, tool, rows,
   says, complete, binding, sets, digest}`, or refuses before any card (`unknown_field`,
   `derived_field`, `read_only_field`, `invalid_edit_value`,

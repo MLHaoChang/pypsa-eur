@@ -431,6 +431,17 @@ describe('campus wording', () => {
 
 
 describe('project finance flags in plain words', () => {
+  it('names the losses of the comparison site', () => {
+    expect(projectFlagWords([
+      'counterfactual_includes_losses:2030:1234.56', 'counterfactual_includes_losses:2035:12.34',
+      'counterfactual_not_established:lossy_poc', 'counterfactual_not_established:conversion_load_unknown',
+    ])).toEqual([
+      `In 2030 the comparison site also buys ${(1235).toLocaleString()} MWh that is lost between the meter and the load.`,
+      `In 2035 the comparison site also buys ${(12.34).toLocaleString()} MWh that is lost between the meter and the load.`,
+      "The comparison site is not established: its connection loses energy in a way the comparison can't follow.",
+      'The comparison site is not established: conversion load unknown.',
+    ])
+  })
   it('explains the excluded load, annualisation, degradation and money basis with their values', () => {
     expect(projectFlagWords([
       'load_shed_excluded:12.5', 'template_annualised:52',
@@ -706,6 +717,13 @@ describe('a study asset drawn from a network element that has a cost too (E6-13)
 })
 
 describe('a code with no words stays out of the text, in the title (UX rule c, GK G2)', () => {
+  it('says how often each modelled month counts in a full year (E1-07)', () => {
+    expect(projectFlagLines(['template_annualised_monthly:peak:a:2030-01=11.92,2030-02=0.08,2030-03=0']).map(l => l.text)).toEqual([
+      'Monthly item peak:a is estimated for a full year from the months covered: January counts 11.92 times, February counts 0.08 times, March counts less than 0.01 times.'])
+    expect(projectFlagLines(['template_annualised_monthly:peak:12']).map(l => l.text)).toEqual([
+      'Monthly item peak is scaled to a full year by a factor of 12.'])
+  })
+
   it('keeps an undescribed flag as a line whose title carries its code', () => {
     expect(projectFlagLines(['new_flag:keep:this', 'template_annualised:52', 'lcos_not_established:brand_new:bess'])).toEqual([
       { text: UNDESCRIBED_FLAG, code: 'new_flag:keep:this' },

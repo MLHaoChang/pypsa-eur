@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): More shared parts for the new design, not yet in use by a page: choices, choice cards, closed rows, figure rows, value lists, headings, pictures, bands and dialogs, each usable by keyboard and in light and dark.
