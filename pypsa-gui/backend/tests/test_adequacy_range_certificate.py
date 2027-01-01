@@ -754,8 +754,8 @@ def test_the_preview_says_where_a_check_can_need_many_years(ranged, carrier, sai
 
     n = _hub(**({"local0": "diesel_engine"} if ranged else {}))
     n.generators["carrier"] = ["wood", "wood", "wood"]
-    n.generators.loc["local0", ["carrier", "start_failure_rate"]] = carrier, 0.01
-    if carrier == "wood":
-        n.generators["start_failure_rate"] = float("nan")
+    n.generators.loc["local0", "carrier"] = carrier
+    n.generators["start_failure_rate"] = float("nan")
+    n.generators.loc["local0", "p_nom_extendable"] = True  # not sized yet
     got = eh_readiness(n, _pack(target=3.0), budget_solves=5)
     assert got.get("many_years", False) is said

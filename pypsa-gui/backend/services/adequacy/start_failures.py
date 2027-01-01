@@ -135,6 +135,11 @@ def _has_to_start(n, name: str) -> bool:
     return p > 0.0 if p is not None else _carrier(n, name) in CARRIERS
 
 
+def any_to_start(n) -> bool:
+    """Whether ``n`` has a generator that has to start, also one that a plan may still size."""
+    return any(_has_to_start(n, name) for name in n.generators.index)
+
+
 def _sets(n, units) -> list[tuple[int, str]]:
     """``(place, name)`` of the units that have to start."""
     return [

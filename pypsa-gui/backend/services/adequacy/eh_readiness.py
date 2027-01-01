@@ -530,13 +530,13 @@ def eh_readiness(network, pack: ArchetypePack, *, budget_solves: int,
     if roles is not None:
         out["bess_roles"] = roles
     from services.adequacy.range_certificate import ranged_units
-    from services.adequacy.start_failures import sets_of
+    from services.adequacy.start_failures import any_to_start
     from services.solver import process_uc
     from services.solver_service import SolverConfig
 
     if process_uc.may_fall_back(net, cfg if cfg is not None else SolverConfig()):
         out["real_starts"] = True   # its plans take long: said before the study starts
-    if ranged_units(net) and sets_of(net):
+    if ranged_units(net) and any_to_start(net):
         out["many_years"] = True   # so does its reliability check (`range_certificate.CASE_DRAWS`)
     return out
 
