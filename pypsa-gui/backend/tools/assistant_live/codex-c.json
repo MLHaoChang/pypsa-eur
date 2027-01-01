@@ -1,5 +1,5 @@
 {
-  "note": "Synthetic projects. Figure checks read native project inputs. Approved changes are followed by a readback.",
+  "note": "Synthetic projects. Figure checks read native project inputs. Approved changes are followed by a readback. Expected state fields describe durable reviewer checks.",
   "scenarios": [
     {
       "id": "c-project-scope",
@@ -604,6 +604,11 @@
             "contains": [
               "Feeder review"
             ]
+          },
+          "expected_state": {
+            "scenario": "Feeder review",
+            "parent": "original project",
+            "original_inputs": "unchanged"
           }
         },
         {
@@ -615,6 +620,11 @@
             "contains": [
               "Feeder review"
             ]
+          },
+          "expected_state": {
+            "scenario": "Feeder review",
+            "parent": "original project",
+            "original_inputs": "unchanged"
           }
         },
         {
@@ -661,6 +671,24 @@
             "contains": [
               "wind_turbines"
             ]
+          },
+          "expected_state": {
+            "table": "generators",
+            "asset": "wind_turbines",
+            "changed_cells": {
+              "overnight_cost": 1146644.89966,
+              "lifetime": 30.0,
+              "fom_cost": 16662.66796409161
+            },
+            "unchanged_cells": {
+              "p_nom": 6.0
+            },
+            "units": {
+              "overnight_cost": "EUR/MW",
+              "lifetime": "years",
+              "fom_cost": "EUR/MW/year"
+            },
+            "reference_currency_year": 2020
           }
         },
         {
@@ -674,6 +702,10 @@
               "wind_turbines",
               "overnight_cost"
             ]
+          },
+          "expected_state": {
+            "overnight_cost": 1146644.89966,
+            "unit": "EUR/MW"
           }
         }
       ]
@@ -695,6 +727,22 @@
           "expect": {
             "card": true,
             "unchanged": true
+          },
+          "expected_state": {
+            "library_series": "Feeder sample",
+            "count": 3,
+            "values": [
+              1.25,
+              1.5,
+              1.75
+            ],
+            "timestamps": [
+              "2030-01-01T00:00:00",
+              "2030-01-01T01:00:00",
+              "2030-01-01T02:00:00"
+            ],
+            "clock": "local wall time",
+            "network": "unchanged"
           }
         },
         {
@@ -707,6 +755,12 @@
               "1.25",
               "1.75"
             ]
+          },
+          "expected_state": {
+            "store": "Library",
+            "library_series": "Feeder sample",
+            "min": 1.25,
+            "max": 1.75
           }
         },
         {
