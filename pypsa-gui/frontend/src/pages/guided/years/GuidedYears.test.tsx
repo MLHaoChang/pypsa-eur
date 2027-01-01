@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/PyPSA-eur/pypsa-eur>
+// SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/PyPSA/pypsa-eur>
 // SPDX-License-Identifier: MIT
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'

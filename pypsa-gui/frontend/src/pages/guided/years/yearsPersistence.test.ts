@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/PyPSA-Eur/pypsa-eur>
+// SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/PyPSA/pypsa-eur>
 // SPDX-License-Identifier: MIT
 import { describe, expect, it } from 'vitest'
 import { effectiveYears, effectiveFactor, planAmount, planGrowth, planPeriods, type YearsData } from './yearsPersistence'

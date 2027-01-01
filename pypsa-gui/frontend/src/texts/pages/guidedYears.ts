@@ -17,7 +17,6 @@ export const guidedYearsText = {
   settings: 'Calculation settings',
   planned: (years: string) => `The years are planned: ${years}.`,
   timeCost: 'Each planning year can add a full set of time steps.',
-  adding: 'This stage uses assumed starting values until the project supplies its values.',
   removal: 'Remove a planning year?',
   remove: 'Remove year',
   removeDetail: (load: string, year: number, value: string, unit: string) =>
@@ -45,7 +44,6 @@ export const guidedYearsText = {
   percentMethod: 'Percent a year',
   methods: ['Stays, then jumps', 'Even', 'Slow at first', 'Fast at first', 'Percent a year', 'Own values for each year'],
   unavailableMethod: 'Not calculated yet. The solver does not store this pattern between years.',
-  profileOnly: 'This load has a profile. A single planning-year load cannot be read from the profile summary.',
   noUnit: 'Unit not known',
   noKnownTotal: 'A total is available when every load in it has a known value.',
   undoLock: 'Undo last lock change',
