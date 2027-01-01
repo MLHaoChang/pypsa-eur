@@ -1,6 +1,6 @@
 # Task register
 
-Written by `tools/register.py` on 01 January 2027, 05:36 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `5f46227c2f5c`.
+Written by `tools/register.py` on 01 January 2027, 05:37 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `5f46227c2f5c`.
 
 **112 tasks**, and 109 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
@@ -138,7 +138,7 @@ Written by `tools/register.py` on 01 January 2027, 05:36 UTC; don't edit by hand
 | CX-137-r1 | 0 stricter checks | `codex/cx-137-stricter-checks-for-every-change` | `.github/workflows/quick-checks.yaml`, `scripts/coord/ci_required.py`, `templates/agent-coordination/files/scripts/coord/ci_required.py`, `test/test_coord_ci_required.py`, `pypsa-gui/frontend/scripts/template-journeys.mjs`, `pypsa-gui/frontend/scripts/template-journeys-skips.mjs`, `pypsa-gui/frontend/src/pages/hubDesign/journeySkips.test.ts`, `doc/release-notes.d/codex-cx-137-stricter-checks-for-every-change.md` | OFFERED |
 | CX-139-r1 | 0 stable tests | `codex/cx-139-table-test-waits` | `pypsa-gui/frontend/src/ui/table/DataTable.edit.test.tsx` | OFFERED |
 | CX-140-r1 | 59 the check behind "carries the taken design" | `codex/cx-140-case-equipment` | `gridspine/readback/case_equipment.py`, `tests/gridspine/test_case_equipment.py`, `doc/release-notes.d/codex-cx-140-case-equipment.md` | OFFERED |
-| CX-141-r1 | 47 monthly values and day patterns | `codex/cx-141-calendar-shape` | `pypsa-gui/backend/services/profile_gen/calendar_shape.py`, `pypsa-gui/backend/tests/test_profile_gen_calendar_shape.py`, `doc/release-notes.d/codex-cx-141-calendar-shape.md` | RESERVED_CODEX |
+| CX-141-r1 | 47 monthly values and day patterns | `codex/cx-141-calendar-shape` | `pypsa-gui/backend/services/profile_gen/calendar_shape.py`, `pypsa-gui/backend/tests/test_profile_gen_calendar_shape.py`, `doc/release-notes.d/codex-cx-141-calendar-shape.md` | OFFERED |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 
