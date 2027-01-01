@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import os
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -38,13 +39,20 @@ def lock_env(tmp_path, monkeypatch):
     monkeypatch.setenv("PYPSA_GUI_AUTH_ENABLED", "true")
     monkeypatch.setenv("PROJECTS_ROOT", str(tmp_path / "tenant-projects"))
     monkeypatch.setenv("PUBLIC_BASE_URL", "http://localhost:5173")
+    # A file, not `db_engine`'s shared in-memory connection: there, a worker
+    # thread left over from an earlier test rolls back this test's rows
+    # (see `make_auth_db`).
+    monkeypatch.setenv(
+        "PYPSA_GUI_TEST_DATABASE_URL",
+        os.environ.get("PYPSA_GUI_TEST_DATABASE_URL", f"sqlite+pysqlite:///{tmp_path / 'locks.db'}"),
+    )
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()
 
 
 @pytest.fixture
-def session_local(db_engine, monkeypatch, lock_env):
+def session_local(lock_env, db_engine, monkeypatch):  # `lock_env` first: it names the database
     testing_session_local = sessionmaker(autocommit=False, autoflush=False, bind=db_engine)
     monkeypatch.setattr(db_session_module, "SessionLocal", testing_session_local)
     return testing_session_local

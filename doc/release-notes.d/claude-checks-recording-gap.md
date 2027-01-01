@@ -1,0 +1,1 @@
+* Fix(gridspine): A read-back record with a hole in it is no longer judged as a complete one. A check passes only where the samples can show it: otherwise it is unknown and the row names the hole. A violation a sample shows stays a fail.

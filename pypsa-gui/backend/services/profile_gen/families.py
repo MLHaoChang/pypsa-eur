@@ -171,7 +171,7 @@ register_family(Family(
     default_target=("generators", "p_max_pu"),
 ))
 # The data-centre template's facility load is split across these two loads by
-# its `dc_load` spec's critical share (#421); a profile on either would break
+# its `dc_load` spec (#421, `dc_load_profile.critical_and_rest`); a profile on either would break
 # the split.
 DC_SPLIT_LOADS = ("it_load", "cooling")
 

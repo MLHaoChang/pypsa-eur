@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The frame of the new design (step list on the left in Guided, one page, today's assistant beside it, the status bar in Expert only) stands around today's app when the frontend is built or started with `VITE_NEW_FRAME=1`. The switch is off, so nothing changes for users yet.

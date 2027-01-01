@@ -1,6 +1,7 @@
 // The words of the Data centre card (DC COH 05), one map for the card, the Properties drawer and the
 // refusals. A test holds each label equal to the label GET .../dc-load returns, so the screen and the
 // server's own refusals ("Workload: …") open with the same name.
+import type { CriticalBusMove } from '../../api/campusElectrical'
 import { DC_FIELD_LABEL, UTILISATION_OPTIONS, type DcUtilisation } from './dcLoadForm'
 
 export type DcCardKey =
@@ -20,8 +21,20 @@ export const DC_CARD_WORDS: Record<DcCardKey, { label: string; unit: string | nu
 
 export const DC_CARD_TITLE = 'Data centre'
 export const COOLING_LABEL = 'Cooling'
-export const COOLING_FROM_PUE = 'from PUE: the IT load times (PUE − 1), so it follows the two values above'
+export const COOLING_FROM_PUE = 'from PUE: the facility load less the critical share, so it follows the two values above'
 export const COOLING_FROM_PLANT = 'from the cooling plant'
+/** The percentage is rounded up, so typing it is accepted. What the critical share does (E6-04): empty, typed, or with the cooling plant on. */
+export const CRITICAL_SHARE_HELP = {
+  follows: (percent: number) => `Empty: the critical bus carries the IT load with its losses (${Math.ceil(percent * 10 - 1e-6) / 10} % of the facility load at the design PUE).`,
+  cleared: 'Empty: the critical bus will carry the IT load with its losses.',
+  typed: 'Leave it empty to carry the IT load with its losses at any PUE.',
+  plant: 'Not used while the cooling plant is on.',
+}
+export const CRITICAL_SHARE_FIX = 'Correct now'
+/** `short_mw` in words only when it reads as more than 0.0. */
+export const criticalBusMoved = (m: CriticalBusMove) =>
+  `The critical bus now carries the IT load with its losses: peak ${m.before_mw.toFixed(1)} MW before, ${m.after_mw.toFixed(1)} MW now.${
+    m.short_mw >= 0.05 ? ` Before, it was up to ${m.short_mw.toFixed(1)} MW below the IT load.` : ''} Undo restores it.`
 export const AMBIENT_LEAD = 'Ambient used for the cooling'
 export const AMBIENT_RANGE = {
   ambient_annual_mean_c: [-60, 60], ambient_seasonal_amplitude_k: [0, 40], ambient_diurnal_amplitude_k: [0, 30],
@@ -43,7 +56,8 @@ const RANGE_WORDS = {
   ambient_diurnal_amplitude_k: 'a number from 0 to 30',
 } as const
 /** One refusal line, opening with the field's label: the one place a range is worded. A cleared field refuses
- *  the same way: there is no "back to the default" (the default is shown as Assumed until you type your own). */
+ *  the same way: there is no "back to the default" (the default is shown as Assumed until you type your own),
+ *  except the critical share, where empty follows the IT load. */
 export function rangeRefusal(key: keyof typeof RANGE_WORDS, label = DC_CARD_WORDS[key].label): string {
   const unit = DC_CARD_WORDS[key].unit
   return `${label}: enter ${RANGE_WORDS[key]}${unit ? ` (${unit})` : ''}.`
