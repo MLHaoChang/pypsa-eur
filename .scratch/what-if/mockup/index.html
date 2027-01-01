@@ -103,10 +103,9 @@ legend { font-weight:600 }
 .case-matrix { --value-column:94px; --case-column:72px; table-layout:fixed; font-size:13px;
   min-width:calc(var(--value-column) + var(--case-columns)*var(--case-column)) }
 .case-matrix th,.case-matrix td,.expert-review #scenarios :is(th,td) { padding:6px 4px }
-.case-matrix th { overflow-wrap:anywhere }
+.case-matrix :is(th,td) { overflow-wrap:anywhere }
 .case-matrix th:first-child { position:sticky; left:0; width:var(--value-column); background:var(--bg) }
 .case-matrix :is(thead th, td):nth-child(2) { position:sticky; left:var(--value-column); width:var(--case-column); background:var(--quiet) }
-.case-matrix td { white-space:nowrap }
 table { width:100%; border-collapse:collapse; font-size:14px }
 caption { text-align:left; font-weight:600; padding-bottom:8px }
 th,td { text-align:left; padding:9px 8px; border-bottom:1px solid var(--line); vertical-align:middle }
@@ -1232,6 +1231,37 @@ async function check(browser, theme) {
       assert.deepEqual(widths,[...widths].sort((a,b)=>b-a),metric+' rank');
     }
     await screen('expert-ranking');
+
+    await setup();
+    await click('Expert');
+    await click('Scenarios');
+    const matrixRegion = page.getByRole('region',{name:'Scenario values'});
+    assert.ok(await matrixRegion.evaluate(region => region.scrollWidth === region.clientWidth),
+      'the seven-case example with investment fits at 1280 pixels');
+    for (const value of [90,170]) await click('Remove '+batteryInvestment(value));
+    await picker.click();
+    await click('Battery investment');
+    await page.locator('#values').fill('499.99, 499.98');
+    await click('Add scenarios');
+    const earlier = button('Move '+batteryInvestment(499.98)+' earlier');
+    await earlier.focus();
+    await page.keyboard.press('Enter');
+    assert.ok(await earlier.evaluate(control => document.activeElement === control));
+    const investments = await matrix.getByRole('row').filter({
+      has:page.getByRole('rowheader',{name:'Battery investment',exact:true})
+    }).getByRole('cell').evaluateAll(cells => cells.map(cell => {
+      const box = cell.getBoundingClientRect();
+      const text = document.createRange();
+      text.selectNodeContents(cell);
+      const fits = Array.from(text.getClientRects()).every(rect => rect.left >= box.left-.75 && rect.right <= box.right+.75);
+      return {value:cell.textContent,fits};
+    }));
+    assert.equal(investments[0].value,'130 k€/MWh');
+    assert.deepEqual(investments.slice(-2).map(item => item.value),['499.98 k€/MWh','499.99 k€/MWh']);
+    assert.deepEqual(investments.filter(item => !item.fits),[],'investment numbers and units stay inside their columns');
+    assert.ok(await matrixRegion.evaluate(region => region.scrollWidth === region.clientWidth));
+    await page.evaluate(() => window.scrollTo(0,0));
+    await screen('expert-long-values');
 
     await setup();
     await draft('Battery duration','2, 6');
