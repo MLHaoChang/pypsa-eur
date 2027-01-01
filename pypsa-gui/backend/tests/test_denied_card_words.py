@@ -29,6 +29,11 @@ EDIT = {"component_class": "Bus", "name": "B1", "attrs": {"eh_poc": True}}
 OTHER = {"component_class": "Bus", "name": "B2", "attrs": {"eh_poc": True}}
 
 
+@pytest.fixture(params=[GUIDED, {"ui_mode": "expert"}], ids=["guided", "expert"])
+def ui_context(request):
+    return request.param
+
+
 @pytest.fixture
 def world(install_network):
     n = pypsa.Network()
@@ -70,20 +75,26 @@ def _flag(bus):
     return bool(buses.at[bus, "eh_poc"]) if "eh_poc" in buses.columns else False
 
 
-def test_a_denied_call_sent_again_gets_no_second_card(world):
+def test_a_denied_call_sent_again_gets_no_second_card_and_stops(world, ui_context):
     client = FakeAnthropicClient(
-        [_call_turn("tu-1", EDIT), _call_turn("tu-2", EDIT), _text_turn("Not applied.")]
+        [
+            _call_turn("tu-1", EDIT),
+            _call_turn("tu-2", EDIT),
+            _call_turn("tu-3", EDIT),
+            _text_turn("Not applied."),
+        ]
     )
     session = chat_service.ChatSession()
-    events, _ = _run(session, client, GUIDED, ["deny"])
+    events, _ = _run(session, client, ui_context, ["deny"])
     assert [e for e, _ in events].count("tool_pending_confirmation") == 1
-    first, second = _results(client)
+    first, second, third = _results(client)
     assert (
         first["is_error"]
         and first["content"] == f"confirmation_denied\n{confirm.USER_DECLINED}"
     )
     assert second["is_error"] and second["content"].startswith("confirmation_denied\n")
     assert "declined this exact call" in second["content"]
+    assert third["is_error"] and third["content"].startswith("no_progress_stop\n")
     assert (
         memory_router._result_kind(first)
         == memory_router._result_kind(second)
@@ -93,30 +104,33 @@ def test_a_denied_call_sent_again_gets_no_second_card(world):
     assert [d["error_kind"] for d in errors] == [
         "confirmation_denied",
         "confirmation_denied",
+        "no_progress_stop",
     ]
     assert errors[1]["message"] == guards.DECLINED_AGAIN
     assert _flag("B1") is False
 
 
-def test_another_call_after_a_denial_is_still_asked(world):
+def test_another_call_after_a_denial_is_still_asked(world, ui_context):
     client = FakeAnthropicClient(
         [_call_turn("tu-1", EDIT), _call_turn("tu-2", OTHER), _text_turn("Done.")]
     )
-    events, _ = _run(chat_service.ChatSession(), client, GUIDED, ["deny", "approve"])
+    events, _ = _run(
+        chat_service.ChatSession(), client, ui_context, ["deny", "approve"]
+    )
     assert [e for e, _ in events].count("tool_pending_confirmation") == 2
     assert (_flag("B1"), _flag("B2")) == (False, True)
 
 
-def test_the_same_call_is_asked_again_in_the_next_turn(world):
+def test_the_same_call_is_asked_again_in_the_next_turn(world, ui_context):
     session = chat_service.ChatSession()
     _run(
         session,
         FakeAnthropicClient([_call_turn("tu-1", EDIT), _text_turn("Not applied.")]),
-        GUIDED,
+        ui_context,
         ["deny"],
     )
     client = FakeAnthropicClient([_call_turn("tu-2", EDIT), _text_turn("Applied.")])
-    events, _ = _run(session, client, GUIDED, ["approve"])
+    events, _ = _run(session, client, ui_context, ["approve"])
     assert [e for e, _ in events].count("tool_pending_confirmation") == 1
     assert _flag("B1") is True
 
