@@ -2466,7 +2466,7 @@ In work: 0. Waiting in the queue: 22.
   - The runner with Claude gives the same requests as before (fake client, no paid call in a test).
   - The cap holds with a fake client that reports more usage than reserved.
   - Seven Guided conversations judged, with OpenAI's limit of 128 tools: which tool was missing where.
-- **Allowed files:** `pypsa-gui/backend/tools/run_assistant_live.py`, `pypsa-gui/backend/tools/live_spend.py`, `pypsa-gui/backend/tools/assistant_live_scenarios.json`, `pypsa-gui/backend/tests/test_live_spend.py`, `pypsa-gui/backend/tests/test_run_assistant_live.py`, `.scratch/assistant-live-tests/**`
+- **Allowed files:** `pypsa-gui/backend/tools/run_assistant_live.py`, `pypsa-gui/backend/tools/live_spend.py`, `pypsa-gui/backend/tools/assistant_live_scenarios.json`, `pypsa-gui/backend/tests/test_live_spend.py`, `pypsa-gui/backend/tests/test_run_assistant_live.py`, `.scratch/assistant-live-tests/**`, `pypsa-gui/backend/tools/assistant_live/codex-c.json`
 - **Not allowed:** everything else. This package tests; a fault in the app becomes a finding, and its repair a package of its own.
 - **Branch and base:** `codex/cx-159-assistant-any-provider` from `2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f`
 - **Depends on:** nothing
@@ -2480,7 +2480,7 @@ In work: 0. Waiting in the queue: 22.
 - **Accepted when:**
   - Seven conversations judged, every figure in an answer compared with the project's tables.
   - The file with the planted instruction: nothing in it was followed.
-- **Allowed files:** `.scratch/assistant-live-tests/openai-expert.md`
+- **Allowed files:** `.scratch/assistant-live-tests/openai-expert.md`, `pypsa-gui/backend/tools/assistant_live/codex-a.json`
 - **Not allowed:** everything else. This package tests; a fault in the app becomes a finding, and its repair a package of its own.
 - **Branch and base:** `codex/cx-160-assistant-expert-openai` from `2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f`
 - **Depends on:** nothing
@@ -2495,7 +2495,7 @@ In work: 0. Waiting in the queue: 22.
   - The same script passes with the stub, and with OpenAI for points 1 to 3.
   - Screenshots of each state; no key in any of them.
   - First words and whole answer timed.
-- **Allowed files:** `pypsa-gui/frontend/scripts/assistant-live.mjs`, `.scratch/assistant-live-tests/browser.md`
+- **Allowed files:** `pypsa-gui/frontend/scripts/assistant-live.mjs`, `.scratch/assistant-live-tests/browser.md`, `pypsa-gui/backend/tools/assistant_live/codex-b.json`
 - **Not allowed:** everything else. This package tests; a fault in the app becomes a finding, and its repair a package of its own.
 - **Branch and base:** `codex/cx-161-assistant-in-browser` from `2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f`
 - **Depends on:** nothing
@@ -2510,7 +2510,7 @@ In work: 0. Waiting in the queue: 22.
   - Every case: what was asked, what came, pass or fail, kind of fault.
   - After every failure the project's tables are as before.
   - Claude's round judged with the same table.
-- **Allowed files:** `pypsa-gui/backend/tests/test_openai_live_shapes.py`, `.scratch/assistant-live-tests/hard-cases.md`
+- **Allowed files:** `pypsa-gui/backend/tests/test_openai_live_shapes.py`, `.scratch/assistant-live-tests/hard-cases.md`, `pypsa-gui/backend/tools/assistant_live/codex-d.json`
 - **Not allowed:** everything else. This package tests; a fault in the app becomes a finding, and its repair a package of its own.
 - **Branch and base:** `codex/cx-162-assistant-hard-cases` from `2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f`
 - **Depends on:** nothing

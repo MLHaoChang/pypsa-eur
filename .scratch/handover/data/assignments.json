@@ -6649,7 +6649,8 @@
     "pypsa-gui/backend/tools/assistant_live_scenarios.json",
     "pypsa-gui/backend/tests/test_live_spend.py",
     "pypsa-gui/backend/tests/test_run_assistant_live.py",
-    ".scratch/assistant-live-tests/**"
+    ".scratch/assistant-live-tests/**",
+    "pypsa-gui/backend/tools/assistant_live/codex-c.json"
    ],
    "state": "OFFERED",
    "last_update": "2027-01-01T10:41:28Z",
@@ -6679,7 +6680,8 @@
    "title": "The Expert conversations on OpenAI",
    "branch": "codex/cx-160-assistant-expert-openai",
    "files": [
-    ".scratch/assistant-live-tests/openai-expert.md"
+    ".scratch/assistant-live-tests/openai-expert.md",
+    "pypsa-gui/backend/tools/assistant_live/codex-a.json"
    ],
    "state": "OFFERED",
    "last_update": "2027-01-01T10:41:19Z",
@@ -6709,7 +6711,8 @@
    "branch": "codex/cx-161-assistant-in-browser",
    "files": [
     "pypsa-gui/frontend/scripts/assistant-live.mjs",
-    ".scratch/assistant-live-tests/browser.md"
+    ".scratch/assistant-live-tests/browser.md",
+    "pypsa-gui/backend/tools/assistant_live/codex-b.json"
    ],
    "state": "OFFERED",
    "last_update": "2027-01-01T10:41:24Z",
@@ -6740,7 +6743,8 @@
    "branch": "codex/cx-162-assistant-hard-cases",
    "files": [
     "pypsa-gui/backend/tests/test_openai_live_shapes.py",
-    ".scratch/assistant-live-tests/hard-cases.md"
+    ".scratch/assistant-live-tests/hard-cases.md",
+    "pypsa-gui/backend/tools/assistant_live/codex-d.json"
    ],
    "state": "OFFERED",
    "last_update": "2027-01-01T10:41:33Z",
