@@ -342,6 +342,51 @@ def test_report_factory_context_refuses_unexpected_profile_and_restores_factory(
     assert chat_service._provider_for_profile is original
 
 
+@pytest.mark.parametrize("preset", ["anthropic", "openai"])
+def test_qa_profile_binding_persists_and_binds_both_wires(monkeypatch, preset):
+    from types import SimpleNamespace
+
+    from tools import run_assistant_live
+
+    profile = run_assistant_live._live_profile(
+        preset, "gpt-6.1-sol" if preset == "openai" else None
+    )
+    saved = {}
+    monkeypatch.setattr(
+        run_assistant_live.llm_config,
+        "save_profiles",
+        lambda profiles, active_id, choosing: saved.update(
+            profiles=profiles, active_id=active_id, choosing=choosing
+        ),
+    )
+    session = SimpleNamespace(profile_id=None, bound_wire=None)
+
+    run_assistant_live._bind_qa_profile(profile, session)
+
+    assert saved == {
+        "profiles": [profile],
+        "active_id": profile.id,
+        "choosing": True,
+    }
+    assert (session.profile_id, session.bound_wire) == (profile.id, profile.wire)
+
+
+def test_report_job_drain_waits_for_terminal_status_and_leaves_unknown_blocked(monkeypatch):
+    from tools import run_assistant_live
+
+    states = iter([
+        {"report_job": {"status": "running"}},
+        {"report_job": {"status": "done"}},
+    ])
+    monkeypatch.setattr(
+        "routers.report_jobs._state", lambda: next(states)
+    )
+    assert run_assistant_live._drain_report_job(timeout=1) == "done"
+
+    monkeypatch.setattr("routers.report_jobs._state", lambda: {"report_job": {"status": "mystery"}})
+    assert run_assistant_live._drain_report_job(timeout=1) == "mystery"
+
+
 def test_offline_report_start_receives_the_same_metered_provider(monkeypatch, tmp_path):
     from types import SimpleNamespace
 
