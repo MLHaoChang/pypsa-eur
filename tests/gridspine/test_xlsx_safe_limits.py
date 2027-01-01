@@ -375,3 +375,17 @@ def test_non_zip_legacy_input_is_left_for_its_existing_reader(monkeypatch):
     )
     xlsx_safe.check_excel(b"legacy workbook bytes")
     assert checked == []
+
+
+def test_cell_attributes_keep_byte_cost_and_only_count_additional_names():
+    prefix = next(ns for ns in xlsx_safe._SHEET_NAMESPACES if ns) + "|"
+    budget = xlsx_safe._XmlBudget()
+    part = xlsx_safe._Part(False, budget)
+    part.start(prefix + "worksheet", {})
+    part.start(prefix + "sheetData", {})
+    part.start(prefix + "row", {"r": "1"})
+    attrs = {"r": "A1", "s": "0", "t": "n", "cm": "0"}
+    part.start(prefix + "c", attrs)
+    assert budget.attributes == 2
+    assert budget.attribute_bytes == len("r1rA1s0tncm0")
+    assert set(attrs) <= budget.names
