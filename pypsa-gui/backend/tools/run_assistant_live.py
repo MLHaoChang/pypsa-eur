@@ -169,6 +169,10 @@ def _report_provider_context(profile: llm_config.LLMProfile, provider, report_me
             count=base_client._count,
         )
         report_provider = _live_provider(profile, report_meter)
+    elif report_meter is None and isinstance(getattr(provider, "_http", None), _MeteredOpenAI):
+        base_http = provider._http
+        report_meter = _MeteredOpenAI(base_http._client, base_http._ledger, f"{base_http._case}:report")
+        report_provider = _live_provider(profile, report_meter)
 
     def pinned(candidate, *args, **kwargs):
         if candidate != profile or args or kwargs:
@@ -177,7 +181,6 @@ def _report_provider_context(profile: llm_config.LLMProfile, provider, report_me
 
     chat_service._provider_for_profile = pinned
     try:
-        report_meter = None
         yield report_meter
     finally:
         chat_service._provider_for_profile = original
