@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import pandas as pd
 import pytest
+from fastapi import HTTPException
 
 from harness import continuation, run_loops
 from services import assistant_tasks, run_gates, run_profiles
@@ -397,12 +398,85 @@ def test_guided_settlement_discloses_measured_addition_and_cost(tmp_path, monkey
     )
 
 
-@pytest.mark.parametrize("refusal", [None, (4, 2)])
-def test_guided_margin_rechecks_stale_native_receipts_once(
-    tmp_path, monkeypatch, refusal
+@pytest.mark.parametrize(
+    ("recheck", "grant_change", "blocked"),
+    [
+        (True, None, False),
+        (True, "revoked", True),
+        (True, "replaced", True),
+        (True, "expired", True),
+        (True, "suspended", True),
+        (True, "missing", True),
+        (False, "revoked", False),
+    ],
+)
+def test_guided_eh_recheck_requires_original_live_grant_at_begin_step(
+    tmp_path, monkeypatch, recheck, grant_change, blocked
 ):
     from harness import run_eh
-    from services import run_actions
+    from services import run_envelope
+
+    args = {"budget_solves": 3}
+    card = {"title": "Energy Hub study"}
+    step = {
+        "id": "result_gate.2",
+        "tool": run_eh.TOOL,
+        "status": "pending",
+        "args": args,
+        "card": card,
+    }
+    if recheck:
+        step.update(guided_native_recheck=True, guided_recheck_grant_id="original")
+    task = _task({})
+    task.update(task_id="run", status="running")
+    task["steps"].append(step)
+    path = tmp_path / "task.json"
+    path.write_text(json.dumps(task))
+    session = SimpleNamespace(task_id="run", session_id="session")
+    audit = [{"event": "granted"}]
+    if grant_change == "suspended":
+        audit.append({"event": "refused", "reason": "drift"})
+    envelope = {
+        "id": "replacement" if grant_change == "replaced" else "original",
+        "state": "revoked" if grant_change == "revoked" else "granted",
+        "audit": audit,
+        "expires_at": run_envelope._iso(100 if grant_change == "expired" else 200),
+    }
+    admitted = []
+    monkeypatch.setattr(
+        assistant_tasks, "_read", lambda _: (path, json.loads(path.read_text()))
+    )
+    monkeypatch.setattr(assistant_tasks, "_stale", lambda *_: False)
+    monkeypatch.setattr(
+        run_envelope, "_load", lambda _: None if grant_change == "missing" else envelope
+    )
+    monkeypatch.setattr(run_envelope, "_now", lambda: 100)
+    monkeypatch.setattr(run_eh, "admit", lambda *_: admitted.append(True))
+    token = assistant_tasks.RUN_CONTEXT.set(SimpleNamespace())
+    try:
+        if blocked:
+            with pytest.raises(HTTPException) as refusal:
+                assistant_tasks.begin_step(session, run_eh.TOOL, args)
+            assert refusal.value.detail["error_kind"] == "envelope_pickup_refused"
+            assert not admitted
+            assert json.loads(path.read_text()) == task
+        else:
+            ticket = assistant_tasks.begin_step(session, run_eh.TOOL, args)
+            assert ticket[:2] == ("run", step["id"])
+            assert admitted == [True]
+            assert json.loads(path.read_text())["steps"][-1]["card"] == card
+    finally:
+        assistant_tasks.RUN_CONTEXT.reset(token)
+
+
+@pytest.mark.parametrize(
+    ("refusal", "replaced"), [(None, False), ((4, 2), False), (None, True)]
+)
+def test_guided_margin_rechecks_stale_native_receipts_once(
+    tmp_path, monkeypatch, refusal, replaced
+):
+    from harness import run_eh
+    from services import run_actions, run_envelope
 
     task = _task({"status": "met", "applied": True, "network_revision": 2})
     task["run"]["guided_margin_attempted"] = True
@@ -414,7 +488,9 @@ def test_guided_margin_rechecks_stale_native_receipts_once(
         "id": "solve.2",
         "tool": run_eh.TOOL,
         "status": "completed",
+        "attempt_id": "study-attempt",
         "args": {"budget_solves": 3},
+        "card": {"title": "Energy Hub study"},
         "frozen": {"contingencies": {"count": 1}},
         "result": {"network_revision": 1},
     }
@@ -461,8 +537,27 @@ def test_guided_margin_rechecks_stale_native_receipts_once(
         return refusal
 
     monkeypatch.setattr(run_eh, "pass_short", available)
+    audit = [
+        {"event": "granted"},
+        {"event": run_eh.STUDY, "call_id": study["attempt_id"]},
+    ]
+    if replaced:
+        audit.append({"event": "granted"})
+    envelope = {
+        "id": "replacement" if replaced else "original",
+        "state": "granted",
+        "audit": audit,
+        "expires_at": run_envelope._iso(200),
+    }
+    monkeypatch.setattr(run_envelope, "_load", lambda _: envelope)
+    monkeypatch.setattr(run_envelope, "_now", lambda: 100)
     profile = run_profiles.resolve("eh_microgrid@1")
     started = run_loops.after_failed_result(path, task, gate, profile)
+    if replaced:
+        assert not started
+        assert not checked
+        assert len(task["steps"]) == 3
+        return
     assert checked == [[run_eh.TOOL, run_actions.MG_SURVIVAL]]
     assert (
         study["result"]["network_revision"]
@@ -479,6 +574,8 @@ def test_guided_margin_rechecks_stale_native_receipts_once(
     assert assistant_tasks._inputs_moved(task, "unrelated-edit")
     fresh = task["steps"][3:]
     assert [step["id"] for step in fresh] == ["result_gate.2", "result_gate.3"]
+    assert fresh[0]["guided_recheck_grant_id"] == "original"
+    assert fresh[0]["card"] == study["card"]
     assert run_actions.stage_of(fresh[1]) == "result_gate"
     assert run_actions.stage_of(survival) == "solve"
     assert all(step["status"] == "pending" and "result" not in step for step in fresh)

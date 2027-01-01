@@ -2030,6 +2030,15 @@ def begin_step(session, tool, args):
         _check_claim(task, step, session.session_id)
         attempt = uuid.uuid4().hex
         if task.get("run") and run_eh.is_eh_step(step):
+            if step.get("guided_native_recheck"):
+                from services import run_envelope
+
+                grant_id = step.get("guided_recheck_grant_id")
+                envelope = run_envelope._load(path)
+                if (not grant_id or not envelope or envelope["id"] != grant_id
+                        or not run_envelope.live(path)):
+                    _refuse("envelope_pickup_refused", "The original run grant is no longer active. "
+                            "Review the run before repeating this study.")
             # Issue 07 B2 (C1, C2, F1): the frozen args and goal, and the solves left,
             # checked and reserved at every execution of the run's EH study.
             refused = run_eh.admit(path, task, {**step, "attempt_id": attempt}, args,

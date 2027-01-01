@@ -328,10 +328,10 @@ def _guided_margin_ready(task, rule_id):
     return isinstance(loop, dict) and loop.get("applied") is True and loop.get("guided_plateau") is True
 
 
-def _guided_native_rechecks(task, gate, profile):
+def _guided_native_rechecks(path, task, gate, profile):
     """Reuse the granted reads after an applied margin, never their receipts."""
     from harness import run_eh
-    from services import run_actions
+    from services import run_actions, run_envelope
 
     run = task["run"]
     fingerprint = gate.get("fingerprint")
@@ -370,6 +370,16 @@ def _guided_native_rechecks(task, gate, profile):
     if not failing or not failing <= stale:
         return []
 
+    envelope = run_envelope._load(path)
+    if not envelope or not envelope.get("id") or not run_envelope.live(path):
+        return []
+    # Re-granting keeps the audit, but cannot authorize repeats of an older grant's study.
+    active_audit = []
+    for row in reversed(envelope["audit"]):
+        if row["event"] == "granted":
+            break
+        active_audit.append(row)
+
     start = 1 + sum(step["id"].startswith(RESULT_STAGE + ".") for step in task["steps"])
     steps = []
     for offset, tool in enumerate((run_eh.TOOL, run_actions.MG_SURVIVAL)):
@@ -390,6 +400,14 @@ def _guided_native_rechecks(task, gate, profile):
             for key in ("tool", "args", "native", "frozen", "card")
             if key in prior
         }
+        if tool == run_eh.TOOL:
+            attempt = prior.get("attempt_id")
+            if not attempt or not any(
+                row["event"] == run_eh.STUDY and row.get("call_id") == attempt
+                for row in active_audit
+            ):
+                return []
+            payload["guided_recheck_grant_id"] = envelope["id"]
         steps.append(
             {
                 **payload,
@@ -433,7 +451,7 @@ def after_failed_result(path, task, gate, profile):
             for r in gate["rules"]
         ):
             return stop(run_gates.GUIDED_MARGIN_OUT_OF_DATE)
-        rechecks = _guided_native_rechecks(task, gate, profile)
+        rechecks = _guided_native_rechecks(path, task, gate, profile)
         if rechecks:
             short = run_eh.pass_short(path, rechecks)
             if short is not None:
