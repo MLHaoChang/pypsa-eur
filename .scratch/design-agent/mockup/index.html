@@ -1,0 +1,551 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
+<!-- SPDX-License-Identifier: MIT -->
+<html lang="en" data-theme="light" data-mode="guided">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="data:,">
+<title>GridSpine · Design check example</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg:#ffffff; --quiet:#fafafa; --panel:#f7f7f7; --canvas:#fbfbfb; --dot:#d9d9d9;
+  --line:#e6e6e6; --control:#808080; --ink:#222222; --muted:#5c5c5c;
+  --accent:#d0021b; --on-accent:#ffffff; --accent-tint:#ffefef;
+  --chosen:#27466b; --chosen-tint:#eef3f8;
+  --ok:#166534; --ok-tint:#eaf4ed; --warn:#8a4200; --warn-tint:#fdf0e2;
+  --bad:#8c2f12; --bad-tint:#fbeae4;
+}
+:root[data-theme="dark"] {
+  color-scheme:dark;
+  --bg:#151112; --quiet:#1b1617; --panel:#211b1c; --canvas:#100d0e; --dot:#3a3133;
+  --line:#3d3437; --control:#806f72; --ink:#f4eaea; --muted:#b9a7a9;
+  --accent:#ff5252; --on-accent:#14090a; --accent-tint:#3a1214;
+  --chosen:#9dbde0; --chosen-tint:#1d2733;
+  --ok:#4ade80; --ok-tint:#14291c; --warn:#f5b26b; --warn-tint:#33210f;
+  --bad:#ff9d85; --bad-tint:#381b15;
+}
+* { box-sizing:border-box }
+body { margin:0; background:var(--bg); color:var(--ink); font: 15px/1.5 Inter,system-ui,sans-serif }
+button,input,textarea { color:inherit; font:inherit }
+button { cursor:pointer }
+button:disabled { cursor:not-allowed; opacity:.65 }
+button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible,h1:focus-visible {
+  outline:2px solid var(--chosen); outline-offset:3px
+}
+h1,h2,h3,p,figure,dl,dd { margin:0 }
+h1 { font-size:36px; line-height:1.13; letter-spacing:-.6px; font-weight:650; max-width:28ch }
+h2 { font-size:22px; line-height:1.25; font-weight:600 }
+h3 { font-size:17px; line-height:1.3; font-weight:600 }
+small,.small { font-size:13px }
+.muted { color:var(--muted) }
+[hidden] { display:none !important }
+.skip { position:absolute; clip-path:inset(50%); background:var(--bg); color:var(--ink); padding:10px; z-index:8 }
+.skip:focus { clip-path:none }
+header { display:flex; align-items:center; gap:18px; padding:10px 28px; border-bottom:1px solid var(--line); flex-wrap:wrap }
+.brand { display:flex; gap:10px; align-items:center; font-size:16px; font-weight:650 }
+.brand-mark { display:grid; place-items:center; width:32px; height:32px; border-radius:8px; background:var(--accent); color:var(--on-accent) }
+.project { border-left:1px solid var(--line); padding-left:18px; line-height:1.3 }
+.project span { display:block; color:var(--muted); font-size:13px }
+.header-actions { margin-left:auto; display:flex; align-items:center; gap:12px; flex-wrap:wrap }
+.segment { display:inline-flex; padding:3px; border-radius:8px; background:var(--panel); gap:3px }
+.segment button { min-height:34px; padding:0 13px; background:none; border:1px solid transparent; border-radius:6px }
+.segment button[aria-pressed="true"] { background:var(--bg); border-color:var(--control); font-weight:600 }
+.layout { display:grid; grid-template-columns: 176px minmax(0,1fr) 285px; min-height:calc(100vh - 68px) }
+nav { padding:19px 13px; border-right:1px solid var(--line); min-width:0 }
+.nav-top { margin:4px 10px 12px }
+.nav-link { display:flex; align-items:center; gap:9px; text-align:left; width:100%; min-height:44px; border:0; background:none; border-radius:8px; padding:8px 10px }
+.nav-link[aria-current="page"] { background:var(--panel); font-weight:650; box-shadow:inset 3px 0 var(--accent) }
+.nav-link:hover,.review-option:hover { background:var(--panel) }
+.frame-icon { display:inline-grid; place-items:center; width:19px; color:var(--chosen); font-weight:650; flex:none }
+aside { border-left:1px solid var(--line); min-width:0 }
+.assistant-head { display:flex; gap:11px; align-items:center; border-bottom:1px solid var(--line); padding:17px 15px; min-height:66px }
+.assistant-head strong { font-size:17px }
+.mark { width:27px; height:27px; display:inline-block; flex:none; border-radius:50%; color:var(--chosen); border:1px solid currentColor;
+  background:radial-gradient(circle,currentColor 1.1px,transparent 1.6px) 0 0 / 5px 5px,var(--chosen-tint) }
+.rail-content { padding:18px 15px; display:grid; gap:16px }
+.rail-content .status { justify-self:start }
+.rail-status { border:1px solid var(--line); border-radius:12px; padding:13px; background:var(--quiet); display:grid; gap:9px }
+.rail-status p { overflow-wrap:anywhere }
+.review { padding:0 15px 18px }
+.review-option { display:block; width:100%; min-height:34px; text-align:left; background:none; border:0; border-radius:7px; color:var(--ink); padding:5px 8px }
+.review-option[aria-current="page"] { background:var(--panel); font-weight:650 }
+main { min-width:0; padding:29px 32px 40px; display:grid; align-content:start; gap:22px; overflow-wrap:anywhere }
+.hero { display:grid; gap:9px }
+.hero p { max-width:64ch }
+.section { border-top:1px solid var(--line); padding-top:17px; display:grid; gap:12px }
+.card { background:var(--quiet); border:1px solid var(--line); border-radius:12px; padding:17px; display:grid; gap:12px }
+.answer { border-left:3px solid var(--chosen); background:var(--chosen-tint) }
+.row { display:flex; gap:10px; flex-wrap:wrap; align-items:center }
+.row.end { justify-content:space-between }
+.button,.primary { min-height:44px; display:inline-flex; align-items:center; justify-content:center; padding:9px 16px; border:1px solid var(--control); border-radius:8px; background:var(--bg); font-weight:600; text-align:center }
+.primary { min-height:48px; padding-inline:22px; color:var(--on-accent); background:var(--accent); border-color:var(--accent) }
+.link { text-decoration:underline; text-underline-offset:3px; background:none; border:0; min-height:40px; padding:3px 0; font-weight:600 }
+.link:hover { color:var(--chosen) }
+.status { display:inline-block; color:var(--chosen); background:var(--chosen-tint); border-radius:8px; padding:3px 10px; font-size:13px; font-weight:650 }
+.status.ok { color:var(--ok); background:var(--ok-tint) }
+.status.warn { color:var(--warn); background:var(--warn-tint) }
+.status.bad { color:var(--bad); background:var(--bad-tint) }
+.suggestions { display:flex; flex-wrap:wrap; gap:8px }
+.suggestion { min-height:42px; border:1px solid var(--control); background:var(--bg); border-radius:8px; padding:6px 11px; text-align:left }
+.suggestion:hover { border-color:var(--chosen); background:var(--chosen-tint) }
+label,legend { font-weight:600 }
+textarea,input:not([type=checkbox]) { width:100%; min-width:0; padding:8px 10px; min-height:43px; border:1px solid var(--control); border-radius:8px; background:var(--bg) }
+textarea { resize:vertical; min-height:75px }
+.form-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:13px 16px }
+.field { display:grid; gap:5px; align-content:start }
+.wide { grid-column:1/-1 }
+.conversion { display:flex; justify-content:space-between; gap:9px; flex-wrap:wrap; align-items:center; background:var(--chosen-tint); color:var(--chosen); padding:9px 12px; border-radius:8px }
+.timeline { list-style:none; margin:0; padding:0 }
+.timeline li { display:grid; grid-template-columns:22px minmax(0,1fr) auto; gap:10px; align-items:center; border-bottom:1px solid var(--line); padding:10px 0 }
+.timeline li:last-child { border:0 }
+.step-dot { display:grid; place-items:center; width:18px; height:18px; border:1px solid var(--control); border-radius:50%; color:var(--muted); line-height:1 }
+.step-dot.done { border-color:var(--ok); background:var(--ok-tint); color:var(--ok) }
+.step-dot.now { border:2px solid var(--chosen); color:var(--chosen) }
+.metrics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:15px; border-block:1px solid var(--line); padding:16px 0 }
+.metrics dt { color:var(--muted); font-size:13px }
+.metrics dd { font-size:23px; font-weight:650; font-variant-numeric:tabular-nums }
+.graph { display:grid; gap:9px; min-width:0 }
+.graph-row { display:grid; gap:4px }
+.graph-label { display:flex; flex-wrap:wrap; justify-content:space-between; gap:5px }
+.track { position:relative; height:20px; border-radius:5px; background:var(--panel); outline:1px solid var(--line); overflow:hidden }
+.bar { display:block; height:100%; border-radius:5px; background:var(--chosen) }
+.bar.today { background:var(--warn) }
+.marker { position:absolute; top:0; bottom:0; border-inline-start:2px dashed var(--ink) }
+figure figcaption { font-size:13px; color:var(--muted) }
+details summary { min-height:42px; padding:10px 0; cursor:pointer; font-weight:600 }
+summary+* { margin-bottom:8px }
+.table-wrap { max-width:100%; overflow-x:auto }
+table { width:100%; border-collapse:collapse; text-align:left }
+th,td { padding:8px; border-bottom:1px solid var(--line); vertical-align:top }
+th { color:var(--muted); font-weight:600; font-size:13px }
+td { font-variant-numeric:tabular-nums }
+.stack { display:grid; gap:9px }
+.note-list { margin:0; padding-left:21px }
+.callout { padding:12px 15px; border-radius:8px; background:var(--warn-tint); color:var(--warn) }
+.choice { border-bottom:1px solid var(--line); padding:10px 0; display:grid; gap:6px }
+.choice:last-of-type { border:0 }
+.history { display:grid; grid-template-columns:1fr auto; gap:8px 18px; padding:14px 0; border-bottom:1px solid var(--line) }
+:root[data-mode="expert"] body { font-size:13px; line-height:1.4 }
+:root[data-mode="expert"] main { gap:16px }
+:root[data-mode="expert"] h1 { font-size:25px; letter-spacing:0 }
+:root[data-mode="expert"] h2 { font-size:17px }
+:root[data-mode="expert"] h3 { font-size:15px }
+:root[data-mode="expert"] .button,:root[data-mode="expert"] .primary { min-height:34px; padding:6px 12px; border-radius:4px }
+:root[data-mode="expert"] .card { padding:13px }
+@media(max-width:1080px) {
+  .layout { grid-template-columns:144px minmax(0,1fr) 220px }
+  main { padding:24px }
+}
+@media(max-width:800px) {
+  .layout { grid-template-columns:minmax(0,1fr) }
+  nav { border:0; border-bottom:1px solid var(--line); display:flex; flex-wrap:wrap; gap:5px }
+  .nav-link { width:auto }
+  .nav-top { width:100% }
+  aside { border:0; border-top:1px solid var(--line) }
+  .metrics,.form-grid { grid-template-columns:1fr }
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header>
+  <div class="brand"><span class="brand-mark" aria-hidden="true">G</span>GridSpine</div>
+  <div class="project"><strong>Harbour microgrid</strong><span>Base case · Example figures</span></div>
+  <div class="header-actions">
+    <div class="segment" role="group" aria-label="Page detail"><button type="button" data-mode="guided">Guided</button><button type="button" data-mode="expert">Expert</button></div>
+    <div class="segment" role="group" aria-label="Appearance"><button type="button" data-theme="light">Light</button><button type="button" data-theme="dark">Dark</button></div>
+  </div>
+</header>
+<div class="layout">
+  <nav aria-label="Project pages">
+    <p class="nav-top muted small">Harbour microgrid</p>
+    <button type="button" class="nav-link" data-nav="assistant"><span class="frame-icon" aria-hidden="true">✦</span>Assistant</button>
+    <button type="button" class="nav-link" data-nav="goal"><span class="frame-icon" aria-hidden="true">◎</span>Goal</button>
+    <button type="button" class="nav-link" data-nav="site-result"><span class="frame-icon" aria-hidden="true">▤</span>Result</button>
+    <button type="button" class="nav-link" data-nav="task"><span class="frame-icon" aria-hidden="true">◷</span>Design check</button>
+    <button type="button" class="nav-link" data-nav="history"><span class="frame-icon" aria-hidden="true">≡</span>History</button>
+  </nav>
+  <main id="main"></main>
+  <aside aria-label="Assistant panel">
+    <div class="assistant-head"><span class="mark" aria-hidden="true"></span><strong>Assistant</strong></div>
+    <div class="rail-content" id="rail"></div>
+    <div class="review">
+      <button class="link" type="button" aria-controls="reviewer" aria-expanded="false" data-action="reviewer">Review screens</button>
+      <div id="reviewer" hidden></div>
+    </div>
+  </aside>
+</div>
+<noscript>This clickable example needs JavaScript. It makes no network requests.</noscript>
+<script>
+'use strict';
+const initialGoal = 'Reach 99 % reliability at the lowest investment, don’t touch the diesel sets';
+const initialDraft = {
+  request: initialGoal, reliability: 99, objective: 'Lowest investment',
+  changes: 'Add batteries and move their connection', protected: 'Keep the diesel sets unchanged',
+  time: 30, money: 420000
+};
+const initial = { mode:'guided', theme:'light', page:'assistant', task:null, draft:initialDraft, history:[], prompt:'' };
+const taskPages = new Set(['working','paused','question','checked','missed','undecided','deadline','failed','changed','stopped','adopted','kept']);
+const knownPages = new Set(['assistant','goal','site-result','review','history',...taskPages]);
+const reviewStates = [
+  ['assistant','Assistant'], ['goal','Goal'], ['site-result','Result'], ['review','Review'],
+  ['working','Working'], ['paused','Paused'], ['question','Question'], ['checked','Checked design'],
+  ['missed','Goal missed'], ['undecided','Not decided'], ['deadline','Time ran out'],
+  ['failed','Calculation failed'], ['changed','Project changed'], ['stopped','Stopped'], ['history','History']
+];
+const stages = ['Check the site as it is','Find the lowest-cost design','Check that same design again','Check the grid'];
+const finished = {
+  checked: 'Checked design', missed:'Goal not reached', undecided:'Not decided', deadline:'Time ran out',
+  failed:'Calculation failed', changed:'Project changed', stopped:'Stopped', adopted:'Design used', kept:'Site kept as it is'
+};
+const storageKey = 'gridspine-design-check-mockup-v1';
+let state = structuredClone(initial);
+let reviewerOpen = false;
+let changesOpen = false;
+let showUse = false;
+try {
+  const saved = JSON.parse(localStorage.getItem(storageKey));
+  if (saved && knownPages.has(saved.page) && ['guided','expert'].includes(saved.mode) && ['light','dark'].includes(saved.theme)) state = saved;
+} catch {}
+const main = document.querySelector('main');
+const rail = document.querySelector('#rail');
+const reviewer = document.querySelector('#reviewer');
+
+function save() {
+  try { localStorage.setItem(storageKey, JSON.stringify(state)); } catch {}
+}
+function escapeText(value) {
+  return String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char]);
+}
+function number(value, max = 2) {
+  return Number(value).toLocaleString('en-GB', { maximumFractionDigits:max });
+}
+function hours(reliability) { return 8760 * (100 - Number(reliability)) / 100; }
+function hText(value) { return number(value) + ' h a year'; }
+function badge(copy, kind = '') { return `<span class="status ${kind}">${copy}</span>`; }
+function btn(copy, name, primary = false) {
+  return `<button type="button" class="${primary ? 'primary' : 'button'}" data-action="${name}">${copy}</button>`;
+}
+function hero(title, summary, status = '') {
+  return `<div class="hero"><div>${status || badge('Example')}</div><h1 tabindex="-1">${title}</h1><p class="muted">${summary}</p></div>`;
+}
+function titleFromTask(task) {
+  return task ? hText(hours(task.reliability)) + ' without supply at most' : 'Design check';
+}
+function dense() { return state.mode === 'expert'; }
+function show(page, focus = true) {
+  state.page = page;
+  changesOpen = false;
+  showUse = false;
+  render(focus);
+}
+function taskPage() { return state.task?.phase || 'review'; }
+function openTask() { show(taskPage()); }
+function taskIsActive() { return state.task && ['working','paused','question'].includes(state.task.phase); }
+function fromPage() {
+  if (taskIsActive()) return openTask();
+  state.draft = structuredClone(initialDraft);
+  show('review');
+}
+function setPhase(phase) {
+  state.task.phase = phase;
+  if (Object.hasOwn(finished, phase)) {
+    const previous = state.history.find(item => item.id === state.task.id);
+    if (previous) previous.phase = phase;
+    else state.history.unshift({...state.task});
+  }
+  show(phase);
+}
+function start() {
+  if (taskIsActive()) return openTask();
+  if (!canStart(state.draft)) return;
+  state.task = {...state.draft, phase:'working', step:0, area:false, id:Date.now()};
+  show('working');
+}
+function canStart(draft) {
+  return [draft.request,draft.objective,draft.changes,draft.protected].every(value => String(value ?? '').trim())
+    && String(draft.reliability).trim() && Number.isFinite(Number(draft.reliability)) && Number(draft.reliability) > 0 && Number(draft.reliability) <= 100
+    && Number.isFinite(Number(draft.time)) && Number(draft.time) > 0
+    && Number.isFinite(Number(draft.money)) && Number(draft.money) > 0;
+}
+function draftPhase(page) {
+  const step = { working:1, paused:1, question:2, deadline:3, failed:1, changed:2, stopped:0 };
+  state.task = {...initialDraft, id:Date.now(), step:step[page] ?? 4, phase:page, area:false};
+  if (page === 'missed') state.task.reliability = 99.95;
+  if (page === 'deadline') state.task.checkedSoFar = 19;
+  show(page);
+}
+function evidenceGraph(checked, goal, alternative = false) {
+  const max = Math.max(120, goal * 1.15, checked || 0);
+  const marker = Number.isFinite(goal) ? `<span class="marker" style="left:${Math.min(100,goal/max*100)}%"></span>` : '';
+  const bar = (label,value,css) => `<div class="graph-row"><div class="graph-label"><span>${label}</span><strong>${hText(value)}</strong></div>
+    <div class="track" aria-hidden="true"><span class="bar ${css}" style="width:${value/max*100}%"></span>${marker}</div></div>`;
+  return `<figure class="graph" aria-label="Example hours without supply">
+    ${bar('Site as it is now',104,'today')}
+    ${typeof checked === 'number' ? bar(alternative ? 'Best result checked so far' : 'With this design',checked,'') : ''}
+    <figcaption>Goal: at most ${hText(goal)} without supply (dashed line). Example figures.</figcaption>
+  </figure>`;
+}
+function assistantPage() {
+  return `${hero('Find a checked design','Tell the assistant what must stay on, and what it may change. You review the plan before any work starts.')}
+  <form class="card answer stack" id="ask">
+    <label for="request">What do you want to achieve?</label>
+    <textarea id="request" name="request" maxlength="500" placeholder="Ask, or say what to change" required>${escapeText(state.prompt)}</textarea>
+    <div class="row"><button class="primary" type="submit">Review what to check</button></div>
+  </form>
+  <section class="stack" aria-labelledby="suggestions"><h2 id="suggestions">Try asking</h2><div class="suggestions">
+    <button type="button" class="suggestion" data-example="reliability">Reach 99 % reliability without changing the diesel sets</button>
+    <button type="button" class="suggestion" data-example="cost">Which battery would cost the least?</button>
+    <button type="button" class="suggestion" data-example="grid">Could this site run without the grid?</button>
+  </div></section>
+  <div class="section">
+    <h2>More ways to start</h2>
+    <p class="muted">Planned: compare scenarios, set up a project from files, check a project, or prepare a report.</p>
+  </div>`;
+}
+function goalPage() {
+  return `${hero('Reliability goal','How long can the load that must stay on go without supply?')}
+    <div class="metrics"><dl><dt>Your goal</dt><dd>87.6 h a year</dd></dl><dl><dt>Share of hours supplied</dt><dd>99 %</dd></dl><dl><dt>Load that must stay on</dt><dd>2 MW</dd></dl></div>
+    <div class="section"><h2>Check how to reach it</h2><p class="muted">The assistant can prepare a check within your limits.</p><div>${btn('Find a design','from-page',true)}</div></div>`;
+}
+function siteResultPage() {
+  return `${hero('Design result','The example of the site as it is now is over the reliability limit.', badge('Example · Goal not reached','warn'))}
+    ${evidenceGraph(null,87.6)}
+    <div class="metrics"><dl><dt>Without supply</dt><dd>104 h a year</dd></dl><dl><dt>Investment</dt><dd>€0</dd></dl><dl><dt>Grid check</dt><dd>Not decided</dd></dl></div>
+    <div class="section"><h2>Look for a better design</h2><div>${btn('Find a better design','from-page',true)}</div></div>`;
+}
+function reviewPage() {
+  const draft = state.draft;
+  const fields = [
+    ['request','What you asked','text','wide'], ['reliability','Reliability goal (%)','number',''],
+    ['objective','What to minimise','text',''], ['changes','What may change','text',''], ['protected','What must stay the same','text',''],
+    ['time','Time limit (minutes)','number',''], ['money','Investment limit (€)','number','']
+  ];
+  const constraints = {
+    reliability:' min="0.01" max="100" step="any"',
+    time:' min="1" step="any"',
+    money:' min="1" step="any"'
+  };
+  return `${hero('What I understood','Check what the assistant may do. You can change any line before starting.')}
+    <form class="card stack" id="approval">
+      <div class="form-grid">${fields.map(([key,label,type,width]) => `<div class="field ${width}"><label for="${key}">${label}</label>
+        <input id="${key}" name="${key}" type="${type}"${constraints[key] ?? ''} value="${escapeText(draft[key])}" required></div>`).join('')}
+        <div class="conversion wide"><span>At most without supply</span><strong id="annual-hours" aria-live="polite">${annualHours(draft.reliability)}</strong></div>
+      </div>
+      <h2>What will happen</h2>
+      <p class="muted">Check the site, look for a design, check the same design again, then check the grid. Example: about 20 minutes. The open project stays as it is.</p>
+      <div class="row"><button type="submit" class="primary"${canStart(draft) ? '' : ' disabled'}>Start</button>${btn('Back to assistant','back')}</div>
+    </form>`;
+}
+function workingPage(paused) {
+  const task = state.task;
+  const current = Math.min(task.step, stages.length - 1);
+  const elapsed = [2,8,13,19,20][task.step] ?? 20;
+  return `${hero(paused ? 'Design check paused' : 'Your design is being checked',
+    paused ? 'The check will wait here until you continue or stop.' : 'You can keep working on the project. This check uses a separate copy.',
+    badge(paused ? 'Example · Paused' : 'Example · Working'))}
+    <div class="card"><h2>What it is doing</h2><ol class="timeline">${stages.map((step,i) =>
+      `<li${i === current ? ' aria-current="step"' : ''}><span aria-hidden="true" class="step-dot ${i < current ? 'done' : i === current ? 'now' : ''}">${i < current ? '✓' : ''}</span>
+      <span>${step}</span><span class="small muted">${i < current ? 'Checked' : i === current ? (paused ? 'Paused' : 'Working') : 'Waiting'}</span></li>`).join('')}</ol></div>
+    <div class="metrics"><dl><dt>Time used</dt><dd>${Math.min(elapsed,Number(task.time))} minutes</dd></dl><dl><dt>Time allowed</dt><dd>${number(task.time)} minutes</dd></dl><dl><dt>Investment limit</dt><dd>€${number(task.money,0)}</dd></dl></div>
+    <div class="stack"><h2>What it found so far</h2><p>${task.step ? 'The site as it is now would go without supply for 104 h a year.' : 'It is reading the site and checking the load that must stay on.'} Example figures.</p>
+    <p class="muted small">Close this tab and reopen this example to see the last step. If the GridSpine app restarts, an unfinished check must start again.</p></div>
+    <div class="row">${paused ? btn('Continue','continue',true) : btn('Next step','next',true)}${paused ? '' : btn('Pause','pause')}${btn('Stop','stop')}</div>`;
+}
+function questionPage() {
+  return `${hero('Can the battery use more space?','The check can stay within the space you gave it. Using more could lower investment, but needs your permission.',badge('Example · Waiting for you','warn'))}
+    <div class="card">
+      <div class="choice"><h2>Keep the current limit</h2><p>The assistant continues with the space already allowed. <strong>Recommended</strong></p></div>
+      <div class="choice"><h2>Allow more space</h2><p>Allow up to 20 m² more for the battery. Time, investment and the diesel sets stay within the same limits.</p></div>
+      <p class="muted">The assistant keeps checking the design it already has. It does not look outside the agreed space while it waits.</p>
+      <div class="row">${btn('Keep the current limit','keep-limit',true)}${btn('Allow 20 m² more','allow-space')}${btn('Stop','stop')}</div>
+    </div>`;
+}
+const resultContent = {
+  missed:['The design does not meet the goal','The checked range is above your limit. More battery space would let the check look at other designs.','warn'],
+  undecided:['The result is not decided','A grid voltage limit is missing. The same design must pass that check before it can be used.','warn'],
+  deadline:['Time ran out','Here is the best design checked so far. The search ended before the assistant could confirm it was the lowest-cost design.','warn'],
+  failed:['The calculation failed','The grid calculation did not finish. The site is unchanged and there is no design to use.','bad'],
+  changed:['The project changed','Another editor changed the grid connection during the check. This result no longer describes the open project.','warn'],
+  stopped:['Design check stopped','The assistant stopped. The site has not changed. You can start a new check when you are ready.','warn'],
+  adopted:['Design used in this example','The example applies the shown changes to this project. The existing design page would also offer Undo.','ok'],
+  kept:['Site kept as it is','The checked design stays in the task history. No changes were applied.','']
+};
+function checkedRange(task) {
+  return task.area ? { mid:5.2,low:3.4,high:6.3,cost:340000,year:54000 } : { mid:6.4,low:4.8,high:7.7,cost:380000,year:57000 };
+}
+function checkedPage() {
+  const task = state.task;
+  const data = checkedRange(task);
+  const goal = hours(task.reliability);
+  if (data.high > goal) return otherEnd('missed');
+  return `${hero('Checked design meets the goal','A battery is the lowest-investment design found within the example limits.',badge('Example · Goal reached · Checked','ok'))}
+    ${evidenceGraph(data.mid,goal)}
+    <div class="metrics"><dl><dt>Investment</dt><dd>€${number(data.cost/1000)}k</dd></dl><dl><dt>Yearly cost</dt><dd>€${number(data.year/1000)}k</dd></dl><dl><dt>Grid check</dt><dd>Checked</dd></dl></div>
+    <div class="section">
+      <h2>What changes</h2><p>Add a battery. Keep the diesel sets as they are. The site as it is now has no new investment and costs €80k a year. Example figures.</p>
+      <p>Hours without supply: ${number(data.low)} to ${number(data.high)} a year. Separate check: the reliability study reran the same fixed design with new draws.</p>
+      <p class="muted">The search looked at six designs. The battery carries the load when grid power is lost.</p>
+    </div>
+    <div class="table-wrap"><table><caption>Example checks alongside the site today</caption>
+      <thead><tr><th scope="col">Check</th><th scope="col">Site as it is now</th><th scope="col">With this design</th></tr></thead>
+      <tbody><tr><th scope="row">Reliability</th><td>104 h a year · ${104 > goal ? 'Goal not reached' : 'Goal reached · Checked'}</td><td>${hText(data.high)} at the high end · Goal reached · Checked</td></tr>
+      <tr><th scope="row">Investment limit</th><td>€0 · Within limit</td><td>€${number(data.cost,0)} · Within limit · Checked</td></tr>
+      <tr><th scope="row">Grid</th><td>Not decided</td><td>Passed · Checked</td></tr></tbody>
+    </table></div>
+    ${dense() ? expertResult(data) : ''}
+    ${changesOpen || showUse ? '<div class="card"><h2>Every change</h2><p>Add a 1 MW / 2 MWh battery</p><p>Connect it to the existing load bus. Keep the diesel sets and load as they are.</p></div>' : ''}
+    ${showUse ? '<div class="callout">In the app, this would apply the changes shown above to the open project and offer Undo.</div>' : ''}
+    <div class="row">
+      ${btn(changesOpen ? 'Hide every change' : 'See every change','changes')}
+      ${btn(showUse ? 'Confirm use in this example' : 'Use this design',showUse ? 'adopt' : 'use',true)}
+      ${btn('Keep the site as it is','keep')}
+    </div>`;
+}
+function expertResult(data) {
+  return `<details open><summary>Assumptions, checks and designs tried</summary><div class="stack">
+    <p>8760 h planning year. Connection and diesel capacity unchanged. The check reran a fixed set of equipment and compared the upper end of the range with the goal.</p>
+    <div class="table-wrap"><table><caption>Example design results</caption><thead><tr><th>Design</th><th>Investment</th><th>Without supply</th><th>Grid check</th></tr></thead><tbody>
+    <tr><td>Site as it is now</td><td>€0</td><td>104 h a year</td><td>Not decided</td></tr>
+    <tr><td>Battery</td><td>€${number(data.cost/1000)}k</td><td>${number(data.low)} to ${number(data.high)} h a year</td><td>Checked</td></tr>
+    <tr><td>Larger battery</td><td>€420k</td><td>3.2 to 5.6 h a year</td><td>Checked</td></tr>
+    </tbody></table></div>
+    <p class="muted">Three other combinations were above the investment limit or did not improve the check. The example counts those separately and does not present them as checked designs.</p>
+    <h3>What was allowed</h3>
+    <p>${escapeText(state.task.changes)}. ${escapeText(state.task.protected)}. Time allowed: ${number(state.task.time)} minutes. Investment limit: €${number(state.task.money,0)}.</p>
+    </div></details>`;
+}
+function otherEnd(page) {
+  const [title,defaultSummary,tone] = resultContent[page];
+  const task = state.task;
+  const summary = page === 'deadline' && task.checkedSoFar == null
+    ? 'The search stopped at your time limit. No design had finished all the checks. The site is unchanged.'
+    : page === 'undecided' && task.reason === 'investment'
+    ? 'The designs checked so far are above your investment limit. Nothing was applied. You can keep the limit or review a new check with a different limit.'
+    : defaultSummary;
+  const extra = page === 'deadline' && task.checkedSoFar != null ? evidenceGraph(task.checkedSoFar,hours(task.reliability),true) :
+    page === 'missed' ? `<div class="card"><h2>What would help</h2><p>The checked range ends at ${hText(checkedRange(task).high)}; your limit is ${hText(hours(task.reliability))}. Allow more battery space or lengthen the time allowed without supply before starting a new check.</p></div>` : '';
+  return `${hero(title,summary,badge('Example · '+finished[page],tone))}${extra}
+    <div class="row">${btn('Review a new check','new-check',true)}${btn('See task history','history')}</div>`;
+}
+function historyPage() {
+  const entries = state.history;
+  return `${hero('Design check history','Earlier checks in this example, and who approved them.')}
+    ${entries.length ? entries.map(entry => `<article class="history"><div class="stack"><h2>${escapeText(titleFromTask(entry))}</h2>
+      <p class="muted">Approved by project owner · Model: Claude (example)</p></div>
+      <div>${badge(escapeText(finished[entry.phase] || 'Earlier check'))}</div></article>`).join('') :
+      '<div class="card"><h2>No completed checks yet</h2><p>Completed and stopped checks appear here.</p></div>'}
+    <div>${btn('Review a new check','new-check',true)}</div>`;
+}
+function updateRail() {
+  const task = state.task;
+  const taskCopy = task && (finished[task.phase] || {working:'Design check working',paused:'Design check paused',question:'Design check needs an answer'}[task.phase]);
+  rail.innerHTML = task ? `<div class="rail-status" aria-live="polite"><strong>${taskCopy}</strong><p class="small muted">${escapeText(titleFromTask(task))}</p>
+    <button type="button" class="link" data-action="open-task">Open design check</button></div>`
+    : `<p class="muted">Start here, from the goal, or from a result. A check only starts after you review it.</p>`;
+  if (state.page !== 'assistant') rail.innerHTML += '<button type="button" class="link" data-nav="assistant">Ask the assistant</button>';
+}
+function render(focus) {
+  document.documentElement.dataset.theme = state.theme;
+  document.documentElement.dataset.mode = state.mode;
+  document.querySelectorAll('[data-mode],[data-theme]').forEach(button => {
+    if (button instanceof HTMLButtonElement) button.setAttribute('aria-pressed',String(button.dataset.mode === state.mode || button.dataset.theme === state.theme));
+  });
+  const sections = { assistant:assistantPage, goal:goalPage, 'site-result':siteResultPage, review:reviewPage, history:historyPage,
+    working:()=>workingPage(false), paused:()=>workingPage(true), question:questionPage, checked:checkedPage };
+  main.innerHTML = sections[state.page]?.() ?? otherEnd(state.page);
+  for (const link of document.querySelectorAll('nav [data-nav]')) {
+    const current = link.dataset.nav === state.page || (link.dataset.nav === 'task' && taskPages.has(state.page));
+    if (current) link.setAttribute('aria-current','page'); else link.removeAttribute('aria-current');
+  }
+  updateRail();
+  const toggle = document.querySelector('[data-action="reviewer"]');
+  toggle.setAttribute('aria-expanded',String(reviewerOpen));
+  reviewer.hidden = !reviewerOpen;
+  reviewer.innerHTML = reviewStates.map(([page,label]) => `<button type="button" class="review-option" data-review="${page}"${page === state.page ? ' aria-current="page"' : ''}>${label}</button>`).join('');
+  save();
+  if (focus) main.querySelector('h1').focus();
+}
+function next() {
+  const task = state.task;
+  task.step++;
+  const elapsed = [2,8,13,19,20][task.step] ?? 20;
+  if (elapsed > Number(task.time)) return setPhase('deadline');
+  if (task.step === 2) return setPhase('question');
+  if (task.step < 4) return show('working');
+  const data = checkedRange(task);
+  if (data.cost > Number(task.money)) {
+    task.reason = 'investment';
+    return setPhase('undecided');
+  }
+  setPhase(data.high <= hours(task.reliability) ? 'checked' : 'missed');
+}
+const actions = {
+  'from-page':fromPage,'back':()=>show('assistant'),'open-task':openTask,
+  'reviewer':()=>{ reviewerOpen = !reviewerOpen; render(false); },
+  'next':next,'pause':()=>setPhase('paused'),'continue':()=>setPhase('working'),'stop':()=>setPhase('stopped'),
+  'keep-limit':()=>setPhase('working'),'allow-space':()=>{state.task.area=true;setPhase('working');},
+  'changes':()=>{changesOpen=!changesOpen;render(false);document.querySelector('[data-action="changes"]').focus();},
+  'use':()=>{showUse=true;render(false);document.querySelector('[data-action="adopt"]').focus();},
+  'adopt':()=>setPhase('adopted'),'keep':()=>setPhase('kept'),
+  'history':()=>show('history'),
+  'new-check':fromPage
+};
+document.addEventListener('click', event => {
+  const button = event.target.closest('button');
+  if (!button || button.disabled) return;
+  const {nav,action,mode,theme,review,example} = button.dataset;
+  if (mode || theme) {
+    if (mode) state.mode = mode;
+    if (theme) state.theme = theme;
+    render(false);
+    return;
+  }
+  if (nav) return nav === 'task' ? openTask() : show(nav);
+  if (review) return taskPages.has(review) ? draftPhase(review) : show(review);
+  if (action) return actions[action]?.();
+  if (example) {
+    const examples = {reliability:initialGoal,cost:'Find the battery with the lowest investment that still meets my reliability goal.',grid:'Check whether the load that must stay on can run without the grid.'};
+    const field = document.querySelector('#request');
+    state.prompt = field.value = examples[example];
+    save();
+    field.focus();
+  }
+});
+document.addEventListener('input', event => {
+  const form = event.target.form;
+  if (form?.id === 'ask') {
+    state.prompt = event.target.value;
+    save();
+    return;
+  }
+  if (form?.id !== 'approval') return;
+  state.draft[event.target.name] = event.target.value;
+  document.querySelector('#annual-hours').textContent = annualHours(state.draft.reliability);
+  form.querySelector('.primary').disabled = !canStart(state.draft);
+  save();
+});
+document.addEventListener('submit', event => {
+  const form = event.target;
+  if (form.id !== 'ask' && form.id !== 'approval') return;
+  event.preventDefault();
+  if (form.id === 'approval') return start();
+  if (taskIsActive()) return openTask();
+  const request = form.elements.request.value.trim();
+  if (!request) return;
+  const percentage = request.match(/(\d+(?:[.,]\d+)?)\s*%/);
+  const reliability = percentage ? Number(percentage[1].replace(',','.')) : '';
+  state.draft = {...initialDraft, request, reliability};
+  show('review');
+});
+function annualHours(value) {
+  const reliability = Number(value);
+  return reliability > 0 && reliability <= 100 ? hText(hours(reliability)) : 'Enter a valid percentage';
+}
+render(false);
+</script>
+</body>
+</html>
