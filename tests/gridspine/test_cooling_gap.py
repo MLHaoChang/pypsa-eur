@@ -31,6 +31,27 @@ def test_ups_bridges_supply_and_only_unbridged_chillers_count():
     assert gap(chillers, 60).seconds == 630
 
 
+def test_ups_that_ends_at_supply_is_still_a_bridge():
+    part = CoolingPart("chiller", 2, 60, Range(600, 600, 600, "measured"))
+    bridged = gap(part, 60)
+    assert bridged.seconds == 0
+    assert bridged.returned_s == 60
+
+
+def test_unknown_restart_is_not_decided_even_with_known_hall_hold_up():
+    part = CoolingPart("chiller", 2, 0, None)
+    result = check([part], 60, Range(300, 300, 300, "measured"))
+    assert result.status == "not decided"
+    assert "restart time" in result.reason
+
+
+def test_missing_hall_hold_up_is_not_decided_with_known_restart():
+    part = CoolingPart("chiller", 2, 0, Range(600, 600, 600, "measured"))
+    result = check([part], 60, None)
+    assert result.status == "not decided"
+    assert "stands time" in result.reason
+
+
 def test_overlapping_ranges_and_missing_time_are_not_decided():
     part = CoolingPart("chillers", 2, 0, Range(600, 600, 600, "measured"))
     uncertain = check([part], 60, Range(300, 600, 900, "measured"))
@@ -80,6 +101,13 @@ def test_events_keep_island_and_grid_transfer_gaps_separate():
     assert [row["event"] for row in transitions] == ["island", "grid"]
 
 
+def test_event_without_a_break_is_explicitly_reported():
+    part = CoolingPart("chiller", 1, 60, Range(600, 600, 600, "source"))
+    transition = events(60, 60, [part])
+    assert [row["gap_s"] for row in transition] == [0, 0]
+    assert all(row["note"] == "no cooling break" for row in transition)
+
+
 @pytest.mark.parametrize(
     "kwargs",
     [
@@ -103,3 +131,5 @@ def test_invalid_part_and_supply_values_are_refused():
     part = CoolingPart("ok", 1, 0, None)
     with pytest.raises(CoolingGapError, match="supply time"):
         gap(part, -1)
+    with pytest.raises(CoolingGapError, match="supply time"):
+        gap(part, float("nan"))
