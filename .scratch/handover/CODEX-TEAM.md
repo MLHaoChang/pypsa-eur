@@ -21,11 +21,11 @@ Owner decision HYBRID-TEAM-1, 31 December 2026. Claude stays the master coordina
 | **CODEX-A** | simulation engines, optimisation, scenarios, planning, computing |
 | **CODEX-B** | frontend, UX/UI, charts and pictures, project management, guided workflows |
 | **CODEX-C** | assistant and its tools, backend services, data libraries, integrations, reports |
-| **CODEX-D** | pilot (owner, 1 January 2027): exactly one package, through review and merge; the next one only after the coordinator has told the owner how it went |
+| **CODEX-D** | pilot (owner, 1 January 2027): packages that split cleanly from the other teams' waiting work, tests first; no file in common with a package of A, B or C. Its first package, CX-125, is assessed after the merge |
 
 Who fills each place and which session leads it: [`data/teams.json`](data/teams.json), the only list; the tools read it. Another developer team takes over a place: [`NEW-TEAM.md`](NEW-TEAM.md).
 
-- Each team (the pilot CODEX-D: one) builds two packages at the same time, with one independent reviewer and one team lead.
+- Each team builds two packages at the same time, with one independent reviewer and one team lead.
 - **Every message names the team:** `Sender: CODEX-B` from Codex, `Recipient: CODEX-B` from Claude; `Session:` with the lead's session. `Recipient: all Codex teams` is for news to everyone. An OFFER goes to exactly one team. A message without a team is listed as a problem and changes nothing. The scope helps the coordinator to choose; what counts is the team on the OFFER.
 - **Only that team can take the package,** hand it over, block it or give it back. The tools refuse the others.
 - **Moving a package to another team:** WITHDRAW to the old team, then an OFFER with the next revision to the new one, which names the branch to go on from. The old team pushes what it has first.

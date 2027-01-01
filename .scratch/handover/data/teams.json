@@ -2,5 +2,5 @@
   "CODEX-A": {"who": "Codex", "lead": "gridspine-pilot-root", "earlier_leads": [], "area": "Calculations and scenarios"},
   "CODEX-B": {"who": "Codex", "lead": "gridspine-codex-b", "earlier_leads": [], "area": "Pages and charts"},
   "CODEX-C": {"who": "Codex", "lead": "gridspine-codex-c", "earlier_leads": [], "area": "Assistant, server and library"},
-  "CODEX-D": {"who": "Codex", "lead": "gridspine-codex-d", "earlier_leads": [], "area": "Pilot: one package at a time", "pilot": true}
+  "CODEX-D": {"who": "Codex", "lead": "gridspine-codex-d", "earlier_leads": [], "area": "Pilot: packages split from the other teams", "pilot": true}
 }
