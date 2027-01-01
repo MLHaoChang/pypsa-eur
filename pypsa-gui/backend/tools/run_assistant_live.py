@@ -260,8 +260,8 @@ def main() -> int:
     parser.add_argument("--only", nargs="*", help="scenario ids")
     parser.add_argument("--tag", default=time.strftime("%m%d%H%M%S", time.gmtime()))
     args = parser.parse_args()
-    if not args.count and args.cap_usd <= 0:
-        parser.error("a paid run requires a positive --cap-usd")
+    if not args.count and not 0 < args.cap_usd <= 35:
+        parser.error("a paid run requires --cap-usd above zero and at most 35 USD")
     key = os.environ.get("PROBE_ANTHROPIC_KEY")
     if not key:
         parser.error("PROBE_ANTHROPIC_KEY is not set")
@@ -298,7 +298,7 @@ def main() -> int:
             f"booked {ledger.summary()['booked_usd']:.4f} USD"
         )
         wrong = disagreement(record)
-        if wrong or ledger.summary()["unsettled"]:
+        if wrong or ledger.summary()["own_unsettled"]:
             print(
                 f"STOP: spend file and reported usage disagree ({wrong or 'unsettled request'})"
             )

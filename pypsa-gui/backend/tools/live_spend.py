@@ -30,6 +30,7 @@ RATES: dict[str, tuple[int, int, int, int, int]] = {
 }
 HAIKU_PROMPT_LIMIT = 100_000
 SEARCH_NANO = 10_000_000  # web search: 10 USD per 1,000
+_PROCESS_NONCE = uuid.uuid4().hex
 # Request fields that change the price list; none is used by the app's chat.
 PRICE_CHANGING = ("speed", "inference_geo", "service_tier")
 REPO = Path(__file__).resolve().parents[3]
@@ -100,12 +101,25 @@ class Ledger:
             os.replace(tmp, self.path)
 
     @staticmethod
+    def _process_id() -> str:
+        return f"{os.getpid()}:{_PROCESS_NONCE}"
+
+    @classmethod
+    def _own_unsettled(cls, rows: list[dict]) -> int:
+        owner = cls._process_id()
+        return sum(
+            not row["settled"] and row.get("process_id") == owner for row in rows
+        )
+
+    @staticmethod
     def total(state: dict) -> int:
         return sum(r["nano"] for r in state["requests"])
 
     def reserve(self, model: str, input_tokens: int, max_tokens: int, case: str) -> str:
         cost = worst_cost(model, input_tokens, max_tokens)
         with self._locked() as state:
+            if self._own_unsettled(state["requests"]):
+                raise CapReached("this process has an unsettled request")
             spent = self.total(state)
             if spent + cost > self.cap:
                 raise CapReached(
@@ -122,6 +136,7 @@ class Ledger:
                     "reserved_nano": cost,
                     "settled": False,
                     "pid": os.getpid(),
+                    "process_id": self._process_id(),
                     "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                 }
             )
@@ -154,6 +169,7 @@ class Ledger:
             "booked_usd": sum(r["nano"] for r in rows) / 1e9,
             "requests": len(rows),
             "unsettled": sum(not r["settled"] for r in rows),
+            "own_unsettled": self._own_unsettled(rows),
             "tokens": {
                 k: sum(int(r.get("usage", {}).get(k) or 0) for r in rows) for k in keys
             },
