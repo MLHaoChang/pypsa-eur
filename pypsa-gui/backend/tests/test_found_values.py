@@ -867,3 +867,33 @@ def test_grid_code_with_only_citation_metadata_is_new():
     ).values[0]
     assert dict(row.value) == {} and row.now is None
     assert (row.state, row.now_known, row.ticked) == ("new", False, True)
+
+
+def test_multiindex_digest_preserves_typed_object_level_order():
+    left_index = pd.MultiIndex(levels=[[1, "1"], ["A"]], codes=[[0, 1], [0, 0]])
+    right_index = pd.MultiIndex(levels=[["1", 1], ["A"]], codes=[[0, 1], [0, 0]])
+    assert F._series_identity(
+        pd.Series([1, 2], index=left_index)
+    ) != F._series_identity(pd.Series([1, 2], index=right_index))
+
+
+def test_cross_dtype_series_comparison_preserves_large_int_and_complex_values():
+    large = 2**53
+    left = pd.Series(
+        [large, 1 + 2j], dtype=object, index=pd.Index([1, "A"], dtype=object)
+    )
+    right = pd.Series(
+        [large + 1, 1 + 2j], dtype=object, index=pd.Index([1, "A"], dtype=object)
+    )
+    assert not F._series_same(left, right)
+    assert F._series_same(
+        pd.Series([1, 1 + 2j], index=[0, 1]), pd.Series([1.0, 1 + 2j], index=[0, 1])
+    )
+
+
+def test_grid_code_scalar_zero_and_false_remain_known():
+    draft = {"profile": {"rvc_limit_pct": {"source": "code", "limit": 0}}}
+    zero = F.from_grid_code(draft, {"rvc_limit_pct": 0}).values[0]
+    false = F.from_grid_code(draft, {"rvc_limit_pct": False}).values[0]
+    assert zero.now_known and zero.now == 0
+    assert false.now_known and false.now is False

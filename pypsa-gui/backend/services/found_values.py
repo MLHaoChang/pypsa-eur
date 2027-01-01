@@ -189,21 +189,31 @@ def _same(a: Any, b: Any, unit: str | None) -> bool:
         )
     if type(a) is not type(b):
         if not (
-            isinstance(a, (numbers.Real, Decimal))
+            isinstance(a, (numbers.Number, Decimal))
             and not isinstance(a, bool)
-            and isinstance(b, (numbers.Real, Decimal))
+            and isinstance(b, (numbers.Number, Decimal))
             and not isinstance(b, bool)
         ):
             return False
     if (
-        isinstance(a, (numbers.Real, Decimal))
+        isinstance(a, (numbers.Number, Decimal))
         and not isinstance(a, bool)
-        and isinstance(b, (numbers.Real, Decimal))
+        and isinstance(b, (numbers.Number, Decimal))
         and not isinstance(b, bool)
     ):
+        if isinstance(a, complex) or isinstance(b, complex):
+            return (
+                a == b
+                and math.isfinite(a.real)
+                and math.isfinite(a.imag)
+                and math.isfinite(b.real)
+                and math.isfinite(b.imag)
+            )
         x, y = float(a), float(b)
         if not math.isfinite(x) or not math.isfinite(y):
             return False
+        if isinstance(a, numbers.Integral) and isinstance(b, numbers.Integral):
+            return a == b
         return math.isclose(x, y, rel_tol=1e-9, abs_tol=0.0)
     return a == b
 
@@ -423,7 +433,11 @@ def from_grid_code(
             if isinstance(current, Mapping)
             else current
         )
-        current_known = known and bool(current_value) and _finite(current_value)
+        current_known = (
+            known
+            and not (isinstance(current_value, Mapping) and not current_value)
+            and _finite(current_value)
+        )
         try:
             values.append(
                 _make(
@@ -559,18 +573,21 @@ def _series_identity(series: Any) -> str:
         index_identity["levels"] = [
             {
                 "dtype": str(level.dtype),
-                "types": sorted(
-                    {
-                        f"{type(value).__module__}.{type(value).__qualname__}"
-                        for value in level
-                    }
-                )
+                "typed_values": [
+                    [
+                        f"{type(value).__module__}.{type(value).__qualname__}",
+                        value.isoformat() if hasattr(value, "isoformat") else value,
+                    ]
+                    for value in level
+                ]
                 if level.dtype == object
                 else None,
             }
             for level in series.index.levels
         ]
-        index_identity["codes"] = [code.tolist() for code in series.index.codes]
+        index_identity["codes"] = [
+            np.asarray(code, dtype="<i8").tobytes().hex() for code in series.index.codes
+        ]
     elif series.index.dtype == object:
         index_identity["types"] = [
             f"{type(value).__module__}.{type(value).__qualname__}"
@@ -589,19 +606,13 @@ def _series_identity(series: Any) -> str:
 
 
 def _series_same(left: Any, right: Any) -> bool:
+    if left.equals(right):
+        return True
     if not left.index.equals(right.index):
         return False
-    left_numeric = pd.api.types.is_numeric_dtype(
-        left.dtype
-    ) and not pd.api.types.is_bool_dtype(left.dtype)
-    right_numeric = pd.api.types.is_numeric_dtype(
-        right.dtype
-    ) and not pd.api.types.is_bool_dtype(right.dtype)
-    if left_numeric and right_numeric:
-        return np.array_equal(
-            left.to_numpy(dtype="float64"), right.to_numpy(dtype="float64")
-        )
-    return left.equals(right)
+    return len(left) == len(right) and all(
+        _same(a, b, None) for a, b in zip(left.array, right.array)
+    )
 
 
 def _missing_series(series: Any) -> bool:
