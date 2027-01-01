@@ -19,11 +19,6 @@ from collections import defaultdict, deque
 from dataclasses import dataclass
 from pathlib import Path
 
-TOOL_REPO = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(TOOL_REPO))
-from scripts.coord.mutants import mutants as parent_mutants  # noqa: E402
-
-
 @dataclass(frozen=True)
 class Change:
     line: int
@@ -99,9 +94,8 @@ def _byte_span(raw: bytes, node: ast.AST) -> tuple[int, int]:
     return starts[node.lineno - 1] + node.col_offset, starts[node.end_lineno - 1] + node.end_col_offset
 
 
-def python_changes(source: str, lines: set[int], mutate=None) -> list[Change]:
+def python_changes(source: str, lines: set[int], mutate) -> list[Change]:
     """Use the shared Python AST mutator and add arithmetic operator swaps."""
-    mutate = mutate or parent_mutants
     try:
         generated = list(mutate(source, lines))
     except (SyntaxError, ValueError, UnicodeError):

@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import runpy
 import signal
 import subprocess
 import sys
@@ -29,7 +30,8 @@ def test_python_mutants_and_formula_swaps_are_reported_in_fair_order():
         return x + y * 2
     return x
 """
-    changes = list(rule_check.python_changes(src, {2, 3}))
+    mutate = runpy.run_path(str(REPO / "scripts/coord/mutants.py"))["mutants"]
+    changes = list(rule_check.python_changes(src, {2, 3}, mutate))
     assert changes
     assert any("if False" in c.after for c in changes)
     assert changes[0].kind == "guard"
@@ -257,3 +259,25 @@ def test_changed_lines_are_from_merge_base_to_head_not_worktree(tmp_path):
     _git(repo, "commit", "-qm", "change")
     source.write_text("a = 1\nb = 2\nc = 3\n")
     assert rule_check.changed_lines_for(repo, "src.py", "HEAD~1") == {2}
+
+
+def test_help_does_not_import_the_developers_mutation_helper(tmp_path):
+    runner = tmp_path / "pypsa-gui/backend/tools/rule_check.py"
+    runner.parent.mkdir(parents=True)
+    runner.write_bytes(RUNNER.read_bytes())
+    helper = tmp_path / "scripts/coord/mutants.py"
+    helper.parent.mkdir(parents=True)
+    (helper.parents[1] / "__init__.py").touch()
+    helper.write_text('raise RuntimeError("developer helper was imported")\n')
+
+    result = subprocess.run(
+        [sys.executable, str(runner), "--help"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "--minutes" in result.stdout
+    assert not (helper.parent / "__pycache__").exists()
