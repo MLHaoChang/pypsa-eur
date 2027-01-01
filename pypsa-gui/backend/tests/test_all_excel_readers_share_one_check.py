@@ -94,7 +94,6 @@ def test_excel_readers_are_checked_or_have_an_explicit_reason():
             "check_excel",
             "read_excel",
         ),
-        ("routers/io.py", "_map_xlsx_strings"): ("check_excel", "load_workbook"),
         ("services/assistant_tools.py", "inspect_import"): (
             "check_excel",
             "ExcelFile",
@@ -124,13 +123,13 @@ def test_excel_readers_are_checked_or_have_an_explicit_reason():
             "check_excel",
             "load_workbook",
         ),
-        ("gridspine/ingest/excel_import.py", "_read_native"): (
-            "check_xlsx",
-            "load_workbook",
-        ),
         ("services/user_timeseries.py", "_parse_upload"): ("check_xlsx", "read_excel"),
     }
     other = {
+        ("routers/io.py", "_map_xlsx_strings"): (
+            "load_workbook",
+            "Only rewrites the workbook just produced by the application's Excel export.",
+        ),
         ("harness/derived_export_readback.py", "_xlsx_parse"): (
             "load_workbook",
             "Reads the application's own derived export for readback.",
@@ -301,7 +300,6 @@ def test_readback_and_import_readers_check_before_opening(reader_input, monkeypa
     assert pending() is None
     for read in (
         series,
-        lambda: io._map_xlsx_strings(path, lambda value: value),
         lambda: data_request._read_answers(data, []),
         lambda: assurance_artifacts.parse_table("xlsx", data),
     ):
@@ -353,3 +351,60 @@ def test_assistant_upload_readers_keep_ordinary_values_and_preopen_refusal(
         assert raised.value.detail["error_kind"] == "excel_parse_failed"
     with pytest.raises(excel_layout.ImportLimitError, match="columns"):
         assistant_tools.inspect_import("example")
+
+
+def test_application_excel_roundtrip_for_year_of_hourly_series(tmp_path):
+    import numpy as np
+    import pypsa
+
+    from gridspine.ingest.excel_import import read_excel
+    from routers.io import _write_excel
+
+    n = pypsa.Network()
+    hours = pd.date_range("2025-01-01", periods=8760, freq="h")
+    n.set_snapshots(hours)
+    n.add("Bus", "main")
+    names = [f"load {i}" for i in range(130)]
+    demand = pd.DataFrame(
+        np.arange(len(hours))[:, None] / 1000 + np.arange(len(names)),
+        index=hours,
+        columns=names,
+    )
+    n.add("Load", names, bus="main", p_set=demand)
+
+    path = tmp_path / "hourly.xlsx"
+    _write_excel(n, path)
+    imported = read_excel(path).network
+    pd.testing.assert_frame_equal(
+        imported.loads_t.p_set.reindex(columns=names),
+        n.loads_t.p_set,
+        check_freq=False,
+    )
+
+
+def test_native_copy_preserves_excel_cell_types(tmp_path):
+    from gridspine.ingest.excel_import import ImportReport, _native_copy, _Sheets
+
+    original = tmp_path / "types.xlsx"
+    workbook = openpyxl.Workbook()
+    workbook.active.title = "network"
+    worksheet = workbook.create_sheet("loads")
+    worksheet.append(["name", "literal", "error", "escaped"])
+    worksheet.append(["demand", "#N/A", "#N/A", "'=label"])
+    worksheet["B2"].data_type = "s"
+    workbook.save(original)
+
+    destination = tmp_path / "copy.xlsx"
+    report = ImportReport(source_format="excel", source_files=[original.name])
+    _native_copy(_Sheets(original), destination, report)
+    loaded = openpyxl.load_workbook(destination, read_only=True, data_only=False)
+    try:
+        row = next(loaded["loads"].iter_rows(min_row=2))
+        assert [(cell.value, cell.data_type) for cell in row] == [
+            ("demand", "s"),
+            ("#N/A", "s"),
+            ("#N/A", "e"),
+            ("=label", "s"),
+        ]
+    finally:
+        loaded.close()

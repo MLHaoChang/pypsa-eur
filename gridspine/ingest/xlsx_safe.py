@@ -255,7 +255,15 @@ class _Part:
         for key in attrs:
             if key not in self.names:
                 self.name(key)
-        self.budget.attributes += len(attrs)
+        attributes = len(attrs)
+        if (
+            self.kind == "worksheet"
+            and self.depth == 4
+            and self.in_row
+            and qualified == self.prefix + "c"
+        ):
+            attributes -= ("r" in attrs) + ("s" in attrs) + ("t" in attrs)
+        self.budget.attributes += attributes
         self.budget.attribute_bytes += sum(
             len(key.encode("utf-8")) + len(value.encode("utf-8"))
             for key, value in attrs.items()
@@ -344,7 +352,7 @@ class _Part:
         raise L.ImportFormatError("The workbook contains an invalid worksheet.")
 
     def worksheet_element(self, qualified: str, attrs: dict[str, str]) -> None:
-        if qualified == self.prefix + "mergeCell":
+        if _local_name(qualified) == "mergeCell":
             self.merged_ranges += 1
             _bounded("merged_ranges", self.merged_ranges, _MAX_MERGED_RANGES)
             first, _, last = attrs.get("ref", "").partition(":")

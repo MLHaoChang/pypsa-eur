@@ -59,6 +59,15 @@ _declared_within_limits = X.declared_within_limits
 _capped = X.capped
 
 
+class _ExcelError(str):
+    """Keep a cached Excel error distinct from literal text with the same value."""
+
+
+def _cached_native_value(cell):
+    value = cell.value
+    return _ExcelError(value) if cell.data_type == "e" and value is not None else value
+
+
 class _Sheets:
     """Each sheet's cell values (cached values; formulas never evaluated), counted against the limits."""
 
@@ -94,17 +103,20 @@ class _Sheets:
                     raise L.ImportLimitError("workbook_cells", declared)
                 values[name].reset_dimensions()
             cells = 0
+            native = "network" in self.names
             for name in self.names:
                 sheet = values[name]
                 self.formula_cells[name] = formula_cells.get(
                     sheet._worksheet_path.lstrip("/"), set()
                 )
                 rows = []
-                for r, row in _capped(values[name].iter_rows(values_only=True)):
+                for _, row in _capped(sheet.iter_rows(values_only=not native)):
                     cells += len(row)
                     if cells > L.LIMITS["cells"]:
                         raise L.ImportLimitError("cells", cells)
-                    rows.append(tuple(row))
+                    if native:
+                        row = tuple(_cached_native_value(cell) for cell in row)
+                    rows.append(row)
                 while rows and all(v is None for v in rows[-1]):
                     rows.pop()
                 self.rows[name] = rows
@@ -1319,32 +1331,19 @@ def _check_index(ws, cols: Sequence[int], *, whole: Sequence[int] = ()) -> None:
         seen.add(key)
 
 
-def _check_native_copy(wb, report: ImportReport) -> set[str]:
-    """
-    E1 and E3 on the parts of PyPSA's layout outside the component sheets, on the
-    copy PyPSA reads, before it reads it: sheets PyPSA would load into the network
-    with no check (`meta`, `line_types`, `shapes`, ...) are removed and reported;
-    the `network` sheet keeps only `_NETWORK_SETTINGS`; snapshot and period
-    weightings and their index cells are checked as written; a time-series sheet
-    whose first column is not the snapshots' is removed. Returns the removed sheets.
-    """
+_NATIVE_METADATA = {"network", "snapshots", "investment_periods", "crs"}
+_NATIVE_COMPONENTS = {ln for _, _, ln in L.SHEETS}
+
+
+def _clean_native_metadata(wb, report: ImportReport) -> set[str]:
+    """Check the mutable network settings, time index, weightings and CRS."""
     removed: set[str] = set()
-    known = {"network", "snapshots", "investment_periods"} | {
-        ln for _, _, ln in L.SHEETS
-    }
-    for ws in list(wb.worksheets):
-        name = ws.title
-        if name in known or _native_series_sheet(name):
-            continue
-        if name == "crs" and _crs_ok(ws):
-            continue
-        if name == "crs" or _data_rows(ws):
-            report.unmapped.append(Unmapped(name, _NOT_READ_SHEET))
-        wb.remove(ws)
-        removed.add(name)
+    if "crs" in wb.sheetnames and not _crs_ok(wb["crs"]):
+        report.unmapped.append(Unmapped("crs", _NOT_READ_SHEET))
+        wb.remove(wb["crs"])
+        removed.add("crs")
     if "network" in wb.sheetnames:
         _check_network_sheet(wb["network"], report)
-    steps = ["now"]
     if "snapshots" in wb.sheetnames:
         ws = wb["snapshots"]
         header = next(ws.iter_rows(max_row=1, values_only=True), ())
@@ -1352,7 +1351,6 @@ def _check_native_copy(wb, report: ImportReport) -> set[str]:
         whole = [c for c in cols if header[c] == "period"]
         _check_index(ws, cols, whole=whole)
         _check_weightings(ws, header, _SNAPSHOT_WEIGHTINGS, report)
-        steps = _first_column(ws)
     if "investment_periods" in wb.sheetnames:
         ws = wb["investment_periods"]
         header = next(ws.iter_rows(max_row=1, values_only=True), ())
@@ -1369,26 +1367,101 @@ def _check_native_copy(wb, report: ImportReport) -> set[str]:
                 )
             )
             ws.delete_cols(c)
-    for ws in list(wb.worksheets):
-        if not _native_series_sheet(ws.title):
-            continue
-        index = _first_column(ws)
-        if index != steps:
-            report.unmapped.append(
-                Unmapped(
-                    ws.title,
-                    "its first column is not the time steps of the snapshots sheet; "
-                    "the sheet was not read",
-                )
-            )
-            wb.remove(ws)
-            removed.add(ws.title)
     return removed
+
+
+def _native_text(value):
+    if isinstance(value, str) and not isinstance(value, _ExcelError):
+        return unescape_formula(value)
+    return value
+
+
+def _append_native(sheet, row, *, write_only: bool) -> None:
+    """Preserve cached types and write any unescaped formula-like values as text."""
+    from openpyxl.cell import WriteOnlyCell
+
+    if write_only:
+        cells = []
+        for value in row:
+            if isinstance(value, str):
+                cell = WriteOnlyCell(sheet, value)
+                cell.data_type = "e" if isinstance(value, _ExcelError) else "s"
+                value = cell
+            cells.append(value)
+        sheet.append(cells)
+    else:
+        sheet.append(row)
+        for column, value in enumerate(row, 1):
+            if isinstance(value, str):
+                cell = sheet.cell(row=sheet.max_row, column=column)
+                cell.data_type = "e" if isinstance(value, _ExcelError) else "s"
+
+
+def _native_copy(sheets: _Sheets, path: pathlib.Path, report: ImportReport):
+    """Sanitize bounded metadata, then stream cached rows into the PyPSA copy."""
+    import openpyxl
+
+    metadata = openpyxl.Workbook()
+    metadata.remove(metadata.active)
+    metadata_cells = 0
+    for name, rows in sheets.rows.items():
+        if name not in _NATIVE_METADATA:
+            continue
+        metadata_cells += len(rows) * max(map(len, rows), default=0)
+        X._bounded("native_metadata_cells", metadata_cells, X._MAX_FULL_LOAD_CELLS)
+        ws = metadata.create_sheet(name)
+        for row in rows:
+            _append_native(ws, [_native_text(v) for v in row], write_only=False)
+    not_read = _clean_native_metadata(metadata, report)
+    steps = (
+        _first_column(metadata["snapshots"])
+        if "snapshots" in metadata.sheetnames
+        else ["now"]
+    )
+    copy = openpyxl.Workbook(write_only=True)
+    for name, rows in sheets.rows.items():
+        if name in not_read:
+            continue
+        if name in metadata.sheetnames:
+            content = (
+                [_cached_native_value(cell) for cell in row]
+                for row in metadata[name].iter_rows()
+            )
+        elif name in _NATIVE_COMPONENTS or _native_series_sheet(name):
+            if (
+                _native_series_sheet(name)
+                and [_native_text(row[0]) if row else None for row in rows[1:]] != steps
+            ):
+                report.unmapped.append(
+                    Unmapped(
+                        name,
+                        "its first column is not the time steps of the snapshots sheet; "
+                        "the sheet was not read",
+                    )
+                )
+                not_read.add(name)
+                continue
+            content = ([_native_text(v) for v in row] for row in rows)
+        else:
+            if any(v is not None for row in rows[1:] for v in row):
+                report.unmapped.append(Unmapped(name, _NOT_READ_SHEET))
+            not_read.add(name)
+            continue
+        ws = copy.create_sheet(name)
+        for row in content:
+            _append_native(ws, row, write_only=True)
+    copy.save(path)
+    given = (
+        next(metadata["snapshots"].iter_rows(max_row=1, values_only=True), ())
+        if "snapshots" in metadata.sheetnames
+        else ()
+    )
+    return not_read, given
 
 
 _BUS_COLUMN = re.compile(r"bus\d*")
 #: The standard-type tables a line or transformer `type` names. A file's own types
-#: sheet is never read (`_check_native_copy`), so only PyPSA's standard types count.
+#: sheet is never read (`_native_copy`), so only PyPSA's standard types count.
 _TYPE_TABLES = {"Line": "line_types", "Transformer": "transformer_types"}
 
 
@@ -1647,36 +1720,17 @@ def _drop_blank_series(n: pypsa.Network, report: ImportReport) -> None:
 
 
 def _read_native(
-    path: pathlib.Path, sheets: _Sheets, report: ImportReport, custom: Mapping[str, set]
+    sheets: _Sheets, report: ImportReport, custom: Mapping[str, set]
 ) -> pypsa.Network:
     """
     PyPSA's own Excel export, read by PyPSA as today's /import/excel does (cached
     values, the `'` undone). A column that is not a model input of its class and
     not on the caller's allow-list is dropped and reported (E1).
     """
-    import openpyxl
-
     n = pypsa.Network()
     with tempfile.TemporaryDirectory() as directory:
         copy = pathlib.Path(directory) / "network.xlsx"
-        X.check_xlsx(path, full_load=True)
-        wb = openpyxl.load_workbook(path, data_only=True)
-        for ws in wb.worksheets:
-            for row in ws.iter_rows():
-                for cell in row:
-                    if isinstance(cell.value, str):
-                        new = unescape_formula(cell.value)
-                        if new != cell.value:
-                            cell.value = new
-                            cell.data_type = "s"
-        not_read = _check_native_copy(wb, report)
-        given = (
-            next(wb["snapshots"].iter_rows(max_row=1, values_only=True), ())
-            if "snapshots" in wb.sheetnames
-            else ()
-        )
-        wb.save(copy)
-        wb.close()
+        not_read, given = _native_copy(sheets, copy, report)
         try:
             n.import_from_excel(str(copy), engine="openpyxl")
         except Exception as exc:  # noqa: BLE001 - PyPSA's reader failing is one refusal
@@ -1827,7 +1881,7 @@ def read_excel(
     if L.ABOUT in sheets.names and L.HORIZON in sheets.names:
         n, sidecars = _read_input_workbook(sheets, report, options)
     elif "network" in sheets.names:
-        n, sidecars = _read_native(path, sheets, report, custom), {}
+        n, sidecars = _read_native(sheets, report, custom), {}
     elif set(sheets.names) & set(_LEGACY_SHEETS):
         n, sidecars = _read_legacy_sheets(sheets, report, custom), {}
     else:
