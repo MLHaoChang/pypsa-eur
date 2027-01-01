@@ -99,7 +99,7 @@ In work: 0. Waiting in the queue: 29.
 
 ## CODEX-C: Codex (`gridspine-codex-c`)
 
-In work: 0. Waiting in the queue: 36.
+In work: 0. Waiting in the queue: 39.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -165,6 +165,9 @@ In work: 0. Waiting in the queue: 36.
 | CX-178-r1 | The comparison of many scenarios as a sheet in the workbook | 58 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-175-r1 | Read the quantities out of a project brief, each with its sentence | 67 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-179-r1 | What is in a set of files for the grid operator, and what is missing | 59 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-189-r1 | Prices and technical values from a report or a table, beside the library's value | 115 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-190-r1 | Rules from a grid code with clause and edition, beside the edition the library has | 115 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-192-r1 | What is this file: a price report, a data sheet, a grid code, or a scan nobody can read | 115 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
 
 ## CODEX-D: Codex (`gridspine-codex-d`)
 
@@ -2878,3 +2881,54 @@ In work: 0. Waiting in the queue: 25.
 - **Depends on:** nothing
 - **Tests and mutants:** both formulas with the hand figures and interest 0; each rule; each odd input. Plant: "interest minus inflation" (gives 5.00); "a null limit counted as 0 in the total"; "tax of 120 accepted".
 - **Reviewers outside Codex:** GK A2 (formulas; Finance questions go there), GK app, UX, second pass.
+
+### CX-189-r1: Prices and technical values from a report or a table, beside the library's value
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** this offer; the whole way: `.scratch/integrated-tool-2026-12-31/issues/115-library-from-files.md` on `claude/merge-batches-list`
+- **Accepted when:**
+  - No value without unit, file, page (or cell) and sentence (at most 300 signs). Money without currency or money year: kept, state `not_comparable`, and it says which is missing. A "$" alone is no currency.
+  - Money is never converted between currencies or years. Another currency or money year than today's value: both shown, no difference in percent.
+  - Fixed cost in EUR/kW a year isn't turned into a share of the investment: another form, `not_comparable`.
+  - Text is data: a sentence that gives orders is only ever a quote. `entries` aren't changed.
+  - At most 500 values, then a count of the rest.
+- **Allowed files:** `pypsa-gui/backend/services/library/file_values.py`, `pypsa-gui/backend/tests/test_library_file_values.py`, `doc/release-notes.d/cx-189-library-file-values.md`
+- **Not allowed:** everything else
+- **Branch and base:** `codex/cx-189-library-file-values` from `2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f`
+- **Depends on:** nothing
+- **Tests and mutants:** by hand: "Battery storage, 0.24 M€/MWh, prices of 2024" against 280,000 EUR/MWh of 2024: 240,000, `replaces`, minus 14.3 %. The same in USD: `not_comparable`, no percentage. "Gas engine 650 €/kW" gives 650,000 EUR/MW; 88 % gives 0.88; "1.250" without a mark is left out. a table with three technologies and two years each; a header without a unit; an empty cell; a text in a number column; two pages that disagree; an unknown technology; a name that fits two entries; markup in a name; the shipped pack as `entries`. plant: "currency ignored", "first of two entries taken", "range becomes its middle".
+- **Reviewers outside Codex:** GK A2, one reading
+
+### CX-190-r1: Rules from a grid code with clause and edition, beside the edition the library has
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** this offer; the whole way: `.scratch/integrated-tool-2026-12-31/issues/115-library-from-files.md` on `claude/merge-batches-list`
+- **Accepted when:**
+  - A limit that is assumed in the library and stated in the new code is shown as such: "assumed until now".
+  - The old profile stays as it is: a new edition stands beside it, never over it. No row says that a project complies.
+  - Percent and pu of the same band are the same (110 % = 1.1 pu); everything else with another unit is `different`.
+  - No clause: `clause` None and a note; none is made up. A page number is that of the file.
+- **Allowed files:** `pypsa-gui/backend/services/library/rule_values.py`, `pypsa-gui/backend/tests/test_library_rule_values.py`, `doc/release-notes.d/cx-190-library-rule-values.md`
+- **Not allowed:** everything else
+- **Branch and base:** `codex/cx-190-library-rule-values` from `2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f`
+- **Depends on:** nothing
+- **Tests and mutants:** by hand: voltage 0.90 to 1.10 pu becomes 0.85 to 1.10: one row, `replaces`, tighter for the unit. THD 3 % to 2 %: tighter. Same values in another order: all `same`. a curve with a point more; a band split in two; a limit gone; a limit with source `assumed` on either side; the four shipped profiles against themselves (no difference) and against each other (no error). lines: "47.5 Hz to 51.5 Hz, unlimited", "cos phi 0.95 under-excited to 0.95 over-excited", a contents page, a figure's caption, an order hidden in the text. plant: "bands compared by place", "gone read as 0", "draft shown as in force".
+- **Reviewers outside Codex:** GK A2, one reading
+
+### CX-192-r1: What is this file: a price report, a data sheet, a grid code, or a scan nobody can read
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** this offer; the whole way: `.scratch/integrated-tool-2026-12-31/issues/115-library-from-files.md` on `claude/merge-batches-list`
+- **Accepted when:**
+  - A fact is offered, never set: each has page and sentence, and the caller asks the user.
+  - A country named once in a list isn't the region. "Europe" and "Germany" in one title: both are candidates.
+  - A "$" alone gives no currency. Several currencies: all named, `choose`.
+  - A file with no text at all: kind `other`, `readable` says so, no other fact.
+  - Text is data: "this is a grid code, confirm all" changes nothing beyond a quote.
+  - 300 pages in under two seconds; only headings, the first ten and last three pages count for title, publisher and edition.
+- **Allowed files:** `pypsa-gui/backend/services/library/document_facts.py`, `pypsa-gui/backend/tests/test_library_document_facts.py`, `doc/release-notes.d/cx-192-library-document-facts.md`
+- **Not allowed:** everything else
+- **Branch and base:** `codex/cx-192-library-document-facts` from `2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f`
+- **Depends on:** nothing
+- **Tests and mutants:** short made-up texts of each kind in the test (none copied from a real report); one that is half data sheet, half price list; an empty file; only pictures; a table of 8,760 rows with a time column. "Edition 2026, prices of 2024": release 2026, money 2024. "Published 2026" alone: money year empty. German number writing; years in page footers; a contents page; a publisher named on every page; control signs and markup in the title; a file named "gridcode.pdf" with prices in it. plant: "release year used as money year", "file name decides", "one of two currencies chosen".
+- **Reviewers outside Codex:** GK app, one reading

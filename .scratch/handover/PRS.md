@@ -1,6 +1,6 @@
 # Open pull requests
 
-Written by `tools/register.py` on 01 January 2027, 13:30 UTC; don't edit by hand. 116 open, 17 old drafts. PR_SUBMITTED 86, IN_REVIEW 11, CHANGES_REQUESTED 11, AWAITING_CI 5, APPROVED 3.
+Written by `tools/register.py` on 01 January 2027, 13:39 UTC; don't edit by hand. 116 open, 17 old drafts. PR_SUBMITTED 86, IN_REVIEW 11, CHANGES_REQUESTED 11, AWAITING_CI 5, APPROVED 3.
 
 In the order they are planned to land. **Reviews**: ok = approved on this version; old ok = approved on an earlier one, look again; - = not read. **Missing** is what the merge check asks for. "own tests skipped" means that the batch's full test counts. **Waits for** = must land first. **Who** = builder now (end of the session's id, note in `work/`). Hand-kept: `data/assignments.json`.
 
@@ -111,7 +111,7 @@ In the order they are planned to land. **Reviews**: ok = approved on this versio
 | [#3799](https://github.com/MLHaoChang/pypsa-eur/pull/3799) | Add the Guided Years planner and load chart | `codex/cx-060-guided-years` @01a8205c05, base `codex/cx-059-guided-place` | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3800](https://github.com/MLHaoChang/pypsa-eur/pull/3800) | Normalize numbers typed and pasted into shared tables | `codex/cx-121-one-number-reader` @c49c14310f | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3801](https://github.com/MLHaoChang/pypsa-eur/pull/3801) | Calculate fuel endurance and delivery timing | `codex/cx-153-fuel-days` @03a54dcb82 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
-| [#3802](https://github.com/MLHaoChang/pypsa-eur/pull/3802) | Calculate cooling gaps during supply transfers | `codex/cx-152-cooling-gap` @ad70583b6b | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
+| [#3802](https://github.com/MLHaoChang/pypsa-eur/pull/3802) | Calculate cooling gaps during supply transfers | `codex/cx-152-cooling-gap` @f4fa2d86b9 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3803](https://github.com/MLHaoChang/pypsa-eur/pull/3803) | Keep the first tool-server failure reason | `codex/cx-158-mcp-first-reason` @c91f5573b4 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3804](https://github.com/MLHaoChang/pypsa-eur/pull/3804) | Price excess land in the least-cost calculation | `codex/cx-151-site-area` @306f488047 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3805](https://github.com/MLHaoChang/pypsa-eur/pull/3805) | Restore the margin setting after a failed final calculation | `codex/cx-156-margin-final-rollback` @0b4cced4be | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
