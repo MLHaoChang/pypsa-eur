@@ -190,13 +190,9 @@ def test_which_stored_cases_moved_is_read_from_the_network(
         cod_by_asset={} if typed is None else {a: date(typed, 1, 1) for a in "ab"},
     )
     owners = [{"asset_id": a, "component": "Generator", "owner": "o"} for a in "ab"]
-    assert (
-        investment_year_moved(n, {"value_flows": {"asset_owners": owners}}, fin)
-        is moved
-    )
-    rules = network_rules(
-        n, {"value_flows": {"asset_owners": owners}}, fin.model_dump(mode="json")
-    )
+    commercial = {"poc_link": "poc", "value_flows": {"asset_owners": owners}}
+    assert investment_year_moved(n, commercial, fin) is moved
+    rules = network_rules(n, commercial, fin.model_dump(mode="json"))
     assert rules == ({"investment_year": 1} if moved else {})
     assert (
         investment_year_moved(n, None, fin) is False
