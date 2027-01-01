@@ -1034,6 +1034,7 @@ def test_k1_a_final_re_solve_that_raises_is_reported(
     setup, start, url, _key = RUNNERS[which]
     star_key, field = _FINAL[which]
     setup(client, install_network)
+    before = _cfg(client)
     ctx = session_ctx(client)
     real = solver_service.run_simulation
 
@@ -1045,6 +1046,18 @@ def test_k1_a_final_re_solve_that_raises_is_reported(
     monkeypatch.setattr(solver_service, "run_simulation", _raise_on_live)
     start(client, restore="final")
     body = _poll_url(client, url)
+    if which == "margin":
+        assert body["status"] == "failed", body
+        assert body["confident"] is False, body
+        assert body["base_restored"] is False
+        assert body["base_restore_status"] == "raised: boom"
+        assert body["final"] is None and body["nearest"] is None
+        assert body["lever_star"] is None
+        assert (
+            body["verdict"] == "The last calculation failed, results are out of date."
+        )
+        assert _cfg(client)[field] == before[field]
+        return
     assert body["status"] == "met", body
     assert body["base_restored"] is False
     assert body["base_restore_status"] == "raised: boom"
