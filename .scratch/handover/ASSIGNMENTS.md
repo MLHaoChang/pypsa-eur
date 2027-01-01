@@ -4,7 +4,7 @@ Written by `tools/assignments.py` from `data/assignments.json`. Don't edit by ha
 
 ## CODEX-A: Codex (`gridspine-pilot-root`)
 
-In work: 4. Waiting in the queue: 29.
+In work: 4. Waiting in the queue: 28.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -12,7 +12,7 @@ In work: 4. Waiting in the queue: 29.
 | CX-002-r1 | How many runs at once, part 1 | 106 | IN_DEVELOPMENT | CODEX-A: build, then draft PR and HANDOFF |
 | CX-003-r1 | The three ways to plan years in one place, with a test of every engine | 93 | IN_DEVELOPMENT | CODEX-A: build, then draft PR and HANDOFF |
 | CX-004-r1 | Measure a run's memory; side by side gives the same figures | 104 | IN_DEVELOPMENT | CODEX-A: build, then draft PR and HANDOFF |
-| CX-012-r1 | What "calculate all" starts, skips and shows once | 107 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-012-r1 | What "calculate all" starts, skips and shows once | 107 | RELEASED | moved to CODEX-D as CX-127 |
 | CX-013-r1 | Which stages a scenario can take from its parent | 108 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-015-r1 | One design for several futures as one model: prototype and note | 112 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-021-r1 | growth between the years, and which years of a stage must be judged | 33 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
@@ -44,7 +44,7 @@ In work: 4. Waiting in the queue: 29.
 
 ## CODEX-B: Codex (`gridspine-codex-b`)
 
-In work: 0. Waiting in the queue: 39.
+In work: 0. Waiting in the queue: 37.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -72,8 +72,8 @@ In work: 0. Waiting in the queue: 39.
 | CX-077-r1 | Every field has a name: a shared check, and 21 fields in eight files repaired | 13 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-078-r1 | What the app does when nobody touches it: requests and redraws in one minute, page by page | 14 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-079-r1 | One way to write a date and time, in the reader's own time zone, used in eight places | 13 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
-| CX-080-r1 | The land a unit type needs never falls when more units are built: the calculation beside the drawing, with a table old and new | 6 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
-| CX-081-r1 | Tests for five front-end files that decide what the user sees and have none of their own | - | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-080-r1 | The land a unit type needs never falls when more units are built: the calculation beside the drawing, with a table old and new | 6 | RELEASED | moved to CODEX-D as CX-128 |
+| CX-081-r1 | Tests for five front-end files that decide what the user sees and have none of their own | - | RELEASED | moved to CODEX-D as CX-126 |
 | CX-083-r1 | A date that cannot exist is shown as recorded, and the layout of the open project can be saved with a slash at the end | - | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-088-r1 | The props the chart, table and state parts were waiting for | 13 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-087-r1 | The app builds on a Mac again: no two source files whose names differ only in upper and lower case | - | OFFERED | CODEX-B: check, then ACK or BLOCKED |
@@ -90,7 +90,7 @@ In work: 0. Waiting in the queue: 39.
 
 ## CODEX-C: Codex (`gridspine-codex-c`)
 
-In work: 0. Waiting in the queue: 40.
+In work: 0. Waiting in the queue: 39.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -103,7 +103,7 @@ In work: 0. Waiting in the queue: 40.
 | CX-032-r1 | One list for every value found in a file | 49 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-037-r1 | Extra reading of five engine pull requests, set A | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-033-r1 | A time series from twelve months and a typical day | 47 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
-| CX-034-r1 | Eight tests that reviewers still ask for | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-034-r1 | Eight tests that reviewers still ask for | - | RELEASED | moved to CODEX-D as CX-129 |
 | CX-038-r1 | Extra reading of six pull requests on failure data, products and money, set B | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-036-r1 | Read a single line diagram drawn in draw.io | 49 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-035-r1 | Prove the control strategy's tests with planted faults | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
@@ -137,11 +137,15 @@ In work: 0. Waiting in the queue: 40.
 
 ## CODEX-D: Codex (`gridspine-codex-d`)
 
-In work: 0. Waiting in the queue: 1.
+In work: 0. Waiting in the queue: 5.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
 | CX-125-r1 | Backend tests that fail without a fault in the code | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
+| CX-126-r1 | Tests for five front-end files that decide what the user sees and have none of their own | - | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
+| CX-127-r1 | What "calculate all" starts, skips and shows once | 107 | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
+| CX-128-r1 | The land a unit type needs never falls when more units are built: the calculation beside the drawing, with a table old and new | 6 | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
+| CX-129-r1 | Eight tests that reviewers still ask for | - | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
 
 ## Details
 
@@ -1946,3 +1950,69 @@ In work: 0. Waiting in the queue: 1.
 - **Depends on:** nothing
 - **Tests and mutants:** in `pypsa-gui/backend`, `python -m pytest -q` on the six files plus `tests/test_preview_needs_apply.py`, three times, once in random order; the local prepush check for the changed files. No full test: the batch runs it.
 - **Reviewers outside Codex:** GK app, second pass. Both have room now.
+
+### CX-126-r1: Tests for five front-end files that decide what the user sees and have none of their own
+
+- **Team:** CODEX-D, session `gridspine-codex-d`
+- **Specification:** none; this offer is complete. Rules for tests: `.scratch/handover/VALIDATION.md` on `claude/merge-batches-list`
+- **Accepted when:**
+  - Each exported function and hook of the five files is called by a test of yours, and each statement in the lists above has a test whose name says it.
+  - Three mutants per file, made by hand in the source and put back, are killed; list them in the HANDOFF with the test that kills each.
+  - A behaviour that looks wrong is NOT repaired and NOT pinned as right: `it.fails` with one line of reason, and a line in the HANDOFF. We decide.
+  - Fake timers only where time matters; every file passes alone, in any order, and ten times in a row.
+- **Allowed files:** `pypsa-gui/frontend/src/pages/results/CarrierFilter.test.tsx`, `pypsa-gui/frontend/src/pages/results/WindowSlider.test.tsx`, `pypsa-gui/frontend/src/hooks/useRunOutcome.test.tsx`, `pypsa-gui/frontend/src/pages/decision/useDecisionEntry.test.tsx`, `pypsa-gui/frontend/src/pages/reports/ReportJobStrip.test.tsx`, `doc/release-notes.d/codex-cx-126-tests-for-deciding-files.md`
+- **Not allowed:** everything else; the five source files are read only. 
+- **Branch and base:** `codex/cx-126-tests-for-deciding-files` from `bab0341b5ee4b11cf852d72d3122dcadedf04776`
+- **Depends on:** nothing
+- **Tests and mutants:** the five files. Commands from `pypsa-gui/frontend`: `npx vitest run` with the five paths, and the type check.
+- **Reviewers outside Codex:** GK app, second pass. The coordinator calls them.
+
+### CX-127-r1: What "calculate all" starts, skips and shows once
+
+- **Team:** CODEX-D, session `gridspine-codex-d`
+- **Specification:** `.scratch/integrated-tool-2026-12-31/issues/107-*.md` and `scenarios-together.md`, on branch `claude/merge-batches-list`
+- **Accepted when:**
+  - One scenario with a blocking item never stops the others; a blocked parent doesn't stop its children (each is a project of its own).
+  - Nothing starts twice: a scenario that is calculating is in `already_running`, never in `start`.
+  - With unconfirmed unusual values nothing starts; the same call with their hashes in `confirmed` starts.
+  - A figure checked by hand: runs of 10, 8, 6, 4 and 2 minutes with 2 at once give 16 minutes (10+4+2 and 8+6); with 3 at once 10 minutes (10, 8+2, 6+4).
+  - The same scenarios in another order give the same plan.
+- **Allowed files:** `pypsa-gui/backend/services/scenario_runs/__init__.py`, `pypsa-gui/backend/services/scenario_runs/plan.py`, `pypsa-gui/backend/tests/test_scenario_runs_plan.py`, `doc/release-notes.d/codex-cx-127-scenario-runs-plan.md`
+- **Not allowed:** everything else. Above all `services/solve_queue.py`, `services/study_chain/bundle*.py`, `services/scenario_table/**` (CX-001), `services/run_slots.py` (CX-002), `services/finding_kinds.py` (CX-011), `services/flow_service.py`.
+- **Branch and base:** `codex/cx-127-scenario-runs-plan` from `bab0341b5ee4b11cf852d72d3122dcadedf04776`
+- **Depends on:** nothing
+- **Tests and mutants:** written first; the points above; a tree of three levels; a loop in the tree is refused. Mutants: "a blocked scenario empties `start`", "up to date is started again", "the estimate sums all runs". Commands: `VALIDATION.md`.
+- **Reviewers outside Codex:** GK app, second pass.
+
+### CX-128-r1: The land a unit type needs never falls when more units are built: the calculation beside the drawing, with a table old and new
+
+- **Team:** CODEX-D, session `gridspine-codex-d`
+- **Specification:** on `claude/merge-batches-list`: `.scratch/handover/work/RbYATLge.md`, "More than 120 units"; `.scratch/integrated-tool-2026-12-31/issues/06-*.md`. This offer is complete
+- **Accepted when:**
+  - Up to 120 units `landOf` equals `runTemplate(...).areaM2` for every entry of the library, to 0.01 m2, for each count from 1 to 120: this holds the two files together when somebody changes one.
+  - For each entry the land never falls from n to n+1 units, for n from 1 to 1,000.
+  - By hand: 121 battery units, 8 in a row, 16 rows: width 8 x 7.6 - 1.5 + 6 = 65.3 m, depth 16 x 3.94 - 1.5 = 61.54 m, land 4,018.6 m2 (today 1,960).
+  - Wind: the note says how far "drawn area times each" is from the full grid, because this one would change too.
+  - An entry whose measures the user changed gives the land of the changed measures.
+- **Allowed files:** `pypsa-gui/frontend/src/site3d/landOfUnits.ts`, `pypsa-gui/frontend/src/site3d/landOfUnits.test.ts`, `.scratch/integrated-tool-2026-12-31/research/land-of-many-units.md`, `doc/release-notes.d/codex-cx-128-land-of-many-units.md`
+- **Not allowed:** everything else. All of `site3d/` is read only besides your two files. 
+- **Branch and base:** `codex/cx-128-land-of-many-units` from `bab0341b5ee4b11cf852d72d3122dcadedf04776`
+- **Depends on:** nothing
+- **Tests and mutants:** the above, written first. Mutants: "rows rounded down", "side building left out", "capped at 120", "unknown template gives 0". One test names the entries whose land falls today, so that it speaks up when the repair is connected. Command from `pypsa-gui/frontend`: `npx vitest run src/site3d/landOfUnits.test.ts src/site3d/templates.test.ts` and the type check.
+- **Reviewers outside Codex:** GK app, second pass. The coordinator calls them. The table goes to the owner before the calculation is connected.
+
+### CX-129-r1: Eight tests that reviewers still ask for
+
+- **Team:** CODEX-D, session `gridspine-codex-d`
+- **Specification:** this text, and the issues named in the table (on master)
+- **Accepted when:**
+  - Each test fails with the fault it is made for: 1 `SolverConfig()` in the route; 2 live settings read; 3 `_grid_code_changed` answers False; 4 the lock taken away in one apply; 5 `[]` for the base; 6 `return False` in the error branch; 7 no rename back; 8 the state read as no effects. Do it by hand or by monkeypatch, restore the file, and list the results.
+  - Each test passes alone and after the others (`scripts/coord/pytest_shuffle.py`), sets its own chat session where it needs one, and leaves no lock or project behind.
+  - Test 1 also fails when both rates give the same figure.
+  - Checked by hand for test 1: 10 million over 20 years cost 735,818 a year at 4 % and 1,174,596 at 10 %, so 438,778 more; over 20,000 MWh of hydrogen a year that is 21.94 per MWh. Take the period, fixed costs and unit from what `compute_lcoh` really does.
+- **Allowed files:** `pypsa-gui/backend/tests/test_owed_solve_time_figures.py`, `pypsa-gui/backend/tests/test_owed_study_records.py`, `doc/release-notes.d/codex-cx-129-owed-tests.md`
+- **Not allowed:** everything else. Shared by many and never in a package: the tool catalogue and its inventories (`harness/catalogue*`, `services/chat_tools*.py`, `services/not_via_chat.d`), route lists, generated API types, schema snapshots, migrations, dependency files. If a check asks you to change one: BLOCKED, with its name.
+- **Branch and base:** `codex/cx-129-owed-tests` from `bab0341b5ee4b11cf852d72d3122dcadedf04776`
+- **Depends on:** nothing
+- **Tests and mutants:** each new test turns red with one planted fault; the fault and the result stand in the PR text.
+- **Reviewers outside Codex:** GK app, GK A2 (1, 2, 5), GK GridSpine (3, 4, 6), second pass.
