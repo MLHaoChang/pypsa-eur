@@ -129,7 +129,8 @@ def by_region(technology) -> dict:
     for region in available:
         name = _REGION_NAMES.get(region, region)
         try:
-            pack = loader.load_defaults_pack(region=region)
+            version = loader.typed_successor("2026-10-21", region)
+            pack = loader.load_defaults_pack(version=version, region=region)
         except (
             loader.DefaultsPackError,
             OSError,
