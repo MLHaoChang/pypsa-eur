@@ -1,6 +1,6 @@
 # Task register
 
-Written by `tools/register.py` on 01 January 2027, 13:27 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `2d2dd9cac88a`.
+Written by `tools/register.py` on 01 January 2027, 13:28 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `2d2dd9cac88a`.
 
 **112 tasks**, and 106 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
@@ -176,9 +176,9 @@ Written by `tools/register.py` on 01 January 2027, 13:27 UTC; don't edit by hand
 | CX-178-r1 | 58 comparison in the workbook | `codex/cx-178-compare-sheet` | `pypsa-gui/backend/services/results_workbook/compare_sheet.py`, `pypsa-gui/backend/tests/test_results_workbook_compare_sheet.py`, `doc/release-notes.d/cx-178-compare-sheet.md` | OFFERED |
 | CX-175-r1 | 67 values from a brief | `codex/cx-175-brief-values` | `pypsa-gui/backend/services/brief_values.py`, `pypsa-gui/backend/tests/test_brief_values.py`, `doc/release-notes.d/cx-175-brief-values.md` | OFFERED |
 | CX-179-r1 | 59 what is in the files for the operator | `codex/cx-179-case-contents` | `gridspine/readback/case_contents.py`, `tests/gridspine/test_case_contents.py`, `doc/release-notes.d/cx-179-case-contents.md` | OFFERED |
-| CX-180-r1 | 94 the measurement | `codex/cx-180-three-ways-measured` | `.scratch/three-ways/measure.py`, `.scratch/three-ways/results.md`, `.scratch/three-ways/results.json`, `pypsa-gui/backend/tests/test_three_ways_measure_table.py`, `doc/release-notes.d/codex-cx-180-three-ways-measured.md` | RESERVED_CODEX |
-| CX-181-r1 | 95 proof before the change | `codex/cx-181-yearly-limits-by-way` | `pypsa-gui/backend/tests/test_yearly_limits_by_way.py`, `pypsa-gui/backend/tests/test_one_stage_is_one_year.py`, `doc/release-notes.d/codex-cx-181-yearly-limits-by-way.md` | RESERVED_CODEX |
-| CX-182-r1 | 96 proof before the change | `codex/cx-182-look-ahead-hours-by-hand` | `pypsa-gui/backend/tests/test_look_ahead_hours_by_hand.py`, `doc/release-notes.d/codex-cx-182-look-ahead-hours-by-hand.md` | RESERVED_CODEX |
+| CX-180-r1 | 94 the measurement | `codex/cx-180-three-ways-measured` | `.scratch/three-ways/measure.py`, `.scratch/three-ways/results.md`, `.scratch/three-ways/results.json`, `pypsa-gui/backend/tests/test_three_ways_measure_table.py`, `doc/release-notes.d/codex-cx-180-three-ways-measured.md` | OFFERED |
+| CX-181-r1 | 95 proof before the change | `codex/cx-181-yearly-limits-by-way` | `pypsa-gui/backend/tests/test_yearly_limits_by_way.py`, `pypsa-gui/backend/tests/test_one_stage_is_one_year.py`, `doc/release-notes.d/codex-cx-181-yearly-limits-by-way.md` | OFFERED |
+| CX-182-r1 | 96 proof before the change | `codex/cx-182-look-ahead-hours-by-hand` | `pypsa-gui/backend/tests/test_look_ahead_hours_by_hand.py`, `doc/release-notes.d/codex-cx-182-look-ahead-hours-by-hand.md` | OFFERED |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 

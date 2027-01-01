@@ -7419,9 +7419,9 @@
     "pypsa-gui/backend/tests/test_three_ways_measure_table.py",
     "doc/release-notes.d/codex-cx-180-three-ways-measured.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T13:27Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T13:28:08Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-D: check, then ACK or BLOCKED",
    "team": "CODEX-D",
    "session": "gridspine-codex-d",
@@ -7433,7 +7433,8 @@
    ],
    "not_allowed": "everything else. No product code, no engine figure, no library value, no gate file. A fault a test shows: strict expected failure with the reason, named in the HANDOFF; repair nothing.",
    "validation": "no solve, under 10 seconds. the table builder from three made-up JSON lines (one refused, one over the limit, one optimal): differences computed only against an optimal `full`; a percent of a `full` size of 0 reads \"new\", not infinity. Plant: \"killed run shown as 0 seconds\"; \"difference against the wrong template\".",
-   "reviewers": "GK A2 (figures), second pass."
+   "reviewers": "GK A2 (figures), second pass.",
+   "offer": "posted"
   },
   {
    "id": "CX-181-r1",
@@ -7449,9 +7450,9 @@
     "pypsa-gui/backend/tests/test_one_stage_is_one_year.py",
     "doc/release-notes.d/codex-cx-181-yearly-limits-by-way.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T13:27Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T13:28:13Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-D: check, then ACK or BLOCKED",
    "team": "CODEX-D",
    "session": "gridspine-codex-d",
@@ -7463,7 +7464,8 @@
    ],
    "not_allowed": "everything else. No product code, no engine figure, no library value, no gate file. A fault a test shows: strict expected failure with the reason, named in the HANDOFF; repair nothing.",
    "validation": "as above. Plant, each caught by a named test: \"the refusal also fires for `full`\"; \"the limit of year 2 applied to year 1\"; \"discounting not undone in the comparison\".",
-   "reviewers": "GK A2 (figures), second pass."
+   "reviewers": "GK A2 (figures), second pass.",
+   "offer": "posted"
   },
   {
    "id": "CX-182-r1",
@@ -7478,9 +7480,9 @@
     "pypsa-gui/backend/tests/test_look_ahead_hours_by_hand.py",
     "doc/release-notes.d/codex-cx-182-look-ahead-hours-by-hand.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T13:27Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T13:28:17Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-D: check, then ACK or BLOCKED",
    "team": "CODEX-D",
    "session": "gridspine-codex-d",
@@ -7492,7 +7494,8 @@
    ],
    "not_allowed": "everything else. No product code, no engine figure, no library value, no gate file. A fault a test shows: strict expected failure with the reason, named in the HANDOFF; repair nothing.",
    "validation": "the five above and the odd inputs. Plant: \"later years' weights not scaled up\"; \"the current year also sampled\"; \"the last year treated as having a look ahead\".",
-   "reviewers": "GK A2 (figures), second pass."
+   "reviewers": "GK A2 (figures), second pass.",
+   "offer": "posted"
   }
  ]
 }

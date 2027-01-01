@@ -195,9 +195,9 @@ In work: 0. Waiting in the queue: 25.
 | CX-150-r1 | Planning with real starts: the six corrections before it can land | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-157-r1 | What is the cheapest way for both microgrid templates to meet their goal with failed starts? | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-162-r1 | Hard cases on OpenAI, and the judge of Claude's round | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
-| CX-180-r1 | Measure the three ways of planning years on every site in stages | 94 | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
-| CX-181-r1 | Which yearly limits each way of planning years accepts today, and proof that one stage is one year | 95 | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
-| CX-182-r1 | With a look ahead: which hours are exact and which stand for a year, checked by hand | 96 | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
+| CX-180-r1 | Measure the three ways of planning years on every site in stages | 94 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
+| CX-181-r1 | Which yearly limits each way of planning years accepts today, and proof that one stage is one year | 95 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
+| CX-182-r1 | With a look ahead: which hours are exact and which stand for a year, checked by hand | 96 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 
 ## Details
 
