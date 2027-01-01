@@ -1,5 +1,5 @@
 {
- "written": "01 January 2027, 13:43 UTC",
+ "written": "01 January 2027, 13:45 UTC",
  "master": "2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f",
  "driver": "Claude coordinates; Codex is an additional team (owner, HYBRID-TEAM-1)",
  "status_meaning": {
@@ -6352,6 +6352,35 @@
    "validation": "stand-in stage functions, no solve. the order and the `skipped` rule; exit codes; the key variables gone from the child; a differing figure caught. Plant: \"a failed stage followed by `ok` gives exit 0\"; \"figure compared after rounding both to 0 digits\"; \"key variable passed on\".",
    "reviewers": "GK app, GK A2 (figures), Security (no key, no outside address), second pass.",
    "offer": "posted"
+  },
+  {
+   "id": "CX-193-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 23,
+   "part": "assistant",
+   "title": "The assistant answers in the user's words, not in the app's inner names",
+   "branch": "codex/cx-193-answers-in-the-users-words",
+   "files": [
+    "pypsa-gui/backend/harness/prompts/style_guidance.md",
+    "pypsa-gui/backend/harness/plain_names.py",
+    "pypsa-gui/backend/tests/test_plain_names.py"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T13:44Z",
+   "start": "queue",
+   "next": "CODEX-C: check, then ACK or BLOCKED",
+   "team": "CODEX-C",
+   "session": "gridspine-codex-c",
+   "base": "2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f",
+   "specification": "this offer; transcripts in evidence/claude-new-questions/ of the private repository",
+   "acceptance": [
+    "each kind is found in real answers and ordinary words, units, years and links aren't; no new list of names that must be kept by hand; the text of the standing instructions stays inside its size limits; all other pins unchanged."
+   ],
+   "not_allowed": "everything else",
+   "validation": "the new file with one deliberate fault for each kind; test_harness_prompts.py; the tests that pin the prompt by hash; listtests.sh once",
+   "reviewers": "GK app with UX, second pass"
   }
  ],
  "task_counts": {
@@ -6362,8 +6391,8 @@
   "AWAITING_MERGE": 1,
   "ASSIGNED_WAITING": 6,
   "APPROVED": 1,
-  "RESERVED_CODEX": 45,
-  "BLOCKED": 38,
+  "RESERVED_CODEX": 46,
+  "BLOCKED": 37,
   "PR_SUBMITTED": 3
  },
  "batch": {
@@ -7378,10 +7407,10 @@
    "spec": ".scratch/integrated-tool-2026-12-31/issues/23-assistant-what-page-you-are-on-step-and-page-list.md",
    "step": 2,
    "track": "Assistant",
-   "status": "BLOCKED",
-   "platform": "none",
-   "assignment_id": null,
-   "last_update": "2026-12-31 08:40Z",
+   "status": "RESERVED_CODEX",
+   "platform": "codex",
+   "assignment_id": "CX-193-r1",
+   "last_update": "2027-01-01T13:44Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -7395,18 +7424,22 @@
     "14"
    ],
    "blocked_by_text": "04, 14",
-   "files_reserved": [],
+   "files_reserved": [
+    "pypsa-gui/backend/harness/prompts/style_guidance.md",
+    "pypsa-gui/backend/harness/plain_names.py",
+    "pypsa-gui/backend/tests/test_plain_names.py"
+   ],
    "files_named_in_spec": [],
    "done": "",
-   "remaining": "everything",
+   "remaining": "the rest stays with Claude and waits for what the issue names",
    "done_when": "Change unit, year or scenario, and the next answer uses the new one.",
    "tests": "as in `Done when`; scripts/coord/prepush.sh, and the before and after table of the templates if a figure can move",
    "reviewers": "GK app, SP17, Security",
    "findings": "",
    "owner_decision": "",
-   "codex": "WAIT",
-   "codex_why": "waits for 04, 14",
-   "if_handed_on": "free to take when they are live"
+   "codex": "RESERVED",
+   "codex_why": "CX-193-r1 (The assistant answers in the user's words, not in the app's inner names) reserved for CODEX-C",
+   "if_handed_on": "-"
   },
   {
    "id": "24",

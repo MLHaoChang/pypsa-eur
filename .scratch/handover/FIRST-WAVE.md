@@ -1,6 +1,6 @@
 # First packages for Codex
 
-Written by `tools/register.py` on 01 January 2027, 13:43 UTC. Codex is an additional team; Claude stays the coordinator, gives out the work and merges (`CODEX-TEAM.md`).
+Written by `tools/register.py` on 01 January 2027, 13:45 UTC. Codex is an additional team; Claude stays the coordinator, gives out the work and merges (`CODEX-TEAM.md`).
 
 **The first two packages are CX-001-r1 (task 105 part 1) and CX-002-r1 (task 106 part 1).** Both are reserved and start with Codex's ACK. The candidates below come later and only by an OFFER; being on this list is no permission. W1, W7 and W8 stay with Claude.
 
@@ -192,7 +192,6 @@ All of it is Claude's. Also: the branches without a pull request in `TASK-REGIST
 - **20** The unit's card with its values and time series: 18, 09
 - **21** Own 3D models, clear view, cables in the plan: 19, 29
 - **22** Space of each unit shown and editable: 19, 06
-- **23** Assistant: what page you are on, step and page list: 04, 14
 - **28** Study chain for every template: 25, 29
 - **29** Reliability base: 03, 07, 08
 - **30** Search: goal, prices and least cost for every site: 29, 25

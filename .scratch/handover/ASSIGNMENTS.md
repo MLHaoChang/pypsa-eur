@@ -99,7 +99,7 @@ In work: 0. Waiting in the queue: 29.
 
 ## CODEX-C: Codex (`gridspine-codex-c`)
 
-In work: 0. Waiting in the queue: 40.
+In work: 0. Waiting in the queue: 41.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -169,6 +169,7 @@ In work: 0. Waiting in the queue: 40.
 | CX-190-r1 | Rules from a grid code with clause and edition, beside the edition the library has | 115 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-192-r1 | What is this file: a price report, a data sheet, a grid code, or a scan nobody can read | 115 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-191-r1 | Confirm values from a file one by one into your own library, with history and undo | 115 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-193-r1 | The assistant answers in the user's words, not in the app's inner names | 23 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
 
 ## CODEX-D: Codex (`gridspine-codex-d`)
 
@@ -2992,3 +2993,16 @@ In work: 0. Waiting in the queue: 28.
 - **Depends on:** nothing
 - **Tests and mutants:** stand-in stage functions, no solve. the order and the `skipped` rule; exit codes; the key variables gone from the child; a differing figure caught. Plant: "a failed stage followed by `ok` gives exit 0"; "figure compared after rounding both to 0 digits"; "key variable passed on".
 - **Reviewers outside Codex:** GK app, GK A2 (figures), Security (no key, no outside address), second pass.
+
+### CX-193-r1: The assistant answers in the user's words, not in the app's inner names
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** this offer; transcripts in evidence/claude-new-questions/ of the private repository
+- **Accepted when:**
+  - each kind is found in real answers and ordinary words, units, years and links aren't; no new list of names that must be kept by hand; the text of the standing instructions stays inside its size limits; all other pins unchanged.
+- **Allowed files:** `pypsa-gui/backend/harness/prompts/style_guidance.md`, `pypsa-gui/backend/harness/plain_names.py`, `pypsa-gui/backend/tests/test_plain_names.py`
+- **Not allowed:** everything else
+- **Branch and base:** `codex/cx-193-answers-in-the-users-words` from `2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f`
+- **Depends on:** nothing
+- **Tests and mutants:** the new file with one deliberate fault for each kind; test_harness_prompts.py; the tests that pin the prompt by hash; listtests.sh once
+- **Reviewers outside Codex:** GK app with UX, second pass
