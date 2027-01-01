@@ -949,6 +949,14 @@ def _inputs_moved(task, current):
     stage = run["stage"]
     gate = (run["stages"].get("input_gate") or {}).get("gate")
     pending = [s for s in task["steps"] if s["id"].startswith(stage + ".") and s["status"] == "pending"]
+    # The held margin deliberately moved the input fingerprint. Its two
+    # new native receipts may read that accepted plan, but no later edit.
+    if stage == "result_gate" and run.get("guided_native_recheck") and current and pending and all(
+        step.get("guided_native_recheck") is True
+        and step.get("guided_recheck_fingerprint") == current
+        for step in pending
+    ):
+        return False
     return (stage != "input_gate" and run["stages"].get("input_gate", {}).get("status") == "passed"
             and gate is not None and any(_carded(s) for s in pending) and gate["fingerprint"] != current)
 

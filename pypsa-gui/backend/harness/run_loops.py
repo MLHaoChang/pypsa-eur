@@ -334,7 +334,12 @@ def _guided_native_rechecks(task, gate, profile):
     from services import run_actions
 
     run = task["run"]
-    if not _microgrid_profile(profile) or run.get("guided_native_recheck"):
+    fingerprint = gate.get("fingerprint")
+    if (
+        not _microgrid_profile(profile)
+        or run.get("guided_native_recheck")
+        or not fingerprint
+    ):
         return []
     engine_ids = {rule["id"] for rule in engine_rules(profile)}
     if not engine_ids or not engine_ids <= {
@@ -391,6 +396,7 @@ def _guided_native_rechecks(task, gate, profile):
                 "id": f"{RESULT_STAGE}.{start + offset}",
                 "status": "pending",
                 "guided_native_recheck": True,
+                "guided_recheck_fingerprint": fingerprint,
             }
         )
     return steps
@@ -438,6 +444,12 @@ def after_failed_result(path, task, gate, profile):
                 }
                 run["reason"] = run_eh.BUDGET_KIND
                 return stop(run_eh.BUDGET_KIND)
+            stage = run["stages"][name]
+            if (stage.get("refused") or {}).get("kind") == run_eh.BUDGET_KIND:
+                stage.pop("refused", None)
+                stage.pop("reason", None)
+                if run.get("reason") == run_eh.BUDGET_KIND:
+                    run.pop("reason")
             task["steps"].extend(rechecks)
             run["guided_native_recheck"] = True
             return True

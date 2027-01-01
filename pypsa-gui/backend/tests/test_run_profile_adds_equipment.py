@@ -406,6 +406,9 @@ def test_guided_margin_rechecks_stale_native_receipts_once(
 
     task = _task({"status": "met", "applied": True, "network_revision": 2})
     task["run"]["guided_margin_attempted"] = True
+    task["run"]["stages"]["input_gate"] = {
+        "status": "passed", "gate": {"fingerprint": "initial-plan"}
+    }
     task["steps"][0].update(tool="run_margin_loop", guided_margin=True)
     study = {
         "id": "solve.2",
@@ -427,6 +430,7 @@ def test_guided_margin_rechecks_stale_native_receipts_once(
     task["steps"][:0] = [study, survival]
     gate = {
         "verdict": "fail",
+        "fingerprint": "accepted-plan",
         "rules": [
             {
                 "rule": "eh.adequacy.lole",
@@ -471,6 +475,8 @@ def test_guided_margin_rechecks_stale_native_receipts_once(
         assert task["run"]["stages"]["result_gate"]["refused"]["need"] == 4
         return
     assert started
+    assert not assistant_tasks._inputs_moved(task, "accepted-plan")
+    assert assistant_tasks._inputs_moved(task, "unrelated-edit")
     fresh = task["steps"][3:]
     assert [step["id"] for step in fresh] == ["result_gate.2", "result_gate.3"]
     assert run_actions.stage_of(fresh[1]) == "result_gate"
