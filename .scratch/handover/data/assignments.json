@@ -635,8 +635,8 @@
    "status": "RESERVED_CODEX",
    "platform": "codex",
    "codex": "RESERVED",
-   "why": "CX-022-r1 (keep, overhaul, convert, replace or retire an existing unit: years and cost) reserved for CODEX-A",
-   "last_update": "2026-12-31T08:58Z",
+   "why": "CX-148-r1 (keep, overhaul, convert, replace or retire an existing unit: years and cost) reserved for CODEX-D",
+   "last_update": "2027-01-01T09:15Z",
    "remaining": "the rest stays with Claude and waits for what the issue names",
    "if_handed_on": "-"
   },
@@ -653,8 +653,8 @@
    "status": "RESERVED_CODEX",
    "platform": "codex",
    "codex": "RESERVED",
-   "why": "CX-024-r1 (an electrolyser with smallest load, standby, part load and stack change) reserved for CODEX-A",
-   "last_update": "2026-12-31T08:58Z",
+   "why": "CX-149-r1 (an electrolyser with smallest load, standby, part load and stack change) reserved for CODEX-D",
+   "last_update": "2027-01-01T09:15Z",
    "remaining": "the rest stays with Claude and waits for what the issue names",
    "if_handed_on": "-"
   },
@@ -671,8 +671,8 @@
    "status": "RESERVED_CODEX",
    "platform": "codex",
    "codex": "RESERVED",
-   "why": "CX-028-r1 (steam in tonnes per hour, energy and let-down between two pressures) reserved for CODEX-A",
-   "last_update": "2026-12-31T08:58Z",
+   "why": "CX-147-r1 (steam in tonnes per hour, energy and let-down between two pressures) reserved for CODEX-D",
+   "last_update": "2027-01-01T09:15Z",
    "remaining": "the rest stays with Claude and waits for what the issue names",
    "if_handed_on": "-"
   },
@@ -6224,6 +6224,93 @@
    "validation": "the above, each refusal, and as mutants: \"systematic part divided by the years too\", \"spreads added instead of root of squares\", \"fixed costs scaled with the yield\", \"largest instead of smallest debt\", \"z of the wrong side\".",
    "reviewers": "Finance, GK A2, second pass. Your own internal review before that.",
    "offer": "posted"
+  },
+  {
+   "id": "CX-147-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 70,
+   "part": "steam for the industrial plant (also task 36, point \"steam\")",
+   "title": "steam in tonnes per hour, energy and let-down between two pressures",
+   "branch": "codex/cx-147-steam-levels",
+   "files": [
+    "pypsa-gui/backend/services/steam_levels.py",
+    "pypsa-gui/backend/tests/test_steam_levels.py",
+    "doc/release-notes.d/codex-cx-147-steam-levels.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T09:15Z",
+   "start": "queue",
+   "next": "CODEX-D: check, then ACK or BLOCKED",
+   "team": "CODEX-D",
+   "session": "gridspine-codex-d",
+   "base": "2a0923e49bbb439b4eaddda33cd12e0dd23e494e",
+   "specification": "`.scratch/integrated-tool-2026-12-31/issues/70-*.md` on branch `claude/merge-batches-list` (the background; this offer is complete and holds where they differ)",
+   "acceptance": [
+    "check values to the digits of the release; at 100 points the saturation equation goes there and back to 1e-6 K; mass and energy of the let-down close to 1e-9; 0 bar gauge is 1.01325 bar absolute, saturation 99.97 C."
+   ],
+   "not_allowed": "everything else, above all what many share: `models/schemas.py`, `frontend/src/api/**`, `alembic/**`, route and tool inventories, `harness/catalogue*`, lock files.",
+   "validation": "written first; the acceptance criteria. Mutants: \"gauge read as absolute\", \"energy counted from 0 C\", \"balance written on the inlet flow\", \"one coefficient changed in its 6th digit\" for each region (the check values must catch it).",
+   "reviewers": "GK A2, second pass (checks the table against the source). Your own internal review before that."
+  },
+  {
+   "id": "CX-148-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 34,
+   "part": "the pure part",
+   "title": "keep, overhaul, convert, replace or retire an existing unit: years and cost",
+   "branch": "codex/cx-148-existing-unit-options",
+   "files": [
+    "pypsa-gui/backend/services/existing_unit_options.py",
+    "pypsa-gui/backend/tests/test_existing_unit_options.py",
+    "doc/release-notes.d/codex-cx-148-existing-unit-options.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T09:15Z",
+   "start": "queue",
+   "next": "CODEX-D: check, then ACK or BLOCKED",
+   "team": "CODEX-D",
+   "session": "gridspine-codex-d",
+   "base": "2a0923e49bbb439b4eaddda33cd12e0dd23e494e",
+   "specification": "`.scratch/integrated-tool-2026-12-31/issues/34-*.md` on branch `claude/merge-batches-list` (the background; this offer is complete and holds where they differ)",
+   "acceptance": [
+    "the examples to the euro; correct at a rate of 0 (annuity = 1 / life); a stop lowers the available hours of that year only; the cheaper plan with a gap does not win."
+   ],
+   "not_allowed": "everything else, above all what many share: `models/schemas.py`, `frontend/src/api/**`, `alembic/**`, route and tool inventories, `harness/catalogue*`, lock files.",
+   "validation": "written first; the acceptance criteria. Mutants: \"purchase discounted by k\", \"value left ignored\", \"the last year served one too long\", \"a gap priced at zero\", \"overhaul resets the age of the whole unit\".",
+   "reviewers": "Finance, GK A2, second pass. Your own internal review before that."
+  },
+  {
+   "id": "CX-149-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 90,
+   "part": "the pure part of PR 1 and PR 2",
+   "title": "an electrolyser with smallest load, standby, part load and stack change",
+   "branch": "codex/cx-149-electrolyser-curve",
+   "files": [
+    "pypsa-gui/backend/services/electrolyser_curve.py",
+    "pypsa-gui/backend/tests/test_electrolyser_curve.py",
+    "doc/release-notes.d/codex-cx-149-electrolyser-curve.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T09:15Z",
+   "start": "queue",
+   "next": "CODEX-D: check, then ACK or BLOCKED",
+   "team": "CODEX-D",
+   "session": "gridspine-codex-d",
+   "base": "2a0923e49bbb439b4eaddda33cd12e0dd23e494e",
+   "specification": "`.scratch/integrated-tool-2026-12-31/issues/90-*.md` on branch `claude/merge-batches-list` (the background; this offer is complete and holds where they differ)",
+   "acceptance": [
+    "the examples to four digits; at 1,000 inputs between the smallest and the rated load the lowest segment equals `hydrogen_mw`; with the same efficiency at both ends the result is today's constant efficiency; 30 MW smallest load on 150 MW: 0 and 30 pass, 15 is listed."
+   ],
+   "not_allowed": "everything else, above all what many share: `models/schemas.py`, `frontend/src/api/**`, `alembic/**`, route and tool inventories, `harness/catalogue*`, lock files.",
+   "validation": "written first; the acceptance criteria. Mutants: \"straight line between efficiencies\", \"standby power also while off\", \"HHV and LHV factor upside down\", \"change by full-load hours\", \"a rising slope accepted\".",
+   "reviewers": "GK A2, Finance (stack change), second pass. Your own internal review before that."
   }
  ]
 }
