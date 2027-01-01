@@ -13,7 +13,9 @@ from __future__ import annotations
 
 import fcntl
 import json
+import math
 import os
+import tempfile
 import time
 import uuid
 from contextlib import contextmanager
@@ -46,7 +48,6 @@ _PROCESS_NONCE = uuid.uuid4().hex
 # Request fields that change the price list; none is used by the app's chat.
 PRICE_CHANGING = ("speed", "inference_geo", "service_tier")
 REPO = Path(__file__).resolve().parents[3]
-DEFAULT_FILE = Path.home() / ".local/share/assistant-live-tests/spend.json"
 
 
 class CapReached(RuntimeError):
@@ -54,7 +55,8 @@ class CapReached(RuntimeError):
 
 
 def spend_file() -> Path:
-    path = Path(os.environ.get("ASSISTANT_LIVE_SPEND", DEFAULT_FILE)).resolve()
+    default = Path.home() / ".local/share/assistant-live-tests/spend.json"
+    path = Path(os.environ.get("ASSISTANT_LIVE_SPEND", default)).resolve()
     if path.is_relative_to(REPO):
         raise ValueError("the spend file must be outside the repository")
     return path
@@ -120,26 +122,97 @@ def actual_cost(model: str, usage: dict, *, wire="anthropic") -> int:
 class Ledger:
     """The spend file. Every change happens under an exclusive file lock."""
 
-    def __init__(self, cap_usd: float, path: Path | None = None):
-        if cap_usd <= 0:
-            raise ValueError("a positive cap is required")
-        self.cap = int(round(cap_usd * 1e9))
+    def __init__(
+        self, cap_usd: float, path: Path | None = None, *, team: str, share_usd: float
+    ):
+        if not team or not math.isfinite(share_usd) or not 0 < cap_usd <= share_usd:
+            raise ValueError("a team and a positive cap within its share are required")
+        self.cap = round(cap_usd * 1e9)
+        if not self.cap:
+            raise ValueError("the cap must be at least one nanodollar")
+        self.team = team
+        self.share = round(share_usd * 1e9)
         self.path = path or spend_file()
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+
+    @classmethod
+    def initialize(
+        cls, share_usd: float, path: Path | None = None, *, team: str
+    ) -> None:
+        ledger = cls(share_usd, path, team=team, share_usd=share_usd)
+        ledger.path.parent.mkdir(parents=True, exist_ok=True)
+        with ledger._lock():
+            state = {
+                "team": team,
+                "share_nano": ledger.share,
+                "initialized_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "requests": [],
+            }
+            try:
+                ledger._write(state, create=True)
+            except FileExistsError:
+                raise CapReached("a spend file already exists") from None
 
     @contextmanager
-    def _locked(self):
-        with open(self.path.with_suffix(".lock"), "w") as lock:
+    def _lock(self):
+        lock_path = self.path.with_name(f"{self.path.name}.lock")
+        with lock_path.open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            state = (
-                json.loads(self.path.read_text())
-                if self.path.exists()
-                else {"requests": []}
-            )
+            yield
+
+    def _write(self, state: dict, *, create: bool = False):
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=self.path.parent, delete=False
+        ) as tmp:
+            temporary = Path(tmp.name)
+            try:
+                json.dump(state, tmp)
+                tmp.flush()
+                os.fsync(tmp.fileno())
+                if create:
+                    os.link(temporary, self.path)
+                else:
+                    temporary.replace(self.path)
+                directory = os.open(self.path.parent, os.O_RDONLY | os.O_DIRECTORY)
+                try:
+                    os.fsync(directory)
+                finally:
+                    os.close(directory)
+            finally:
+                temporary.unlink(missing_ok=True)
+
+    @contextmanager
+    def _locked(self, *, write=False):
+        missing = (
+            "an initialized spend file is required; restore the team's existing file"
+        )
+        if not self.path.is_file():
+            raise CapReached(missing)
+        with self._lock():
+            try:
+                state = json.loads(self.path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                raise CapReached(missing) from None
+            if (
+                not isinstance(state, dict)
+                or not isinstance(state.get("initialized_at"), str)
+                or not state["initialized_at"]
+                or not isinstance(state.get("requests"), list)
+            ):
+                raise CapReached(missing)
+            share = state.get("share_nano")
+            if (
+                state.get("team") != self.team
+                or type(share) is not int
+                or share != self.share
+            ):
+                raise CapReached("spend file team or share does not match this run")
             yield state
-            tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(state))
-            os.replace(tmp, self.path)
+            if write:
+                self._write(state)
+
+    def validate(self) -> None:
+        with self._locked():
+            pass
 
     @staticmethod
     def _process_id() -> str:
@@ -166,13 +239,14 @@ class Ledger:
         wire="anthropic",
     ) -> str:
         cost = worst_cost(model, input_tokens, max_tokens, wire=wire)
-        with self._locked() as state:
+        with self._locked(write=True) as state:
             if self._own_unsettled(state["requests"]):
                 raise CapReached("this process has an unsettled request")
             spent = self.total(state)
-            if spent + cost > self.cap:
+            cap = min(self.cap, state["share_nano"])
+            if spent + cost > cap:
                 raise CapReached(
-                    f"cap {self.cap / 1e9:.2f} USD: {spent / 1e9:.4f} booked, "
+                    f"cap {cap / 1e9:.2f} USD: {spent / 1e9:.4f} booked, "
                     f"this request could cost {cost / 1e9:.4f}"
                 )
             rid = uuid.uuid4().hex
@@ -195,7 +269,7 @@ class Ledger:
     def settle(self, rid: str, usage: dict | None) -> None:
         """Usage from the API replaces the reservation; None means the API
         refused the request unbilled (an error status before any output)."""
-        with self._locked() as state:
+        with self._locked(write=True) as state:
             row = next(r for r in state["requests"] if r["id"] == rid)
             if row["settled"]:
                 return
@@ -210,6 +284,7 @@ class Ledger:
     def summary(self) -> dict:
         with self._locked() as state:
             rows = state["requests"]
+            cap = min(self.cap, state["share_nano"])
         keys = (
             "input_tokens",
             "cache_creation_input_tokens",
@@ -217,7 +292,7 @@ class Ledger:
             "output_tokens",
         )
         return {
-            "cap_usd": self.cap / 1e9,
+            "cap_usd": cap / 1e9,
             "booked_usd": sum(r["nano"] for r in rows) / 1e9,
             "requests": len(rows),
             "unsettled": sum(not r["settled"] for r in rows),
