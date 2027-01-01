@@ -1,0 +1,105 @@
+"""Cooling outage screen hand cases and monotonic properties."""
+
+import random
+
+import pytest
+
+from gridspine.static.cooling_gap import (
+    CoolingPart,
+    Range,
+    check,
+    events,
+    gap,
+    return_steps,
+)
+
+
+def test_hall_stands_five_minutes_but_cooling_returns_after_eleven():
+    chillers = CoolingPart("chillers", 2.0, 0.0, Range(600, 600, 600, "measured"))
+    result = check([chillers], 60, Range(300, 300, 300, "measured"))
+    assert gap(chillers, 60).seconds == 660
+    assert result.status == "missed"
+    assert result.too_long_s == 360
+
+
+def test_ups_bridges_supply_and_only_unbridged_chillers_count():
+    pumps = CoolingPart("pumps", 0.2, 120, Range(30, 30, 30, "measured"))
+    chillers = CoolingPart("chillers", 2, 30, Range(600, 600, 600, "measured"))
+    assert gap(pumps, 60).seconds == 0
+    result = check([pumps, chillers], 60, Range(300, 300, 300, "measured"))
+    assert result.status == "missed" and result.too_long_s == 330
+    assert gap(chillers, 60).seconds == 630
+
+
+def test_overlapping_ranges_and_missing_time_are_not_decided():
+    part = CoolingPart("chillers", 2, 0, Range(600, 600, 600, "measured"))
+    uncertain = check([part], 60, Range(300, 600, 900, "measured"))
+    missing = check([CoolingPart("chillers", 2, 0, None)], 60, None)
+    assert uncertain.status == "not decided" and "stands" in uncertain.reason
+    assert (
+        missing.status == "not decided"
+        and "restart" in missing.reason
+        and "stands" in missing.reason
+    )
+
+
+def test_longer_restart_and_later_supply_never_reduce_gap_seeded():
+    rng = random.Random(152)
+    for _ in range(300):
+        ups, restart, supply = (rng.uniform(0, 600) for _ in range(3))
+        part = CoolingPart("unit", 1, ups, Range(restart, restart, restart, "measured"))
+        base = gap(part, supply).seconds
+        assert (
+            gap(
+                CoolingPart(
+                    "unit",
+                    1,
+                    ups,
+                    Range(restart + 1, restart + 1, restart + 1, "measured"),
+                ),
+                supply,
+            ).seconds
+            >= base
+        )
+        assert gap(part, supply + 1).seconds >= base
+
+
+def test_parts_order_does_not_change_decision_and_return_steps_follow_it_load():
+    a = CoolingPart("a", 1, 0, Range(10, 10, 10, "source"))
+    b = CoolingPart("b", 2, 20, Range(100, 100, 100, "source"))
+    stands = Range(50, 50, 50, "source")
+    assert check([a, b], 30, stands) == check([b, a], 30, stands)
+    assert return_steps([a, b], 30) == [(40, 1.0), (130, 2.0)]
+    assert return_steps([CoolingPart("on", 1, 40, Range(1, 1, 1, "source"))], 30) == []
+
+
+def test_events_keep_island_and_grid_transfer_gaps_separate():
+    part = CoolingPart("chiller", 1, 0, Range(600, 600, 600, "source"))
+    transitions = events(60, 120, [part])
+    assert [row["gap_s"] for row in transitions] == [660, 720]
+    assert [row["event"] for row in transitions] == ["island", "grid"]
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"low": 2, "value": 1, "high": 3, "source": "ok"},
+        {"low": 0, "value": 0, "high": 1, "source": ""},
+        {"low": 0, "value": float("nan"), "high": 1, "source": "ok"},
+    ],
+)
+def test_invalid_ranges_are_refused(kwargs):
+    from gridspine.static.cooling_gap import CoolingGapError
+
+    with pytest.raises(CoolingGapError):
+        Range(**kwargs)
+
+
+def test_invalid_part_and_supply_values_are_refused():
+    from gridspine.static.cooling_gap import CoolingGapError
+
+    with pytest.raises(CoolingGapError, match="MW"):
+        CoolingPart("bad", float("inf"), 0, None)
+    part = CoolingPart("ok", 1, 0, None)
+    with pytest.raises(CoolingGapError, match="supply time"):
+        gap(part, -1)
