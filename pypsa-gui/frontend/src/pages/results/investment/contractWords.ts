@@ -72,7 +72,7 @@ export const NOT_ON_BOARD = 'not on the party board'
 
 /** The party board's offsite PPA cards (SCU04 K7b, design §7b C9). A card's facts are
  *  label rows, so a missing value reads "not set" on its own row, never inside a sentence.
- *  The row labels are 7b's own field words (`offsitePpas.cardLabel`). */
+ *  The row labels are 7b's own field words (`offsitePpaCards.cardLabel`). */
 export const OFFSITE_WORDS = {
   heading: 'Offsite PPAs',
   title: { financial: 'Financial PPA', sleeved: 'Sleeved PPA' },

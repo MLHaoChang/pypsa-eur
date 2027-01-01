@@ -449,3 +449,15 @@ def test_the_lines_of_a_pocket_with_the_periods_they_stand_in():
 
 flat = np.full(H, 10.0)
 late_mw = np.where(np.arange(H) < H // 2, 0.0, 5.0)
+
+
+def test_the_lines_of_a_pocket_need_no_run_up(monkeypatch):
+    """The study asks for them several times; a run-up worked out each time was two thirds of its time."""
+
+    def no_plan(*_a, **_k):
+        raise AssertionError("worked out a run-up")
+
+    monkeypatch.setattr(rare_outages, "plan_of", no_plan)
+    inputs = _two_links((10.0, 10.0), (0.0, 0.0))
+    [(pocket, [(names, _where)])] = rare_outages.lines_of_pockets(inputs, 500).items()
+    assert (pocket, names) == ("p", {"f", "g"})

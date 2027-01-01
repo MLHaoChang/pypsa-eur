@@ -252,7 +252,7 @@ def test_the_mg_record_digests_the_validated_settings_canonically(hub):
     frozen = run_actions.mg_freeze(hub)
     assert set(frozen) == {"kind", "version", "settings_digest", "solves", "digest"}
     assert frozen["settings_digest"] == run_actions.digest(
-        IC.validate(T.ISLAND_CONFIG[TID])
+        {**IC.validate(T.ISLAND_CONFIG[TID]), "f_hz": 50.0, "two_values": {}}
     )
     # Key order in the file does not move the digest.
     raw = T.ISLAND_CONFIG[TID]
@@ -262,6 +262,17 @@ def test_the_mg_record_digests_the_validated_settings_canonically(hub):
         "island_settings": frozen["settings_digest"][:12],
         "solves": 1,
     }
+    # What the check reads from the campus file is a setting too: its frequency.
+    campus = _project_dir(hub) / ce.SUBDIR / ce.CAMPUS_FILE
+    campus.parent.mkdir(parents=True, exist_ok=True)
+    campus.write_text("campus: {f_hz: 60}\n")
+    assert run_actions.island_settings(_project_dir(hub))["f_hz"] == 60.0
+    assert run_actions.mg_freeze(hub)["settings_digest"] != frozen["settings_digest"]
+    campus.write_text("campus: [60]\n")
+    with pytest.raises(
+        run_actions.FreezeError, match="the project's campus cannot be read"
+    ):
+        run_actions.mg_freeze(hub)
 
 
 def test_no_island_or_an_invalid_one_cannot_be_frozen(hub):

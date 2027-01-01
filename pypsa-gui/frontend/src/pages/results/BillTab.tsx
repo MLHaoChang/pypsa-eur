@@ -66,6 +66,9 @@ export function BillTable({ payload, currency, units = {} }: {
               )}
               <p className="text-[11px] text-muted" data-testid="bill-matches-case">
                 The same figures are the electricity cost lines in Investment case, for the months the run covers.</p>
+              {payload.demand_charge_note && (
+                <p className="text-[11px] text-muted" data-testid="bill-demand-note">{payload.demand_charge_note}</p>
+              )}
             </div>
           </section>
         )

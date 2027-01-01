@@ -40,6 +40,7 @@ import { nextBusToPlace, canSkip } from '../utils/placement'
 import type { RescalePreview } from '../utils/rescale'
 import { ingestRescale } from '../utils/rescaleActions'
 import { useRescaleStore } from '../store/rescaleStore'
+import ExampleSiteNotice from '../components/ExampleSiteNotice'
 import UnplacedBusesPanel from '../components/UnplacedBusesPanel'
 // Lazy: the panel is needed only once a boundary has been drawn, and it
 // keeps the main chunk within the 3D site view's size budget (plan §QA-2).
@@ -1424,7 +1425,9 @@ function MapCanvasInner({ mode }: MapCanvasProps) {
   return (
     // isolate: local stacking context so z-40 companion isn't buried under Leaflet panes (see placement-strip z-index note below).
     // ref: the canvas measures itself for the minimap's fold rule (plan M5).
-    <div className="relative isolate h-full w-full" ref={setCanvasEl}>
+    <div className="flex h-full w-full flex-col">
+    <ExampleSiteNotice className="border-b border-border bg-bg px-2 py-1" />
+    <div className="relative isolate min-h-0 w-full flex-1" ref={setCanvasEl}>
       <style>{flowAnimationCss()}</style>
       <MapContainer
         center={initialCenter}
@@ -2196,6 +2199,7 @@ function MapCanvasInner({ mode }: MapCanvasProps) {
           </div>
         )
       })()}
+    </div>
     </div>
   )
 }
