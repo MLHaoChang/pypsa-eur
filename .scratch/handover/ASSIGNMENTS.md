@@ -153,7 +153,7 @@ In work: 0. Waiting in the queue: 16.
 | CX-132-r1 | A STATCOM on a switchboard that is built later does not stop the island study | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-134-r1 | Three rules of switchboard faults and the grid code of the bays have a test | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-135-r1 | Helpers of a grid study end with the study | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
-| CX-133-r1 | Helper processes of a solve end with the app | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
+| CX-133-r1 | Helper processes of a solve end with the app | - | OFFERED | waits until batches 98 and 99 are live; then CODEX-D checks again |
 | CX-137-r1 | Every pull request builds the app and runs the tests that hold lists | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-139-r1 | The data table test waits for its scroll timer | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-140-r1 | does the exported grid file hold the design it says it holds? | 59 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
@@ -2144,7 +2144,7 @@ In work: 0. Waiting in the queue: 16.
 - **Specification:** none; this offer is complete
 - **Accepted when:**
   - three trial commits on your branch, each taken back, show red: a type error in `vite.config.ts`, a new function with "money" in its name, an error kind that isn't in the list. Minutes before and after stand in the pull request, from real runs: under 10 more, side by side.
-- **Allowed files:** `.github/workflows/quick-checks.yaml`, `scripts/coord/ci_required.py`, `templates/agent-coordination/files/scripts/coord/ci_required.py`, `test/test_coord_ci_required.py`, `pypsa-gui/frontend/scripts/template-journeys.mjs`, `pypsa-gui/frontend/scripts/template-journeys-skips.mjs`, `pypsa-gui/frontend/src/pages/hubDesign/journeySkips.test.ts`, `doc/release-notes.d/codex-cx-137-stricter-checks-for-every-change.md`
+- **Allowed files:** `.github/workflows/quick-checks.yaml`, `scripts/coord/ci_required.py`, `templates/agent-coordination/files/scripts/coord/ci_required.py`, `test/test_coord_ci_required.py`, `pypsa-gui/frontend/scripts/template-journeys.mjs`, `pypsa-gui/frontend/scripts/template-journeys-skips.mjs`, `pypsa-gui/frontend/src/pages/hubDesign/journeySkips.test.ts`, `doc/release-notes.d/codex-cx-137-stricter-checks-for-every-change.md`, `scripts/coord/premerge.sh`, `scripts/coord/ciwait.sh`, `templates/agent-coordination/files/scripts/coord/premerge.sh`, `templates/agent-coordination/files/scripts/coord/ciwait.sh`, `test/test_coord_premerge.py`, `test/test_coord_ciwait.py`
 - **Not allowed:** everything else.
 - **Branch and base:** `codex/cx-137-stricter-checks-for-every-change` from `bab0341b5ee4b11cf852d72d3122dcadedf04776`
 - **Depends on:** nothing

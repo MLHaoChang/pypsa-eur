@@ -5819,7 +5819,7 @@
    "state": "OFFERED",
    "last_update": "2027-01-01T04:39:22Z",
    "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
-   "next": "CODEX-D: check, then ACK or BLOCKED",
+   "next": "waits until batches 98 and 99 are live; then CODEX-D checks again",
    "team": "CODEX-D",
    "session": "gridspine-codex-d",
    "base": "62034ed1a1409702f5207bcc9e1d6df17ab09483",
@@ -5919,7 +5919,13 @@
     "pypsa-gui/frontend/scripts/template-journeys.mjs",
     "pypsa-gui/frontend/scripts/template-journeys-skips.mjs",
     "pypsa-gui/frontend/src/pages/hubDesign/journeySkips.test.ts",
-    "doc/release-notes.d/codex-cx-137-stricter-checks-for-every-change.md"
+    "doc/release-notes.d/codex-cx-137-stricter-checks-for-every-change.md",
+    "scripts/coord/premerge.sh",
+    "scripts/coord/ciwait.sh",
+    "templates/agent-coordination/files/scripts/coord/premerge.sh",
+    "templates/agent-coordination/files/scripts/coord/ciwait.sh",
+    "test/test_coord_premerge.py",
+    "test/test_coord_ciwait.py"
    ],
    "state": "OFFERED",
    "last_update": "2027-01-01T04:52:44Z",
@@ -5942,7 +5948,13 @@
     "templates/agent-coordination/files/scripts/coord/ci_required.py": "owner 1 January: prepare stricter checks; exact head goes to the owner",
     "test/test_coord_ci_required.py": "owner 1 January: prepare stricter checks; exact head goes to the owner",
     "pypsa-gui/frontend/scripts/template-journeys.mjs": "owner 1 January: prepare stricter checks; exact head goes to the owner",
-    "pypsa-gui/frontend/scripts/template-journeys-skips.mjs": "owner 1 January: prepare stricter checks; exact head goes to the owner"
+    "pypsa-gui/frontend/scripts/template-journeys-skips.mjs": "owner 1 January: prepare stricter checks; exact head goes to the owner",
+    "scripts/coord/premerge.sh": "only the calls of ci_required.py and their tests",
+    "scripts/coord/ciwait.sh": "only the calls of ci_required.py and their tests",
+    "templates/agent-coordination/files/scripts/coord/premerge.sh": "only the calls of ci_required.py and their tests",
+    "templates/agent-coordination/files/scripts/coord/ciwait.sh": "only the calls of ci_required.py and their tests",
+    "test/test_coord_premerge.py": "only the calls of ci_required.py and their tests",
+    "test/test_coord_ciwait.py": "only the calls of ci_required.py and their tests"
    }
   },
   {
