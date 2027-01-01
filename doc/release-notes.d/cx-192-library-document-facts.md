@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): Offer immutable, cited document-kind and metadata candidates, keeping price years separate from publication years and exposing uncertain currencies, decimal conventions and unreadable pages for confirmation.
