@@ -3,6 +3,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { AxiosHeaders } from 'axios'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { networkApi } from '../../../api/network'
 import { simulationApi } from '../../../api/simulation'
@@ -82,7 +83,7 @@ it('shows a switched-off 5 MW row without counting it in the 3 MW total, share o
   const chart = screen.getByRole('figure', { name: 'Load by planning year for electricity (MW)' })
   expect(chart.querySelectorAll('[data-bar-part]')).toHaveLength(periods.length)
   expect(within(chart).queryByText('Example cooling')).toBeNull()
-  const activeRow = screen.getByRole('rowheader', { name: 'Example IT Lock Example IT' }).closest('tr')!
+  const activeRow = screen.getByRole('button', { name: 'Example IT' }).closest('tr')!
   expect(within(activeRow).getAllByText('100% of load')).toHaveLength(periods.length)
   const inactive = screen.getByRole('button', { name: 'Example cooling' })
   const inactiveRow = inactive.closest('tr')!
@@ -142,6 +143,7 @@ it('shows the server’s one-year weight after adding a year between two ten-yea
       periods,
       weightings: [{ period: 2040, years: 10, objective: 0.9 }, { period: 2035, years: 1, objective: 1 }, { period: 2030, years: 10, objective: 1 }],
     })
+    return { data: { count: periods.length }, status: 200, statusText: 'OK', headers: {}, config: { headers: new AxiosHeaders() } }
   })
   const onCalculationSettings = vi.fn()
   const { user } = open(undefined, onCalculationSettings)
