@@ -1,6 +1,6 @@
 # Open pull requests
 
-Written by `tools/register.py` on 01 January 2027, 11:01 UTC; don't edit by hand. 108 open, 17 old drafts. PR_SUBMITTED 78, IN_REVIEW 11, CHANGES_REQUESTED 11, AWAITING_CI 5, APPROVED 3.
+Written by `tools/register.py` on 01 January 2027, 11:45 UTC; don't edit by hand. 112 open, 17 old drafts. PR_SUBMITTED 82, IN_REVIEW 11, CHANGES_REQUESTED 11, AWAITING_CI 5, APPROVED 3.
 
 In the order they are planned to land. **Reviews**: ok = approved on this version; old ok = approved on an earlier one, look again; - = not read. **Missing** is what the merge check asks for. "own tests skipped" means that the batch's full test counts. **Waits for** = must land first. **Who** = builder now (end of the session's id, note in `work/`). Hand-kept: `data/assignments.json`.
 
@@ -78,7 +78,7 @@ In the order they are planned to land. **Reviews**: ok = approved on this versio
 | [#3744](https://github.com/MLHaoChang/pypsa-eur/pull/3744) | Serve Library values over the years and by region | `codex/cx-118-library-years-regions-routes` @a30c1d9c14 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3748](https://github.com/MLHaoChang/pypsa-eur/pull/3748) | Let the assistant read Library shelves | `codex/cx-119-assistant-reads-library` @19de56deb9 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3750](https://github.com/MLHaoChang/pypsa-eur/pull/3750) | Polish Library comparisons and project fit feedback | `codex/cx-107-library-polish` @1cd2b1db7e | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
-| [#3753](https://github.com/MLHaoChang/pypsa-eur/pull/3753) | Add the planning project start flow | `codex/cx-058-start-new` @f7ae844421 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
+| [#3753](https://github.com/MLHaoChang/pypsa-eur/pull/3753) | Add the planning project start flow | `codex/cx-058-start-new` @5d8707a463 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3755](https://github.com/MLHaoChang/pypsa-eur/pull/3755) | Add the project list and its actions | `codex/cx-056-start-projects` @3b059e5f96 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3756](https://github.com/MLHaoChang/pypsa-eur/pull/3756) | Add Place to the guided planning frame | `codex/cx-059-guided-place` @f48b86daac | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3757](https://github.com/MLHaoChang/pypsa-eur/pull/3757) | Add a local check for test coverage of changed rules | `codex/cx-120-rule-check` @eb4f00adca | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
@@ -96,8 +96,8 @@ In the order they are planned to land. **Reviews**: ok = approved on this versio
 | [#3779](https://github.com/MLHaoChang/pypsa-eur/pull/3779) | Audit front-end request keys and polling | `codex/cx-046-request-audit` @3f163a3de5 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3781](https://github.com/MLHaoChang/pypsa-eur/pull/3781) | Show found values with their source and confirmation state (draft) | `codex/cx-032-found-values` @ba5db47d19 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3782](https://github.com/MLHaoChang/pypsa-eur/pull/3782) | Compare exported case equipment with the selected design | `codex/cx-140-case-equipment` @fe1844ab38 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
-| [#3783](https://github.com/MLHaoChang/pypsa-eur/pull/3783) | Add monthly profile targets and local calendar patterns | `codex/cx-141-calendar-shape` @4500034dd6 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
-| [#3784](https://github.com/MLHaoChang/pypsa-eur/pull/3784) | CX-137: Run Quick checks on every pull request (draft) | `codex/cx-137-stricter-checks-for-every-change` @be6ca9fbb1 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
+| [#3783](https://github.com/MLHaoChang/pypsa-eur/pull/3783) | Add monthly profile targets and local calendar patterns | `codex/cx-141-calendar-shape` @688e339f50 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
+| [#3784](https://github.com/MLHaoChang/pypsa-eur/pull/3784) | CX-137: Run Quick checks on every pull request | `codex/cx-137-stricter-checks-for-every-change` @be6ca9fbb1 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3786](https://github.com/MLHaoChang/pypsa-eur/pull/3786) | Review found values before applying them | `codex/cx-064-found-values` @8040503674 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3787](https://github.com/MLHaoChang/pypsa-eur/pull/3787) | Add standalone guided load panel | `codex/cx-061-guided-load` @d3c8c8baca, base `codex/cx-059-guided-place` | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3788](https://github.com/MLHaoChang/pypsa-eur/pull/3788) | All Excel readers share one check of the file’s size (draft) | `codex/cx-136-all-excel-readers-one-check` @3d8443615a | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
@@ -114,6 +114,10 @@ In the order they are planned to land. **Reviews**: ok = approved on this versio
 | [#3800](https://github.com/MLHaoChang/pypsa-eur/pull/3800) | Normalize numbers typed and pasted into shared tables (draft) | `codex/cx-121-one-number-reader` @c49c14310f | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3801](https://github.com/MLHaoChang/pypsa-eur/pull/3801) | Calculate fuel endurance and delivery timing (draft) | `codex/cx-153-fuel-days` @5a91b4a538 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3802](https://github.com/MLHaoChang/pypsa-eur/pull/3802) | Calculate cooling gaps during supply transfers (draft) | `codex/cx-152-cooling-gap` @d26334d58f | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
+| [#3803](https://github.com/MLHaoChang/pypsa-eur/pull/3803) | Keep the first tool-server failure reason (draft) | `codex/cx-158-mcp-first-reason` @c91f5573b4 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
+| [#3804](https://github.com/MLHaoChang/pypsa-eur/pull/3804) | Price excess land in the least-cost calculation (draft) | `codex/cx-151-site-area` @36e4ae1355 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
+| [#3805](https://github.com/MLHaoChang/pypsa-eur/pull/3805) | Restore the margin setting after a failed final calculation (draft) | `codex/cx-156-margin-final-rollback` @0b4cced4be | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
+| [#3806](https://github.com/MLHaoChang/pypsa-eur/pull/3806) | Plan a first design run with a checked result (draft) | `codex/cx-163-design-agent-plan` @8e9d28a1c5 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 
 ## Old drafts: check, then close
 

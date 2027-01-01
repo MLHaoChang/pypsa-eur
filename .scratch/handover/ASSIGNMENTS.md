@@ -94,7 +94,7 @@ In work: 0. Waiting in the queue: 25.
 
 ## CODEX-C: Codex (`gridspine-codex-c`)
 
-In work: 0. Waiting in the queue: 24.
+In work: 0. Waiting in the queue: 27.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -148,6 +148,9 @@ In work: 0. Waiting in the queue: 24.
 | CX-156-r1 | Guided adds equipment by itself when tightening alone does not reach the goal | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-159-r1 | The assistant test for any provider, and the Guided conversations on OpenAI | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-163-r1 | The plan for a first design agent: a goal goes in, one checked design comes out | 114 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-165-r1 | A tie between two electricity nodes can't give out more than it takes in | - | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-166-r1 | Questions about the total cost get parts that add up | - | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-167-r1 | The grid readiness answer fits into one short table | - | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
 
 ## CODEX-D: Codex (`gridspine-codex-d`)
 
@@ -2548,3 +2551,48 @@ In work: 0. Waiting in the queue: 22.
 - **Depends on:** nothing
 - **Tests and mutants:** the whole file, the tests of #3408, Guards
 - **Reviewers outside Codex:** GK A2 for the changed lines and point 1
+
+### CX-165-r1: A tie between two electricity nodes can't give out more than it takes in
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** gridspine-private, evidence/CX-162/claude-round-two-judgment.md (CODEX-D) and the transcripts in evidence/claude-round-two/ named below
+- **Accepted when:**
+  - 1.4 on an AC tie: refused in the preview with a plain sentence; nothing is stored. An old project that has it opens, and its run is refused with the reason.
+  - A heat pump with 3.5, an electrolyser, a fuel cell, a chiller and every shipped template: unchanged, same answers as before.
+  - The assistant gets the sentence, so that it can say why.
+- **Allowed files:** `pypsa-gui/backend/services/validation_service.py`, `pypsa-gui/backend/tests/test_link_makes_no_power.py`, `doc/release-notes.d/codex-cx-165-a-tie-makes-no-power.md`
+- **Not allowed:** everything else. Name a place that you need in BLOCKED, with the function.
+- **Branch and base:** `codex/cx-165-tie-makes-no-power` from `2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f`
+- **Depends on:** nothing
+- **Tests and mutants:** the new file, the validation tests, the tests that open every template; each new rule red without it; Guards
+- **Reviewers outside Codex:** GK A2, GK app, Security with second pass
+
+### CX-166-r1: Questions about the total cost get parts that add up
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** gridspine-private, evidence/CX-162/claude-round-two-judgment.md (CODEX-D) and the transcripts in evidence/claude-round-two/ named below
+- **Accepted when:**
+  - The parts add up to the total within rounding, on every shipped template that solves in the tests, with several periods too.
+  - For the data centre: 48.13 million EUR = investment 1.94 + running 46.19; 0.31 million upkeep stands outside; the import charge appears once.
+  - The answer is not longer than today's.
+- **Allowed files:** `pypsa-gui/backend/services/chat_dispatchers/explanation.py`, `pypsa-gui/backend/services/cost_answer.py`, `pypsa-gui/backend/tests/test_cost_answer.py`, `doc/release-notes.d/codex-cx-166-cost-answer-that-adds-up.md`
+- **Not allowed:** everything else. Name a place that you need in BLOCKED, with the function.
+- **Branch and base:** `codex/cx-166-cost-answer-that-adds-up` from `2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f`
+- **Depends on:** nothing
+- **Tests and mutants:** the new file, the tests of get_results; each new rule red without it; Guards
+- **Reviewers outside Codex:** GK app, GK A2 (finance), second pass
+
+### CX-167-r1: The grid readiness answer fits into one short table
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** gridspine-private, evidence/CX-162/claude-round-two-judgment.md (CODEX-D) and the transcripts in evidence/claude-round-two/ named below
+- **Accepted when:**
+  - Every check that the page shows has exactly one row, with the same answer as the page (one source, no second judgement).
+  - The whole first answer for the largest shipped template stays under the size at which results spill.
+  - Nothing that was "not decided" or "not run" reads as passed.
+- **Allowed files:** `pypsa-gui/backend/services/chat_dispatchers/campus_electrical.py`, `pypsa-gui/backend/tests/test_grid_readiness_answer.py`, `doc/release-notes.d/codex-cx-167-grid-readiness-short-table.md`
+- **Not allowed:** everything else. Name a place that you need in BLOCKED, with the function.
+- **Branch and base:** `codex/cx-167-grid-readiness-short-table` from `2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f`
+- **Depends on:** nothing
+- **Tests and mutants:** the new file, the tests of the readiness page and of the tool catalogue; each new rule red without it; Guards
+- **Reviewers outside Codex:** GK A2, second pass

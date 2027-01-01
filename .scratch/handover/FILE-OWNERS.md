@@ -1,6 +1,6 @@
 # Who may change which file
 
-The tables are written by `tools/register.py` on 01 January 2027, 11:01 UTC. 3385 files are touched by more than one open pull request, 1140 of them code. All of them: `data/file-owners.tsv`.
+The tables are written by `tools/register.py` on 01 January 2027, 11:45 UTC. 3385 files are touched by more than one open pull request, 1140 of them code. All of them: `data/file-owners.tsv`.
 
 ## The rule
 
@@ -41,8 +41,8 @@ One file, one active owner. The owner is the pull request that lands next. Every
 | `pypsa-gui/backend/services/run_gates.py` | 30 | #3314 | #3314 #3328 #3331 #3497 #3276 #3317 #3390 #3437 #3343 #3391 #3508 #3170 #3401 #3447 #3547 #3430 #3269 #3416 #3408 #3594 #3439 #3455 #3243 #3404 #3231 #3335 #3798 #3795 #3766 #3667 |
 | `pypsa-gui/backend/routers/results.py` | 29 | #3336 | #3336 #3497 #3276 #3317 #3390 #3437 #3343 #3391 #3508 #3170 #3560 #3401 #3447 #3547 #3430 #3269 #3416 #3615 #3632 #3594 #3439 #3455 #3243 #3404 #3231 #3157 #3335 #3799 #3667 |
 | `pypsa-gui/backend/services/adequacy/eh_study.py` | 29 | #3314 | #3314 #3328 #3331 #3497 #3276 #3324 #3317 #3390 #3437 #3343 #3391 #3508 #3170 #3401 #3447 #3547 #3269 #3416 #3439 #3455 #3243 #3385 #3404 #3231 #3157 #3335 #3799 #3766 #3667 |
+| `pypsa-gui/backend/services/adequacy/margin_loop_runner.py` | 28 | #3314 | #3314 #3328 #3331 #3497 #3276 #3324 #3317 #3390 #3437 #3343 #3391 #3508 #3170 #3401 #3447 #3269 #3439 #3455 #3243 #3385 #3404 #3231 #3157 #3335 #3805 #3799 #3766 #3667 |
 | `pypsa-gui/backend/services/adequacy/coupling_loop_runner.py` | 27 | #3314 | #3314 #3328 #3331 #3497 #3276 #3324 #3317 #3390 #3437 #3343 #3391 #3508 #3170 #3401 #3447 #3269 #3439 #3455 #3243 #3385 #3404 #3231 #3157 #3335 #3799 #3766 #3667 |
-| `pypsa-gui/backend/services/adequacy/margin_loop_runner.py` | 27 | #3314 | #3314 #3328 #3331 #3497 #3276 #3324 #3317 #3390 #3437 #3343 #3391 #3508 #3170 #3401 #3447 #3269 #3439 #3455 #3243 #3385 #3404 #3231 #3157 #3335 #3799 #3766 #3667 |
 | `pypsa-gui/backend/services/adequacy/mc.py` | 27 | #3314 | #3314 #3328 #3331 #3473 #3497 #3276 #3324 #3317 #3390 #3437 #3343 #3391 #3508 #3279 #3401 #3447 #3547 #3269 #3439 #3455 #3243 #3385 #3404 #3231 #3157 #3335 #3667 |
 | `pypsa-gui/backend/services/adequacy/mc_loop_runner.py` | 27 | #3314 | #3314 #3328 #3331 #3473 #3497 #3276 #3324 #3317 #3390 #3437 #3343 #3391 #3508 #3401 #3447 #3547 #3269 #3439 #3455 #3243 #3385 #3404 #3231 #3157 #3335 #3799 #3667 |
 | `pypsa-gui/backend/services/campus_electrical_service.py` | 27 | #3336 | #3336 #3314 #3328 #3331 #3276 #3560 #3401 #3447 #3547 #3430 #3269 #3408 #3296 #3615 #3632 #3594 #3439 #3448 #3455 #3238 #3243 #3404 #3231 #3799 #3798 #3795 #3668 |

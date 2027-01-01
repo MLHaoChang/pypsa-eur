@@ -1,4 +1,14 @@
 pr	file
+#3806	.scratch/design-agent/plan.md
+#3805	pypsa-gui/backend/services/adequacy/margin_loop_runner.py
+#3805	pypsa-gui/backend/tests/test_run_profile_adds_equipment.py
+#3805	pypsa-gui/backend/tests/test_studies_off_shared_lock.py
+#3804	doc/release-notes.d/codex-cx-151-site-area.md
+#3804	pypsa-gui/backend/services/solver/site_area.py
+#3804	pypsa-gui/backend/tests/test_solver_site_area.py
+#3803	doc/release-notes.d/codex-cx-158-mcp-first-reason.md
+#3803	pypsa-gui/backend/harness/mcp_client.py
+#3803	pypsa-gui/backend/tests/test_harness_mcp_client.py
 #3802	doc/release-notes.d/codex-cx-152-cooling-gap.md
 #3802	gridspine/static/cooling_gap.py
 #3802	tests/gridspine/test_cooling_gap.py
@@ -1116,6 +1126,7 @@ pr	file
 #3784	test/test_coord_premerge.py
 #3783	doc/release-notes.d/codex-cx-141-calendar-shape.md
 #3783	pypsa-gui/backend/services/profile_gen/calendar_shape.py
+#3783	pypsa-gui/backend/tests/test_hourly_assumption_audit.py
 #3783	pypsa-gui/backend/tests/test_profile_gen_calendar_shape.py
 #3782	doc/release-notes.d/codex-cx-140-case-equipment.md
 #3782	gridspine/readback/case_equipment.py
