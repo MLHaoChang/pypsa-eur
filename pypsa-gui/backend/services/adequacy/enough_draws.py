@@ -59,7 +59,13 @@ from services.adequacy.joint_outages import ERROR as JOINT_ERROR
 from services.adequacy.joint_outages import shares_of
 from services.adequacy.mc import SHORTFALL_TOL
 from services.adequacy.metrics import HOURS_PER_YEAR
-from services.adequacy.run_up import over_both_starts, plan_of, ran_once, repeated, sets_at_once
+from services.adequacy.run_up import (
+    over_both_starts,
+    plan_of,
+    ran_once,
+    repeated,
+    sets_at_once,
+)
 
 __all__ = [
     "LOOP_STREAM",
