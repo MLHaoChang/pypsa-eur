@@ -1,4 +1,5 @@
 [
+  {"id": "pack:battery", "rule": "missing_value", "label": "Battery storage fixed O&M (share of overnight cost per year)", "reason": "source row explicitly carries no value; battery storage FOM is booked on inverter"},
   {"id": "type:CAP_11_1M", "rule": "unit", "label": "Steps", "reason": "plain count"},
   {"id": "type:CAP_11_2p5M", "rule": "unit", "label": "Steps", "reason": "plain count"},
   {"id": "type:CAP_11_5M", "rule": "unit", "label": "Steps", "reason": "plain count"},
