@@ -288,3 +288,27 @@ def test_runner_re_raises_cap_swallowed_by_harness_error_frame(tmp_path):
         )
     with pytest.raises(CapReached, match="confirmed"):
         _raise_if_blocked(client)
+
+
+def test_probe_client_uses_factory_probe_key_and_disables_retries(monkeypatch):
+    from tools import run_assistant_live
+
+    profile = run_assistant_live._live_profile("anthropic", None)
+    seen = {}
+
+    class FakeClient:
+        def with_options(self, **options):
+            seen["options"] = options
+            return self
+
+    def factory(_profile):
+        seen["key"] = os.environ.get("ANTHROPIC_API_KEY")
+        return FakeClient(), None
+
+    from harness.providers import wiring
+
+    monkeypatch.setattr(wiring, "_anthropic_client_for_profile", factory)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "ambient-key")
+    assert run_assistant_live._probe_anthropic_client(profile, "probe-key")
+    assert seen == {"key": "probe-key", "options": {"max_retries": 0}}
+    assert os.environ["ANTHROPIC_API_KEY"] == "ambient-key"

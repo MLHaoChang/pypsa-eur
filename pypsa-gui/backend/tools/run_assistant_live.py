@@ -146,6 +146,32 @@ def _live_provider(profile: llm_config.LLMProfile, client):
     return provider
 
 
+def _probe_anthropic_client(profile: llm_config.LLMProfile, key: str):
+    """Build the probe client through the app's credential/factory seam.
+
+    The runner's probe slot is deliberately copied only for the duration of
+    the existing factory call.  This keeps its established key routing while
+    ensuring the SDK cannot retry a request behind the spend ledger.
+    """
+    from harness.providers import wiring
+
+    previous = os.environ.get("ANTHROPIC_API_KEY")
+    os.environ["ANTHROPIC_API_KEY"] = key
+    try:
+        client, reason = wiring._anthropic_client_for_profile(profile)
+    finally:
+        if previous is None:
+            os.environ.pop("ANTHROPIC_API_KEY", None)
+        else:
+            os.environ["ANTHROPIC_API_KEY"] = previous
+    if client is None:
+        raise ValueError(f"Anthropic client cannot be built: {reason}")
+    with_options = getattr(client, "with_options", None)
+    if not callable(with_options):
+        raise ValueError("Anthropic client does not support disabling retries")
+    return with_options(max_retries=0)
+
+
 class _OpenAIUsage:
     """Collect a completed response's usage without changing its wire events."""
 
@@ -584,10 +610,12 @@ def main() -> int:
         key = os.environ.get("PROBE_ANTHROPIC_KEY")
         if not key:
             parser.error("PROBE_ANTHROPIC_KEY is not set")
-        import anthropic
-
-        # Every actual send needs its own reservation.
-        sdk_context = nullcontext(anthropic.Anthropic(api_key=key, max_retries=0))
+        # Every actual send needs its own reservation. Build through the same
+        # harness factory as the app, with retries explicitly disabled.
+        try:
+            sdk_context = nullcontext(_probe_anthropic_client(profile, key))
+        except ValueError as exc:
+            parser.error(str(exc))
     else:
         if profile.preset != "openai":
             parser.error("this OpenAI-wire preset does not have confirmed prices")
