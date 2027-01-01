@@ -1,0 +1,28 @@
+{
+  "scenarios": [
+    {
+      "id": "browser-guided-three-bus",
+      "template": "3bus",
+      "reader": "guided",
+      "step": "project and approvals",
+      "buses": 3,
+      "turns": [
+        { "marker": "BROWSER_GUIDED_FIGURE", "say": "How many buses does this project have? BROWSER_GUIDED_FIGURE" },
+        { "marker": "BROWSER_GUIDED_DENY", "say": "Set the discount rate to 8%. BROWSER_GUIDED_DENY", "decide": "deny", "rate": 0.08 },
+        { "marker": "BROWSER_GUIDED_APPROVE", "say": "Set the discount rate to 6%. BROWSER_GUIDED_APPROVE", "decide": "approve", "rate": 0.06 }
+      ]
+    },
+    {
+      "id": "browser-expert-fourteen-bus",
+      "template": "ieee14",
+      "reader": "expert",
+      "step": "project and approvals",
+      "buses": 14,
+      "turns": [
+        { "marker": "BROWSER_EXPERT_FIGURE", "say": "Read the live count of buses in this network. BROWSER_EXPERT_FIGURE" },
+        { "marker": "BROWSER_EXPERT_DENY", "say": "Set the discount rate to 8%. BROWSER_EXPERT_DENY", "decide": "deny", "rate": 0.08 },
+        { "marker": "BROWSER_EXPERT_APPROVE", "say": "Set the discount rate to 6%. BROWSER_EXPERT_APPROVE", "decide": "approve", "rate": 0.06 }
+      ]
+    }
+  ]
+}
