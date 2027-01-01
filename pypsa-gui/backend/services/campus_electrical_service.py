@@ -111,6 +111,7 @@ try:
     from gridspine.drivers import process_chain
     from gridspine.drivers.campus_study import SizingCriteria
     from gridspine.drivers.freshness import JUDGING_RULES
+    from gridspine.static.campus_invest import CABLE_JUDGING_RULE
     from gridspine.schema.contracts import ContractError
     from gridspine.schema.refusal import clip, load_yaml
     from gridspine.schema.sources import CALCULATED, PROJECT, RESULT
@@ -148,7 +149,7 @@ except ImportError as exc:                      # pragma: no cover - build-shape
     CAMPUS_IMPORT_ERROR = str(exc)
     cs = SizingCriteria = parallel = hf = hs = process_chain = rs = rt = ss = bh = hm = None
     CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = clip = load_yaml = RUNNING_RULE = SWITCH_BLOCKS = None
-    EVENT_RULE = HOURS_RULE = hours_out_of_date = frequency_out_of_date = judged_every_hour = FAULT_RULE = UNSOLVED = REACTIVE_NOT_JUDGED = None
+    CABLE_JUDGING_RULE = EVENT_RULE = HOURS_RULE = hours_out_of_date = frequency_out_of_date = judged_every_hour = FAULT_RULE = UNSOLVED = REACTIVE_NOT_JUDGED = None
     NOT_CALCULATED = position_text = short_reason = None
 
     class ContractError(Exception):
@@ -1520,7 +1521,7 @@ def _run_results(run: Path):
            else dict.fromkeys(("taps", "tap_positions", "tap_hours_moved"))),
         # Who pays the bay of the grid connection: {"pcc_switchgear": "campus" | "grid_operator"}, and who moves the
         # PCC transformer's taps: {"pcc_tap_control": "campus" | "grid_operator"}.
-        "scope": (_stored_json(run / cs.INVEST_SCOPE_JSON)
+        "scope": (_shown_scope(_stored_json(run / cs.INVEST_SCOPE_JSON))
                   if investment is not None and (run / cs.INVEST_SCOPE_JSON).is_file() else None),
         # Part three D1a: the rate, money year and currency the costs were annualised on, and where
         # each came from. None when the run did not invest.
@@ -1996,7 +1997,37 @@ def _inputs_changed(project, d: Path) -> bool:
         *_island_rule_pins(d / "run"),
         *_fault_rule_pins(d / "run"),
         *_low_voltage_pins(d / "run"),
+        *_cable_rule_pins(d / "run"),
     ])
+
+
+def _cable_rule_pins(run: Path) -> list[Pin]:
+    """A purchase whose cable verdict is a ``pass`` judged by an older rule than ``CABLE_JUDGING_RULE``, when a
+    cable without a loading figure could pass: stale. No pin for any other run, and none for a campus without
+    switches or build years, whose cables are all supplied."""
+    rows = _read_csv(run / cs.COMPLIANCE_INVESTED_CSV) or []
+    if not any(r.get("check") == "cable_loading" and "pass" in (r.get("status_as_is"), r.get("status_with_measures"))
+               and r.get("detail") != "no cable" for r in rows) or not _cables_can_lack_supply(run.parent / CAMPUS_FILE):
+        return []
+    try:
+        stored = json.loads((run / cs.INVEST_SCOPE_JSON).read_text()).get("cable_judging")
+    except (OSError, ValueError, AttributeError):
+        stored = None
+    return [Pin("cable_judging", stored, lambda: CABLE_JUDGING_RULE)]
+
+
+def _cables_can_lack_supply(campus_file: Path) -> bool:
+    """The campus has switches, or a branch with a ``build_year``. True for a file that cannot be read."""
+    def built_later(x) -> bool:
+        if isinstance(x, dict):
+            return "build_year" in x or any(map(built_later, x.values()))
+        return isinstance(x, list) and any(map(built_later, x))
+
+    try:
+        spec = yaml.safe_load(campus_file.read_text())["campus"]
+        return bool(spec.get("switches")) or built_later(spec)
+    except (OSError, yaml.YAMLError, KeyError, TypeError, AttributeError):
+        return True
 
 
 def _cable_bought_at_full_current(d: Path) -> bool:
@@ -2100,6 +2131,11 @@ def _stored_json(path: Path) -> dict | None:
         return _object_of(path.read_bytes())
     except OSError:
         return None
+
+
+def _shown_scope(scope: dict | None) -> dict | None:
+    """The scope without ``cable_judging``, which only says whether the run is out of date."""
+    return None if scope is None else {k: v for k, v in scope.items() if k != "cable_judging"}
 
 
 def _layout_record(path: Path) -> str:
@@ -4335,7 +4371,7 @@ def _milp_results(milp_dir: Path):
         "compliance_invested": _read_csv(milp_dir / cs.COMPLIANCE_INVESTED_CSV),
         "history": _read_csv(milp_dir / cs.MILP_HISTORY_CSV),
         "comparison": _read_csv(milp_dir / cs.MILP_COMPARISON_CSV),
-        "scope": json.loads(scope.read_text()) if scope.is_file() else None,
+        "scope": _shown_scope(json.loads(scope.read_text())) if scope.is_file() else None,
         "summary": meta["summary"],
         "fallback": meta["fallback"],
         "stop": meta["summary"]["stop"],
@@ -4361,6 +4397,8 @@ def _milp_stale(project, d: Path, *, rules: bool = True) -> bool:
     try:
         if hours_out_of_date(json.loads((d / MILP_SUBDIR / MILP_SUMMARY_FILE).read_text())["summary"]):
             return True                                        # an older result: checked at the critical hours only
+        if pin_stale(f"campus_milp_cable:{d}", _cable_rule_pins(d / MILP_SUBDIR)):
+            return True
         basis = json.loads((d / MILP_SUBDIR / MILP_BASIS_FILE).read_text())
 
         def digest(name):

@@ -544,6 +544,66 @@ def chosen_hours_only(n: int, hours_of_run) -> str:
         f"Judged at the chosen hours only, {n} of {hours_of_run}."
 
 
+#: Raise it when a stored cable verdict could change. 2: a cable without a loading figure does not pass.
+CABLE_JUDGING_RULE = 2
+
+
+def _open_cables(net) -> set:
+    """The cables of ``net`` that carry nothing as drawn: out of service or behind an open switch."""
+    off = set(net.line.index[~net.line["in_service"].astype(bool)])
+    if len(net.switch):
+        off |= set(net.switch.loc[(net.switch["et"] == "l") & ~net.switch["closed"].astype(bool), "element"])
+    return set(net.line.loc[sorted(off), "name"].astype(str))
+
+
+def _out_of_service(study) -> set:
+    """The cables that are meant to carry nothing: open, or in no studied period."""
+    net = study.campus.net
+    periods = sorted({p for p, _ in study.flows})
+    return _open_cables(net) | {c for c in net.line["name"].astype(str)
+                                if periods and all(c in outside(study.campus, p) for p in periods)}
+
+
+def _cable_gaps(study) -> dict[str, str]:
+    """``{cable: why}`` for the cables that were not judged: without a loading figure in a case that has a
+    solution and supply at the cable, or in no case at all. A cable on a bus that nothing draws on in that hour
+    carries nothing there; an open one and one no studied period has are left out."""
+    net, line = study.campus.net, study.line
+    if not len(net.line):
+        return {}
+    name_of = net.bus["name"].astype(str)
+    from_bus = {str(n): name_of.at[b] for n, b in zip(net.line["name"], net.line["from_bus"])}
+    skip = _out_of_service(study)
+    blank = line[line["loading_pct"].isna() & ~line["cable"].isin(skip)]
+    cases: dict[str, list] = {}
+    for r in blank.itertuples(index=False):
+        flow = study.flows[(r.period, r.hour)][r.case]
+        if flow.converged and from_bus[r.cable] not in flow.not_supplied:      # unsolved hours are named as such
+            cases.setdefault(r.cable, []).append((int(r.period), int(r.hour), str(r.case)))
+    figures = set(line.loc[line["loading_pct"].notna(), "cable"])
+    unsolved = bool(unsolved_hours(study))
+    out = {}
+    for cable in from_bus:
+        if cable in skip:
+            continue
+        if cable in cases:
+            p, h, case = cases[cable][0]
+            more = len(cases[cable]) - 1
+            out[cable] = (f"{cable}: no loading figure in period {p} hour {h} {case}"
+                          + (f" and {more} more case{'s' if more > 1 else ''}" if more else "")
+                          + ", although the load flow was solved and supplies it")
+        elif cable not in figures and not unsolved:
+            why = "its bus is never supplied" if cable in set(blank["cable"]) else "the load flow gave no result for it"
+            out[cable] = f"{cable}: no loading figure in any case, {why}"
+    return out
+
+
+def gap_limits(study) -> dict:
+    """The cables of ``_cable_gaps`` as ``leave_open`` takes them: left open like a limit of the operator, so
+    choices with the same gap are still compared by cost. The cable stays in the search and in the costs as it was."""
+    return {f"cable {n}": (f"cable {n}", f"Not judged: {why}.") for n, why in _cable_gaps(study).items()}
+
+
 def _compliance(study, req, profile, trial=False) -> pd.DataFrame:
     net = study.campus.net
     out = campus_compliance(
@@ -562,8 +622,9 @@ def _compliance(study, req, profile, trial=False) -> pd.DataFrame:
         out.loc[at, "detail"] = out.loc[at, "detail"].map(
             lambda d: f"{d} {note[0].upper()}{note[1:]}" if d.endswith(".") else f"{d}; {note}")
     line = study.line
-    if len(line):
-        j = line["loading_pct"].astype(float).idxmax()
+    judged_rows = line[line["loading_pct"].notna()]
+    if len(judged_rows):
+        j = judged_rows["loading_pct"].astype(float).idxmax()
         peak = float(line.at[j, "loading_pct"])
         status = "fail" if peak > 100.0 + 1e-9 else "pass"
         where, detail = (int(line.at[j, "period"]), int(line.at[j, "hour"])), \
@@ -580,6 +641,17 @@ def _compliance(study, req, profile, trial=False) -> pd.DataFrame:
         cable["hours_judged"], cable["hours_failing"] = len(judged), len(over)
         cable = count_hours(withdraw_unsolved(cable, unsolved), unsolved)
         del cable["_hours"]
+    away = sorted(_out_of_service(study)) if len(net.line) else []
+    if away:                                                    # on purpose, so no doubt about the verdict
+        said = f"{cable['detail'].rstrip('.')}. " if cable["detail"] else ""
+        cable["detail"] = f"{said}Out of service, carries nothing: {', '.join(away)}."
+    gaps = _cable_gaps(study)
+    if gaps:
+        for col in ("status_as_is", "status_with_measures"):
+            if cable[col] == "pass":
+                cable[col] = "unknown"
+        said = f"{cable['detail'].rstrip('.')}. " if cable["detail"] else ""
+        cable["detail"] = f"{said}Not judged: {'; '.join(gaps.values())}."
     return pd.concat([out, pd.DataFrame([cable])], ignore_index=True)
 
 
@@ -1642,9 +1714,15 @@ def reactive_scope(study, req, profile) -> dict:
 
 
 def study_open_limits(study, req, profile) -> dict[str, tuple[str, str]]:
-    """``campus_compliance.open_reactive_limits`` of a re-check."""
-    return open_reactive_limits(study.q, _pcc_table(study),
-                                {"q_limit_mvar": req.q_limit_mvar, "p_ref_mw": req.p_ref_mw}, profile)
+    """What a re-check leaves open: ``campus_compliance.open_reactive_limits`` and the cables nobody judged."""
+    reactive = open_reactive_limits(study.q, _pcc_table(study),
+                                    {"q_limit_mvar": req.q_limit_mvar, "p_ref_mw": req.p_ref_mw}, profile)
+    return {**reactive, **gap_limits(study)}
+
+
+def operator_limits(open_limits) -> list:
+    """The keys of ``open_limits`` that are the operator's limits, so not ``gap_limits``."""
+    return [k for k in open_limits if not k.startswith("cable ")]
 
 
 def leave_open(out, open_limits) -> dict:
@@ -1653,7 +1731,9 @@ def leave_open(out, open_limits) -> dict:
     ``unresolved`` and as a row of the table, which the app reads. What was
     bought stays bought and priced; a reactive row that says ``not_needed``
     becomes the first limit not met."""
-    inv, left = out["investment"], sorted(open_limits.values(), key=lambda x: x[0] != "reactive")
+    named = {u["need"] for u in out["unresolved"] if u["need"].startswith("cable ")}    # a cable is listed once
+    inv = out["investment"]
+    left = sorted((v for v in open_limits.values() if v[0] not in named), key=lambda x: x[0] != "reactive")
     unresolved = [*out["unresolved"], *({"need": n, "reason": r} for n, r in left)]
     idle = inv.index[(inv["need"] == "reactive") & (inv["status"] == "not_needed")]
     if left and left[0][0] == "reactive" and len(idle):

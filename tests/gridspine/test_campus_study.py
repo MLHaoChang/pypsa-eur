@@ -386,7 +386,9 @@ def test_the_pcc_switchgear_scope_is_a_study_setting_and_is_written(tmp_path, pr
         # the bought site's distance to the reactive limit, both ways (CAP-RESERVE-1)
         assert [d["direction"] for d in got["band_distance"]] == ["import", "export"]
         assert got["band_hours_outside"] == 0
-        return {k: v for k, v in got.items() if k not in ("horizon", "band_distance", "band_hours_outside")}
+        assert got["cable_judging"] == 2
+        return {k: v for k, v in got.items() if k not in ("horizon", "band_distance", "band_hours_outside",
+                                                         "cable_judging")}
     assert scope() == {"pcc_switchgear": "grid_operator", "parallel": rules, "pcc_tap_control": "campus", **hours}
     assert bays(invest_campus(run)) == 2
     assert scope() == {"pcc_switchgear": "campus", "parallel": rules, "pcc_tap_control": "campus", **hours}

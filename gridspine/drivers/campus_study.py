@@ -237,7 +237,7 @@ from gridspine.static.campus_bays import FEEDER_COLUMNS, NOT_CHECKED, BayRule, n
 from gridspine.static.campus_reactive import (ibr_q_capability, ibr_q_curve, reactive_need, requirement_from,
                                               size_compensation, supplier_rating)
 from gridspine.static.campus_compliance import OPEN_TIE_CLAUSE, Supply, campus_compliance, require_solved, supply_of
-from gridspine.static.campus_invest import HourRun, ParallelRules, period_spans, select_assets, unsolved_hours
+from gridspine.static.campus_invest import CABLE_JUDGING_RULE, HourRun, ParallelRules, period_spans, select_assets, unsolved_hours
 from gridspine.static.campus_joint import JointLimit, select_joint
 from gridspine.static.campus_load_pf import COLUMNS as LOAD_PF_COLUMNS
 from gridspine.static.campus_load_pf import demand_table, leading_left_out, load_pf_cases, withhold_leading
@@ -1894,7 +1894,7 @@ def invest_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriter
     _write_text_atomic(run_dir / COMPLIANCE_INVESTED_CSV, out["compliance"].to_csv(index=False))
     _write_text_atomic(run_dir / INVEST_HISTORY_CSV, out["history"].to_csv(index=False))
     _write_text_atomic(run_dir / INVEST_DISPATCH_CSV, out["dispatch"].to_csv(index=False))
-    _write_text_atomic(run_dir / INVEST_SCOPE_JSON, json.dumps(out["scope"], indent=2))
+    _write_text_atomic(run_dir / INVEST_SCOPE_JSON, json.dumps({**out["scope"], "cable_judging": CABLE_JUDGING_RULE}, indent=2))
     _write_text_atomic(run_dir / INVEST_TAPS_CSV, out["taps"].to_csv(index=False))
     if method == "milp":
         _write_text_atomic(run_dir / MILP_HISTORY_CSV, out["milp_history"].to_csv(index=False))
