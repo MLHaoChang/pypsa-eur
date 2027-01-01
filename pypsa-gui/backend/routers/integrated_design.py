@@ -323,3 +323,36 @@ def use_the_design(body: TakeRequest) -> dict:
     except take.Refused as exc:
         said = "" if "othing was changed" in str(exc) else " Nothing was changed."
         raise _refused(run.REFUSED, f"{exc}{said}") from exc
+
+
+class StoredUndoRequest(_Strict):
+    """The project the user looks at."""
+
+    project: str = Field(max_length=500)
+
+
+@network_router.post("/integrated-design/undo")
+def undo_the_taken_design(body: StoredUndoRequest) -> dict:
+    """The one stored undo of a taken design: all of it, and only while nothing else has changed."""
+    from services.integrated_design import taken
+    from services.pypsa_service import PyPSAService
+
+    ctx = PyPSAService.get_active_context()
+    if ctx.loaded_project != body.project or not ctx.storage_dir:
+        raise _refused(run.BUSY, "Another project is open now. Go back to this one, and start again.")  # fmt: skip
+
+    def idle() -> None:
+        _no_solve(ctx)
+        PyPSAService.refuse_if_study_running("undo the design", swap=False)
+        _no_job(ctx.registry_key)
+
+    idle()
+    try:
+        units = taken.undo(ctx, ctx.storage_dir, idle)
+    except take.Refused as exc:
+        raise _refused(run.REFUSED, str(exc)) from exc
+    return {
+        "undone": True,
+        "units": units,
+        "note": "The solved results were cleared. Run again to have them.",
+    }
