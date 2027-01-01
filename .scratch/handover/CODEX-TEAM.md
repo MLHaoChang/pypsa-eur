@@ -180,6 +180,14 @@ A result belongs to a **tree** (`git rev-parse HEAD^{tree}`). Same tree, same re
 5. **Labels:** the name says what the figure is, with unit and period. A figure from the library also shows its source, its year, the money year, and "assumed" where the value or the range is assumed.
 6. **Status words:** "reached", "saved", "published" only when the data says so, also after a failed or interrupted run.
 
+## Working memory (from CODEX-A's retro, 1 January 2027)
+
+- **Start:** the offer and this file first; older lessons only when the offer touches them. Live status goes in your private STATE, evidence in the PR text.
+- **Prove through the normal entry point:** create a project the way the app does, then test. CX-092's hybrid "fault" was a fixture that skipped template creation.
+- **Reuse a test result** while tree, command, inputs and environment are the same; name them beside it.
+- **Before a long run, a compaction or a handoff:** push a checkpoint, check it on the remote, and write the next safe step in STATE.
+- **Brief builders and reviewers** with the package and what changed since the last handoff. The reviewer picks a boundary case of its own.
+
 ## Quality proof (owner, 1 January 2027: QUALITY-PROOF-1)
 
 77 reviews of the first 48 pull requests said no, with about 125 asks. About half were odd inputs, states and rules without a real test, although the rules above existed. So each handover now carries the proof; without it the coordinator sends it back unread. It applies to code; text and pictures need none.
