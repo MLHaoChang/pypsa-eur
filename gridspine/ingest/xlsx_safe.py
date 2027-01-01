@@ -54,6 +54,8 @@ _MAX_SHARED_TEXTS = 5_000_000
 _MAX_XML_ATTRIBUTES = 2_000_000
 _MAX_XML_ATTRIBUTE_BYTES = 64 * 1024 * 1024
 _MAX_MERGED_RANGES = 100_000
+# Full-load readers allocate cells and may iterate the used rectangle.
+_MAX_FULL_LOAD_CELLS = 1_000_000
 _MAX_COMMENTS = 100_000
 _MAX_TABLES = 400
 _PACKAGE_NS = "http://schemas.openxmlformats.org/package/2006/"
@@ -124,6 +126,14 @@ def _bounded(limit: str, value: int, maximum: int) -> None:
         raise _WorkbookLimitError(limit, value, maximum)
 
 
+def _full_load_cost(part: _Part) -> int:
+    """Upper-bound materialized cells and the rectangle a reader iterates."""
+    return (
+        max(part.height * part.width, part.cells_seen + part.merged_cells)
+        + part.linked_cells
+    )
+
+
 @cache
 def _column(letters: str) -> int:
     # Only Excel column letters of at most three characters reach this cache.
@@ -144,6 +154,11 @@ def _coordinates(ref: str) -> tuple[int, int]:
 
 def _refuse_xml(*_args) -> None:
     raise L.ImportFormatError("The workbook contains an unsafe XML declaration.")
+
+
+def _local_name(qualified: str) -> str:
+    """Return an XML element local name, independent of its namespace URI."""
+    return qualified.rpartition("|")[2]
 
 
 def _tree_name(qualified: str) -> str:
@@ -174,6 +189,7 @@ class _Part:
         sheet: bool = False,
         header_only: bool = False,
         bound_declared_rows: bool = True,
+        full_load: bool = False,
         element=None,
     ):
         self.depth = 0
@@ -185,6 +201,7 @@ class _Part:
         self.expected_sheet = sheet
         self.header_only = header_only
         self.bound_declared_rows = bound_declared_rows
+        self.full_load = full_load
         self.element = element
         self.sheets = 0
         self.styles = 0
@@ -193,6 +210,7 @@ class _Part:
         self.rows_seen = 0
         self.merged_ranges = 0
         self.merged_cells = 0
+        self.linked_cells = 0
         self.cell_parts: set[str] = set()
         self.text_levels: set[int] = set()
         self.cell: tuple[int, int] | None = None
@@ -269,10 +287,10 @@ class _Part:
         elif self.kind == "styleSheet" and qualified == self.prefix + "xf":
             self.styles += 1
             _bounded("styles", self.styles, _MAX_STYLES)
-        if self.kind == "comments" and qualified == self.prefix + "comment":
+        if self.kind == "comments" and _local_name(qualified) == "comment":
             self.budget.comments += 1
             _bounded("comments", self.budget.comments, _MAX_COMMENTS)
-        if self.kind == "table" and qualified == self.prefix + "table":
+        if self.kind == "table" and _local_name(qualified) == "table":
             self.budget.tables += 1
             _bounded("tables", self.budget.tables, _MAX_TABLES)
         if self.kind == "sst" and qualified == self.prefix + "si":
@@ -337,6 +355,14 @@ class _Part:
             self.bounds(end_row, end_col)
             self.merged_cells += (end_row - start_row + 1) * (end_col - start_col + 1)
             _limit("cells", self.merged_cells)
+        if self.full_load and _local_name(qualified) == "hyperlink":
+            first, _, last = attrs.get("ref", "").replace("$", "").partition(":")
+            start_row, start_col = _coordinates(first)
+            end_row, end_col = _coordinates(last or first)
+            if end_row < start_row or end_col < start_col:
+                self.invalid_sheet()
+            self.bounds(end_row, end_col)
+            self.linked_cells += (end_row - start_row + 1) * (end_col - start_col + 1)
         if (
             self.depth == 4
             and self.in_row
@@ -442,6 +468,7 @@ def _scan(
     sheet: bool = False,
     header_only: bool = False,
     bound_declared_rows: bool = True,
+    full_load: bool = False,
     element=None,
 ) -> _Part:
     part = _Part(
@@ -450,6 +477,7 @@ def _scan(
         sheet=sheet,
         header_only=header_only,
         bound_declared_rows=bound_declared_rows,
+        full_load=full_load,
         element=element,
     )
     with archive.open(info) as stream:
@@ -646,7 +674,12 @@ def _zip(source: str | pathlib.Path | bytes) -> zipfile.ZipFile:
 
 
 def _check_archive(
-    archive: zipfile.ZipFile, *, formulas: bool, recognize: bool, header: str | None
+    archive: zipfile.ZipFile,
+    *,
+    formulas: bool,
+    recognize: bool,
+    header: str | None,
+    full_load: bool = False,
 ):
     infos = archive.infolist()
     _limit("zip_members", len(infos))
@@ -720,7 +753,7 @@ def _check_archive(
     worksheet_parts = set(worksheets.values()) | catalog.declared_worksheets
     _limit("sheets", len(worksheet_parts))
 
-    cells = sheets = styles = 0
+    cells = sheets = styles = full_load_cells = 0
     found = {}
     for name, info in files.items():
         if name == workbook or name in catalog.drawings or name not in catalog.targets:
@@ -728,7 +761,12 @@ def _check_archive(
         if recognize and name in worksheet_parts:
             continue
         part = _scan(
-            archive, info, budget, formulas=formulas, sheet=name in worksheet_parts
+            archive,
+            info,
+            budget,
+            formulas=formulas,
+            sheet=name in worksheet_parts,
+            full_load=full_load,
         )
         styles += part.styles
         _bounded("styles", styles, _MAX_STYLES)
@@ -737,6 +775,11 @@ def _check_archive(
             cells += max(part.cells_seen, part.height * part.width, part.merged_cells)
             _limit("sheets", sheets)
             _limit("workbook_cells", cells)
+            if full_load:
+                # Native full-load parsing creates actual cells and merged cells;
+                # callers that iterate the sheet also touch its full rectangle.
+                full_load_cells += _full_load_cost(part)
+                _bounded("full_load_cells", full_load_cells, _MAX_FULL_LOAD_CELLS)
             if part.formulas:
                 found[name] = part.formulas
 
@@ -782,11 +825,16 @@ def _checked_workbook(
     formulas: bool = False,
     recognize: bool = False,
     header: str | None = None,
+    full_load: bool = False,
 ):
     try:
         with _zip(source) as archive:
             return _check_archive(
-                archive, formulas=formulas, recognize=recognize, header=header
+                archive,
+                formulas=formulas,
+                recognize=recognize,
+                header=header,
+                full_load=full_load,
             )
     except (
         expat.ExpatError,
@@ -808,46 +856,37 @@ def _checked_workbook(
 
 
 def check_xlsx(
-    source: str | pathlib.Path | bytes, *, formulas: bool = False
+    source: str | pathlib.Path | bytes,
+    *,
+    formulas: bool = False,
+    full_load: bool = False,
 ) -> dict[str, set[tuple[int, int]]]:
     """Bound package and worksheet work before a native workbook reader opens it."""
-    found, _, _ = _checked_workbook(source, formulas=formulas)
+    found, _, _ = _checked_workbook(source, formulas=formulas, full_load=full_load)
     return found
 
 
-def check_excel(source: str | pathlib.Path | bytes) -> None:
-    """
-    Apply the shared XLSX package limits when ``source`` is a ZIP workbook.
-
-    Pandas also accepts legacy binary XLS files. Keep that compatibility while
-    ensuring every OOXML workbook is checked before a native reader opens it.
-    """
+def _is_zip_source(source: str | pathlib.Path | bytes) -> bool:
+    """Use the standard ZIP recognizer for both in-memory and path inputs."""
     if isinstance(source, bytes):
-        is_zip = source.startswith(b"PK")
-    else:
-        try:
-            with pathlib.Path(source).open("rb") as stream:
-                is_zip = stream.read(4).startswith(b"PK")
-        except (OSError, TypeError):
-            # Let the established reader produce its caller-specific error.
-            return
-    if is_zip:
-        check_xlsx(source)
+        return zipfile.is_zipfile(BytesIO(source))
+    try:
+        return zipfile.is_zipfile(source)
+    except (OSError, TypeError, ValueError):
+        # Let the established reader produce its caller-specific error.
+        return False
+
+
+def check_excel(source: str | pathlib.Path | bytes, *, full_load: bool = False) -> None:
+    """Check OOXML ZIP workbooks while preserving legacy Excel reader support."""
+    if _is_zip_source(source):
+        check_xlsx(source, full_load=full_load)
 
 
 def check_excel_header(source: str | pathlib.Path | bytes) -> None:
     """Check an XLSX package and the first sheet header for a header-only read."""
-    if isinstance(source, bytes):
-        is_zip = source.startswith(b"PK")
-    else:
-        try:
-            with pathlib.Path(source).open("rb") as stream:
-                is_zip = stream.read(4).startswith(b"PK")
-        except (OSError, TypeError):
-            return
-    if not is_zip:
-        return
-    _checked_workbook(source, recognize=True, header="*")
+    if _is_zip_source(source):
+        _checked_workbook(source, recognize=True, header="*")
 
 
 def recognize_workbook(path, *, header: str | None = None) -> tuple[set[str], tuple]:
