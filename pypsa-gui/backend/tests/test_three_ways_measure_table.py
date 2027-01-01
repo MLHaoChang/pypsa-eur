@@ -98,3 +98,49 @@ def test_completed_cells_are_reused_and_limits_stay_visible(measure, tmp_path):
         "over 6 GB",
         "refused: yearly_cap",
     ]
+
+
+def test_shipped_refusals_retry_one_setting_with_a_matched_full(
+    measure, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(measure, "TEMPLATES", ("dc", "concentrator"))
+    monkeypatch.setattr(measure, "WAYS", (("full", None), ("stage", None)))
+    calls = []
+
+    def run(cell):
+        calls.append(cell)
+        template, way, _, _, disabled = cell
+        if disabled:
+            return dict(
+                measure.empty_row(cell, "optimal"), wall_seconds=10, total_cost=100
+            )
+        if template == "dc" and way == "stage":
+            return measure.empty_row(
+                cell, "error: island_refused: requires the plain solver"
+            )
+        if template == "concentrator":
+            return measure.empty_row(cell, "refused: inventory_cadence_needs_year")
+        return dict(measure.empty_row(cell, "optimal"), wall_seconds=10, total_cost=110)
+
+    monkeypatch.setattr(measure, "limited_cell", run)
+    path = tmp_path / "results.json"
+    measure.all_cells(path)
+
+    for template, field in (
+        ("dc", "island_constraints"),
+        ("concentrator", "delivery_interval_h"),
+    ):
+        for way in ("full", "stage"):
+            assert (template, way, None, "week", field) in calls
+            assert (template, way, None, "year", field) in calls
+    rows = json.loads(path.read_text())["rows"]
+    native = next(
+        row
+        for row in rows
+        if measure.cell_key(row) == ("dc", "stage", None, "week", None)
+    )
+    assert native["status"] == "refused: island_refused"
+    assert native["reason"] == "requires the plain solver"
+    calls.clear()
+    measure.all_cells(path)
+    assert calls == []

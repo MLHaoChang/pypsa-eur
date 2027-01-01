@@ -26,12 +26,14 @@ TEMPLATES = (
 )
 WAYS = (("full", None), ("stage", None), ("ahead", 4), ("ahead", 8), ("ahead", 12))
 CELL_FIELDS = ("template", "way", "weeks", "time_base", "disabled")
-YEAR_CAPS = {
+REFUSED_SETTINGS = {
     "ens_cap_unsupported_strategy": "ens_cap_permyriad",
     "import_energy_cap_unsupported_strategy": "import_energy_cap_mwh_per_year",
     "min_renewable_fraction_unsupported_strategy": "min_renewable_fraction",
     "firm_power_unsupported_strategy": "firm_power",
     "min_cfe_share_unsupported_strategy": "min_cfe_share",
+    "island_refused": "island_constraints",
+    "inventory_cadence_needs_year": "delivery_interval_h",
 }
 TIMEOUT = 40 * 60
 LIMIT = 6 * 1024**3
@@ -182,11 +184,19 @@ def save(path, document):
         temporary.replace(output)
 
 
+def normalize_refusal(row):
+    prefix = "error: island_refused: "
+    if row["status"].startswith(prefix):
+        row["reason"] = row["status"].removeprefix(prefix)
+        row["status"] = "refused: island_refused"
+    return row
+
+
 def run_cells(document, path, cells, run):
     completed = {cell_key(row) for row in document["rows"]}
     for cell in cells:
         if cell not in completed:
-            document["rows"].append(run(cell))
+            document["rows"].append(normalize_refusal(run(cell)))
             save(path, document)
             completed.add(cell)
 
@@ -279,9 +289,12 @@ def solve(cell):
         settings.update(
             lf_k_periods=weeks, lf_period_length_h=168, lf_time_base="clustered"
         )
-    if disabled == "firm_power":
+    if disabled == "delivery_interval_h":
+        if "delivery_interval_h" in network.stores:
+            network.stores["delivery_interval_h"] = 0
+    elif disabled == "firm_power":
         settings.update(firm_power_k=None, firm_power_availability_target=None)
-    elif disabled is not None:
+    elif disabled not in (None, "island_constraints"):
         settings[disabled] = None
     config = _solver_config_from_dict(settings)
     config.solver_options["threads"] = 1
@@ -312,7 +325,7 @@ def solve(cell):
     if template in eh_templates.PRICE_SERIES:
         eh_templates.PRICE_SERIES[template](directory)
     island = eh_templates.island_config(template)
-    if island is not None:
+    if island is not None and disabled != "island_constraints":
         (directory / eh_templates.ISLAND_FILE).write_text(json.dumps(island))
     ctx = ProjectContext(network, storage_dir=str(directory))
     with (
@@ -346,7 +359,7 @@ def solve(cell):
             print(message, file=sys.stderr)
     if status not in ("ok", "optimal") or condition != "optimal":
         row["status"] = f"{status}: {condition}"
-        return row
+        return normalize_refusal(row)
     row.update(
         status="optimal",
         total_cost=horizon_system_cost(network, config),
@@ -361,7 +374,10 @@ def limited_cell(cell):
         # Keep all third-party output off the result channel, without buffering it in RAM.
         result_file = Path(temp) / "result.json"
         env = dict(
-            os.environ, **THREADS, PYTHONDONTWRITEBYTECODE="1", PROJECTS_ROOT=temp,
+            os.environ,
+            **THREADS,
+            PYTHONDONTWRITEBYTECODE="1",
+            PROJECTS_ROOT=temp,
             PYTHONPATH=os.pathsep.join((str(ROOT), str(BACKEND))),
         )
         try:
@@ -404,6 +420,12 @@ def all_cells(path):
     )
     if document["commit"] != source or document["machine"] != machine:
         raise ValueError("results were produced with a different commit or machine")
+    if any(
+        row["status"].startswith("error: island_refused: ") for row in document["rows"]
+    ):
+        for row in document["rows"]:
+            normalize_refusal(row)
+        save(path, document)
 
     def run(cell):
         name, way, weeks, base, disabled = cell
@@ -441,8 +463,8 @@ def all_cells(path):
                     continue
                 refusal = row["status"].removeprefix("refused: ")
                 for code in refusal.split(", "):
-                    if code in YEAR_CAPS:
-                        field = YEAR_CAPS[code]
+                    if code in REFUSED_SETTINGS:
+                        field = REFUSED_SETTINGS[code]
                         alternatives.update(
                             {
                                 (name, "full", None, base, field),
