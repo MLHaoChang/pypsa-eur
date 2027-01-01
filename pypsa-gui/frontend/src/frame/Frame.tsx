@@ -9,8 +9,8 @@ export const focusPage = (): void => document.getElementById(MAIN)?.focus()
 
 /**
  * The frame around every page: skip link, header, bands, steps, page, assistant.
- * Its one attribute `data-size` gives every shared part inside its Guided or
- * Expert size.
+ * Its attribute `data-size` gives every shared part inside its Guided or Expert
+ * size; only the header keeps one size.
  */
 export function Frame({ mode, header, steps, bands, toolbar, statusBar, assistant, fill, children }: FrameProps) {
   const expert = mode === 'expert'

@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 // SPDX-License-Identifier: MIT
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -26,6 +26,7 @@ vi.mock('../components/StatusBar', () => stub('status-bar-stub'))
 vi.mock('../components/MapModeSwitcher', () => stub('map-mode-stub'))
 vi.mock('../components/SnapshotPicker', () => stub('snapshot-picker-stub'))
 vi.mock('../components/CommandPalette', () => stub('palette-stub'))
+vi.mock('./NewSearch', () => ({ NewWindows: () => <div data-testid="search-stub" /> }))
 vi.mock('../components/RescaleDialogHost', () => stub('rescale-host-stub'))
 vi.mock('../components/CrashRecoveryBanner', () => stub('crash-banner-stub'))
 vi.mock('../components/LockBanner', () => stub('lock-banner-stub'))
@@ -181,6 +182,25 @@ describe('the app in the new frame', () => {
     await renderSteps()
     act(() => useUIStore.getState().setSlidePanel('issues'))
     expect(within(steps()!).getByRole('button', { name: 'Check' }).getAttribute('aria-current')).toBe('step')
+  })
+
+  it.each([['Escape', {}, { activeSlidePanel: null }], ['?', {}, { shortcutsOpen: true }], ['k', { ctrlKey: true }, { paletteMode: 'all' }], ['p', { metaKey: true }, { paletteMode: 'projects' }]])('%s works on the page and not while typing', async (key, more, then) => {
+    useUIStore.setState({ paletteMode: null, shortcutsOpen: false })
+    await renderSteps()
+    const before = useUIStore.getState()
+    const field = document.body.appendChild(document.createElement('input'))
+    // false: the browser's own action was stopped.
+    expect(fireEvent.keyDown(field, { key, ...more })).toBe(!('ctrlKey' in more || 'metaKey' in more))
+    expect(useUIStore.getState()).toMatchObject(Object.fromEntries(Object.keys(then).map(k => [k, before[k as keyof typeof before]])))
+    field.remove()
+    fireEvent.keyDown(document.body, { key, ...more })
+    expect(useUIStore.getState()).toMatchObject(then)
+  })
+
+  it('has the new search in place of the palette', async () => {
+    await renderSteps()
+    expect(screen.getByTestId('search-stub')).toBeTruthy()
+    expect(screen.queryByTestId('palette-stub')).toBeNull()
   })
 
   it('a planning → dynamics study keeps the sidebar with its own steps', async () => {

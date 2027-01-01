@@ -48,9 +48,13 @@ def _all_assumed(x):
 
 
 def _at_the_old_pf(spec):
-    """The two changes since the hashes were taken: every load had 0.98 then (LOAD-PF-1), and every value was marked
-    "assumed" (E7-07)."""
+    """The three changes since the hashes were taken: every load had 0.98 then (LOAD-PF-1), every value was marked
+    "assumed" (E7-07), and no branch had a build year (E3-14; here each stands from the first period on)."""
     spec = _all_assumed(spec)
+    for block in ("transformers", "cables"):
+        for branch in (spec["campus"].get(block) or {}).values():
+            assert branch.pop("build_year", {"value": 0})["value"] == 0
+            assert "lifetime" not in branch
     for unit in spec["campus"]["units"].values():
         if unit["kind"] == "load":
             assert unit["pf"] == {"value": 0.95, "source": "assumed"}

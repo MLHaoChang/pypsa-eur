@@ -1,12 +1,13 @@
 // SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/PyPSA/pypsa-eur>
 // SPDX-License-Identifier: MIT
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useId, useState, type ComponentType, type ReactNode } from 'react'
+import { useEffect, useId, useState, type ReactNode } from 'react'
 import { projectsApi } from '../../../api/projects'
 import { startNewText as text } from '../../../texts/pages/startNew'
 import { Button, MainButton } from '../../../ui/Button'
-import type { FailedProps, LoadingProps } from '../../../ui/contracts'
 import { Field } from '../../../ui/Field'
+import { Failed } from '../../../ui/states/Failed'
+import { Loading } from '../../../ui/states/Loading'
 import { blockerMessage } from '../../../utils/blockerMessage'
 import {
   addStage, firstErrorField, initialDraft, removeStage, requestBody, setField, setStage,
@@ -14,18 +15,16 @@ import {
 } from '../../hubDesign/genericSite'
 
 interface OwnSiteProps {
-  Failed: ComponentType<FailedProps>
-  Loading: ComponentType<LoadingProps>
   name: ReactNode
   blocked: boolean
   onCreate: (params: Record<string, unknown>) => void
 }
 
-export function OwnSite({ Failed, Loading, ...props }: OwnSiteProps) {
+export function OwnSite(props: OwnSiteProps) {
   const query = useQuery({ queryKey: ['siteTemplateForm'], queryFn: projectsApi.getSiteTemplateForm })
   if (query.isError) return <Failed title={text.failed} cause={blockerMessage(query.error)}
     others={[{ label: text.retry, onClick: () => { void query.refetch() } }]} />
-  if (!query.data) return <Loading state="loading" what={text.siteSettings} />
+  if (!query.data) return <Loading state="loading" what={text.siteSettings} shape="form" />
   return <OwnSiteForm site={query.data} {...props} />
 }
 
@@ -46,7 +45,7 @@ function NumberField({ label, unit, value, fault, readOnly, onChange }: {
     fault={fault} readOnly={readOnly} onChange={next => { setRaw(next); onChange(readNumber(next)) }} />
 }
 
-function OwnSiteForm({ site, name, blocked, onCreate }: Omit<OwnSiteProps, 'Failed' | 'Loading'> & { site: SiteForm }) {
+function OwnSiteForm({ site, name, blocked, onCreate }: OwnSiteProps & { site: SiteForm }) {
   const [draft, setDraft] = useState(() => initialDraft(site))
   const [attempted, setAttempted] = useState(false)
   const id = useId()

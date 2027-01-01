@@ -12,7 +12,6 @@ import { networkApi } from '../../../api/network'
 import { projectsApi } from '../../../api/projects'
 import { useCreateFromTemplate } from '../../../hooks/useCreateFromTemplate'
 import { useUIStore } from '../../../store/uiStore'
-import type { FailedProps, LoadingProps } from '../../../ui/contracts'
 import { StartNew } from './StartNew'
 
 vi.mock('react-hot-toast', () => ({
@@ -64,11 +63,8 @@ it('suppresses actionable name conflict toasts only for guarded template callers
 
 afterEach(() => vi.restoreAllMocks())
 
-const Failed = ({ cause }: FailedProps) => <p role="alert">{cause}</p>
-const Loading = ({ what }: LoadingProps) => <p role="status">{what}</p>
-
 it('does not offer blank creation before the blank operation is available', () => {
-  render(<StartNew projects={[]} onOpened={vi.fn()} Failed={Failed} Loading={Loading} />, { wrapper: wrap })
+  render(<StartNew projects={[]} onOpened={vi.fn()} />, { wrapper: wrap })
   expect(screen.queryByRole('button', { name: 'Own empty site' })).toBeNull()
 })
 
@@ -76,7 +72,7 @@ it.each([[409, 'project_exists'], [403, 'project_view_only']])(
   'retains the typed name and displays the same field message for blank refusal %s %s', async (status, error_kind) => {
     vi.mocked(projectsApi.createFromTemplate).mockRejectedValue({ response: { status, data: { detail: { error_kind, message: 'Server refusal' } } } })
     const onOpened = vi.fn()
-    render(<StartNew projects={[]} onOpened={onOpened} Failed={Failed} Loading={Loading} blankAvailable />, { wrapper: wrap })
+    render(<StartNew projects={[]} onOpened={onOpened} blankAvailable />, { wrapper: wrap })
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: 'Own empty site' }))
     const input = screen.getByRole<HTMLInputElement>('textbox', { name: 'Project name' })
@@ -103,7 +99,7 @@ it('posts the reserved blank operation with the typed name and no body before op
     id: 'blank-id', name, created_at: '', has_solver_config: false, bus_count: 0, snapshot_count: 0, objective: null,
   }])
   const onOpened = vi.fn()
-  render(<StartNew projects={[]} onOpened={onOpened} Failed={Failed} Loading={Loading} blankAvailable />, { wrapper: wrap })
+  render(<StartNew projects={[]} onOpened={onOpened} blankAvailable />, { wrapper: wrap })
   const user = userEvent.setup()
   await user.click(screen.getByRole('button', { name: 'Own empty site' }))
   const input = screen.getByRole<HTMLInputElement>('textbox', { name: 'Project name' })

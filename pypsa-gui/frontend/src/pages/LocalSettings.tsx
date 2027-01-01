@@ -39,6 +39,8 @@ import {
 import AssistantModelSettings from '../components/AssistantModelSettings'
 import McpServerSettings from '../components/McpServerSettings'
 import { BlockTitle } from '../components/PageKit'
+import { newFrame } from '../frame/frameSwitch'
+import { GeneralSettings } from './GeneralSettings'
 
 // Tokens defined in src/index.css:71-73 (--color-success / --color-warn /
 // --color-danger). Use these, not an invented `ok` tone.
@@ -208,6 +210,7 @@ export default function LocalSettings() {
   const { data: state, isLoading } = useLocalSettings()
   const llmSettings = useLLMSettings()
   const invalidate = useInvalidateLocalSettings()
+  const general = newFrame() ? <GeneralSettings /> : null
 
   if (isLoading) return <div className="p-4 text-muted">Loading…</div>
   // Both surfaces confirmed UNAVAILABLE (not merely erroring) — this pane
@@ -219,11 +222,12 @@ export default function LocalSettings() {
   // that state before it ever mounts, hiding a real outage behind "this
   // pane doesn't exist" — exactly the ADR-0001 violation this fix closes.
   if (state == null && !llmSettings.isLoading && !llmSettings.isError && llmSettings.data == null) {
-    return null
+    return general && <div className="p-4">{general}</div>
   }
 
   return (
     <div className="p-4 space-y-6 overflow-y-auto">
+      {general}
       <AssistantModelSettings />
       <McpServerSettings />
       {state != null && <LocalSettingsBody state={state} invalidate={invalidate} />}

@@ -42,7 +42,7 @@ export const startNewText = {
   gridYes: 'Yes',
   gridNo: 'No',
   siteType: 'Kind of own site',
-  siteSettings: 'Site settings',
+  siteSettings: 'site settings',
   load: (stage: number) => `Peak load in stage ${stage}`,
   year: (stage: number) => `Year for stage ${stage}`,
   addStage: 'Add stage',

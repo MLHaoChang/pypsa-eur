@@ -47,6 +47,7 @@ import { useOpenProjectKind, useOpenProjectKindPending } from '../hooks/useOpenP
 import { STUDY_KIND } from '../utils/projectActions'
 import { BrowserNotifyPref } from '../components/runStatus/NotifyOptIn'
 import { BrandMark } from '../components/BrandMark'
+import { pressed } from '../frame/keys'
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 const SIDEBAR_EXPANDED_W = 240
@@ -1241,14 +1242,9 @@ export default function Sidebar() {
   // Keyboard shortcuts
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement
-      if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) return
-      if (e.key === '[' && !e.ctrlKey && !e.altKey && !e.metaKey) { e.preventDefault(); toggleSidebar() }
-      if (e.ctrlKey && e.key === '\\') { e.preventDefault(); toggleSidebar() }
-      if (!e.ctrlKey && !e.altKey && !e.metaKey) {
-        if (e.key === 'v' || e.key === 'V' || e.key === 'Escape') setCanvasMode('select')
-        if (e.key === 'c' || e.key === 'C') setCanvasMode('connect')
-      }
+      if (pressed(e, 'sidebar') || pressed(e, 'sidebarToo')) { e.preventDefault(); toggleSidebar() }
+      if (pressed(e, 'select') || pressed(e, 'close')) setCanvasMode('select')
+      if (pressed(e, 'connect')) setCanvasMode('connect')
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)

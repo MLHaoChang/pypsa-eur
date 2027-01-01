@@ -38,7 +38,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session as DBSession
 
@@ -478,6 +478,26 @@ def propose_template_plan(report_id: str, body: ProposeMappingBody,
     return {"status": "running", "report_id": report_id}
 
 
+class ReportActivity(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    writing: bool
+
+
+@router.get("/{name}/reports/generate/in-use")
+def get_report_activity(
+    response: Response, project: AuthorizedProject = ProjectAccessDep
+) -> ReportActivity:
+    """Whether this process is writing a report in this project's folder.
+
+    A job in a different folder is private. It can still occupy the shared
+    slot and prevent a new start even when this answer is false.
+    """
+    from services.reports.report_job import running_for
+
+    response.headers["Cache-Control"] = "no-store"
+    return ReportActivity(writing=running_for(project.directory))
+
+
 @router.get("/{name}/reports/generate/status")
 def get_generate_status(project: AuthorizedProject = ProjectAccessDep):
     """The job record without its thread handle and stop event; 204 when never run.
@@ -487,6 +507,8 @@ def get_generate_status(project: AuthorizedProject = ProjectAccessDep):
     `report_interrupted` (status `interrupted`, its report id). Nothing
     re-runs it; generating again replaces the marker."""
     from starlette.responses import Response
+
+    _require_open(project, "A report job is read in the open project", "read its status")
 
     with PyPSAService.get_solver_state_lock():
         record = public_record(_state().get(JOB_KEY))
@@ -507,6 +529,7 @@ def get_generate_status(project: AuthorizedProject = ProjectAccessDep):
 @router.post("/{name}/reports/generate/abort")
 def abort_generate(project: AuthorizedProject = ProjectAccessDep) -> dict:
     """Ask the running job to stop after the current section. Idempotent."""
+    _require_open(project, "A report job is stopped in the open project", "stop it")
     with PyPSAService.get_solver_state_lock():
         record = _state().get(JOB_KEY)
         if not record:

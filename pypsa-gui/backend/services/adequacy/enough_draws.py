@@ -529,16 +529,18 @@ class PlanDraws:
 
 class StageDraws:
     """``PlanDraws`` that reaches a goal, in hours a year, in every stage or not at all (E4-11). ``plan``: the same plan
-    over its whole horizon, whose range stands beside the stages. ``years`` per period."""
+    over its whole horizon, whose range stands beside the stages. ``years`` per period. ``miss_limit``: the most
+    draws once a stage misses the goal, which settles the plan; the others may stay undecided. None: ``limit``."""
 
     settled = False
 
-    def __init__(self, plan: PlanDraws, goal_h_per_year: float, years):
+    def __init__(self, plan: PlanDraws, goal_h_per_year: float, years, miss_limit=None):
         self.plan, self.years = plan, [float(y) for y in years]
         self.stages = [
             plan.of_stage(k, goal_h_per_year * y) for k, y in enumerate(self.years)
         ]
         self.counts, self.first, self.limit = plan.counts, plan.first, plan.limit
+        self.miss_limit = self.limit if miss_limit is None else int(miss_limit)
         self.joint_error = plan.joint_error
         self.verdict: str | None = None
 
@@ -588,7 +590,9 @@ class StageDraws:
             "miss" if "miss" in words else "pass" if set(words) == {"pass"} else None
         )
         self.plan.beside_stages(hours, self.verdict)
-        return None not in words
+        return None not in words or (
+            self.verdict == "miss" and self.looked >= self.miss_limit
+        )
 
     def goal(self, res: dict) -> dict:
         """The ``goal`` block of the stage that the verdict is about, with every stage's figures.
@@ -812,13 +816,14 @@ def _of_both(one: dict, two: dict) -> dict:
 
 def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_event=None, progress=None,
               seeded=loop_seed, closed=(), bound=None, keep_stopped=False, cov_target=0.05,
-              limit=None, every_stage=False, either=False, both_starts=True) -> dict:  # fmt: skip
+              limit=None, every_stage=False, miss_limit=None, either=False, both_starts=True) -> dict:  # fmt: skip
     """One plan's Monte Carlo result with its ``goal`` block. ``simulate(inputs, areas, **sampling)`` is
     ``mc.mc_adequacy`` or its two-area form. ``lole_ci`` is the range that decided the plan
     (``lole_verdict.deciding_range``). ``limit``: the most draws, ``MAX_LOOP_DRAWS`` if None. ``seeded``: whose random numbers (``loop_seed``, ``study_seed``).
 
     ``closed``: ``critical_feeders.Pocket`` whose outages count in closed form; the result holds them.
-    ``every_stage``: the goal, in hours a year, has to hold in each period (``StageDraws``), not on average.
+    ``every_stage``: the goal, in hours a year, has to hold in each period (``StageDraws``, with its ``miss_limit``),
+    not on average.
     ``either``: with the figures beside where the batteries' treatment changed something (``mc_adequacy``'s
     ``beside``), and judged by both where either may be the right one (module docstring).
     ``both_starts``: from empty and from full stores where the run-up was cut (module docstring).
@@ -837,7 +842,8 @@ def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_e
         once = functools.partial(
             draw_plan, inputs=inputs, target_h=target_h, areas=areas, first=first, seed=seed, stop_event=stop_event,
             progress=progress, seeded=seeded, closed=closed, bound=bound, keep_stopped=keep_stopped,
-            cov_target=cov_target, limit=limit, every_stage=every_stage, both_starts=either)  # fmt: skip
+            cov_target=cov_target, limit=limit, every_stage=every_stage, miss_limit=miss_limit,
+            both_starts=either)  # fmt: skip
         if not either:
             return _with_full_start(simulate, once, inputs, keep_stopped)
         return _with_beside(
@@ -870,7 +876,7 @@ def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_e
         for _lab, s, e in inputs.periods
     ]
     if every_stage and target_h is not None and len(years) > 1 and min(years) > 0.0:
-        plan = StageDraws(plan, float(target_h) / sum(years), years)
+        plan = StageDraws(plan, float(target_h) / sum(years), years, miss_limit)
     res = simulate(inputs, areas, draws=plan.first, max_draws=plan.limit, seed=seeded(seed),
                    until=plan, batch=batch, stop_event=stop_event)  # fmt: skip
     # A period that is settled as a miss settles the plan; a stop then leaves the other periods open.

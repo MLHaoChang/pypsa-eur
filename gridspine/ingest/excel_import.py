@@ -27,6 +27,7 @@ import tempfile
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import pypsa
 from openpyxl.utils import get_column_letter
@@ -792,11 +793,21 @@ class _Reader:
             )
             return
         self.n.set_snapshots(index)
+        hours = _step_hours(self.n.snapshots)
         for key, label, _ in L.SNAPSHOT_COLUMNS[2:]:
             if key not in time_cols:
-                self.assumed(
-                    "every time step", label, 1.0, "no column: the model default"
-                )
+                if (hours == 1.0).all():
+                    self.assumed(
+                        "every time step", label, 1.0, "no column: the model default"
+                    )
+                else:
+                    self.assumed(
+                        "every time step",
+                        label,
+                        float(hours[0]),
+                        "no column: the hours of each time step",
+                    )
+                    self.n.snapshot_weightings[key] = hours
                 continue
             vals = []
             for r in keep_rows:
@@ -967,6 +978,45 @@ def _json_list(v: str) -> list:
 def _index_name(extra: Mapping) -> dict:
     name = extra.get("index_name")
     return {"index_name": name} if isinstance(name, str) else {}
+
+
+def _step_hours(snapshots: pd.Index) -> np.ndarray:
+    """
+    The hours each time step covers, read from the dates, period by period:
+    weeks and months each up to the next one, finer steps their usual spacing.
+    1 where the steps are not dates.
+    """
+    out = np.ones(len(snapshots))
+    if isinstance(snapshots, pd.MultiIndex):
+        periods = snapshots.get_level_values(0)
+        blocks = [np.flatnonzero(periods == p) for p in periods.unique()]
+        times = snapshots.get_level_values(1)
+    else:
+        blocks, times = [np.arange(len(snapshots))], snapshots
+    if not isinstance(times, pd.DatetimeIndex):
+        return out
+    for rows in blocks:
+        idx = times[rows]
+        if len(idx) < 2:
+            continue
+        try:
+            gaps = np.asarray(
+                (idx[1:] - idx[:-1]) / np.timedelta64(1, "h"), dtype=float
+            )
+        except OverflowError:  # dates centuries apart: one hour, as before
+            continue
+        usual = float(np.median(gaps))
+        if usual <= 0:
+            continue
+        if usual < 144:
+            out[rows] = usual
+            continue
+        if idx.is_month_start.all():
+            last = 24.0 * idx[-1].days_in_month if usual < 1000 else usual
+        else:
+            last = usual
+        out[rows] = np.append(gaps, last)
+    return out
 
 
 def _snapshot(v: Any, kind: str) -> Any:
@@ -1630,6 +1680,11 @@ def _read_native(
                             cell.value = new
                             cell.data_type = "s"
         not_read = _check_native_copy(wb, report)
+        given = (
+            next(wb["snapshots"].iter_rows(max_row=1, values_only=True), ())
+            if "snapshots" in wb.sheetnames
+            else ()
+        )
         wb.save(copy)
         wb.close()
         try:
@@ -1640,6 +1695,19 @@ def _read_native(
                 "The workbook has a 'network' sheet but PyPSA could not read it."
             ) from exc
     _check_native_cells(n, sheets, report, custom, not_read)
+    hours = _step_hours(n.snapshots)
+    if (hours != 1.0).any():
+        for key in ("objective", "stores", "generators"):
+            if key not in given:
+                n.snapshot_weightings[key] = hours
+                report.assumed.append(
+                    Assumed(
+                        "every time step",
+                        f"{key} weighting",
+                        float(hours[0]),
+                        "no column: the hours of each time step",
+                    )
+                )
     for _cls, sheet, ln in L.SHEETS:
         table = getattr(n, ln)
         if table.empty:

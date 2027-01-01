@@ -9,7 +9,6 @@ import siteForm from '../../hubDesign/siteFormFixture.json'
 import { initialDraft, requestBody, setStage, type SiteForm } from '../../hubDesign/genericSite'
 import { dcLoadBody, initialDcDraft } from '../../hubDesign/dcLoadForm'
 import { TEMPLATES } from '../../../layout/NewProjectWizard'
-import type { FailedProps, LoadingProps } from '../../../ui/contracts'
 import { StartNew } from './StartNew'
 
 const start = vi.hoisted(() => vi.fn())
@@ -17,14 +16,10 @@ vi.mock('./useStartCreation', () => ({ useStartCreation: () => ({
   start, retry: vi.fn(), confirm: vi.fn(), cancel: vi.fn(), confirming: false, clearNameConflict: vi.fn(),
 }) }))
 
-function Failed({ cause, others }: FailedProps) {
-  return <div role="alert">{cause}{others?.map(a => <button key={a.label} onClick={a.onClick}>{a.label}</button>)}</div>
-}
-function Loading({ what }: LoadingProps) { return <p role="status">{what}</p> }
 function show(props: Partial<React.ComponentProps<typeof StartNew>> = {}) {
   start.mockReset()
-  return render(<QueryClientProvider client={new QueryClient()}>
-    <StartNew projects={[]} onOpened={vi.fn()} Failed={Failed} Loading={Loading} {...props} />
+  return render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <StartNew projects={[]} onOpened={vi.fn()} {...props} />
   </QueryClientProvider>)
 }
 function heading(name: string) {
@@ -136,6 +131,30 @@ it('validates own-site input and sends the exact existing site request body', as
       name: 'New project', templateId: 'eh_site',
       params: requestBody(setStage(initialDraft(form), 0, 'peak_mw', 9.5)),
     })
+  } finally {
+    getForm.mockRestore()
+  }
+})
+
+it('shows the shared loading and failure states when site settings need to be retried', async () => {
+  let rejectSettings!: (error: Error) => void
+  const pendingSettings = new Promise<SiteForm>((_, reject) => { rejectSettings = reject })
+  const getForm = vi.spyOn(projectsApi, 'getSiteTemplateForm')
+    .mockReturnValueOnce(pendingSettings)
+    .mockResolvedValueOnce(siteForm as SiteForm)
+  try {
+    show()
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Port' }))
+    await user.click(screen.getByRole('button', { name: 'Build it myself' }))
+    const pending = screen.getByRole('region', { name: 'Loading site settings', busy: true })
+    expect(pending.querySelector('[data-placeholder="form"]')).toBeTruthy()
+    expect(getForm).toHaveBeenCalledTimes(1)
+    rejectSettings(new Error('Site settings are offline'))
+    expect((await screen.findByRole('alert')).textContent).toContain('Site settings are offline')
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('textbox', { name: 'Peak load in stage 1' })).toBeTruthy()
+    expect(getForm).toHaveBeenCalledTimes(2)
   } finally {
     getForm.mockRestore()
   }

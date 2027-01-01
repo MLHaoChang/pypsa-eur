@@ -32,7 +32,29 @@ KIND = "use_project_preview"
 SINGLE = "update_component"
 BULK = "bulk_update_components"
 PREVIEW = "preview_project_changes"
+APPLY = "apply_project_changes"
+# ALT-01: what the model reads when its answer would end a turn with a stored
+# preview and no apply call, so no card exists for the user.
+PREVIEW_NOT_APPLIED = (
+    "preview_project_changes stored a preview in this turn, but apply_project_changes "
+    "was not called. The user has seen no confirmation card and nothing was changed. "
+    "If the user asked for the change, call apply_project_changes with that preview_id "
+    "now: only that call shows the card. If the user asked only to see the change, say "
+    "in one sentence that nothing was changed and that no card is open. Never ask the "
+    "user to confirm a card that was not shown.")
 RESET_TIERS = frozenset({"execution", "execution_long_running"})
+
+
+def preview_waits(waits: bool, tool_uses: list[dict], results: list[dict]) -> bool:
+    """Whether a preview of this turn still has no apply call after one model
+    response: a stored preview opens it, any apply call closes it."""
+    failed = {r.get("tool_use_id") for r in results if r.get("is_error")}
+    for call in tool_uses:
+        if call.get("name") == APPLY:
+            waits = False
+        elif call.get("name") == PREVIEW and call.get("id") not in failed:
+            waits = True
+    return waits
 
 
 def preview_changes(tool_name: str, args: dict) -> list[dict] | None:

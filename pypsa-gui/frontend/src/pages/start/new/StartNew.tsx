@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/PyPSA/pypsa-eur>
 // SPDX-License-Identifier: MIT
-import { useId, useLayoutEffect, useRef, useState, type ComponentType } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import type { ProjectInfo } from '../../../api/types'
 import { freeName, nameProblem } from '../../../components/workbook/workbookWords'
 import { startNewText as text } from '../../../texts/pages/startNew'
@@ -8,7 +8,7 @@ import { Button, MainButton } from '../../../ui/Button'
 import { Dialog } from '../../../ui/Dialog'
 import { Field } from '../../../ui/Field'
 import { Heading } from '../../../ui/Heading'
-import type { FailedProps, LoadingProps } from '../../../ui/contracts'
+import { Failed } from '../../../ui/states/Failed'
 import { TEMPLATES } from '../../../layout/NewProjectWizard'
 import { exampleRequest, type TemplateId, type SiteKind } from './kinds'
 import { HowToBegin, WhatToPlan, type StartWays } from './StartChoices'
@@ -25,12 +25,9 @@ export interface StartNewProps extends StartWays {
   blankAvailable?: boolean
   onOpened: (id: string) => void
   onBack?: () => void
-  // Foundation connects the shared states when both packages are available.
-  Failed: ComponentType<FailedProps>
-  Loading: ComponentType<LoadingProps>
 }
 
-export function StartNew({ projects, disabled, blankAvailable, onOpened, onBack, Failed, Loading, ...ways }: StartNewProps) {
+export function StartNew({ projects, disabled, blankAvailable, onOpened, onBack, ...ways }: StartNewProps) {
   const headingId = useId()
   const nameId = useId()
   const wrapper = useRef<HTMLElement>(null)
@@ -94,7 +91,7 @@ export function StartNew({ projects, disabled, blankAvailable, onOpened, onBack,
           {view === 'begin' && picked && <HowToBegin kind={picked} grid={grid} onGrid={setGrid}
             onDiagram={ways.onDiagram} onExample={id => choose(id, 'begin')} onBuild={() => choose('own', 'begin')} />}
           {view === 'create' && (choice === 'own'
-            ? <OwnSite Failed={Failed} Loading={Loading} name={nameField} blocked={blocked} onCreate={submit} />
+            ? <OwnSite name={nameField} blocked={blocked} onCreate={submit} />
             : <form className="grid max-w-xl gap-ui-field-x"
                 onSubmit={event => { event.preventDefault(); if (!blocked) submit() }}>
                 {nameField}
@@ -102,7 +99,7 @@ export function StartNew({ projects, disabled, blankAvailable, onOpened, onBack,
                   <MainButton type="submit" label={text.create} onClick={() => {}} disabled={blocked ? text.identifying : undefined} />
                 </div>
               </form>)}
-          {creation.stage && <Loading state="loading" what={creation.stage === 'opening' ? text.identifying : text.loading} />}
+          {creation.stage && <p role="status">{creation.stage === 'opening' ? text.identifying : text.loading}</p>}
           {view === 'create' && creation.error && <Failed title={text.failed} cause={creation.error}
             others={[{ label: text.retry, onClick: () => {
               if (creation.hasCreated) void creation.retry()
