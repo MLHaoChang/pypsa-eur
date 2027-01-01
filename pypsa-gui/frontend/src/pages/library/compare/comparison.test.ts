@@ -22,7 +22,7 @@ describe('compareRows', () => {
         fig('Investment cost', 3, { pack_key: 'two.stack.overnight' })]),
     ])
     expect(rows.map(({ label, state }) => [label, state])).toEqual([
-      ['Overnight cost', 'same'], ['Fixed upkeep', 'incomplete'],
+      ['Overnight cost', 'same'], ['Fixed operation and maintenance', 'incomplete'],
       ['Variable operation and maintenance', 'incomplete'], ['Stack overnight cost', 'incomplete'],
     ])
     expect(rows[0].figures.map(figure => figure?.pack_key)).toEqual([
@@ -172,13 +172,37 @@ it('joins all three shipped onshore wind and rooftop solar investment figures', 
 it('compares shared operating rows across technologies with neutral labels', () => {
   const operating = (technology: string, minLoad: number, warm: number, ramp: number) => ({
     ...entry(technology, [
-    fig(`${technology} minimum load`, minLoad, { pack_key: `${technology}.investment.min_load`, unit: 'per unit', money_year: null }),
-    fig(`${technology} warm start-up time`, warm, { pack_key: `${technology}.investment.start_time_warm`, unit: 'h', money_year: null }),
-    fig(`${technology} ramp`, ramp, { pack_key: `${technology}.investment.ramp`, unit: 'per unit/h', money_year: null }),
+      fig(`${technology} minimum load`, minLoad, { pack_key: `${technology}.investment.min_load`, unit: 'per unit', money_year: null }),
+      fig(`${technology} warm start-up time`, warm, { pack_key: `${technology}.investment.start_time_warm`, unit: 'h', money_year: null }),
+      fig(`${technology} ramp`, ramp, { pack_key: `${technology}.investment.ramp`, unit: 'per unit/h', money_year: null }),
     ]), pack_technology: technology,
   })
   const rows = compareRows([operating('ccgt', 0.4, 1, 0.05), operating('scgt', 0.5, 5, 0.1)])
   expect(rows.map(row => [row.label, row.figures.map(figure => figure?.value)])).toEqual([
     ['Minimum load', [0.4, 0.5]], ['Warm start-up time', [1, 5]], ['Ramp limit', [0.05, 0.1]],
+  ])
+})
+
+it('names shared battery and supercapacitor parts without joining unlike parts', () => {
+  const battery = { ...entry('battery', [
+    fig('Battery inverter fixed O&M', 0.003375, { pack_key: 'battery.power.fom_share', unit: 'share/year', money_year: null }),
+    fig('Battery round-trip efficiency', 0.92, { pack_key: 'battery.round_trip_efficiency', unit: 'per unit', money_year: null }),
+  ]), pack_technology: 'battery' }
+  const supercapacitor = { ...entry('supercapacitor', [
+    fig('Supercapacitor fixed O&M', 0.00107527, { pack_key: 'supercapacitor.power.fom_share', unit: 'share/year', money_year: null }),
+    fig('Supercapacitor round-trip efficiency', 0.91, { pack_key: 'supercapacitor.round_trip_efficiency', unit: 'per unit', money_year: null }),
+  ]), pack_technology: 'supercapacitor' }
+  expect(compareRows([battery, supercapacitor]).map(row => [row.label, row.figures.map(figure => figure?.value)])).toEqual([
+    ['Power part fixed operation and maintenance', [0.003375, 0.00107527]], ['Round-trip efficiency', [0.92, 0.91]],
+  ])
+})
+
+it('keeps shared stack and balance-of-plant maintenance labels distinct', () => {
+  const equipment = (technology: string) => entry(technology, [
+    fig(`${technology} stack fixed O&M`, 0.01, { pack_key: `${technology}.stack.fom_share`, unit: 'share/year', money_year: null }),
+    fig(`${technology} balance-of-plant fixed O&M`, 0.02, { pack_key: `${technology}.bop.fom_share`, unit: 'share/year', money_year: null }),
+  ])
+  expect(compareRows([equipment('sofc'), equipment('pemfc')]).map(row => row.label)).toEqual([
+    'Stack fixed operation and maintenance', 'Balance of plant fixed operation and maintenance',
   ])
 })

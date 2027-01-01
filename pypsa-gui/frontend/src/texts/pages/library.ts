@@ -8,6 +8,7 @@ export const libraryWords = {
   readingFit: 'Checking which entries fit this project…',
   fitReadError: 'What fits this project could not be read.',
   fitTooLarge: 'The library is too large to check what fits.',
+  retry: 'Try again',
   noProject: 'Open a project first to see what fits.',
   noFitSearch: 'Project fit is unavailable for search.',
   fit: { yes: 'Fits this project', no: 'Does not fit this project', unknown: 'Fit not known' },

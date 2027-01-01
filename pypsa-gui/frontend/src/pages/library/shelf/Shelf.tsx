@@ -11,7 +11,7 @@ import { Heading } from '../../../ui/Heading'
 import { StatusWord } from '../../../ui/StatusWord'
 import type { Column, DataTableProps, EmptyProps, LoadingProps, Status } from '../../../ui/contracts'
 import { libraryWords as w } from '../../../texts/pages/library'
-import { libraryKeys, shelfIds, shelvesApi, type Entry, type Figure, type ShelfId, type Shelves } from '../api'
+import { libraryKeys, maxFitEntries, shelfIds, shelvesApi, type Entry, type Figure, type ShelfId, type Shelves } from '../api'
 import { canonicalKind, entryFit, safeReturnPath, useLibraryStore, type LibraryProject } from '../libraryStore'
 
 export interface LibraryRow { entry: Entry; why?: readonly string[] }
@@ -242,12 +242,11 @@ export function Shelf({ shelf, unit, onNavigate, ...props }: ShelfProps) {
   const total = counts ? shelfIds.reduce((sum, id) => sum + counts[id].total, 0) : 0
   const projectId = openProject?.id ?? null
   const shouldReadFit = !!projectId && openProject?.fits === undefined && total > 0
-  const fitTooLarge = shouldReadFit && total > 1000
+  const fitTooLarge = shouldReadFit && total > maxFitEntries
   const fit = useQuery({
     queryKey: libraryKeys.fit(props.scope, projectId, total),
     queryFn: ({ signal }) => shelvesApi.fit(projectId ?? '', total, signal),
     enabled: shouldReadFit && !fitTooLarge,
-    retry: false,
   })
   const project = openProject && { ...openProject, fits: openProject.fits ?? fit.data ?? {} }
   const title = w.sections[shelf].title

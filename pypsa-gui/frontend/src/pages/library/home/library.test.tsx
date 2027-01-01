@@ -469,8 +469,8 @@ it('announces fit reads, explains transient failure and lets the user retry', as
     expect(await screen.findByText('What fits this project could not be read.')).toBeTruthy()
     await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }))
     await waitFor(() => expect(fit).toHaveBeenCalledTimes(2))
-    expect(await screen.findByText('Fits this project')).toBeTruthy()
-    expect(guided().getAllByText('Fit not known')).toHaveLength(3)
+    expect((await screen.findAllByText('Fits this project')).length).toBeGreaterThan(1)
+    expect(guided().getAllByText('Fit not known')).toHaveLength(2)
   } finally {
     fit.mockRestore()
   }
@@ -487,7 +487,7 @@ it('shows the deterministic fit limit without offering a retry', async () => {
   </MemoryRouter></QueryClientProvider>)
   expect(await screen.findByText('The library is too large to check what fits.')).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
-  expect(fit).toHaveBeenCalledOnce()
+  expect(fit).not.toHaveBeenCalled()
   fit.mockRestore()
 })
 

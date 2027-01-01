@@ -32,7 +32,7 @@ interface NamedSeries {
   series: YearSeries
 }
 
-const number = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 21 })
+const number = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 12 })
 const yearsEntry = /^(?:pack|reference|outlook):/
 const costQuantities = ['investment', 'price', 'upkeep'] as const
 
