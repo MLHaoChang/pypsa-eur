@@ -15,3 +15,13 @@ Validation: focused regression coverage includes all four shipped profiles
 against themselves and each other, immutability, zero versus absence, reordered
 bands, split bands, curve insertion, percent/pu equivalence, harmonic tightening,
 assumptions, missing clauses, file provenance and adversarial document text.
+
+Unit-bound extraction keeps durations separate from electrical intervals,
+recognizes dash ranges and `p.u.`, and distinguishes distortion from voltage.
+Wrapped campus drafts retain production quote-check results and unconfirmed
+states. Edition years may appear on a separate edition line; negated adoption
+text does not establish that a code is in force. Exact decimal comparison avoids
+percent/per-unit rounding artifacts, and harmonic orders use numeric identities.
+Internal campus design bands receive no withstand direction. Page extraction
+and edition inspection remain available without the optional grid study engine;
+profile comparison reports that missing dependency explicitly.
