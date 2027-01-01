@@ -156,9 +156,11 @@ export function GuidedYears({ onNext, onBack, onOpenLoad, onCalculationSettings,
         void apply({ kind: 'periods', years: requested }, before)
       } }}>
       <p>{words.removalImpact}</p>
-      <ul>{removal.listed?.map(({ rowId, year, value }) => <li key={JSON.stringify([rowId, year])}>
-        {words.removeDetail(rowId, year, shownLoad(value), table?.rows.find(row => row.id === rowId)?.unit ?? '')}
-      </li>)}</ul>
+      <ul>{removal.listed?.map(({ rowId, year, value }) => {
+        const row = table?.rows.find(candidate => candidate.id === rowId)
+        const label = row?.hourly ? words.namedHighestLoad(rowId) : rowId
+        return <li key={JSON.stringify([rowId, year])}>{words.removeDetail(label, year, shownLoad(value), row?.unit ?? '')}</li>
+      })}</ul>
     </Dialog>}
   </GuidedStep>
 }
