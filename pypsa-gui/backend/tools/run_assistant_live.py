@@ -215,9 +215,22 @@ class _MeteredOpenAI:
         self._client, self._ledger, self._case = client, ledger, case
         self.reported: list[dict] = []
         self.offered: list[list[str]] = []
+        self.blocked: CapReached | None = None
 
     @contextmanager
     def stream(self, method, url, *, json, headers):
+        try:
+            with self._stream_checked(method, url, json=json, headers=headers) as response:
+                yield response
+        except CapReached as exc:
+            # harness.loop turns provider exceptions into error frames. Keep a
+            # typed copy so the offline runner can stop the scenario rather
+            # than mistaking that frame for a completed conversation.
+            self.blocked = exc
+            raise
+
+    @contextmanager
+    def _stream_checked(self, method, url, *, json, headers):
         endpoint = urlsplit(url)
         if (
             method != "POST"
@@ -276,6 +289,19 @@ class _CountOnly(MeteredClient):
             }
         )
         raise CapReached("count only")
+
+
+def _raise_if_blocked(metered) -> None:
+    """Re-raise a cap refusal swallowed into a harness error frame.
+
+    The app harness deliberately renders provider failures as SSE frames. The
+    scripted runner has a stronger contract: a request refused by its spend
+    gate stops the run with a non-zero status, while ``main``'s ``finally``
+    still writes the partial record.
+    """
+    blocked = getattr(metered, "blocked", None)
+    if blocked is not None:
+        raise blocked
 
 
 def _short(value):
@@ -474,6 +500,7 @@ def play(
                     }
                     last_usage = dict(usage)
             out["duration_s"] = time.monotonic() - started
+            _raise_if_blocked(metered)
             out["tools_offered"] = metered.offered[first_request:]
             after_turn = _tables()
             if not count_only:
