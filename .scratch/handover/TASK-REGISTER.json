@@ -1,5 +1,5 @@
 {
- "written": "01 January 2027, 01:55 UTC",
+ "written": "01 January 2027, 01:56 UTC",
  "master": "951c152ff79c247e385006d5490f8d6867f6bd3f",
  "driver": "Claude coordinates; Codex is an additional team (owner, HYBRID-TEAM-1)",
  "status_meaning": {
@@ -3963,9 +3963,9 @@
     "pypsa-gui/backend/tests/test_project_delete_shown.py",
     "doc/release-notes.d/codex-cx-122-create-only-and-shown-delete.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T01:55Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T01:56:02Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -3976,7 +3976,8 @@
    ],
    "not_allowed": "everything else. The pages (#3753, #3755) connect later.",
    "validation": "all over HTTP; two signed-in clients with their own networks save one name at the same moment (`Barrier`): one 200, one 409, the stored network is the winner's; a second client adds a scenario before the request, and between the two looks: 409, all still there; with the new list all go. After the second look: as in point 3; failure while writing, then the same request again: 200.",
-   "reviewers": "GK app, second pass, Security."
+   "reviewers": "GK app, second pass, Security.",
+   "offer": "posted"
   },
   {
    "id": "CX-123-r1",
@@ -4011,9 +4012,9 @@
     "tests/gridspine/test_switches_refusals.py",
     "doc/release-notes.d/codex-cx-123-standing-boards.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T01:55Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T01:55:58Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-A: check, then ACK or BLOCKED",
    "team": "CODEX-A",
    "session": "gridspine-pilot-root",
@@ -4024,7 +4025,8 @@
    ],
    "not_allowed": "everything else, above all library values and templates.",
    "validation": "the retired cable. Fault: \"the retired cable's bay is bought again\".",
-   "reviewers": "GK GridSpine, second pass, Security, UX (sentences and columns), Finance (purchases)."
+   "reviewers": "GK GridSpine, second pass, Security, UX (sentences and columns), Finance (purchases).",
+   "offer": "posted"
   }
  ],
  "task_counts": {

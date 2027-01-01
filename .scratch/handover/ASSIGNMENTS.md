@@ -39,7 +39,7 @@ In work: 4. Waiting in the queue: 28.
 | CX-091-r1 | The optimisation of normal and emergency operation lets no supply reach a load against a one-way connection | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-094-r1 | Runs that go side by side share their helper processes instead of opening one set each | 106 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-095-r1 | The time limit on the search for invalid characters measures the search, not the garbage collector | 113 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
-| CX-123-r1 | A switchgear board that exists is charged only for the bays a design adds (replaces #3336) | - | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
+| CX-123-r1 | A switchgear board that exists is charged only for the bays a design adds (replaces #3336) | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 
 ## CODEX-B: Codex (`gridspine-codex-b`)
 
@@ -132,7 +132,7 @@ In work: 0. Waiting in the queue: 40.
 | CX-118-r1 | Library: the addresses for values over the years and by region | 78 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-119-r1 | The assistant reads the Library: shelves, search and what fits the site | 78 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-120-r1 | A script that takes new rules out and shows which ones no test notices | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
-| CX-122-r1 | Saving never takes a used name, and Delete all removes only what was shown | 24 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-122-r1 | Saving never takes a used name, and Delete all removes only what was shown | 24 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 
 ## Details
 
