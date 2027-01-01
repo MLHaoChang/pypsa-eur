@@ -5264,6 +5264,8 @@ def _copy_scenario_db(db, user, base: str, req: CreateScenarioRequest) -> Projec
         source_directory = base_dir.stat()
     except (FileNotFoundError, NotADirectoryError) as exc:
         raise source_changed from exc
+    if not stat.S_ISDIR(source_directory.st_mode):
+        raise source_changed
 
     def base_directory_changed() -> bool:
         try:
