@@ -1,6 +1,6 @@
 # Open pull requests
 
-Written by `tools/register.py` on 01 January 2027, 04:18 UTC; don't edit by hand. 123 open, 17 old drafts. PR_SUBMITTED 91, CHANGES_REQUESTED 12, IN_REVIEW 11, AWAITING_CI 5, APPROVED 3, AWAITING_MERGE 1.
+Written by `tools/register.py` on 01 January 2027, 04:38 UTC; don't edit by hand. 125 open, 17 old drafts. PR_SUBMITTED 93, CHANGES_REQUESTED 12, IN_REVIEW 11, AWAITING_CI 5, APPROVED 3, AWAITING_MERGE 1.
 
 In the order they are planned to land. **Reviews**: ok = approved on this version; old ok = approved on an earlier one, look again; - = not read. **Missing** is what the merge check asks for. "own tests skipped" means that the batch's full test counts. **Waits for** = must land first. **Who** = builder now (end of the session's id, note in `work/`). Hand-kept: `data/assignments.json`.
 
@@ -118,17 +118,19 @@ In the order they are planned to land. **Reviews**: ok = approved on this versio
 | [#3754](https://github.com/MLHaoChang/pypsa-eur/pull/3754) | The merge check asks for a security review in four more cases | `claude/security-new-files` @3e59b1af67 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3755](https://github.com/MLHaoChang/pypsa-eur/pull/3755) | Add the project list and its actions | `codex/cx-056-start-projects` @3b059e5f96 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3756](https://github.com/MLHaoChang/pypsa-eur/pull/3756) | Add Place to the guided planning frame | `codex/cx-059-guided-place` @f48b86daac | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
-| [#3757](https://github.com/MLHaoChang/pypsa-eur/pull/3757) | Add a local check for test coverage of changed rules (draft) | `codex/cx-120-rule-check` @eb4f00adca | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
+| [#3757](https://github.com/MLHaoChang/pypsa-eur/pull/3757) | Add a local check for test coverage of changed rules | `codex/cx-120-rule-check` @eb4f00adca | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3758](https://github.com/MLHaoChang/pypsa-eur/pull/3758) | Merge batch 96: growth over years, reports, workbooks and documents | `claude/batch-1228-186` @19eae0e811 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3759](https://github.com/MLHaoChang/pypsa-eur/pull/3759) | Make table sorting and data rows keyboard accessible | `codex/cx-076-tables-by-keyboard` @30e03bb1ab | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3760](https://github.com/MLHaoChang/pypsa-eur/pull/3760) | The Excel upload readers share one check of the file’s size | `codex/cx-113-one-excel-check` @4a182cb3b2 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3761](https://github.com/MLHaoChang/pypsa-eur/pull/3761) | Name planning fields for assistive technology | `codex/cx-077-fields-have-names` @e2f1e3a51a | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3763](https://github.com/MLHaoChang/pypsa-eur/pull/3763) | The app starts with fresh data after a change of user | `claude/fresh-data-new-user` @bbd7cba39d | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3764](https://github.com/MLHaoChang/pypsa-eur/pull/3764) | Stabilize backend tests across slow starts and UTC rollover | `codex/cx-125-false-test-failures` @769712ba63 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
-| [#3766](https://github.com/MLHaoChang/pypsa-eur/pull/3766) | Exclude stopped solves from reliability study comparisons | `codex/cx-092-stopped-solves-in-studies` @011484845a | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
+| [#3766](https://github.com/MLHaoChang/pypsa-eur/pull/3766) | Exclude stopped solves from reliability study comparisons | `codex/cx-092-stopped-solves-in-studies` @efdb585619 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3767](https://github.com/MLHaoChang/pypsa-eur/pull/3767) | Merge batch 97: campus costs, grid study corrections, project checks and undo | `claude/batch-1228-189` @9c11b44f41 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3768](https://github.com/MLHaoChang/pypsa-eur/pull/3768) | Cover five frontend decision and results components | `codex/cx-126-tests-for-deciding-files` @8941dd3df5 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3769](https://github.com/MLHaoChang/pypsa-eur/pull/3769) | Allow slow energy hub template tests to complete | `codex/cx-130-template-test-time-limit` @8a3d9abe54 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
+| [#3770](https://github.com/MLHaoChang/pypsa-eur/pull/3770) | Explain decision availability and show the latest run outcome (draft) | `codex/cx-131-wait-reason-and-last-run` @8503358405, base `codex/cx-126-tests-for-deciding-files` | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
+| [#3771](https://github.com/MLHaoChang/pypsa-eur/pull/3771) | Plan scenario runs before queueing (draft) | `codex/cx-127-scenario-runs-plan` @fe4239de1c | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 
 ## Old drafts: check, then close
 

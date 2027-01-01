@@ -1,4 +1,14 @@
 pr	file
+#3771	doc/release-notes.d/codex-cx-127-scenario-runs-plan.md
+#3771	pypsa-gui/backend/services/scenario_runs/__init__.py
+#3771	pypsa-gui/backend/services/scenario_runs/plan.py
+#3771	pypsa-gui/backend/tests/test_scenario_runs_plan.py
+#3770	doc/release-notes.d/codex-cx-131-wait-reason-and-last-run.md
+#3770	pypsa-gui/frontend/src/hooks/useRunOutcome.test.tsx
+#3770	pypsa-gui/frontend/src/hooks/useRunOutcome.ts
+#3770	pypsa-gui/frontend/src/layout/NewProjectWizard.decision.test.tsx
+#3770	pypsa-gui/frontend/src/pages/decision/useDecisionEntry.test.tsx
+#3770	pypsa-gui/frontend/src/pages/decision/useDecisionEntry.ts
 #3769	doc/release-notes.d/codex-cx-130-template-test-time-limit.md
 #3769	pypsa-gui/backend/tests/test_energy_hub_templates_e2e.py
 #3768	doc/release-notes.d/codex-cx-126-tests-for-deciding-files.md

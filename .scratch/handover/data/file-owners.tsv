@@ -3231,6 +3231,7 @@ pypsa-gui/frontend/src/hooks/useConnectDefaults.ts	2	#3629	#3629 #3650
 pypsa-gui/frontend/src/hooks/useNewUnitDefaults.ts	2	#3629	#3629 #3650
 pypsa-gui/frontend/src/hooks/useOnlyRulesChanged.ts	2	#3276	#3276 #3243
 pypsa-gui/frontend/src/hooks/useResultsOutOfDate.ts	2	#3276	#3276 #3243
+pypsa-gui/frontend/src/hooks/useRunOutcome.test.tsx	2	#3770	#3770 #3768
 pypsa-gui/frontend/src/hooks/useStaleRunKinds.ts	2	#3455	#3455 #3404
 pypsa-gui/frontend/src/layout/AppHeader.save.test.tsx	2	#3276	#3276 #3243
 pypsa-gui/frontend/src/layout/AppHeader.saveRefused.test.tsx	2	#3276	#3276 #3243
@@ -3256,6 +3257,7 @@ pypsa-gui/frontend/src/pages/SwitchgearRatingTable.test.tsx	2	#3276	#3276 #3243
 pypsa-gui/frontend/src/pages/SwitchgearRatingTable.tsx	2	#3276	#3276 #3243
 pypsa-gui/frontend/src/pages/campusNumbers.ts	2	#3276	#3276 #3243
 pypsa-gui/frontend/src/pages/criticalHourWords.ts	2	#3439	#3439 #3231
+pypsa-gui/frontend/src/pages/decision/useDecisionEntry.test.tsx	2	#3770	#3770 #3768
 pypsa-gui/frontend/src/pages/hubDesign/ChaptersSection.investmentRun.test.tsx	2	#3276	#3276 #3243
 pypsa-gui/frontend/src/pages/hubDesign/ControlChapter.test.tsx	2	#3276	#3276 #3243
 pypsa-gui/frontend/src/pages/hubDesign/ControlChapter.tsx	2	#3276	#3276 #3243

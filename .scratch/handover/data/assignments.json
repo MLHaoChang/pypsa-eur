@@ -5705,6 +5705,164 @@
    "validation": "the two files, and the tests of the pages that use the two hooks; the type check.",
    "reviewers": "GK app with UX. The coordinator calls them.",
    "offer": "posted"
+  },
+  {
+   "id": "CX-132-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 0,
+   "part": "island study",
+   "title": "A STATCOM on a switchboard that is built later does not stop the island study",
+   "branch": "codex/cx-132-statcom-on-a-later-board",
+   "files": [
+    "gridspine/static/island_flow.py",
+    "tests/gridspine/test_island_statcom_on_a_later_board.py",
+    "doc/release-notes.d/codex-cx-132-statcom-on-a-later-board.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T04:38Z",
+   "start": "queue",
+   "next": "CODEX-D: check, then ACK or BLOCKED",
+   "team": "CODEX-D",
+   "session": "gridspine-codex-d",
+   "base": "bab0341b5ee4b11cf852d72d3122dcadedf04776",
+   "specification": "none; this offer is complete",
+   "acceptance": [
+    "in 2030 every table of the static study equals the same site without the board, except the tables that list each board; the frequency study is viable; from 2040 MV3 is judged."
+   ],
+   "not_allowed": "everything else.",
+   "validation": "a STATCOM on a later board leaves 2030 as the site without the board, flow and frequency; with a load beside it 2030 fails as today; a battery named like a STATCOM still counts",
+   "reviewers": "GK A2, second pass."
+  },
+  {
+   "id": "CX-134-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 0,
+   "part": "tests owed",
+   "title": "Three rules of switchboard faults and the grid code of the bays have a test",
+   "branch": "codex/cx-134-owed-board-and-bay-tests",
+   "files": [
+    "pypsa-gui/backend/tests/test_owed_board_faults_and_grid_code.py",
+    "doc/release-notes.d/codex-cx-134-owed-board-and-bay-tests.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T04:38Z",
+   "start": "queue",
+   "next": "CODEX-D: check, then ACK or BLOCKED",
+   "team": "CODEX-D",
+   "session": "gridspine-codex-d",
+   "base": "bab0341b5ee4b11cf852d72d3122dcadedf04776",
+   "specification": "none; this offer is complete",
+   "acceptance": [
+    "each test fails when its one rule is taken out, and passes on the base. The table in the pull request shows both for each."
+   ],
+   "not_allowed": "everything else.",
+   "validation": "the four above",
+   "reviewers": "GK A2, second pass."
+  },
+  {
+   "id": "CX-135-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 0,
+   "part": "helper processes",
+   "title": "Helpers of a grid study end with the study",
+   "branch": "codex/cx-135-grid-study-helpers-end",
+   "files": [
+    "gridspine/static/parallel.py",
+    "tests/gridspine/test_parallel_ends_with_its_parent.py",
+    "doc/release-notes.d/codex-cx-135-grid-study-helpers-end.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T04:38Z",
+   "start": "queue",
+   "next": "CODEX-D: check, then ACK or BLOCKED",
+   "team": "CODEX-D",
+   "session": "gridspine-codex-d",
+   "base": "bab0341b5ee4b11cf852d72d3122dcadedf04776",
+   "specification": "none; this offer is complete",
+   "acceptance": [
+    "a real process that runs `ordered_map` with two helpers is ended hard, and both helpers are gone within 30 s. The test finds them by the numbers they reported and cleans up in any case. `test_parallel.py` is green unchanged."
+   ],
+   "not_allowed": "everything else.",
+   "validation": "helpers end after their parent, waiting, computing and during `init`; `_start` in a process without a parent ends nothing; two maps in a row give the serial result",
+   "reviewers": "GK A2, Security."
+  },
+  {
+   "id": "CX-133-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 0,
+   "part": "helper processes",
+   "title": "Helper processes of a solve end with the app",
+   "branch": "codex/cx-133-helpers-end-with-the-app",
+   "files": [
+    "pypsa-gui/backend/services/helper_parent.py",
+    "pypsa-gui/backend/services/run_slots.py",
+    "pypsa-gui/backend/services/adequacy/product_workers.py",
+    "pypsa-gui/backend/services/solver/process_uc.py",
+    "pypsa-gui/backend/tests/test_run_slots.py",
+    "pypsa-gui/backend/tests/test_helpers_end_with_the_app.py",
+    "doc/release-notes.d/codex-cx-133-helpers-end-with-the-app.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T04:38Z",
+   "start": "queue",
+   "next": "CODEX-D: check, then ACK or BLOCKED",
+   "team": "CODEX-D",
+   "session": "gridspine-codex-d",
+   "base": "62034ed1a1409702f5207bcc9e1d6df17ab09483",
+   "specification": "none; this offer is complete",
+   "acceptance": [
+    "the test starts a real process that opens each pool, ends it hard, and sees all helpers end within 30 s. It finds them by the numbers they reported, and cleans up in any case. `test_helpers_same_figures.py` is green unchanged."
+   ],
+   "not_allowed": "everything else.",
+   "validation": "helpers of both pools end after their parent is ended, waiting and while solving; a normal run ends with the same result; a call outside a helper does nothing",
+   "reviewers": "Security, GK A2."
+  },
+  {
+   "id": "CX-136-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 0,
+   "part": "Excel readers",
+   "title": "All Excel readers share one check of the file's size",
+   "branch": "codex/cx-136-all-excel-readers-one-check",
+   "files": [
+    "gridspine/ingest/xlsx_safe.py",
+    "gridspine/ingest/excel_import.py",
+    "gridspine/producers/external.py",
+    "pypsa-gui/backend/services/chat_tools.py",
+    "pypsa-gui/backend/services/assistant_tools.py",
+    "pypsa-gui/backend/routers/io.py",
+    "pypsa-gui/backend/services/study_chain/data_request.py",
+    "pypsa-gui/backend/services/assurance_artifacts.py",
+    "pypsa-gui/backend/harness/pending_readback.py",
+    "pypsa-gui/backend/harness/series_readback.py",
+    "pypsa-gui/backend/tests/test_all_excel_readers_share_one_check.py",
+    "tests/gridspine/test_xlsx_optional_parts.py",
+    "doc/release-notes.d/codex-cx-136-all-excel-readers-one-check.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T04:38Z",
+   "start": "queue",
+   "next": "CODEX-C: check, then ACK or BLOCKED",
+   "team": "CODEX-C",
+   "session": "gridspine-codex-c",
+   "base": "4a182cb3b2509a77dc3f484631a5112892e3db1a",
+   "specification": "none; this offer is complete",
+   "acceptance": [
+    "no limit is raised; every reader refuses a file over the limit before it opens it, with a spy that shows the reader wasn't called."
+   ],
+   "not_allowed": "everything else.",
+   "validation": "each reader refuses over the limit in its own words; each reads a normal .xlsx, and .xls where it does today; optional parts missing; needed parts missing; the three sheets; the guard",
+   "reviewers": "Security first, then GK app and the second pass."
   }
  ]
 }
