@@ -17,20 +17,156 @@ export type YearsLoadEdit =
   | { ok: true; table: YearsLoad; previous: YearsLoad }
   | { ok: false; table: YearsLoad; reason: Refusal; removed?: readonly RemovedLoad[] }
 
-export function changeYears(table: YearsLoad, _years: readonly number[], _confirmed = false): YearsLoadEdit {
-  return { ok: true, table, previous: table }
+const TENTHS = 10
+
+function inTenths(value: number): number {
+  return Math.round(value * TENTHS)
 }
 
-export function yearTotals(_table: YearsLoad, _year: number | null): (LoadGroup & { value: number | null })[] {
-  return []
+function validLoad(value: number): boolean {
+  return value >= 0 && Number.isSafeInteger(inTenths(value))
 }
 
-export function editLoad(table: YearsLoad, _rowId: string, _year: number, _value: number | null): YearsLoadEdit {
-  return { ok: true, table, previous: table }
+function sameGroup(row: LoadGroup, group: LoadGroup): boolean {
+  return row.energyType === group.energyType && row.unit === group.unit
 }
 
-export function editTotal(table: YearsLoad, _group: LoadGroup, _year: number, _total: number): YearsLoadEdit {
-  return { ok: true, table, previous: table }
+function success(previous: YearsLoad, table: YearsLoad): YearsLoadEdit {
+  return { ok: true, table, previous }
+}
+
+function refuse(table: YearsLoad, reason: Refusal): YearsLoadEdit {
+  return { ok: false, table, reason }
+}
+
+function amount(row: LoadRow, year: number | null): number | null {
+  return year === null ? row.today : row.years[year]?.value ?? null
+}
+
+export function changeYears(table: YearsLoad, requested: readonly number[], confirmed = false): YearsLoadEdit {
+  if (!requested.length) return refuse(table, 'lastYear')
+  if (requested.some(year => !Number.isSafeInteger(year) || year < 1)) return refuse(table, 'invalidYear')
+  const years = [...new Set(requested)].sort((left, right) => left - right)
+  if (years.length === table.years.length && years.every((year, index) => year === table.years[index])) {
+    return success(table, table)
+  }
+
+  const retained = new Set(years)
+  const removed: RemovedLoad[] = []
+  for (const year of table.years) {
+    if (retained.has(year)) continue
+    for (const row of table.rows) {
+      const value = amount(row, year)
+      if (value !== null) removed.push({ year, rowId: row.id, value })
+    }
+  }
+  if (removed.length && !confirmed) return { ok: false, table, reason: 'confirmRemoval', removed }
+
+  const previousYears = [...table.years].sort((left, right) => right - left)
+  const firstYear = previousYears[previousYears.length - 1]
+  const sources = new Set(previousYears)
+  const rows = table.rows.map(row => ({
+    ...row,
+    years: Object.fromEntries(years.map(year => {
+      if (sources.has(year)) return [year, row.years[year] ?? { value: null }]
+      const source = previousYears.find(previous => previous < year) ?? firstYear
+      const value = source === undefined ? row.today : amount(row, source)
+      return [year, value === null ? { value } : { value, assumed: true as const }]
+    })),
+  }))
+  return success(table, { years, rows })
+}
+
+export function yearTotals(table: YearsLoad, year: number | null): (LoadGroup & { value: number | null })[] {
+  const groups = new Map<string, LoadGroup & { tenths: number | null }>()
+  for (const { energyType, unit, ...row } of table.rows) {
+    const key = JSON.stringify([energyType, unit])
+    const prior = groups.get(key)
+    const value = year === null ? row.today : row.years[year]?.value ?? null
+    const sum = prior?.tenths === null || value === null ? null : (prior?.tenths ?? 0) + inTenths(value)
+    groups.set(key, { energyType, unit, tenths: sum !== null && Number.isSafeInteger(sum) ? sum : null })
+  }
+  return [...groups.values()].map(({ energyType, unit, tenths }) => ({
+    energyType, unit, value: tenths === null ? null : tenths / TENTHS,
+  }))
+}
+
+export function editLoad(table: YearsLoad, rowId: string, year: number, value: number | null): YearsLoadEdit {
+  if (!table.years.includes(year)) return refuse(table, 'invalidYear')
+  if (value !== null && !validLoad(value)) return refuse(table, 'invalidLoad')
+  const row = table.rows.find(candidate => candidate.id === rowId)
+  if (!row) return refuse(table, 'unknownRow')
+  if (row.locked) return refuse(table, 'lockedRow')
+  if (row.years[year]?.value === value && !row.years[year].assumed) return success(table, table)
+  const rows = table.rows.map(candidate => candidate === row
+    ? { ...row, years: { ...row.years, [year]: { value } } }
+    : candidate)
+  return success(table, { ...table, rows })
+}
+
+function shares(rows: readonly LoadRow[], years: readonly number[], year: number): number[] {
+  const closest = [...years].sort((left, right) => Math.abs(left - year) - Math.abs(right - year) || left - right)
+  for (const source of closest) {
+    const values = rows.map(row => amount(row, source))
+    if (values.every((value): value is number => value !== null && validLoad(value)) && values.some(value => value > 0)) {
+      return values
+    }
+  }
+  return rows.map(() => 1)
+}
+
+function splitTenths(total: number, weights: readonly number[]): number[] {
+  // Make the source decimals commensurate for exact fractional remainders.
+  // Independent rounding can overspend the total and make a small row negative.
+  const decimals = weights.map(weight => {
+    const [coefficient, exponent = '0'] = weight.toString().split('e')
+    const [whole, fraction = ''] = coefficient.split('.')
+    return { digits: BigInt(whole + fraction), power: Number(exponent) - fraction.length }
+  })
+  const scale = decimals.reduce((least, decimal) => Math.min(least, decimal.power), 0)
+  const shares = decimals.map(({ digits, power }) => digits * 10n ** BigInt(power - scale))
+  const sum = shares.reduce((acc, share) => acc + share, 0n)
+  const allocations = shares.map((share, index) => {
+    const scaled = BigInt(total) * share
+    return { index, value: Number(scaled / sum), remainder: scaled % sum }
+  })
+  const remaining = total - allocations.reduce((used, allocation) => used + allocation.value, 0)
+  allocations.sort((left, right) => {
+    if (left.remainder !== right.remainder) return left.remainder > right.remainder ? -1 : 1
+    return weights[right.index] - weights[left.index] || left.index - right.index
+  })
+  const quantities = Array<number>(weights.length)
+  allocations.forEach(({ index, value }, rank) => {
+    quantities[index] = (value + Number(rank < remaining)) / TENTHS
+  })
+  return quantities
+}
+
+export function editTotal(table: YearsLoad, group: LoadGroup, year: number, total: number): YearsLoadEdit {
+  if (!table.years.includes(year)) return refuse(table, 'invalidYear')
+  if (!validLoad(total)) return refuse(table, 'invalidLoad')
+  const selected = table.rows.filter(row => sameGroup(row, group))
+  if (!selected.length) return refuse(table, 'unknownRow')
+  const editable = selected.filter(row => !row.locked)
+  if (!editable.length) return refuse(table, 'allLocked')
+  const values = selected.map(row => amount(row, year))
+  if (!values.every((value): value is number => value !== null && validLoad(value))) {
+    return refuse(table, 'missingLoad')
+  }
+  const locked = selected.reduce((tenths, row, index) => tenths + (row.locked ? inTenths(values[index]) : 0), 0)
+  const remaining = inTenths(total) - locked
+  if (remaining < 0) return refuse(table, 'belowLocked')
+  if (values.reduce((sum, value) => sum + inTenths(value), 0) === inTenths(total)) {
+    return success(table, table)
+  }
+
+  const split = splitTenths(remaining, shares(editable, table.years, year))
+  const updated = new Map(editable.map((row, index) => [row, split[index]]))
+  const rows = table.rows.map(row => {
+    const value = updated.get(row)
+    return value === undefined ? row : { ...row, years: { ...row.years, [year]: { value } } }
+  })
+  return success(table, { ...table, rows })
 }
 
 export function undoYearsLoadEdit(edit: YearsLoadEdit): YearsLoad {
