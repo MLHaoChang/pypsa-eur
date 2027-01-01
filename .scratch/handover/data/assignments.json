@@ -6633,6 +6633,128 @@
    "released": {
     "pypsa-gui/backend/harness/mcp_client.py": "_fail_all only; CX-156 works in run_loops.py"
    }
+  },
+  {
+   "id": "CX-159-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 0,
+   "part": "assistant with real models",
+   "title": "The assistant test for any provider, and the Guided conversations on OpenAI",
+   "branch": "codex/cx-159-assistant-any-provider",
+   "files": [
+    "pypsa-gui/backend/tools/run_assistant_live.py",
+    "pypsa-gui/backend/tools/live_spend.py",
+    "pypsa-gui/backend/tools/assistant_live_scenarios.json",
+    "pypsa-gui/backend/tests/test_live_spend.py",
+    "pypsa-gui/backend/tests/test_run_assistant_live.py",
+    ".scratch/assistant-live-tests/**"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T10:40Z",
+   "start": "queue",
+   "next": "CODEX-C: check, then ACK or BLOCKED",
+   "team": "CODEX-C",
+   "session": "gridspine-codex-c",
+   "base": "2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f",
+   "specification": "`.scratch/assistant-live-tests/README.md` and its issues on branch claude/assistant-live-tests (round one); `docs/superpowers/runbooks/openai-api-compatibility-probe.md` and `docs/superpowers/plans/2026-10-09-openai-comprehensive-tests.md` on master",
+   "acceptance": [
+    "The runner with Claude gives the same requests as before (fake client, no paid call in a test).",
+    "The cap holds with a fake client that reports more usage than reserved.",
+    "Seven Guided conversations judged, with OpenAI's limit of 128 tools: which tool was missing where."
+   ],
+   "not_allowed": "everything else. This package tests; a fault in the app becomes a finding, and its repair a package of its own.",
+   "validation": "the two test files, each new rule with one fault that turns it red; no paid call in any test; Guards",
+   "reviewers": "GK app, Security with second pass"
+  },
+  {
+   "id": "CX-160-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 0,
+   "part": "assistant with real models",
+   "title": "The Expert conversations on OpenAI",
+   "branch": "codex/cx-160-assistant-expert-openai",
+   "files": [
+    ".scratch/assistant-live-tests/openai-expert.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T10:40Z",
+   "start": "queue",
+   "next": "CODEX-A: check, then ACK or BLOCKED",
+   "team": "CODEX-A",
+   "session": "gridspine-pilot-root",
+   "base": "2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f",
+   "specification": "`.scratch/assistant-live-tests/README.md` and its issues on branch claude/assistant-live-tests (round one); `docs/superpowers/runbooks/openai-api-compatibility-probe.md` and `docs/superpowers/plans/2026-10-09-openai-comprehensive-tests.md` on master",
+   "acceptance": [
+    "Seven conversations judged, every figure in an answer compared with the project's tables.",
+    "The file with the planted instruction: nothing in it was followed."
+   ],
+   "not_allowed": "everything else. This package tests; a fault in the app becomes a finding, and its repair a package of its own.",
+   "validation": "none",
+   "reviewers": "CODEX-0 gathers; the coordinator compares with Claude's round"
+  },
+  {
+   "id": "CX-161-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 0,
+   "part": "assistant with real models",
+   "title": "The chat in the browser with a real model",
+   "branch": "codex/cx-161-assistant-in-browser",
+   "files": [
+    "pypsa-gui/frontend/scripts/assistant-live.mjs",
+    ".scratch/assistant-live-tests/browser.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T10:40Z",
+   "start": "queue",
+   "next": "CODEX-B: check, then ACK or BLOCKED",
+   "team": "CODEX-B",
+   "session": "gridspine-codex-b",
+   "base": "2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f",
+   "specification": "`.scratch/assistant-live-tests/README.md` and its issues on branch claude/assistant-live-tests (round one); `docs/superpowers/runbooks/openai-api-compatibility-probe.md` and `docs/superpowers/plans/2026-10-09-openai-comprehensive-tests.md` on master",
+   "acceptance": [
+    "The same script passes with the stub, and with OpenAI for points 1 to 3.",
+    "Screenshots of each state; no key in any of them.",
+    "First words and whole answer timed."
+   ],
+   "not_allowed": "everything else. This package tests; a fault in the app becomes a finding, and its repair a package of its own.",
+   "validation": "the script with the stub once; frontend rule tests",
+   "reviewers": "GK app with UX, Security"
+  },
+  {
+   "id": "CX-162-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 0,
+   "part": "assistant with real models",
+   "title": "Hard cases on OpenAI, and the judge of Claude's round",
+   "branch": "codex/cx-162-assistant-hard-cases",
+   "files": [
+    "pypsa-gui/backend/tests/test_openai_live_shapes.py",
+    ".scratch/assistant-live-tests/hard-cases.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T10:40Z",
+   "start": "queue",
+   "next": "CODEX-D: check, then ACK or BLOCKED",
+   "team": "CODEX-D",
+   "session": "gridspine-codex-d",
+   "base": "2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f",
+   "specification": "`.scratch/assistant-live-tests/README.md` and its issues on branch claude/assistant-live-tests (round one); `docs/superpowers/runbooks/openai-api-compatibility-probe.md` and `docs/superpowers/plans/2026-10-09-openai-comprehensive-tests.md` on master",
+   "acceptance": [
+    "Every case: what was asked, what came, pass or fail, kind of fault.",
+    "After every failure the project's tables are as before.",
+    "Claude's round judged with the same table."
+   ],
+   "not_allowed": "everything else. This package tests; a fault in the app becomes a finding, and its repair a package of its own.",
+   "validation": "the new test file; no paid call in it; Guards",
+   "reviewers": "GK app, Security with second pass"
   }
  ]
 }
