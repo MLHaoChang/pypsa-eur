@@ -773,8 +773,20 @@ def test_every_dispatcher_fragments_proxies_are_pinned():
         )
         for stem, mod in F.discover(F.DISPATCH_PACKAGE).items()
     }
-    # A fragment with no helper or proxy is not listed: adding one edits no shared table.
-    assert {stem: names for stem, names in helpers.items() if names} == PROXIES
+    # Library shelf helpers are local to the fragment, so they have no
+    # corresponding proxy in chat_tools.
+    assert {stem: names for stem, names in helpers.items() if names} == {
+        **PROXIES,
+        "library_shelves": [
+            "_clean_text",
+            "_entry_ref",
+            "_envelope",
+            "_figure",
+            "_invalid",
+            "_number_or_text",
+            "_row",
+        ],
+    }
     assert {stem: sorted(names) for stem, names in found.items()} == {
         stem: names for stem, names in PROXIES.items() if names
     }
