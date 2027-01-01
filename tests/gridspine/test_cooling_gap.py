@@ -45,6 +45,13 @@ def test_unknown_restart_is_not_decided_even_with_known_hall_hold_up():
     assert "restart time" in result.reason
 
 
+def test_missing_hall_hold_up_is_not_decided_with_known_restart():
+    part = CoolingPart("chiller", 2, 0, Range(600, 600, 600, "measured"))
+    result = check([part], 60, None)
+    assert result.status == "not decided"
+    assert "stands time" in result.reason
+
+
 def test_overlapping_ranges_and_missing_time_are_not_decided():
     part = CoolingPart("chillers", 2, 0, Range(600, 600, 600, "measured"))
     uncertain = check([part], 60, Range(300, 600, 900, "measured"))
