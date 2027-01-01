@@ -6064,7 +6064,8 @@
    "files": [
     "pypsa-gui/backend/services/profile_gen/calendar_shape.py",
     "pypsa-gui/backend/tests/test_profile_gen_calendar_shape.py",
-    "doc/release-notes.d/codex-cx-141-calendar-shape.md"
+    "doc/release-notes.d/codex-cx-141-calendar-shape.md",
+    "pypsa-gui/backend/tests/test_hourly_assumption_audit.py"
    ],
    "state": "OFFERED",
    "last_update": "2027-01-01T05:37:01Z",
@@ -6084,7 +6085,10 @@
    "not_allowed": "everything else. Shared by many and never in a package: the tool catalogue and its inventories (`harness/catalogue*`, `services/chat_tools*.py`, `services/not_via_chat.d`), route lists, generated API types, schema snapshots, migrations, dependency files. If a check asks you to change one: BLOCKED, with its name.",
    "validation": "\"month by UTC despite a time zone\", \"peak scaled as mean\", \"cap clips and misses the mean\", \"holiday ignored\".",
    "reviewers": "GK A2 (energy, clock), second pass.",
-   "offer": "posted"
+   "offer": "posted",
+   "released": {
+    "pypsa-gui/backend/tests/test_hourly_assumption_audit.py": "one line with a reason for profile_gen/calendar_shape.py (1)"
+   }
   },
   {
    "id": "CX-142-r1",

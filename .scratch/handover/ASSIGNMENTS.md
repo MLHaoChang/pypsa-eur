@@ -2208,7 +2208,7 @@ In work: 0. Waiting in the queue: 22.
   - The hours of the months sum to the year, also with a time zone; the last UTC hours that already belong to next year's January locally count as January (as `_Clock` does).
   - The spring and autumn change shift the local pattern: days of 23 and 25 hours, no hour empty.
   - Results are deterministic, no random part, the input is not changed.
-- **Allowed files:** `pypsa-gui/backend/services/profile_gen/calendar_shape.py`, `pypsa-gui/backend/tests/test_profile_gen_calendar_shape.py`, `doc/release-notes.d/codex-cx-141-calendar-shape.md`
+- **Allowed files:** `pypsa-gui/backend/services/profile_gen/calendar_shape.py`, `pypsa-gui/backend/tests/test_profile_gen_calendar_shape.py`, `doc/release-notes.d/codex-cx-141-calendar-shape.md`, `pypsa-gui/backend/tests/test_hourly_assumption_audit.py`
 - **Not allowed:** everything else. Shared by many and never in a package: the tool catalogue and its inventories (`harness/catalogue*`, `services/chat_tools*.py`, `services/not_via_chat.d`), route lists, generated API types, schema snapshots, migrations, dependency files. If a check asks you to change one: BLOCKED, with its name.
 - **Branch and base:** `codex/cx-141-calendar-shape` from `5f46227c2f5cc4bb6df3a01febe9cee66d1567a4`
 - **Depends on:** nothing
