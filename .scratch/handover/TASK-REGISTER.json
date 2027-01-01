@@ -4697,9 +4697,9 @@
     "pypsa-gui/frontend/src/test/fixtures/templateParity.generated.json",
     "pypsa-gui/backend/tests/test_run_profile_microgrid.py"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T06:36Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T06:37:47Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-D: check, then ACK or BLOCKED",
    "team": "CODEX-D",
    "session": "gridspine-codex-d",
@@ -4712,7 +4712,8 @@
    ],
    "not_allowed": "everything else. #3416 and #3408 are not to be merged in.",
    "validation": "the failing test on all four trees; the tests of `services/adequacy` and of the files that both sides changed, once per joined tree; the script for the parity file leaves no difference on a second run; Guards",
-   "reviewers": "GK A2, Security (also second pass), GK app for UX, all for the joined lines only."
+   "reviewers": "GK A2, Security (also second pass), GK app for UX, all for the joined lines only.",
+   "offer": "posted"
   }
  ],
  "task_counts": {

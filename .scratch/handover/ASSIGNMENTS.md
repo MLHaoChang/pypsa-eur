@@ -159,7 +159,7 @@ In work: 0. Waiting in the queue: 17.
 | CX-140-r1 | does the exported grid file hold the design it says it holds? | 59 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-141-r1 | A time series from twelve months and a typical day | 47 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-142-r1 | Prove the control strategy's tests with planted faults | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
-| CX-143-r1 | Failed starts, branch outages and capacity credits joined with the live version | - | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
+| CX-143-r1 | Failed starts, branch outages and capacity credits joined with the live version | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 
 ## Details
 
