@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 // SPDX-License-Identifier: MIT
-export const guidedMoney = {
+const costStepCopy = {
   heading: 'How much may it cost?',
   objective: 'Keep low',
   investment: 'Investment',
@@ -45,3 +45,5 @@ export const guidedMoney = {
   ownerSummary: 'owner of the equipment: you',
   equipmentOwner: 'Owner of the equipment',
 }
+
+export { costStepCopy as guidedMoney }
