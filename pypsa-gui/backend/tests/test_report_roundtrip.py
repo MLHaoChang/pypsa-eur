@@ -555,3 +555,35 @@ def test_edited_field_value_comes_back_as_a_field():
     sec = _section(read_edited_docx(_save(doc), base), "fmea_top")
     assert sec.changed is True
     assert [b for b in sec.blocks if isinstance(b, Field)] == [Field(key="Engine", value="mc")]
+
+
+@pytest.mark.parametrize("field", ["columns", "rows", "caption", "note", "callout"])
+def test_version_diff_detects_revised_table_and_section_words(field):
+    from services.reports.roundtrip_service import diff_versions
+
+    original = _document()
+    revised = original.model_copy(deep=True)
+    if field == "note":
+        revised.sections[0].note = "Revised note"
+    elif field == "callout":
+        revised.sections[0].blocks[0].text = "Revised callout"
+    else:
+        table = revised.tables["headline"]
+        if field == "columns":
+            table.columns[0] = "Revised heading"
+        elif field == "rows":
+            table.rows[0][0] = "Revised text"
+        else:
+            table.caption = "Revised caption"
+    changes = {row["section_id"]: row["change"] for row in diff_versions(original, revised)}
+    assert changes["executive_summary"] == "changed"
+    assert changes["fmea_top"] == "unchanged"
+
+
+def test_version_diff_ignores_tables_not_named_by_any_section():
+    from services.reports.roundtrip_service import diff_versions
+
+    original = _document()
+    revised = original.model_copy(deep=True)
+    revised.tables["unused"] = Table(table_id="unused", columns=["Heading"], rows=[["New text"]])
+    assert {row["change"] for row in diff_versions(original, revised)} == {"unchanged"}
