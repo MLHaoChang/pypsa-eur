@@ -619,7 +619,7 @@ SOLVES = {
     (
         "services/solver_service.py",
         "run_simulation",
-    ): 4,  # build_lp_chain: SCLOPF, rolling; a power flow; and held_reserves.solve, around _solve_once below
+    ): 5,  # build_lp_chain for SCLOPF, rolling and held reserves; two standalone AC flows use setpoints
     (
         "services/solver_service.py",
         "_solve_once",
@@ -659,7 +659,8 @@ SOLVES = {
         "services/solver/co2_cap.py",
         "unreachable",
     ): 1,  # the solved model again, its rows still in it
-    ("services/ac_pf_service.py", "_flow_and_capture"): 1,  # a power flow
+    ("services/ac_pf_service.py", "_flow_and_capture"): 2,  # staged or unstaged AC flow keeps the LP's link dispatch
+    ("services/solver/pf_stages.py", "solve"): 1,  # passes the caller's AC flow to pf_parts per period, with its setpoints
     # Under every solve above: linopy's own, whose model already holds the schedule's rows.
     ("services/solver/module_stages.py", "install"): 2,
     ("services/solver/module_stages.py", "solve"): 1,
