@@ -400,8 +400,19 @@ def _confirm_destructive_tool(
     else:
         error_kind = _REFUSALS.get(decision, _UNKNOWN)["error_kind"]
         message = f"{decision} on confirmation for {tool_name!r}"
-    yield from _deny(tool_use_id, tool_name, error_kind, message, tool_results_collector)
+    yield from _deny(tool_use_id, tool_name, error_kind, message, tool_results_collector,
+                     told=USER_DECLINED if decision == "deny" else None)
     return False
+
+
+# ALT-02: what the model reads after the user's no. The bare kind was read as
+# a limit of the app ("one confirmable change per turn"), and the call was sent
+# again. The kind stays the first line (`routers/memory.py` reads it there).
+USER_DECLINED = (
+    "The user read the confirmation card for this call and declined it. Nothing was "
+    "changed. No limit of the app caused this. Do not send this call again in this "
+    "turn: an identical call is refused without a card. Tell the user that it was "
+    "not applied because they declined, and go on with whatever does not depend on it.")
 
 
 # The refusal each decision ends in. Written as `{"error_kind": ...}` literals
@@ -462,10 +473,11 @@ def _reopen_denied_scene_prepare(session, args: dict[str, Any], preview_live: bo
 
 
 def _deny(tool_use_id: str, tool_name: str, error_kind: str, message: str,
-          tool_results_collector: list[dict[str, Any]],
+          tool_results_collector: list[dict[str, Any]], told: str | None = None,
           ) -> Generator[tuple[str, dict[str, Any]], None, None]:
     """The refusal: a `tool_error` frame and the paired `is_error` result
-    (Anthropic requires one result per `tool_use`)."""
+    (Anthropic requires one result per `tool_use`). `told` is a sentence of
+    ours for the model, on the line after the kind."""
     from harness.outcomes import denied
     yield "tool_error", {
         "tool_use_id": tool_use_id,
@@ -478,5 +490,5 @@ def _deny(tool_use_id: str, tool_name: str, error_kind: str, message: str,
         "type": "tool_result",
         "tool_use_id": tool_use_id,
         "is_error": True,
-        "content": error_kind,
+        "content": f"{error_kind}\n{told}" if told else error_kind,
     })

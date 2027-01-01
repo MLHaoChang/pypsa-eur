@@ -26,6 +26,14 @@ def _voltage(value: object) -> float | None:
     return number if isfinite(number) and number > 0 else None
 
 
+def _same_level(left: float, right: float) -> bool:
+    """Match the existing tolerance, with the named 380/400 kV grid pair."""
+    return max(left, right) / min(left, right) <= 1.05 or {left, right} == {
+        380.0,
+        400.0,
+    }
+
+
 @dataclass(frozen=True, slots=True)
 class SiteVoltages:
     voltages_kv: tuple[float, ...] = ()
@@ -71,7 +79,7 @@ def fit(entry, *, voltages_kv, country, has_unrated_bus=False) -> tuple[str, str
             "The entry or project does not give a rated voltage to compare.",
         )
     for voltage in needed:
-        if not any(max(voltage, bus) / min(voltage, bus) <= 1.05 for bus in known):
+        if not any(_same_level(voltage, bus) for bus in known):
             if has_unrated_bus:
                 return (
                     "unknown",

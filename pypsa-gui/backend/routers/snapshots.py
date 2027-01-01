@@ -47,7 +47,7 @@ from services.dispatch_status import (
     network_has_dispatch,
 )
 from routers.deps import AuthorizedProject, ProjectAccessDep
-from services.failure_taxonomy import opened_run
+from services.failure_taxonomy import opened_run, saved_run
 from services.pypsa_service import PyPSAService
 from services.solver.earlier_results import drop_a_plan_with_gaps
 from services.reports import store as report_store
@@ -407,7 +407,7 @@ def _to_info(snap_dir: pathlib.Path) -> SnapshotInfo:
         created_at=meta.get("created_at", ""),
         bus_count=int(meta.get("bus_count", 0)),
         snapshot_count=int(meta.get("snapshot_count", 0)),
-        objective=meta.get("objective"),
+        objective=saved_run(meta).get("objective"),
         has_results=bool(meta.get("has_results", False)),
         dispatch_status=status,
         has_capture_manifest=(snap_dir / _CAPTURE_MANIFEST).exists(),

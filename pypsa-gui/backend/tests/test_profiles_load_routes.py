@@ -728,3 +728,27 @@ def test_a_cop_on_a_non_electric_bus0_is_refused_at_apply(client, heat_project,
                              "time_basis": "UTC"})
     assert resp.status_code == 422, resp.text
     assert resp.json()["detail"]["error_kind"] == "cop_bus"
+
+
+@pytest.mark.parametrize("archetype, params", [
+    ("cranes", {"classes": {"feeder": {"moves": 1e-300, "stay_h": 1e-9, "per_year": 1}},
+                "kwh_per_move": 6, "cranes": 2, "crane_kw": 400}),
+    ("reefers", {"plugs_in_use": 1, "kw_per_plug": 1e-306, "kw_per_plug_max": 1000}),
+])
+def test_a_peak_too_large_for_the_mean_is_refused_before_anything_is_stored(
+        client, load_project, archetype, params):
+    resp = _generate(client, load_project, archetype=archetype, params=params)
+    assert resp.status_code == 422, resp.text
+    assert "take no energy" in resp.json()["detail"]["message"]
+    pending = client.get(f"/api/projects/{load_project}/profiles/pending")
+    assert pending.status_code == 200, pending.text
+    assert pending.json()["pending"] == []
+
+
+def test_counts_that_give_an_infinite_load_are_refused(client, load_project):
+    resp = _generate(client, load_project, archetype="reefers",
+                     params={"plugs_in_use": 10**6, "kw_per_plug": 1e308,
+                             "kw_per_plug_max": 1e308})
+    assert resp.status_code == 422, resp.text
+    pending = client.get(f"/api/projects/{load_project}/profiles/pending")
+    assert pending.json()["pending"] == []

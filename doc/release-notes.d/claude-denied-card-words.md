@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): when the user declines a confirmation card, the assistant is told in words that the user declined and that nothing changed, and the same request is not shown as a card again in that turn. Before, it could ask up to three times and blame a limit that does not exist.

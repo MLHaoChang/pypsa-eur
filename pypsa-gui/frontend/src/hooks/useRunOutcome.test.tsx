@@ -121,15 +121,89 @@ describe('run outcomes', () => {
     })
   })
 
-  // The hook promises the last run; processing the study last currently overrides the later finish.
-  it.fails('announces the latest finish when a study and a calculation both end before the next read', () => {
+  it('chooses the latest end across multiple queue jobs and the study', () => {
+    queue(job('first', 'running'), job('second', 'running'))
+    feed.study = { status: 'running', started_at: start }
+    const { result, rerender } = renderHook(useRunOutcome)
+
+    queue(job('first', 'completed', { finished_at: start + 30 }), job('second', 'completed'))
+    feed.study = { status: 'done', started_at: start, finished_at: start + 25 }
+    rerender()
+    expect(result.current.outcome).toMatchObject({ key: 'first', end: 'completed' })
+  })
+
+  it.each([false, true])('keeps the line clear when an active job disappears (queue unavailable: %s)', unavailable => {
+    const first = job('first', 'completed', { finished_at: start + 30 })
+    queue(job('first', 'running'), job('second', 'running'))
+    const { result, rerender } = renderHook(useRunOutcome)
+    queue(first, job('second', 'running'))
+    rerender()
+    expect(result.current.outcome).toBeNull()
+
+    if (unavailable) feed.queue = undefined
+    else queue(first)
+    rerender()
+    expect(result.current.outcome).toBeNull()
+
+    if (unavailable) {
+      queue(first, job('second', 'completed'))
+      rerender()
+      expect(result.current.outcome).toMatchObject({ key: 'first', end: 'completed' })
+    }
+  })
+
+  it('keeps the line clear when a running study disappears without completing', () => {
+    queue(job('optimise', 'running'))
+    feed.study = { status: 'running', started_at: start }
+    const { result, rerender } = renderHook(useRunOutcome)
+    queue(job('optimise', 'completed'))
+    rerender()
+    expect(result.current.outcome).toBeNull()
+
+    feed.study = null
+    rerender()
+    expect(result.current.outcome).toBeNull()
+  })
+
+  it.each([
+    ['newer calculation arrives first', true, start + 14.875, start + 3.5, 'optimise'],
+    ['newer study arrives first', false, start + 3.5, start + 14.875, `study:${start}`],
+    ['older calculation arrives first', true, start + 3.5, start + 14.875, `study:${start}`],
+    ['older study arrives first', false, start + 14.875, start + 3.5, 'optimise'],
+    ['equal study time arrives first', false, start + 14.875, start + 14.875, `study:${start}`],
+    ['missing study time arrives first', false, start + 14.875, undefined, `study:${start}`],
+  ] as const)('keeps the same last run across separate responses: %s', (_case, queueFirst, jobEnd, studyEnd, key) => {
+    queue(job('optimise', 'running'))
+    feed.study = { status: 'running', started_at: start }
+    const { result, rerender } = renderHook(useRunOutcome)
+    const finishQueue = () => queue(job('optimise', 'completed', { finished_at: jobEnd }))
+    const finishStudy = () => { feed.study = { status: 'done', started_at: start, finished_at: studyEnd } }
+    const responses = queueFirst ? [finishQueue, finishStudy] : [finishStudy, finishQueue]
+
+    responses[0]()
+    rerender()
+    expect(result.current.outcome).toBeNull()
+    responses[1]()
+    rerender()
+    expect(result.current.outcome).toMatchObject({ key, end: 'completed' })
+  })
+
+  it.each([
+    ['calculation ends later', start + 30, start + 20, 'optimise'],
+    ['study ends later', start + 20, start + 30, `study:${start}`],
+    ['same finish time', start + 20, start + 20, `study:${start}`],
+    ['calculation time missing', null, start + 20, `study:${start}`],
+    ['study time missing', start + 20, undefined, `study:${start}`],
+    ['study time unreadable', start + 20, 'unreadable', `study:${start}`],
+    ['study time includes a zone offset', start + 30, '2023-11-15T00:13:40+02:00', 'optimise'],
+  ])('reports the right outcome when both end before the next read: %s', (_case, jobEnd, studyEnd, key) => {
     queue(job('optimise', 'running'))
     feed.study = { status: 'running', started_at: start }
     const { result, rerender } = renderHook(useRunOutcome)
 
-    queue(job('optimise', 'completed', { finished_at: start + 30 }))
-    feed.study = { status: 'done', started_at: start, finished_at: start + 20 }
+    queue(job('optimise', 'completed', { finished_at: jobEnd }))
+    feed.study = { status: 'done', started_at: start, finished_at: studyEnd as number | undefined }
     rerender()
-    expect(result.current.outcome).toMatchObject({ key: 'optimise', end: 'completed' })
+    expect(result.current.outcome).toMatchObject({ key, end: 'completed' })
   })
 })
