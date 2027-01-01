@@ -2560,7 +2560,7 @@ In work: 0. Waiting in the queue: 22.
   - 1.4 on an AC tie: refused in the preview with a plain sentence; nothing is stored. An old project that has it opens, and its run is refused with the reason.
   - A heat pump with 3.5, an electrolyser, a fuel cell, a chiller and every shipped template: unchanged, same answers as before.
   - The assistant gets the sentence, so that it can say why.
-- **Allowed files:** `pypsa-gui/backend/services/validation_service.py`, `pypsa-gui/backend/tests/test_link_makes_no_power.py`, `doc/release-notes.d/codex-cx-165-a-tie-makes-no-power.md`
+- **Allowed files:** `pypsa-gui/backend/services/validation_service.py`, `pypsa-gui/backend/tests/test_link_makes_no_power.py`, `doc/release-notes.d/codex-cx-165-a-tie-makes-no-power.md`, `pypsa-gui/backend/services/assistant_tools.py`, `pypsa-gui/backend/harness/edit_card.py`, `pypsa-gui/backend/services/network_crud.py`, `pypsa-gui/backend/services/network_bulk.py`
 - **Not allowed:** everything else. Name a place that you need in BLOCKED, with the function.
 - **Branch and base:** `codex/cx-165-tie-makes-no-power` from `2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f`
 - **Depends on:** nothing

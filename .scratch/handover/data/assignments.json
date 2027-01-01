@@ -6879,7 +6879,11 @@
    "files": [
     "pypsa-gui/backend/services/validation_service.py",
     "pypsa-gui/backend/tests/test_link_makes_no_power.py",
-    "doc/release-notes.d/codex-cx-165-a-tie-makes-no-power.md"
+    "doc/release-notes.d/codex-cx-165-a-tie-makes-no-power.md",
+    "pypsa-gui/backend/services/assistant_tools.py",
+    "pypsa-gui/backend/harness/edit_card.py",
+    "pypsa-gui/backend/services/network_crud.py",
+    "pypsa-gui/backend/services/network_bulk.py"
    ],
    "state": "OFFERED",
    "last_update": "2027-01-01T11:45:56Z",
@@ -6899,7 +6903,11 @@
    "reviewers": "GK A2, GK app, Security with second pass",
    "offer": "posted",
    "released": {
-    "pypsa-gui/backend/services/validation_service.py": "_check_efficiency and the new check for links; #3455 and #3404 change other functions"
+    "pypsa-gui/backend/services/validation_service.py": "_check_efficiency and the new check for links; #3455 and #3404 change other functions",
+    "pypsa-gui/backend/services/assistant_tools.py": "_preview_candidate, the named reason of this check",
+    "pypsa-gui/backend/harness/edit_card.py": "_update_component_preview and _bulk_preview, the call of this check",
+    "pypsa-gui/backend/services/network_crud.py": "_create_component and _update_component, the call of this check",
+    "pypsa-gui/backend/services/network_bulk.py": "apply_bulk_update, the call of this check"
    }
   },
   {
