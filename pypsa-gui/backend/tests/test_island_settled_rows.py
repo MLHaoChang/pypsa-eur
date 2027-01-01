@@ -318,16 +318,18 @@ for name, case in json.load(sys.stdin).items():
     for unit in set(NAMES) - set(p):
         del units[NAMES[unit]]
     rows = pd.DataFrame({"unit_id": [NAMES[x] for x in p], "p_mw": list(p.values()), "status": 1, "period": 2030, "hour": 0})
-    events = F.campus_frequency_study(build_campus(spec), rows, [(2030, 0)]).events
+    study = F.campus_frequency_study(build_campus(spec), rows, [(2030, 0)])
+    events = study.events
     (event,) = events[(events["event"] == case["event"]) & events["i_max_pu"].isna()].to_dict("records")
-    out[name] = [bool(event["ok"]), event["df_qss_hz"], event["unit"]]
+    trips = {r["unit"]: bool(r["ok"]) for r in study.unit_trips.to_dict("records")}
+    out[name] = [bool(event["ok"]), event["df_qss_hz"], event["unit"], trips]
 print(json.dumps(out))
 """
 
 
 @pytest.fixture(scope="module")
 def checked():
-    """``{case: [passed, settled Hz, the unit lost]}`` by the frequency check itself, in the grid tests' own package."""
+    """``{case: [passed, settled Hz, the unit lost, {unit: its trip passed}]}`` by the frequency check itself, in the grid tests' own package."""
     root = Path(__file__).resolve().parents[3]
     run = subprocess.run(
         [sys.executable, "-c", _CHECK],
@@ -347,7 +349,10 @@ def test_the_plan_may_run_an_hour_where_the_check_passes_it(name, checked):
     p, passed = case["p"], checked[name]
     assert passed[0] is case["ok"], passed
     if case["event"] == "E3":
-        assert passed[2] == "BESS1"
+        # Every source is tried and the event names the worst: the battery's loss decides the hour that fails, and where
+        # all pass the genset's comes nearer to a limit.
+        assert passed[3]["BESS1"] is case["ok"]
+        assert passed[2] == ("GEN1" if case["ok"] else "BESS1")
     n = _site(
         pv=p["pv"],
         load=-p["load"],

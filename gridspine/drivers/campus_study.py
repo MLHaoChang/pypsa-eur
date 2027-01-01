@@ -1225,10 +1225,14 @@ def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 4
     keys = F.event_keys([r for _, r in events.iterrows()], [hourly] if iu is None else [hourly, iu], tie_open)
     events = events[~pd.Series(keys, index=events.index, dtype=object).duplicated()]
     ctx, cases = {}, {}
+    # the unit trip is a case for every source: another one can be the worst at other settings
+    events = F.every_trip(campus, hourly, iu, events, ctx, tie_open)
 
     def case(i):
         r = events.loc[i]
         key = f"{int(r['period'])} h{int(r['hour'])} {r['scenario']} {r['event']}"
+        if r["event"] == "E3":
+            key += f" {r['unit']}"
 
         def built_(dt, t_end):
             return F._event_run(campus, hourly, iu, r, ctx, (dt, t_end), (dt, t_end), f0=f0, tie_open=tie_open)
