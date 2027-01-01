@@ -230,8 +230,8 @@ describe('ProjectsPage', () => {
     expect(networkApi.resetNetwork).toHaveBeenCalledTimes(Number(closesActive))
   })
 
-  it.each(['missing selected ID', 'renamed active ID', 'partial success', 'binding changes at confirmation', 'binding changes during reset'])(
-    'preserves the open binding after cascade: %s', async scenario => {
+  it.each(['missing selected ID', 'renamed active ID', 'partial success', 'binding closes at confirmation', 'binding changes during reset'])(
+    'uses the current binding after cascade: %s', async scenario => {
       const root = project('Example selected', { id: 'selected', owner_email: 'fixture@invalid.test' })
       const active = project('Example child', { id: 'active', owner_email: root.owner_email, parent_project: root.name })
       const next = project('Example other', { id: 'other' })
@@ -243,8 +243,8 @@ describe('ProjectsPage', () => {
       list().mockResolvedValue(refreshed)
       useUIStore.setState({ currentProject: active.name, lastProjectId: active.id ?? null })
       const swaps = scenario === 'binding changes during reset'
-      const switches = scenario === 'binding changes at confirmation'
-      const corroborated = swaps || switches || scenario === 'partial success'
+      const closesBeforeConfirm = scenario === 'binding closes at confirmation'
+      const corroborated = swaps || closesBeforeConfirm || scenario === 'partial success'
       if (swaps) vi.mocked(networkApi.resetNetwork).mockImplementationOnce(async () => {
         useUIStore.setState({ currentProject: next.name, lastProjectId: next.id ?? null })
         return undefined as never
@@ -263,12 +263,15 @@ describe('ProjectsPage', () => {
       await user.click(screen.getByRole('button', { name: 'Delete' }))
       const confirm = await screen.findByRole('button', { name: 'Delete all' })
       expect(Boolean(screen.queryByText(/The open project will close/))).toBe(corroborated)
-      if (switches) act(() => useUIStore.setState({ currentProject: next.name, lastProjectId: next.id ?? null }))
+      if (closesBeforeConfirm) {
+        act(() => useUIStore.getState().setCurrentProject(null))
+        expect(useUIStore.getState().lastProjectId).toBe(active.id)
+      }
       await user.click(confirm)
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-      expect(remove.mock.calls).toEqual([['selected', false, false], ['selected', true, corroborated && !switches]])
+      expect(remove.mock.calls).toEqual([['selected', false, false], ['selected', true, corroborated && !closesBeforeConfirm]])
       expect(networkApi.resetNetwork).toHaveBeenCalledTimes(Number(swaps))
-      expect(useUIStore.getState().currentProject).toBe(swaps || switches ? next.name : active.name)
+      expect(useUIStore.getState().currentProject).toBe(closesBeforeConfirm ? null : swaps ? next.name : active.name)
     },
   )
 
