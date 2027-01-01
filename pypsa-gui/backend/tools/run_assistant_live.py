@@ -2,15 +2,18 @@
 
 Owner decision ASSISTANT-TEST-1. Manual only, never a merge gate. A script
 plays the user (fixed questions, fixed card decisions); every model request
-goes through tools/live_spend.py, so one dollar cap holds across runs. The key
+goes through tools/live_spend.py, so one team share holds across runs. The key
 comes from PROBE_ANTHROPIC_KEY or GridSpine_API_KEY, respectively.
 Credentials are never written to the evidence.
 
     python tools/run_assistant_live.py --count                 # free: token counts only
     python tools/run_assistant_live.py --list
-    python tools/run_assistant_live.py --provider openai --model gpt-6-luna --share-usd 1.10 --only ID
+    python tools/run_assistant_live.py --init-spend --team CODEX-C --share-usd 1.10
+    python tools/run_assistant_live.py --team CODEX-C --provider openai --model gpt-6-luna --share-usd 1.10 --only ID
 
 Transcripts go to the folder of the spend file, outside the repository.
+When moving to another HOME or machine, carry over the team's existing spend
+file or point ASSISTANT_LIVE_SPEND at it. Initialize only the first team ledger.
 """
 
 from __future__ import annotations
@@ -28,15 +31,16 @@ from urllib.parse import urlsplit
 BACKEND = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND))
 
+from harness.protocol import ProviderError  # noqa: E402
 from harness.providers.usage import usage_from  # noqa: E402
 from services import llm_config  # noqa: E402
 from tools.live_spend import (  # noqa: E402
-    DEFAULT_FILE,
     OPENAI_CONTEXT_TOKENS,
     PRICE_CHANGING,
     CapReached,
     Ledger,
     MeteredClient,
+    spend_file,
     worst_cost,
 )
 
@@ -140,6 +144,7 @@ def _factory_key_slot(name: str | None, key: str | None):
         return
     if name is None:
         raise ValueError("the selected provider has no credential slot")
+    _validate_key(key)
     previous = os.environ.get(name)
     os.environ[name] = key
     try:
@@ -149,6 +154,14 @@ def _factory_key_slot(name: str | None, key: str | None):
             os.environ.pop(name, None)
         else:
             os.environ[name] = previous
+
+
+def _validate_key(key: str | None) -> str:
+    if not key:
+        raise ValueError("the credential is missing")
+    if any(character.isspace() for character in key):
+        raise ValueError("the credential must omit whitespace")
+    return key
 
 
 def _live_provider(profile: llm_config.LLMProfile, client, *, openai_key=None):
@@ -264,10 +277,17 @@ class _OpenAIUsage:
             return
         if not isinstance(event, dict):
             return
+        response = event.get("response")
+        for payload in (event, response):
+            if isinstance(payload, dict) and payload.get("service_tier") not in (
+                None,
+                "default",
+            ):
+                self.complete = False
+                raise CapReached("OpenAI returned a non-default service tier")
         raw = event.get("usage")
         if event.get("type") == "response.completed":
             self.complete = True
-            response = event.get("response")
             raw = response.get("usage") if isinstance(response, dict) else None
         if isinstance(raw, dict):
             input_count = raw.get("prompt_tokens", raw.get("input_tokens"))
@@ -309,6 +329,8 @@ class _MeteredOpenAI:
 
     @contextmanager
     def stream(self, method, url, *, json, headers):
+        import httpx
+
         try:
             with self._stream_checked(
                 method, url, json=json, headers=headers
@@ -320,6 +342,12 @@ class _MeteredOpenAI:
             # than mistaking that frame for a completed conversation.
             self.blocked = exc
             raise
+        except (httpx.ConnectError, httpx.ConnectTimeout):
+            raise ProviderError("unreachable", "could not connect to OpenAI") from None
+        except httpx.HTTPError:
+            raise ProviderError(
+                "upstream_error", "OpenAI HTTP request failed"
+            ) from None
 
     @contextmanager
     def _stream_checked(self, method, url, *, json, headers):
@@ -357,7 +385,9 @@ class _MeteredOpenAI:
         self.offered.append(
             [tool.get("name") or tool["function"]["name"] for tool in tools]
         )
-        with self._client.stream(method, url, json=json, headers=headers) as response:
+        with self._client.stream(
+            method, url, json={**json, "service_tier": "default"}, headers=headers
+        ) as response:
             tracked = _OpenAIUsage(response)
             try:
                 yield tracked
@@ -408,6 +438,18 @@ def _short(value):
     if isinstance(value, (list, tuple)):
         return [_short(v) for v in value]
     return value if isinstance(value, (int, float, bool, type(None))) else str(value)
+
+
+def _redact_record(value, key: str):
+    if isinstance(value, str):
+        return value.replace(key, "[redacted]")
+    if isinstance(value, dict):
+        return {
+            _redact_record(k, key): _redact_record(v, key) for k, v in value.items()
+        }
+    if isinstance(value, (list, tuple)):
+        return [_redact_record(item, key) for item in value]
+    return value
 
 
 def _tables() -> dict:
@@ -477,6 +519,7 @@ def play(
     *,
     profile: llm_config.LLMProfile | None = None,
     openai_key: str | None = None,
+    credential: str | None = None,
 ) -> None:
     # Standalone runs initialize the QA sandbox before starting the web app.
     # Importing the runner for offline tests does not change app settings.
@@ -581,6 +624,8 @@ def play(
                     elif event == "thinking":
                         continue
                     else:
+                        if credential is not None:
+                            data = _redact_record(data, credential)
                         out["events"].append([event, _short(data)])
                     if event == "tool_pending_confirmation":
                         session.record_decision(
@@ -635,10 +680,18 @@ def disagreement(record: dict) -> str | None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     parser.add_argument(
         "--count", action="store_true", help="free token counts of each first request"
     )
+    parser.add_argument(
+        "--init-spend",
+        action="store_true",
+        help="initialize the team's first spend file offline; requires --team",
+    )
+    parser.add_argument("--team", help="team identifier stored in the spend file")
     parser.add_argument(
         "--share-usd",
         type=float,
@@ -669,6 +722,23 @@ def main() -> int:
         )
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", args.tag):
         parser.error("tag must contain letters, numbers, dashes or underscores")
+    if args.init_spend:
+        if args.count or args.list:
+            parser.error("--init-spend must be run separately from --count or --list")
+        if not args.team or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", args.team):
+            parser.error(
+                "--init-spend requires a team identifier with letters, numbers, dashes or underscores"
+            )
+        if args.cap_usd is not None:
+            parser.error("--init-spend sets the share with --share-usd")
+        try:
+            Ledger.initialize(args.share_usd, team=args.team)
+        except (CapReached, ValueError) as exc:
+            parser.error(str(exc))
+        except OSError:
+            parser.error("the spend file could not be initialized")
+        print("Initialized the team's spend file.")
+        return 0
     try:
         scenarios = _read_scenarios()
     except ValueError as exc:
@@ -688,22 +758,36 @@ def main() -> int:
             "Paid assistant runs are on hold. Use --list or the offline tests."
         )
     try:
+        path = spend_file()
+        ledger = None
+        if not args.count:
+            ledger = Ledger(cap, path, team=args.team, share_usd=args.share_usd)
+            ledger.validate()
+    except (CapReached, ValueError) as exc:
+        parser.error(str(exc))
+    except OSError:
+        parser.error("the spend file could not be opened")
+    try:
         profile = _live_profile(args.provider, args.model)
     except ValueError as exc:
         parser.error(str(exc))
     if args.count and profile.wire != "anthropic":
         parser.error("--count uses the Anthropic token-count endpoint")
+    key_env = (
+        "PROBE_ANTHROPIC_KEY" if profile.wire == "anthropic" else OPENAI_RUNNER_KEY_ENV
+    )
+    try:
+        key = _validate_key(os.environ.get(key_env))
+    except ValueError as exc:
+        parser.error(f"{key_env}: {exc}")
     openai_key = None
     if profile.wire == "anthropic":
-        key = os.environ.get("PROBE_ANTHROPIC_KEY")
-        if not key:
-            parser.error("PROBE_ANTHROPIC_KEY is not set")
         # Every actual send needs its own reservation. Build through the same
         # harness factory as the app, with retries explicitly disabled.
         try:
             sdk_context = nullcontext(_probe_anthropic_client(profile, key))
-        except ValueError as exc:
-            parser.error(str(exc))
+        except Exception:  # noqa: BLE001 — SDK errors may contain credentials
+            parser.error("the Anthropic client could not be initialized")
     else:
         if profile.preset != "openai":
             parser.error("this OpenAI-wire preset does not have confirmed prices")
@@ -711,16 +795,13 @@ def main() -> int:
             worst_cost(profile.model, OPENAI_CONTEXT_TOKENS, LIMIT, wire="openai")
         except CapReached as exc:
             parser.error(str(exc))
-        openai_key = os.environ.get(OPENAI_RUNNER_KEY_ENV)
-        if not openai_key:
-            parser.error(f"{OPENAI_RUNNER_KEY_ENV} is not set")
+        openai_key = key
         import httpx
 
         sdk_context = closing(
             httpx.Client(timeout=120, transport=httpx.HTTPTransport(retries=0))
         )
-    ledger = Ledger(cap, path=DEFAULT_FILE)
-    out_dir = ledger.path.parent / "runs" / args.tag
+    out_dir = path.parent / "runs" / args.tag
     out_dir.mkdir(parents=True, exist_ok=True)
     with sdk_context as sdk:
         for scenario in scenarios:
@@ -736,20 +817,30 @@ def main() -> int:
                     record,
                     profile=profile,
                     openai_key=openai_key,
+                    credential=key,
                 )
             except CapReached as stop:
-                print(f"STOP before send: {stop}")
+                print(f"STOP: {_redact_record(str(stop), key)}")
+                return 2
+            except Exception:  # noqa: BLE001 — provider errors may contain credentials
+                print("STOP: the assistant run failed")
                 return 2
             finally:  # a conversation that broke half-way was paid for: keep what there is
                 (out_dir / f"{scenario['id']}.json").write_text(
-                    json.dumps(record, indent=1, default=str)
+                    json.dumps(
+                        _redact_record(record, key),
+                        indent=1,
+                        default=lambda value: _redact_record(str(value), key),
+                    )
                 )
             report_status = record.get("report_job_status")
             if record.get("report_refusal"):
                 print("STOP: a report request was refused by the spending guard")
                 return 3
             if report_status not in (None, "done"):
-                print(f"STOP: report job did not complete ({report_status})")
+                print(
+                    f"STOP: report job did not complete ({_redact_record(report_status, key)})"
+                )
                 return 3
             if args.count:
                 print(scenario["id"], record["api_usage"])
@@ -766,7 +857,11 @@ def main() -> int:
                     f"STOP: spend file and reported usage disagree ({wrong or 'unsettled request'})"
                 )
                 return 3
-    print(json.dumps(ledger.summary()), "->", out_dir)
+    print(
+        json.dumps(ledger.summary()) if ledger is not None else "Count complete",
+        "->",
+        out_dir,
+    )
     return 0
 
 

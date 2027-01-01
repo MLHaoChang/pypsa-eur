@@ -7,6 +7,12 @@ import pytest
 from tools.live_spend import CapReached, Ledger, MeteredClient
 
 
+def _initialized_ledger(share, tmp_path):
+    path = tmp_path / "spend.json"
+    Ledger.initialize(share, path, team="offline-A")
+    return Ledger(share, path, team="offline-A", share_usd=share)
+
+
 MODEL = "claude-sonnet-5"
 
 
@@ -14,7 +20,7 @@ def test_other_process_reservation_stays_booked_without_blocking_own_process(
     monkeypatch,
     tmp_path,
 ):
-    ledger = Ledger(1.0, tmp_path / "spend.json")
+    ledger = _initialized_ledger(1.0, tmp_path)
     monkeypatch.setattr(os, "getpid", lambda: 99)
     foreign = ledger.reserve(MODEL, 10, 10, "foreign")
     monkeypatch.setattr(os, "getpid", lambda: 100)
@@ -29,7 +35,7 @@ def test_other_process_reservation_stays_booked_without_blocking_own_process(
 
 
 def test_own_unsettled_reservation_blocks_next_send(monkeypatch, tmp_path):
-    ledger = Ledger(1.0, tmp_path / "spend.json")
+    ledger = _initialized_ledger(1.0, tmp_path)
     monkeypatch.setattr(os, "getpid", lambda: 100)
     own = ledger.reserve(MODEL, 10, 10, "one")
     with pytest.raises(CapReached, match="unsettled"):
@@ -39,7 +45,7 @@ def test_own_unsettled_reservation_blocks_next_send(monkeypatch, tmp_path):
 
 
 def test_provider_reported_overage_stays_booked_and_prevents_new_reservation(tmp_path):
-    ledger = Ledger(0.01, tmp_path / "spend.json")
+    ledger = _initialized_ledger(0.01, tmp_path)
     first = ledger.reserve(MODEL, 10, 10, "one")
     ledger.settle(first, {"input_tokens": 100_000, "output_tokens": 100_000})
     assert ledger.summary()["booked_usd"] > 0.01
@@ -117,7 +123,7 @@ def test_metered_openai_reserves_before_send_and_settles_normalized_usage(tmp_pa
     import httpx
     from tools.run_assistant_live import _MeteredOpenAI
 
-    ledger = Ledger(1.0, tmp_path / "spend.json")
+    ledger = _initialized_ledger(1.0, tmp_path)
     requests = []
 
     def handle(request):
@@ -157,7 +163,7 @@ def test_metered_openai_cut_stream_keeps_its_reservation(tmp_path):
     import httpx
     from tools.run_assistant_live import _MeteredOpenAI
 
-    ledger = Ledger(1.0, tmp_path / "spend.json")
+    ledger = _initialized_ledger(1.0, tmp_path)
     with httpx.Client(
         transport=httpx.MockTransport(
             lambda request: httpx.Response(200, content=b"data: {}\n"),
@@ -226,7 +232,7 @@ def test_metered_responses_completion_settles_with_responses_usage(tmp_path):
     import httpx
     from tools.run_assistant_live import _MeteredOpenAI
 
-    ledger = Ledger(1.0, tmp_path / "spend.json")
+    ledger = _initialized_ledger(1.0, tmp_path)
     event = (
         b'data: {"type":"response.completed","response":{"usage":{"input_tokens":8,'
         b'"input_tokens_details":{"cached_tokens":3},"output_tokens":2}}}\n\n'
@@ -280,7 +286,7 @@ def test_runner_re_raises_cap_swallowed_by_harness_error_frame(tmp_path):
     """A rendered provider error must still stop the scripted runner."""
     from tools.run_assistant_live import _raise_if_blocked
 
-    ledger = Ledger(1.0, tmp_path / "spend.json")
+    ledger = _initialized_ledger(1.0, tmp_path)
     client = MeteredClient(object(), ledger, case="offline", count=lambda _: 10)
     with pytest.raises(CapReached, match="confirmed"):
         client.messages.create(model="unpriced", max_tokens=10, messages=[])
@@ -332,11 +338,11 @@ def test_report_context_reuses_metered_report_wrapper_across_turns(
 ):
     from routers import report_jobs
     from tools import run_assistant_live as runner
-    from tools.live_spend import CapReached, Ledger
+    from tools.live_spend import CapReached
 
     profile = runner._live_profile(preset, None)
     sdk = object()
-    ledger = Ledger(1, tmp_path / "spend.json")
+    ledger = _initialized_ledger(1, tmp_path)
     turn_meter = runner._metered_for_profile(profile, sdk, ledger, "turn", False)
     report_meter = runner._metered_for_profile(profile, sdk, ledger, "report", False)
     assert report_meter is not turn_meter and report_meter._client is sdk
@@ -521,7 +527,7 @@ def test_openai_report_retry_and_broken_connection_book_every_send(tmp_path):
     from tools import run_assistant_live as runner
 
     profile = runner._live_profile("openai", "gpt-6-luna")
-    ledger = Ledger(runner.TEAM_SHARE_USD, tmp_path / "spend.json")
+    ledger = _initialized_ledger(runner.TEAM_SHARE_USD, tmp_path)
     payloads = []
     bookings = []
 
@@ -543,7 +549,7 @@ def test_openai_report_retry_and_broken_connection_book_every_send(tmp_path):
                 content=b'data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":4,"completion_tokens":2}}\n\n'
                 b"data: [DONE]\n\n",
             )
-        raise httpx.ReadError("simulated connection loss")
+        raise httpx.ReadError("simulated connection loss with test-slot")
 
     request = LLMRequest(
         model=profile.model,
@@ -568,8 +574,9 @@ def test_openai_report_retry_and_broken_connection_book_every_send(tmp_path):
                         event.type == "message_done" for event in routed.stream(request)
                     )
                 else:
-                    with pytest.raises(ProviderError):
+                    with pytest.raises(ProviderError) as failed:
                         list(routed.stream(request))
+                    assert "test-slot" not in str(failed.value)
         with pytest.raises(CapReached, match="unsettled"):
             with turn_meter.stream(
                 "POST",
@@ -580,7 +587,157 @@ def test_openai_report_retry_and_broken_connection_book_every_send(tmp_path):
                 pytest.fail("an unknown prior result allowed another send")
 
     assert len(payloads) == 3
+    assert all(payload["service_tier"] == "default" for payload in payloads)
     assert payloads[0].keys() != payloads[1].keys()
     assert bookings[0] > 0 and bookings[0] == bookings[1] < bookings[2]
     assert ledger.summary()["requests"] == 3 and ledger.summary()["unsettled"] == 1
     assert len(report_meter.reported) == 1 and not turn_meter.reported
+
+
+@pytest.mark.parametrize(
+    "endpoint,limit,event",
+    [
+        (
+            "chat/completions",
+            "max_completion_tokens",
+            {
+                "service_tier": "priority",
+                "usage": {"prompt_tokens": 1, "completion_tokens": 1},
+            },
+        ),
+        (
+            "responses",
+            "max_output_tokens",
+            {
+                "type": "response.completed",
+                "response": {
+                    "service_tier": "flex",
+                    "usage": {"input_tokens": 1, "output_tokens": 1},
+                },
+            },
+        ),
+    ],
+)
+def test_openai_unexpected_service_tier_stops_and_keeps_reservation(
+    tmp_path, endpoint, limit, event
+):
+    import json
+
+    import httpx
+
+    from tools import run_assistant_live as runner
+
+    ledger = _initialized_ledger(1.0, tmp_path)
+    calls = []
+
+    def remote(request):
+        calls.append(json.loads(request.content))
+        return httpx.Response(
+            200, content=f"data: {json.dumps(event)}\n\ndata: [DONE]\n\n"
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(remote)) as sdk:
+        meter = runner._MeteredOpenAI(sdk, ledger, "test")
+        with pytest.raises(CapReached, match="non-default service tier"):
+            with meter.stream(
+                "POST",
+                f"https://api.openai.com/v1/{endpoint}",
+                json={"model": "gpt-6-luna", limit: 50},
+                headers={},
+            ) as response:
+                list(response.iter_lines())
+        assert meter.blocked is not None
+    assert calls == [{"model": "gpt-6-luna", limit: 50, "service_tier": "default"}]
+    assert ledger.summary()["unsettled"] == 1 and not meter.reported
+    assert ledger.summary()["booked_usd"] == pytest.approx(
+        runner.worst_cost("gpt-6-luna", runner.OPENAI_CONTEXT_TOKENS, 50, wire="openai")
+        / 1e9
+    )
+
+
+def test_offline_initialization_command_refuses_to_reset_on_repeat(
+    monkeypatch, tmp_path, capsys
+):
+    import sys
+
+    from tools import run_assistant_live as runner
+
+    def never(*args, **kwargs):
+        pytest.fail("offline initialization reached scenarios or a provider")
+
+    monkeypatch.setenv("ASSISTANT_LIVE_SPEND", str(tmp_path / "spend.json"))
+    monkeypatch.setattr(runner, "_read_scenarios", never)
+    monkeypatch.setattr(runner, "_live_profile", never)
+    monkeypatch.setattr(
+        sys, "argv", ["run_assistant_live.py", "--init-spend", "--team", "offline-A"]
+    )
+    assert runner.main() == 0
+    original = (tmp_path / "spend.json").read_bytes()
+    with pytest.raises(SystemExit, match="2"):
+        runner.main()
+    assert "already exists" in capsys.readouterr().err
+    assert (tmp_path / "spend.json").read_bytes() == original
+
+
+@pytest.mark.parametrize("whitespace", [" ", "\n", "\t"])
+def test_count_cli_rejects_a_whitespace_key_before_the_sdk(
+    monkeypatch, capsys, whitespace
+):
+    import sys
+
+    from tools import run_assistant_live as runner
+
+    def never(*args, **kwargs):
+        pytest.fail("invalid credential reached the SDK")
+
+    key = "synthetic-whitespace-key"
+    monkeypatch.setenv("PROBE_ANTHROPIC_KEY", key + whitespace)
+    monkeypatch.setattr(runner, "_probe_anthropic_client", never)
+    monkeypatch.setattr(sys, "argv", ["run_assistant_live.py", "--count"])
+    with pytest.raises(SystemExit, match="2"):
+        runner.main()
+    err = capsys.readouterr().err
+    assert "must omit whitespace" in err and key not in err
+
+
+def test_cli_redacts_exact_key_in_each_partial_transcript_and_error(
+    monkeypatch, tmp_path, capsys
+):
+    import json
+    import sys
+
+    from tools import run_assistant_live as runner
+
+    key = 'synthetic-"key-with-backslash\\fixture'
+    monkeypatch.setenv("ASSISTANT_LIVE_SPEND", str(tmp_path / "spend.json"))
+    monkeypatch.setenv("PROBE_ANTHROPIC_KEY", key)
+    monkeypatch.setattr(runner, "_probe_anthropic_client", lambda *_: object())
+    monkeypatch.setattr(runner, "_read_scenarios", lambda: [{"id": "demo"}])
+    monkeypatch.setattr(
+        sys, "argv", ["run_assistant_live.py", "--count", "--tag", "offline"]
+    )
+
+    def play(*args, **kwargs):
+        record = args[-1]
+        record["turns"] = [{key: f"provider included {key}"}]
+        raise ValueError(f"provider error included {key}")
+
+    monkeypatch.setattr(runner, "play", play)
+    assert runner.main() == 2
+    assert key not in capsys.readouterr().out
+    transcript = json.loads((tmp_path / "runs" / "offline" / "demo.json").read_text())
+    assert transcript["turns"] == [{"[redacted]": "provider included [redacted]"}]
+
+
+def test_openai_factory_rejects_whitespace_before_credential_reaches_sdk(monkeypatch):
+    from harness.providers import wiring
+    from tools import run_assistant_live as runner
+
+    def never(*args, **kwargs):
+        pytest.fail("invalid credential reached the provider factory")
+
+    monkeypatch.setattr(wiring, "_provider_for_profile", never)
+    profile = runner._live_profile("openai", "gpt-6-luna")
+    with pytest.raises(ValueError, match="must omit whitespace") as exc:
+        runner._live_provider(profile, object(), openai_key="synthetic-slot\n")
+    assert "synthetic-slot" not in str(exc.value)
