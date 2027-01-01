@@ -1,5 +1,9 @@
 # One model for several futures
 
+Preliminary prototype. The solve timings and dimensions are measured. The
+per-future cost allocation and missed-load fields still need independent
+verification before they can support a design or product decision.
+
 Prototype measurements for issue 112, using the shipped template builder seam
 (`project_templates.eh_templates.BUILDERS`) and the pinned environment:
 PyPSA 1.1.2, linopy 0.8.0 and HiGHS 1.16.1. The smoke tool is
