@@ -21,10 +21,13 @@ class Readings:
 
 @dataclass(frozen=True)
 class Running:
+    """A run's own peak bytes and the resident bytes of all its processes."""
+
     peak_bytes: int | None
     resident_bytes: int = 0
     threads: int = 1
     project: str | None = None
+    helpers: int = 1
 
 
 @dataclass(frozen=True)
@@ -44,6 +47,8 @@ def run_slots(
     last_peak_bytes: int | None = None,
     template_peak_bytes: int | None = None,
     threads_per_run: int = 1,
+    helpers_per_run: int = 1,
+    helper_bytes: int = 400_000_000,
     reserve_bytes: int = 4 * GB,
     running: tuple[Running, ...] = (),
     project: str | None = None,
@@ -55,6 +60,10 @@ def run_slots(
     resident bytes). Count only resident bytes already charged to the reading,
     never shared memory twice. Keep each job's peak until it exits. The caller
     owns FIFO order, caps by pending work and must serialize admission.
+    Peak estimates cover the run's own process. Resident bytes include all
+    its processes. One helper runs inline. Higher counts use that many helper
+    processes, each costing helper_bytes. Solver threads and helpers use the
+    cores in turn.
     Supply the project IDs of waiting and running jobs. The waiting list may
     include the candidate. Keep a place for another waiting project with no
     running job. An idle queue or a candidate known to have no running job
@@ -69,11 +78,14 @@ def run_slots(
         or not _valid(reserve_bytes)
         or not _valid(cores, 1)
         or not _valid(threads_per_run, 1)
+        or not _valid(helpers_per_run, 1)
+        or not _valid(helper_bytes)
         or not _valid(peak, 1)
         or any(
             not _valid(job.peak_bytes, 1)
             or not _valid(job.resident_bytes)
             or not _valid(job.threads, 1)
+            or not _valid(job.helpers, 1)
             for job in running
         )
     )
@@ -83,14 +95,27 @@ def run_slots(
             "Missing or invalid readings: one at a time. Memory may not be enough.",
         )
 
-    growth = sum(max(0, job.peak_bytes - job.resident_bytes) for job in running)
-    threads = sum(job.threads for job in running)
+    helper_peak = _helper_processes(helpers_per_run) * helper_bytes
+    cpu_reason = "solver threads and cores"
+    memory_reason = "memory including helpers" if helper_peak else "memory"
+    if helpers_per_run > threads_per_run:
+        cpu_reason = "solver threads, helpers and cores"
+    growth, held_cores = 0, 0
+    for job in running:
+        total_peak = job.peak_bytes + _helper_processes(job.helpers) * helper_bytes
+        growth += max(0, total_peak - job.resident_bytes)
+        held_cores += max(job.threads, job.helpers)
+        if total_peak > max(job.peak_bytes, job.resident_bytes):
+            memory_reason = "memory including helpers"
+        if job.helpers > job.threads:
+            cpu_reason = "solver threads, helpers and cores"
+    peak += helper_peak
     by_memory = (available - reserve_bytes - growth) // peak
-    by_cpu = (cores - 1 - threads) // threads_per_run
+    by_cpu = (cores - 1 - held_cores) // max(threads_per_run, helpers_per_run)
     starts, reason = min(
         (limit - len(running), "administrator limit"),
-        (by_cpu, "solver threads and cores"),
-        (by_memory, "memory"),
+        (by_cpu, cpu_reason),
+        (by_memory, memory_reason),
     )
     if starts <= 0:
         if running:
@@ -113,6 +138,10 @@ def run_slots(
         starts,
         f"Start {starts}: {_gb(available)} available, {_gb(peak)} each. Limited by {reason}.",
     )
+
+
+def _helper_processes(helpers: int) -> int:
+    return helpers if helpers > 1 else 0
 
 
 def _gb(size):
