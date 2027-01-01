@@ -140,3 +140,11 @@ def test_same_carrier_diagnostic_uses_the_reported_snapshots_value():
     n.links_t.efficiency["tie"] = [1.2, 1.4]
     (issue,) = _same_carrier(n)
     assert "1.2" in issue.message and "2030-01-01 00:00:00" in issue.message
+
+
+def test_forward_flow_constraint_applies_only_while_forward_is_available():
+    n = _network()
+    n.links.loc["tie", "p_min_pu"] = -1.0
+    n.links_t.p_max_pu["tie"] = [0.0, 1.0]
+    n.links_t.efficiency["tie"] = [1.2, 1.0]
+    assert not _same_carrier(n)

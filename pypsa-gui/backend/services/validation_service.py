@@ -562,7 +562,6 @@ def _check_link_same_carrier_efficiency(n) -> list[Issue]:
     out: list[Issue] = []
     snapshots = n.snapshots
     links_t = getattr(n, "links_t", None)
-    pmin_series = getattr(links_t, "p_min_pu", None)
     ports = [
         (int(match.group(1)), column)
         for column in n.links.columns
@@ -582,12 +581,15 @@ def _check_link_same_carrier_efficiency(n) -> list[Issue]:
         inputs = pd.Series(1.0, index=snapshots)
         outputs = pd.Series(0.0, index=snapshots)
         finite = pd.Series(True, index=snapshots)
-        if pmin_series is not None and name in pmin_series.columns:
-            pmin = pd.to_numeric(pmin_series[name].reindex(snapshots), errors="coerce")
-        else:
-            pmin = pd.to_numeric(
-                pd.Series(row.get("p_min_pu", 0), index=snapshots), errors="coerce"
+        limits = {}
+        for attribute, default in (("p_min_pu", 0), ("p_max_pu", 1)):
+            series = getattr(links_t, attribute, None)
+            raw = (
+                series[name].reindex(snapshots)
+                if series is not None and name in series.columns
+                else pd.Series(row.get(attribute, default), index=snapshots)
             )
+            limits[attribute] = pd.to_numeric(raw, errors="coerce")
         for port, bus_col in ports:
             bus = str(row.get(bus_col, "")).strip()
             if bus not in n.buses.index:
@@ -607,11 +609,13 @@ def _check_link_same_carrier_efficiency(n) -> list[Issue]:
             inputs -= values.clip(upper=0).fillna(0)
             outputs += values.clip(lower=0).fillna(0)
 
-        forward = outputs > inputs * (1 + 1e-9)
+        forward = (limits["p_max_pu"] > 0) & (outputs > inputs * (1 + 1e-9))
         # In reverse, bus0 and negative-efficiency ports deliver power.
         # A carrier with no incoming port in this direction is a conversion,
         # so it does not define a same-carrier input/output ratio.
-        reverse = (pmin < 0) & (outputs > 0) & (inputs > outputs * (1 + 1e-9))
+        reverse = (
+            (limits["p_min_pu"] < 0) & (outputs > 0) & (inputs > outputs * (1 + 1e-9))
+        )
         invalid = finite & (forward | reverse)
         if not invalid.any():
             continue
