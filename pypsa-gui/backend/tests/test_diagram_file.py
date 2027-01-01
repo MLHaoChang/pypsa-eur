@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import html
 import json
 import urllib.parse
 import zlib
@@ -274,3 +275,74 @@ def test_numbers_and_shape_evidence_are_not_partial_matches():
     result = _propose(_vertex("x", label, style="shape=load;tooltip=solar"))
     assert result["units"][0]["kind"] == "load"
     assert [row["value"] for row in result["values"]] == ["1e3", "3 x 2.5"]
+
+
+@pytest.mark.parametrize("diagram", [_plain, _packed], ids=["plain", "packed"])
+def test_multiline_labels_preserve_kind_value_and_quote(diagram):
+    cells = "".join(
+        _vertex(ident, html.escape(label))
+        for ident, label in [
+            ("t", "Transformer T1<br>40 MVA"),
+            ("l", "<div>Load 2</div><div>5 MW</div>"),
+            ("b", "<p>Bus 1</p><p>20 kV</p>"),
+            ("s", "<table><tr><td>Solar</td><td>3.5 MW</td></tr></table>"),
+        ]
+    )
+    result = df.propose(df.read_drawing(diagram(cells)))
+    assert {u["id"]: u["kind"] for u in result["units"]} == {
+        "t": "transformer", "l": "load", "b": "busbar", "s": "solar",
+    }
+    assert {
+        row["unit"]: (row["value"], row["unit_text"], row["quote"].splitlines()[-1])
+        for row in result["values"]
+    } == {
+        "t": ("40", "MVA", "40 MVA"),
+        "l": ("5", "MW", "5 MW"),
+        "b": ("20", "kV", "20 kV"),
+        "s": ("3.5", "MW", "3.5 MW"),
+    }
+
+
+@pytest.mark.parametrize("label", ["Load 12 000 kW", "Load 1'500 kW",
+                                   "Load 10–20 MW", "T-40 MVA"])
+def test_ambiguous_number_is_visible_without_a_partial_value(label):
+    result = _propose(_vertex("x", html.escape(label)))
+    assert result["values"] == []
+    assert result["open"] == [{
+        "id": "x", "place": result["units"][0]["place"],
+        "reason": "number not clear", "text": label,
+    }]
+
+
+def test_numeric_asset_suffix_and_inline_formatting_do_not_lose_a_value():
+    result = _propose(_vertex("x", html.escape("Solar PV1 2<b>.5</b> MW")))
+    assert [row["value"] for row in result["values"]] == ["2.5"]
+    assert result["open"] == []
+
+
+def test_compound_label_does_not_report_only_its_last_rating():
+    labels = ["Trafo 110/20/10 kV", "Trafo 20kV/0,4kV", "Storage 3 MW/6 MWh"]
+    for label in labels:
+        result = _propose(_vertex("x", html.escape(label)))
+        assert not result["values"]
+        assert [row["text"] for row in result["open"]] == [label]
+    values = _propose(_vertex("x", "Trafo 630 kVA"))["values"]
+    assert [(row["value"], row["unit_text"]) for row in values] == [("630", "kVA")]
+
+
+def test_line_label_is_read_from_the_parent_line():
+    cells = _vertex("a", "Grid") + _vertex("b", "Load")
+    cells += _edge("ab", "a", "b")
+    cells += _vertex("note", "12 MW", style="edgeLabel", parent="ab")
+    result = _propose(cells)
+    assert {row["id"] for row in result["units"]} == {"a", "b"}
+    assert [(row["unit"], row["value"]) for row in result["values"]] == [("ab", "12")]
+    assert not result["open"]
+
+
+@pytest.mark.parametrize("diagram", [_plain, _packed], ids=["plain", "packed"])
+def test_element_budget_includes_ordinary_geometry(diagram, monkeypatch):
+    monkeypatch.setattr(df, "MAX_XML_ELEMENTS", 6, raising=False)
+    assert df.read_drawing(diagram("")).pages
+    with pytest.raises(df.DiagramFileError, match="^" + df.REFUSAL):
+        df.read_drawing(diagram(_vertex("a", "Load") + _vertex("b", "Grid")))
