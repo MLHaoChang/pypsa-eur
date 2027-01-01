@@ -21,6 +21,7 @@ sys.path.insert(0, str(BACKEND / "project_templates"))
 import eh_templates as T  # noqa: E402
 from tests._year_base import build_for_solve  # noqa: E402
 
+from services.adequacy.assumed_ranges import SOURCE as RANGE_SOURCE  # noqa: E402
 from services.adequacy.run_assumptions import (  # noqa: E402
     fuel_supply_rows,
     run_assumptions,
@@ -122,6 +123,37 @@ def test_an_asset_rate_is_not_assumed_but_a_missing_repair_time_is():
     )
     n.generators.loc["gt", "mttr_hours"] = 12.0
     assert "mttr:Generator:gas" not in _keys(run_assumptions(n, {}, None))
+
+
+def test_a_typed_rate_alone_on_a_machine_with_two_cases_names_the_repair_time_used():
+    """The data centre's transformer: 3,311 h in the bad case (one failure in 35.3 years). Without them its diagram
+    and its simulation refused the plan."""
+    from services.adequacy import rbd
+
+    n = T.BUILDERS["eh_datacenter"]()
+    key = "mttr:Link:range:site_transformer"
+    assert key not in _keys(run_assumptions(n, {}, None))
+    n.links.loc["site_transformer", "outage_rate_value"] = 0.005
+    row = _row(run_assumptions(n, {}, None), key)
+    assert (row["value"], row["shown"], row["source"]) == (3311.0, "3311 h", RANGE_SOURCE)  # fmt: skip
+    found = {c.name: c for c in rbd.components(rbd.template_rbd(n).root)}
+    assert found["site_transformer"].mttr_hours == 3311.0
+    n.links.loc["site_transformer", "mttr_hours"] = 72.0
+    assert key not in _keys(run_assumptions(n, {}, None))
+
+
+def test_the_repair_time_used_names_the_good_case_where_there_is_no_bad_one():
+    """The two cases are entered on the transformer itself; then the bad one is taken away."""
+    n = T.BUILDERS["eh_datacenter"]()
+    n.links.loc["site_transformer", "outage_rate_value"] = 0.005
+    key = "mttr:Link:range:site_transformer"
+    both = _row(run_assumptions(n, {}, None), key)["reason"]
+    assert "the hours of the bad case are used" in both
+    bad = ["failures_per_year_bad", "repair_hours_bad"]
+    n.links.loc["site_transformer", bad] = np.nan
+    row = _row(run_assumptions(n, {}, None), key)
+    assert row["value"] == n.links.at["site_transformer", "repair_hours_good"]
+    assert "no bad case, so the hours of the good case are used" in row["reason"]
 
 
 def test_a_library_rate_beside_the_assets_own_repair_time_names_the_rate_alone():
@@ -306,7 +338,7 @@ STUDY_IDS = sorted(
 @pytest.mark.parametrize("tid", STUDY_IDS)
 def test_every_template_names_what_its_run_assumes(tid):
     """E2E-TEMPLATES-1: each template's study, with the goal fields unset and
-    its shipped carrier-default storage, lists those assumptions."""
+    its machines on assumed failure data, lists those assumptions."""
     n = build_for_solve(T, tid)
     template = json.loads(
         (BACKEND / "project_templates" / tid / "eh_template.json").read_text()
@@ -314,7 +346,7 @@ def test_every_template_names_what_its_run_assumes(tid):
     rows = run_assumptions(n, {}, template)
     assert "mc_draws" in _keys(rows)
     assert "site_archetype" in _keys(rows)
-    assert any(r["source"] == "carrier_default" for r in rows), tid
+    assert any(r["source"] == RANGE_SOURCE for r in rows), tid
     # UX: visible words only. No basis code, row key or source id is shown.
     import re
 
@@ -349,7 +381,7 @@ def test_readiness_shows_each_assumed_run_input_before_the_run(
     items = _run_default_items(client.get(f"/api/projects/{name}/flow").json())
     codes = {i["code"] for i in items}
     assert "assumed_run_mc_draws" in codes, tid
-    assert any(c.startswith("assumed_run_outage_rate:") for c in codes), tid
+    assert any(c.startswith("assumed_run_outage_range:") for c in codes), tid
     for i in items:
         # The Assumptions card's rule (AssumptionsCard.tsx) picks them up.
         assert i["severity"] == "warning" and i["code"].startswith("assumed_")
@@ -375,7 +407,7 @@ def test_a_stored_run_input_retires_its_row(client, tmp_projects_dir):
         for i in _run_default_items(client.get(f"/api/projects/{name}/flow").json())
     }
     assert "assumed_run_mc_draws" not in codes
-    assert any(c.startswith("assumed_run_outage_rate:") for c in codes)
+    assert any(c.startswith("assumed_run_outage_range:") for c in codes)
 
 
 # ── VOLL: the API / assistant path refuses as the Run button does (06) ──────
@@ -464,7 +496,8 @@ GOAL_KEYS = {"mc_draws", "site_archetype"}
 def test_the_study_record_carries_its_assumptions(client, tmp_projects_dir, tid):
     """E2E-TEMPLATES-1: each template's study, run with its inputs missing,
     records every assumed run input its network has (outage, basis, efficiency)."""
-    n = build_for_solve(T, tid)
+    # The whole template, as the project holds it: one row per machine, also of the later years.
+    n = T.BUILDERS[tid]()
     fuel = _keys(fuel_supply_rows(n))
     expected = (_keys(run_assumptions(n, {}, None)) | fuel) - GOAL_KEYS
     r = client.post(f"/api/projects/from_template/{tid}", params={"name": "record"})
@@ -528,9 +561,10 @@ def test_a_site_with_diesels_names_the_store_the_study_does_not_count():
 def test_a_site_on_a_gas_line_names_the_line_and_no_store():
     (row,) = fuel_supply_rows(_site("gas"))
     assert row["label"] == "Shared gas supply line of “g0”"
+    # 0.0064 + 1/32 failures a year; 0.0064 of 176.1 min and 1/32 of 128 min (4 min a year).
     assert row["reason"] == (
         "A failure of the gas supply line would stop this unit. The reliability "
-        "diagram counts it, with 0.0014 failures a year of 72 h each (assumed). This "
+        "diagram counts it, with 0.0377 failures a year of 2.27 h each (assumed). This "
         "study does not, so its shortfall can be too low."
     )
     both = fuel_supply_rows(_site("gas", "diesel"))
@@ -1060,6 +1094,27 @@ def test_an_assumed_range_is_one_row_with_both_cases():
         if r["key"].startswith(("outage_rate:", "mttr:"))
         and g in r["entity"].split(", ")
     ]
+
+
+def test_units_of_one_kind_and_the_same_cases_are_one_row():
+    """UX (68): one row per kind, at most five names; a unit with other values has its own row."""
+    n = _net()
+    for i in range(7):
+        n.add("Generator", f"e{i}", bus=n.buses.index[0], carrier="gas", p_nom=1.0)
+    n.add("Generator", "diesel", bus=n.buses.index[0], carrier="diesel", p_nom=1.0)
+    n.generators["outage_range"] = ""
+    n.generators.loc[[f"e{i}" for i in range(7)], "outage_range"] = "gas_engine"
+    n.generators.loc["diesel", "outage_range"] = "diesel_engine"
+    rows = [
+        r
+        for r in run_assumptions(n, {}, None)
+        if r["key"].startswith("outage_range:Generator:")
+    ]
+    assert [r["label"] for r in rows] == [
+        "Failure data, gas engine (“e0”, “e1”, “e2”, “e3”, “e4” and 2 more)",
+        "Failure data, diesel engine (“diesel”)",
+    ]
+    assert rows[0]["entity"] == "e0, e1, e2, e3, e4, e5, e6"
 
 
 def test_what_the_study_leaves_out_joins_its_recorded_assumptions():

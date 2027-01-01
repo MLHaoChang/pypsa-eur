@@ -96,9 +96,9 @@ def _entry(root, rid: str) -> dict:
     rdir = store.report_dir(root, rid)
     if not rdir.exists():
         return dict(_ABSENT)
-    try:
-        meta = store.load_meta(root, rid)
-    except store.ReportNotFound:
+    # Compare the stored version marker independently of the version files.
+    meta = store._read_meta(rdir / "meta.json")
+    if meta is None:
         return {"state": "unreadable"}
     return {
         "state": "ok",
@@ -152,8 +152,11 @@ def _deep(root, rid: str) -> dict:
     from services.reports import store
 
     with store.report_lock(root, rid):
-        meta = store.load_meta(root, rid)
-        versions = store._version_numbers(store.report_dir(root, rid))
+        rdir = store.report_dir(root, rid)
+        meta = store._read_meta(rdir / "meta.json")
+        if meta is None:
+            raise store.ReportNotFound(f"report {rid} has an unreadable meta.json")
+        versions = store._version_numbers(rdir)
         shas = {n: store.version_sha256(root, rid, n) for n in versions}
         latest = meta.latest_version
         doc = store.load_report(root, rid, latest) if latest in versions else None

@@ -1,5 +1,6 @@
 import axios from 'axios'
 import { client } from './client'
+import type { CriticalBusMove } from './campusElectrical'
 import { fileNameOf } from './resultsEvidence'
 
 // The Site 3D scene routes (SC-01a, `routers/site_scene.py`): the project's
@@ -8,12 +9,14 @@ import { fileNameOf } from './resultsEvidence'
 // cancel). Every call is quiet: the caller shows `sceneErrorCopy(err)` where
 // the action is.
 
-export interface SiteAnchor { lat: number; lng: number; source: 'manual' | 'geocode'; confirmed: boolean; timezone?: string }
+export interface SiteAnchor { lat: number; lng: number; source: 'manual' | 'geocode' | 'example'; confirmed: boolean; timezone?: string }
 /** What a confirmed anchor did beyond saving itself (DC COH 06), part by part. `timezone` is
  *  `set | unchanged | kept | stale | failed | not_confirmed`: `stale` means the anchor moved while
  *  the zone was derived and nothing was written. */
-export interface SiteLocationOutcome { anchor: string; buses: string; ambient: string; ambient_reason?: string; timezone?: string }
-export interface SiteAnchorDoc { version: 1; revision: number; anchor: SiteAnchor | null; site_location?: SiteLocationOutcome }
+export interface SiteLocationOutcome { anchor: string; buses: string; ambient: string; ambient_reason?: string; critical_bus?: CriticalBusMove; timezone?: string; example?: ExampleMove }
+/** SITE-EXAMPLE-1: what confirming a location did to a template's example layout. */
+export interface ExampleMove { state: 'done' | 'not_loaded' | 'failed'; moved?: string[]; stayed?: string[]; site?: 'moved' | 'stays' | 'none'; site_name?: string }
+export interface SiteAnchorDoc { version: 1; revision: number; anchor: SiteAnchor | null; site_location?: SiteLocationOutcome; example?: { place: string; buses?: Record<string, [number, number]> } }
 
 export type HeightEvidence = 'tagged' | 'levels' | 'fallback' | 'greenfield'
 

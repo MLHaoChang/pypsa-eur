@@ -27,6 +27,7 @@ import tempfile
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import pypsa
 from openpyxl.utils import get_column_letter
@@ -54,7 +55,6 @@ _ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?)?\Z"
 
 
 # The checks live in xlsx_safe, shared with the DGS workbook reader (GK A2 X5).
-_check_zip = X.check_zip
 _declared_within_limits = X.declared_within_limits
 _capped = X.capped
 
@@ -65,10 +65,11 @@ class _Sheets:
     def __init__(self, path: pathlib.Path):
         import openpyxl
 
-        _check_zip(path)
+        formula_cells = X.check_xlsx(path, formulas=True)
         try:
-            formulas = openpyxl.load_workbook(path, read_only=True, data_only=False)
-            values = openpyxl.load_workbook(path, read_only=True, data_only=True)
+            values = openpyxl.load_workbook(
+                path, read_only=True, data_only=True, keep_links=False
+            )
         except L.ImportFormatError:
             raise
         except Exception as exc:  # noqa: BLE001 - any parser failure is one refusal
@@ -92,22 +93,12 @@ class _Sheets:
                 if declared > L.LIMITS["workbook_cells"]:
                     raise L.ImportLimitError("workbook_cells", declared)
                 values[name].reset_dimensions()
-                formulas[name].reset_dimensions()
-            cells = scanned = 0
+            cells = 0
             for name in self.names:
-                f_cells: set[tuple[int, int]] = set()
-                for r, row in _capped(formulas[name].iter_rows()):
-                    scanned += len(row)
-                    if scanned > L.LIMITS["cells"]:
-                        raise L.ImportLimitError("cells", scanned)
-                    # The formula pass reads each sheet before the value pass, so its
-                    # running count across sheets is the one to hold (ticket 04).
-                    if scanned > L.LIMITS["workbook_cells"]:
-                        raise L.ImportLimitError("workbook_cells", scanned)
-                    for c, cell in enumerate(row, start=1):
-                        if getattr(cell, "data_type", None) == "f":
-                            f_cells.add((r, c))
-                self.formula_cells[name] = f_cells
+                sheet = values[name]
+                self.formula_cells[name] = formula_cells.get(
+                    sheet._worksheet_path.lstrip("/"), set()
+                )
                 rows = []
                 for r, row in _capped(values[name].iter_rows(values_only=True)):
                     cells += len(row)
@@ -125,7 +116,6 @@ class _Sheets:
                 "The file is not a readable Excel workbook."
             ) from exc
         finally:
-            formulas.close()
             values.close()
 
     def cell(self, sheet: str, r: int, c: int) -> Any:
@@ -792,11 +782,21 @@ class _Reader:
             )
             return
         self.n.set_snapshots(index)
+        hours = _step_hours(self.n.snapshots)
         for key, label, _ in L.SNAPSHOT_COLUMNS[2:]:
             if key not in time_cols:
-                self.assumed(
-                    "every time step", label, 1.0, "no column: the model default"
-                )
+                if (hours == 1.0).all():
+                    self.assumed(
+                        "every time step", label, 1.0, "no column: the model default"
+                    )
+                else:
+                    self.assumed(
+                        "every time step",
+                        label,
+                        float(hours[0]),
+                        "no column: the hours of each time step",
+                    )
+                    self.n.snapshot_weightings[key] = hours
                 continue
             vals = []
             for r in keep_rows:
@@ -967,6 +967,45 @@ def _json_list(v: str) -> list:
 def _index_name(extra: Mapping) -> dict:
     name = extra.get("index_name")
     return {"index_name": name} if isinstance(name, str) else {}
+
+
+def _step_hours(snapshots: pd.Index) -> np.ndarray:
+    """
+    The hours each time step covers, read from the dates, period by period:
+    weeks and months each up to the next one, finer steps their usual spacing.
+    1 where the steps are not dates.
+    """
+    out = np.ones(len(snapshots))
+    if isinstance(snapshots, pd.MultiIndex):
+        periods = snapshots.get_level_values(0)
+        blocks = [np.flatnonzero(periods == p) for p in periods.unique()]
+        times = snapshots.get_level_values(1)
+    else:
+        blocks, times = [np.arange(len(snapshots))], snapshots
+    if not isinstance(times, pd.DatetimeIndex):
+        return out
+    for rows in blocks:
+        idx = times[rows]
+        if len(idx) < 2:
+            continue
+        try:
+            gaps = np.asarray(
+                (idx[1:] - idx[:-1]) / np.timedelta64(1, "h"), dtype=float
+            )
+        except OverflowError:  # dates centuries apart: one hour, as before
+            continue
+        usual = float(np.median(gaps))
+        if usual <= 0:
+            continue
+        if usual < 144:
+            out[rows] = usual
+            continue
+        if idx.is_month_start.all():
+            last = 24.0 * idx[-1].days_in_month if usual < 1000 else usual
+        else:
+            last = usual
+        out[rows] = np.append(gaps, last)
+    return out
 
 
 def _snapshot(v: Any, kind: str) -> Any:
@@ -1630,6 +1669,11 @@ def _read_native(
                             cell.value = new
                             cell.data_type = "s"
         not_read = _check_native_copy(wb, report)
+        given = (
+            next(wb["snapshots"].iter_rows(max_row=1, values_only=True), ())
+            if "snapshots" in wb.sheetnames
+            else ()
+        )
         wb.save(copy)
         wb.close()
         try:
@@ -1640,6 +1684,19 @@ def _read_native(
                 "The workbook has a 'network' sheet but PyPSA could not read it."
             ) from exc
     _check_native_cells(n, sheets, report, custom, not_read)
+    hours = _step_hours(n.snapshots)
+    if (hours != 1.0).any():
+        for key in ("objective", "stores", "generators"):
+            if key not in given:
+                n.snapshot_weightings[key] = hours
+                report.assumed.append(
+                    Assumed(
+                        "every time step",
+                        f"{key} weighting",
+                        float(hours[0]),
+                        "no column: the hours of each time step",
+                    )
+                )
     for _cls, sheet, ln in L.SHEETS:
         table = getattr(n, ln)
         if table.empty:

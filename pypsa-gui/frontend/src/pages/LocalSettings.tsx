@@ -39,6 +39,8 @@ import {
 import AssistantModelSettings from '../components/AssistantModelSettings'
 import McpServerSettings from '../components/McpServerSettings'
 import { BlockTitle } from '../components/PageKit'
+import { newFrame } from '../frame/frameSwitch'
+import { GeneralSettings } from './GeneralSettings'
 
 // Tokens defined in src/index.css:71-73 (--color-success / --color-warn /
 // --color-danger). Use these, not an invented `ok` tone.
@@ -133,7 +135,7 @@ function LocalSettingsBody({
   return (
     <>
       <section className="space-y-2">
-        <BlockTitle>Anthropic API key</BlockTitle>
+        <BlockTitle><span id="local-settings-anthropic-api-key-label">Anthropic API key</span></BlockTitle>
         <p className="text-xs text-muted">
           Needed for the built-in Claude Sonnet / Claude Opus profiles. Stored
           on this machine only, in your application data folder — never in a
@@ -141,7 +143,7 @@ function LocalSettingsBody({
         </p>
         <div className="flex gap-2">
           <input
-            type="password"
+            type="password" aria-labelledby="local-settings-anthropic-api-key-label"
             className="flex-1 rounded border border-border bg-bg px-2 py-1 text-sm text-text focus:outline-none focus:border-accent"
             placeholder={keyFieldPlaceholder(state)}
             value={draft}
@@ -208,6 +210,7 @@ export default function LocalSettings() {
   const { data: state, isLoading } = useLocalSettings()
   const llmSettings = useLLMSettings()
   const invalidate = useInvalidateLocalSettings()
+  const general = newFrame() ? <GeneralSettings /> : null
 
   if (isLoading) return <div className="p-4 text-muted">Loading…</div>
   // Both surfaces confirmed UNAVAILABLE (not merely erroring) — this pane
@@ -219,11 +222,12 @@ export default function LocalSettings() {
   // that state before it ever mounts, hiding a real outage behind "this
   // pane doesn't exist" — exactly the ADR-0001 violation this fix closes.
   if (state == null && !llmSettings.isLoading && !llmSettings.isError && llmSettings.data == null) {
-    return null
+    return general && <div className="p-4">{general}</div>
   }
 
   return (
     <div className="p-4 space-y-6 overflow-y-auto">
+      {general}
       <AssistantModelSettings />
       <McpServerSettings />
       {state != null && <LocalSettingsBody state={state} invalidate={invalidate} />}

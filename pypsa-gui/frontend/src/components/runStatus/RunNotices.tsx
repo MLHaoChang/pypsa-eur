@@ -10,7 +10,7 @@ import { readOnlyMessage } from '../../utils/mutationGuard'
 import { runAgainError } from '../../utils/runNotify'
 import { RUN_FROM_STUDY } from '../../utils/runStatus'
 import { openNoticeResults, openNoticeWhy } from './noticeActions'
-import { useRunNotices, type RunNotice } from './runNotices'
+import { useRunNotices, type RunNotice } from './runNoticeStore'
 import { useAuthUserId } from '../../auth/AuthProvider'
 
 /** At most this many notices show; the rest fold (UX 2 GO 4). */

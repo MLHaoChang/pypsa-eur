@@ -69,7 +69,10 @@ downward power (GFM p_s + p_nom ≥ ΔP⁻), SoC room
 units; none, and the exporting hours are reported by
 ``not_islandable_hours`` instead), the GFM MVA at 0⁺ (GFM plus spinning
 gensets), RoCoF 2M ≥ f0·ΔP/RoCoF_max on both steps, and the quasi-steady
-state ΣK·Δf_qss ≥ ΔP⁺, ΔP⁻_j. ``ups_bridged`` adds the pickup row
+state (c and B below): Σ_GFM c + Σ_droop gensets min(1, B/(R·f0))·p_nom, less
+the k largest, + the credit of the running isochronous gensets ≥ ΔP⁺, and
+Σ_GFM c + Σ_gensets c ≥ ΔP⁻_j (a genset's c down is at most its output, so
+one that joins from 0 takes no surplus). ``ups_bridged`` adds the pickup row
 Σ ls·p_nom − k·max(ls·U) ≥ max block, RoCoF on the largest block from the
 gensets' inertia at N+k, and ΣK on that block. M sums H·s_nom over spinning
 gensets, H_v·s_nom over VSMs and τ_f·p_nom/(2R) over droop GFMs; ΣK sums
@@ -84,14 +87,26 @@ more than the islanding step (E1): E2, the largest load step; E3, a unit
 trip; E5, the PV lost (gridspine ``frequency.campus_frequency_study``). A
 plan sized for E1 alone then fails the check whenever one of them is larger
 (the staged microgrid: a charging battery's trip with the other one already
-at its charge limit). ``seamless`` therefore adds, on (b↑)/(b↓)'s own
-headroom (``_event_rows``):
+at its charge limit). ``seamless`` therefore adds, on what each unit has
+given once the event has settled (``_event_rows``):
 
-    up ≥ max(pickup_blocks), else the hour's largest draw      Island-e2-up(-<s>)
+    c_u ≤ u's share of (b↑)/(b↓)                 Island-settled-<side>-<u>
+    c_u ≤ K_u·B, K_u = P_n/(R·f0)                Island-droop-<side>-<u>
+    B up = min(qss_band, f0 − f_min), down = min(qss_band, f_max − f0)
+
+    Σc ≥ max(pickup_blocks), else the hour's largest draw      Island-e2-up(-<s>)
          (a load, or a GFM battery charging)
-    up without u ≥ p_u, for each source u                       Island-n1-up-<u>
-    down without s ≥ −p_s, for each GFM storage s               Island-n1-down-<s>
-    up ≥ Σ p_pv                                                 Island-e5-up
+    Σc without u ≥ p_u, for each source u                       Island-n1-up-<u>
+    Σc down without s ≥ −p_s, for each GFM storage s            Island-n1-down-<s>
+         (with gensets, whose c is at most their output:        Island-n1-settled-<s>,
+         and the batteries' room alone in Island-n1-down-<s>)
+    Σc ≥ Σ p_pv                                                 Island-e5-up
+
+The check settles the same way (gridspine ``_settled_hz``). c enters only
+rows that a larger one loosens, so it can stand at the smaller of the two;
+its value is no result. An isochronous genset has its share alone. A steady
+limit with two values (settings and campus file) is not judged, so it is no
+part of B (``steady_limits_with_two_values``).
 
 A trip that leaves no grid-forming unit gets no row (no dispatch survives
 it; facts ``n1_no_former``); a PV unit's own trip is implied by E5's row, and
@@ -108,8 +123,8 @@ hub's one-way site transformer is not seen here; I4 catches it at the island
 hours); U_max over-subtracts when an extendable genset is not built
 (conservative); the occurrence derating is not applied, since N+k covers
 outages. I2b: only ``spinning`` gensets are online at 0⁺, whatever they
-dispatch (linearised UC is I2c); isochronous gensets add no droop gain
-(conservative); the instantaneous RoCoF at 0⁺ is stricter than I6's window.
+dispatch (linearised UC is I2c); an isochronous genset that only joins adds
+no gain (conservative); the instantaneous RoCoF at 0⁺ is stricter than I6's window.
 
 **Linearised UC (I2c, Q7).** With the sidecar's ``linearised_uc`` on, the
 fixed-size gensets are committed for the solve (``linearised_uc``: PyPSA's
@@ -147,15 +162,19 @@ Every refusal, a sidecar that fails validation included, is an
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import math
 import numbers
 import pathlib
 import re
+import uuid
+from functools import partial
 
 import numpy as np
 import pandas as pd
 
+from services.period_utils import stage_count
 from services.solver import island_fuel as IF
 from services.solver.process_uc import LinearisedModularRefusal, refuse_linearised_modular
 from services.solver.runtime import _safe_log
@@ -233,15 +252,30 @@ def load_project_island() -> dict | None:
     except ContractError as exc:
         raise IslandRefusal(f"{SIDECAR_NAME} is not a valid island config: {exc}") from exc
     if island is not None:
-        island["cuts"] = load_applied_cuts(pathlib.Path(storage))
-        island["f_hz"] = campus_f_hz(storage)
+        data = read_cuts_file(storage)
+        island["cuts"] = [] if set_aside(storage, data) else list(data.get("cuts") or [])
+        island["cuts_found_for"] = data.get("found_for")
+        island = with_campus(island, storage)
     return island
+
+
+def with_campus(island: dict, project_dir) -> dict:
+    """The validated settings ``island`` with what the rows read from the project's campus file: its nominal frequency,
+    and the steady limits it holds differently. Every solve that is given settings gets them from here."""
+    return {**island, "f_hz": campus_f_hz(project_dir), "two_values": steady_limits_with_two_values(project_dir, island)}
 
 
 def _settings_of(network) -> dict | None:
     """The settings the solve of ``network`` keeps: those it is held to, else the project's."""
     held = getattr(network, HELD_ATTR, None)
     return load_project_island() if held is None else held
+
+
+def _no_engine_to_read(what) -> IslandRefusal:
+    from services.campus_electrical_service import CAMPUS_FILE
+
+    return IslandRefusal(f"{CAMPUS_FILE} states the campus, but the grid study engine is not available in "
+                         f"this build, so {what} cannot be read")
 
 
 def campus_f_hz(project_dir) -> float:
@@ -263,9 +297,7 @@ def campus_f_hz(project_dir) -> float:
     except ImportError as exc:
         # The guarded seam (tests/test_packaging_requirements.py): a build
         # without gridspine refuses by name rather than assume 50 Hz.
-        raise IslandRefusal(
-            f"{CAMPUS_FILE} states the campus, but the grid study engine is not available in "
-            f"this build, so its f_hz cannot be read") from exc
+        raise _no_engine_to_read("its f_hz") from exc
     try:
         spec = load_yaml(path.read_bytes())
     except yaml.YAMLError as exc:
@@ -279,23 +311,87 @@ def campus_f_hz(project_dir) -> float:
         raise IslandRefusal(f"{CAMPUS_FILE}: {exc}") from exc
 
 
+#: The steady-island limits that bound how far the frequency may settle from the site's own.
+STEADY_LIMITS = {"qss_band_hz": "the band the frequency may settle in", "f_min_hz": "the lowest frequency",
+                 "f_max_hz": "the highest frequency"}
+
+
+def _steady_limits_of(campus: dict) -> dict:
+    """The island block of the campus file's ``campus`` with the ``STEADY_LIMITS`` alone, each a finite number or None.
+    The file can come with an imported project, and the comparison goes into the records of a solve."""
+    from services.adequacy.lole_verdict import finite
+
+    def part(block, name) -> dict:
+        held = block.get(name)
+        return held if isinstance(held, dict) else {}
+
+    steady = part(part(part(campus, "island"), "frequency_limits"), "steady_island")
+    values = {name: steady[name] for name in STEADY_LIMITS if name in steady}
+    return {"frequency_limits": {"steady_island": {
+        name: finite(v.get("value") if isinstance(v, dict) else v) for name, v in values.items()}}}
+
+
+def steady_limits_with_two_values(project_dir, island) -> dict[str, list]:
+    """``{limit: [settings' value, campus file's value]}`` of the ``STEADY_LIMITS`` that the island settings and the
+    campus file hold differently, None for a value that is missing or no finite number. The frequency check judges none of them, so no row is built on one. Empty without a
+    campus file, or where its island block states no requirements. Reads the file after ``campus_f_hz`` did, which
+    refuses one that is not YAML."""
+    from services.campus_electrical_service import CAMPUS_FILE, SUBDIR
+
+    path = pathlib.Path(project_dir) / SUBDIR / CAMPUS_FILE
+    if island is None or not path.is_file():
+        return {}
+    try:
+        from gridspine.schema.refusal import load_yaml
+    except ImportError as exc:
+        raise _no_engine_to_read("its frequency limits") from exc
+
+    from services.campus_island_sync import requirements_of_two
+
+    campus = load_yaml(path.read_bytes())["campus"]
+    if not isinstance(campus.get("island"), dict):
+        return {}
+    found = requirements_of_two(island, {"island": _steady_limits_of(campus)})
+    return {name: list(found[key]) for name in STEADY_LIMITS
+            if (key := f"frequency_limits.steady_island.{name}") in found}
+
+
+def two_values_in(project_dir) -> dict[str, list]:
+    """``steady_limits_with_two_values`` for the settings of the project at ``project_dir``, for what records the inputs
+    of a solve. ``{}`` where the settings are missing or refused: that is recorded beside it."""
+    from services.adequacy.island_config import SIDECAR_NAME, ContractError, load_island_config
+
+    try:
+        island = load_island_config(pathlib.Path(project_dir) / SIDECAR_NAME)
+    except ContractError:
+        return {}
+    return steady_limits_with_two_values(project_dir, island)
+
+
 #: The frequency cuts the user applied (I7, owner QB), beside the sidecar.
 CUTS_FILE = "island_cuts.json"
 
 
-def load_applied_cuts(storage_dir) -> list[dict]:
-    """The applied cuts of the project at ``storage_dir`` (``[]`` without
-    ``island_cuts.json``), each with the five values of a cut; a file that holds anything else is refused by name."""
+#: Where a solve leaves what it did with the applied cuts, for `cut_origin.record`. ``held``: on sizes it did not choose.
+CUTS_USED_ATTR = "_island_cuts_used"
+#: This process: a search that set the cuts aside and died with its process has them in force again.
+_PROCESS = uuid.uuid4().hex
+
+
+def read_cuts_file(storage_dir) -> dict:
+    """The project's ``island_cuts.json`` (``{}`` without one), each cut with the five values of a cut; a file that
+    cannot be read or holds anything else than an object with a list of cuts is refused by name."""
     path = pathlib.Path(storage_dir) / CUTS_FILE
     if not path.is_file():
-        return []
+        return {}
     try:
-        cuts = json.loads(path.read_text(encoding="utf-8")).get("cuts") or []
-    except (ValueError, AttributeError, RecursionError):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        cuts = data.get("cuts") or []
+    except (ValueError, AttributeError, RecursionError, OSError):    # not UTF-8, too deep, a whole number too long
         cuts = None
     if not isinstance(cuts, list) or not all(map(_is_cut, cuts)):
         raise IslandRefusal(CUTS_UNREADABLE)
-    return [{key: cut[key] for key in _CUT_KEYS} for cut in cuts]
+    return {**data, "cuts": [{key: cut[key] for key in _CUT_KEYS} for cut in cuts]}
 
 
 CUTS_UNREADABLE = (
@@ -319,13 +415,32 @@ def _is_cut(cut) -> bool:
         return False
 
 
-def fingerprint_part(cfg, storage_dir) -> str | None:
+def aside_mark(storage_dir) -> str:
+    """What a new search writes under ``set_aside`` while it solves without the old cuts: this process and this
+    folder, so a copy of the folder, or a restart, reads the cuts as in force. A hash: the file travels in bundles."""
+    return hashlib.sha256(f"{_PROCESS}:{pathlib.Path(storage_dir).resolve()}".encode()).hexdigest()
+
+
+def set_aside(storage_dir, data: dict) -> bool:
+    return data.get("set_aside") == aside_mark(storage_dir)
+
+
+def load_applied_cuts(storage_dir, snapshots) -> list[dict]:
+    """The cuts of the project at ``storage_dir`` that a solve over ``snapshots`` reads: none without
+    ``island_cuts.json``, while a new search sets them aside, or when they were found for other time steps."""
+    data = read_cuts_file(storage_dir)
+    if set_aside(storage_dir, data) or _other_axis(data.get("found_for"), snapshots):
+        return []
+    return list(data.get("cuts") or [])
+
+
+def fingerprint_part(cfg, storage_dir, snapshots) -> str | None:
     """What the input fingerprint appends for the island rows: None while they
     are off (every digest stays byte-identical); else what they read outside
-    the network and the config, as JSON: the sidecar and the applied cuts as
-    written, and the campus frequency. A file a solve would refuse, or that
-    cannot be read, hashes as its refusal. A solve that leaves some cuts out
-    must hash the cuts it used here, not the file."""
+    the network and the config, as JSON: the sidecar as written, the applied
+    cuts a solve over ``snapshots`` uses, the campus frequency, and the steady
+    limits the campus file holds differently, where there are any. A file a
+    solve would refuse, or that cannot be read, hashes as its refusal."""
     if not getattr(cfg, "island_constraints", False) or getattr(cfg, "mode", "lopf") != "lopf":
         return None
     if not storage_dir:
@@ -335,7 +450,9 @@ def fingerprint_part(cfg, storage_dir) -> str | None:
     sidecar = pathlib.Path(storage_dir) / SIDECAR_NAME
     try:
         inputs = {"island": json.loads(sidecar.read_text()) if sidecar.is_file() else None,
-                  "cuts": load_applied_cuts(storage_dir), "f_hz": campus_f_hz(storage_dir)}
+                  "cuts": load_applied_cuts(storage_dir, snapshots), "f_hz": campus_f_hz(storage_dir)}
+        if two := two_values_in(storage_dir):
+            inputs["two_values"] = two
     except (ValueError, OSError, RecursionError, IslandRefusal) as exc:
         return json.dumps({"invalid": str(exc)})
     return json.dumps(inputs, sort_keys=True)
@@ -362,7 +479,8 @@ def _effective_path(network, cfg) -> dict:
 
 
 #: What a short row's hint tells the user to do.
-SHORTFALL_ADVICE = "Raise a grid-forming battery's p_nom_max, or commit or add a genset."
+SHORTFALL_ADVICE = "Raise the “Largest size” of a grid-forming battery, or commit or add a generator."
+DROOP_ADVICE = "Lower the “Frequency droop” of a grid-forming battery (Controls, in its properties), or raise its “Largest size”."
 
 
 def island_shortfalls(facts, idle=False) -> list[dict]:
@@ -372,11 +490,15 @@ def island_shortfalls(facts, idle=False) -> list[dict]:
     infeasibility log line and for the study's failure reason (UX review N8). Only rows that are
     actually short appear. ``idle``, for a solve known to be infeasible: also the rows the storage
     holds only while it charges, marked ``idle``, with what an idle one misses; a feasible plan may
-    well charge then, so these prove nothing on their own."""
+    well charge then, so these prove nothing on their own. ``band_hz``: their power is enough, and what they give before
+    the frequency has moved this far is not."""
     out = []
     for ev in ((facts or {}).get("events") or []):
+        power = ev.get("power_mw") or {}
         for gfm_mw, extra in ((ev["gfm_mw"], {}), *([(ev.get("gfm_idle_mw", ev["gfm_mw"]), {"idle": True})] if idle else [])):
             reach = gfm_mw + ev["genset_mw"]
+            if power and power["idle" if extra else "most"] >= ev["step_mw"] - 1e-6:
+                extra = {**extra, "band_hz": ev["band_hz"]}
             if ev["step_mw"] > reach + 1e-6:
                 out.append({"row": ev["row"], "step_mw": ev["step_mw"], "reach_mw": reach,
                             "missing_mw": ev["step_mw"] - reach,
@@ -387,7 +509,7 @@ def island_shortfalls(facts, idle=False) -> list[dict]:
 
 def shortfall_line(sh: dict) -> str:
     """A short row, its sentence and what to do: the text of the log line and of the study's reason."""
-    return f"{sh['row']}: {shortfall_sentence(sh)} {SHORTFALL_ADVICE}"
+    return f"{sh['row']}: {shortfall_sentence(sh)} {DROOP_ADVICE if 'band_hz' in sh else SHORTFALL_ADVICE}"
 
 
 def _mw_words(mw: float) -> str:
@@ -400,6 +522,13 @@ def shortfall_sentence(sh: dict) -> str:
     step = f"the largest load step is {_mw_words(sh['step_mw'])}, but the units that can form the island "
     batteries = f"grid-forming batteries {_mw_words(sh['gfm_mw'])}"
     gensets = f"running gensets {_mw_words(sh['genset_mw'])}"
+    if "band_hz" in sh:
+        within = f"while the frequency stays within {sh['band_hz']:g} Hz of its nominal value"
+        if sh.get("idle"):
+            return (f"{step}pick up only {_mw_words(sh['reach_mw'])} {within} and the batteries are idle: {batteries}, "
+                    f"{gensets}. Their rating would do; their droop is too large.")
+        return (f"{step}can pick up at most {_mw_words(sh['reach_mw'])} {within}: {batteries}, {gensets}. "
+                f"{_mw_words(sh['missing_mw'])} is missing. Their power would do; their droop is too large.")
     if sh.get("idle"):
         return (f"{step}pick up only {_mw_words(sh['reach_mw'])} at once while the batteries are idle: {batteries}, "
                 f"{gensets}. The plan works only in hours when the batteries charge at {_mw_words(sh['missing_mw'])} "
@@ -532,6 +661,21 @@ def _window_sum(d, steps, cyclic):
     terms = [(d.roll(snapshot=-j) if cyclic else d.shift(snapshot=-j)).to_linexpr()
              for j in range(steps)]
     return terms[0] if steps == 1 else merge(terms, dim="_term")
+
+
+def _outage_sum(d, hours, dt, n_steps, cyclic):
+    """MWh of ``d`` in an outage of ``hours`` from every step on: its last step counts with the hours of it that belong
+    to the outage. One longer than the period sees all of it again (``n_steps`` of ``dt`` h)."""
+    whole = int(math.floor(hours / dt + 1e-9))
+    part = max(0.0, hours - whole * dt)
+    turns, rest = divmod(whole, n_steps)
+    cyclic = cyclic or bool(turns)
+    terms = [turns * dt * _window_sum(d, n_steps, True)] if turns else []
+    if rest:
+        terms.append(dt * _window_sum(d, rest, cyclic))
+    if part > 1e-9:
+        terms.append(part * (d.roll(snapshot=-rest) if cyclic else d.shift(snapshot=-rest)).to_linexpr())
+    return _total(terms)
 
 
 def _as_series(value, n, sns_p) -> pd.Series:
@@ -699,13 +843,19 @@ def _default_solve(n, extra_functionality, **kw):
     return n.optimize(solver_name="highs", extra_functionality=wrap_lp(n, extra_functionality), **kw)
 
 
+#: How the rows hold the frequency after a loss; a study stored under another rule is not read.
+SETTLED_RULE = "room-or-gain-1"
+#: What a unit gives after a loss stays under its room. The row of the loss is reported; this one says nothing more.
+SETTLED_ROW = "Island-settled-"
+
+
 def binding_rows(n, tol=1e-6) -> list[dict]:
     """The island rows whose dual is non-zero, after a solve: ``hours`` (None
     for a static row) and ``duals`` at them, in objective units per unit of
     the row."""
     out = []
     for name in n.model.constraints:
-        if not name.startswith("Island-"):
+        if not name.startswith("Island-") or name.startswith(SETTLED_ROW):
             continue
         dual = n.model.constraints[name].dual
         if "snapshot" in dual.dims:
@@ -825,6 +975,10 @@ def not_checked_reason(variant) -> str | None:
             which = _first_five([f"{_named([name])} ({kind})" for name, kind in kinds.items()])
             reasons.append(f"the island requirements name {which}, which the network does not have, so the "
                            "study left out of its limits what they ask for.")
+        if "seamless" in ((facts.get("instant") or {}).get("scenarios") or ()) \
+                and facts.get("settled_rule") != SETTLED_RULE:
+            reasons.append("the study was stored before the island limits kept the frequency in range after a loss. "
+                           "Run the study again.")
         if not facts.get("critical_loads"):
             reasons.append("the network has no critical load for the island to carry, so the study had no "
                            "load to hold.")
@@ -857,6 +1011,8 @@ _REFUSED_ROW = re.compile(r"^(Island-[^:]+): short by (\S+) with nothing this so
 _LIMIT_WORDS = (
     (re.compile(r"^Island-n1-(up|down)-(.+)$"),
      lambda m: f"Island N-1: loss of {_display(m[2])}, {_RESERVE[m[1]]} reserve"),
+    (re.compile(r"^Island-n1-settled-(.+)$"),
+     lambda m: f"Island N-1: loss of {_display(m[1])}, downward reserve once the frequency has settled"),
     (re.compile(r"^Island-e2-up(?:-(.+))?$"),
      lambda m: "Island: largest load step, upward reserve" + (f" ({_display(m[1])})" if m[1] else "")),
     (re.compile(r"^Island-e5-up$"), lambda m: "Island: loss of the PV output, upward reserve"),
@@ -865,7 +1021,7 @@ _LIMIT_WORDS = (
 #: The unit a limit's shortfall is in; a limit not listed states its number alone.
 _LIMIT_UNITS = (
     (re.compile(r"^Island-(n1|e2|e5|headroom)-(up|down)\b"), " MW"),
-    (re.compile(r"^Island-min-load-"), " MW"),
+    (re.compile(r"^Island-(min-load|n1-settled)-"), " MW"),
     (re.compile(r"^Island-(ups-bridge-|gfm-bridge|energy|soc-room)"), " MWh"),
 )
 _RESERVE = {"up": "upward", "down": "downward"}
@@ -896,6 +1052,15 @@ def other_frequency(island: dict, f_hz: float) -> str | None:
     return None
 
 
+#: The fuel buses that no project draws (``_fuel``): what a Generator genset burns comes from one of them.
+SITE_PIPELINE, SITE_TANK = "gas pipeline (not drawn)", "fuel tank on site (not drawn)"
+TANK_FIELD = "Fuel tank on site (MWh)"
+
+
+def fuel_name(bus) -> str:
+    return {SITE_PIPELINE: "the gas pipeline", SITE_TANK: "the site's fuel tank"}.get(bus) or f"the fuel bus {_named([bus])}"
+
+
 def fuel_shortfall(facts) -> str | None:
     """Each fuel bus whose tank is too small, or that has none, in words (``facts["fuel"]``); None when the
     study found no shortfall."""
@@ -909,12 +1074,16 @@ def fuel_shortfall(facts) -> str | None:
         elif b.get("status") == "fail":
             need, have = _mwh(b["need_mwh"], b["have_mwh"])
             size = f"; a tank of {_mwh(b['size_mwh'])[0]} MWh is large enough" if b.get("size_mwh") else ""
-            out.append(f"the fuel bus {_named([bus])} needs {need} MWh and holds {have} MWh it can use{size}")
+            what = f"{fuel_name(bus)} holds {have} MWh and {need} MWh are needed" if bus == SITE_TANK else (
+                f"{fuel_name(bus)} needs {need} MWh and holds {have} MWh it can use")
+            out.append(what + ("" if bus == SITE_TANK else size))
     if fuel.get("gensets_short"):
         out.append("the gensets on the fuel buses, less the spare ones, are too small to carry the critical load "
                    "from their tanks")
     if out and _number(fuel.get("lasts_h")) and _number(fuel.get("hours")):
         out[0] = "the fuel on site lasts {} h of the {} h asked for: ".format(*_mwh(fuel["lasts_h"], fuel["hours"])) + out[0]
+    if out and fuel.get("eta_assumed"):
+        out.append(f"this rests on an assumed efficiency for {_named(fuel['eta_assumed'])}")
     return ". ".join([out[0], *map(capital, out[1:])]) if out else "the fuel on site is too small"
 
 
@@ -922,6 +1091,39 @@ def fuel_shortfall(facts) -> str | None:
 PIPELINE_WORDS = ("power and frequency hold; the fuel for the hours asked for is not checked, because it comes by "
                   "pipeline. If the pipeline holds during a grid outage, tick “The fuel pipeline holds during a grid "
                   "outage” in the backup requirements")
+
+
+#: The same for Generators on gas: the pipeline is assumed from their carrier (owner, DC-GAS-SOURCE-1).
+PIPELINE_GENSETS_WORDS = ("the generators run on gas, which is assumed to come by pipeline. If the pipeline holds during a "
+                          "grid outage, tick “The fuel pipeline holds during a grid outage” in the backup requirements.")
+
+
+def fuel_if_assumed(facts) -> str | None:
+    """What an assumed tank size gives, in sentences, or None where the answer rests on none (GK A2): never a plain
+    pass, and too small is not decided, never missed."""
+    fuel = (facts or {}).get("fuel") or {}
+    tank = fuel.get("tank")
+    if not tank:
+        return None
+    also = f" It also rests on an assumed efficiency for {_named(fuel['eta_assumed'])}." if fuel.get("eta_assumed") else ""
+    more = f" {capital(fuel['why'])}" if fuel.get("why") else ""
+    size = _mwh(tank["mwh"])[0]
+    if tank["holds"]:
+        return (f"Reached, if the tank holds {size} MWh (assumed). A template works its size out for the load it comes "
+                "with: enough for the hardest 72 hours while all other supply works. That says nothing about your own "
+                "tank. Enter your tank's size to check it." + also + more)
+    need = (fuel.get("buses") or {}).get(SITE_TANK, {}).get("need_mwh")
+    lasts = (" lasts {} h of the {} h asked for".format(*_mwh(fuel["lasts_h"], fuel["hours"]))
+             if _number(fuel.get("lasts_h")) and _number(fuel.get("hours")) else " is too small")
+    return (f"Not decided: a tank of {size} MWh (assumed){lasts}"
+            + (f"; {_mwh(need)[0]} MWh are needed" if _number(need) else "")
+            + ". Enter your tank's size to check it." + also + more)
+
+
+def assumed_tank_holds(facts) -> bool:
+    """The study's answer on the fuel is "reached, if the assumed tank is that large" (`fuel_if_assumed`)."""
+    tank = ((facts or {}).get("fuel") or {}).get("tank")
+    return bool(tank and tank.get("holds"))
 
 
 def fuel_level_words(facts) -> str | None:
@@ -940,15 +1142,20 @@ def fuel_notes(facts) -> str:
     fuel = (facts or {}).get("fuel") or {}
     if fuel.get("rule") is None:
         return ""
-    held = [bus for bus, b in (fuel.get("buses") or {}).items() if b.get("status") == "pipeline held"]
+    held = [fuel_name(bus) for bus, b in (fuel.get("buses") or {}).items() if b.get("status") == "pipeline held"]
     hours = f"{fuel['hours']:g} hours" if _number(fuel.get("hours")) else "hours"
     basis = (f"the {hours} of the year that are hardest on the tanks and gensets" if fuel.get("basis") == "window"
              else f"the peak of the critical load for all {hours}")
     said = [f"Counted: {basis}, and the site's own losses, at the one efficiency entered for each genset. "
             "Gensets burn more at part load, which is not counted, so the fuel can last less long. Sun, wind and "
             "batteries are left out, which can make it last longer."]
+    states = {b.get("status") for b in (fuel.get("buses") or {}).values()}
+    if states and states <= {"pipeline", "pipeline held"}:
+        said = [f"No tank limits the fuel here. The gensets and the batteries together have to carry the critical load "
+                f"for {hours}."]
     if held:
-        said.append(f"The pipeline to {_named(held)} is taken to hold during the outage, as stated in the island "
+        drawn = [f"to {name}" for name in held if name != fuel_name(SITE_PIPELINE)]
+        said.append(f"The pipeline{' ' if drawn else ''}{' and '.join(drawn)} is taken to hold during the outage, as stated in the island "
                     "requirements.")
     return " ".join([*said, *(fuel.get("notes") or [])])
 
@@ -980,12 +1187,16 @@ def fuel_not_held(facts) -> str | None:
     fuel = (facts or {}).get("fuel") or {}
     if fuel.get("status") == "pipeline":
         return PIPELINE_WORDS
+    if fuel.get("status") == "not checked":
+        return fuel.get("why")
     if fuel.get("status") != "row":
         return None
     unfed = fuel.get("unchecked")
     if unfed is None:
         return ("this study was stored before it recorded which generators have a fuel tank. "
                 "Run the study again")
+    if unfed and fuel.get("unfed_why"):
+        return fuel["unfed_why"]
     if unfed:
         return (f"{_named(unfed)} {'has' if len(unfed) == 1 else 'have'} no fuel tank in the model, so the study "
                 "checked the other generators' fuel only")
@@ -1070,7 +1281,10 @@ def _is_text(value) -> bool:
 def _fuel_readable(fuel) -> bool:
     if not (isinstance(fuel, dict) and _optional(fuel, "status", _is_text) and _optional(fuel, "reason", _is_text)
             and _optional(fuel, "unchecked", _texts) and _optional(fuel, "notes", _texts)
-            and _optional(fuel, "kept_every_hour", _texts)
+            and _optional(fuel, "kept_every_hour", _texts) and _optional(fuel, "eta_assumed", _texts)
+            and _optional(fuel, "why", _is_text) and _optional(fuel, "unfed_why", _is_text)
+            and _optional(fuel, "tank", lambda t: isinstance(t, dict) and _number(t.get("mwh"))
+                          and isinstance(t.get("holds"), bool))
             and _optional(fuel, "lasts_h", _number) and _optional(fuel, "hours", _number)):
         return False
     buses = fuel.get("buses") or {}
@@ -1167,7 +1381,7 @@ def island_study(n, island, *, scenarios=None, solve=None, tol=1e-6) -> dict:
 
     from services.adequacy.energization import apply_energization, wrap_lp
 
-    if isinstance(n.snapshots, pd.MultiIndex):
+    if stage_count(n):
         # The variants are plain single-period LOPFs of copies (no
         # multi_investment_periods; PyPSA's copy() also drops the MultiIndex
         # name), so a multi-period network would crash mid-study.
@@ -1179,9 +1393,13 @@ def island_study(n, island, *, scenarios=None, solve=None, tol=1e-6) -> dict:
     # Every variant solves a disposable copy outside run_simulation, so each
     # copy gets a connection's energization schedule the way run_simulation
     # applies it (E2E slice 8); the copies are dropped, nothing to undo.
+    # Task 83: and the planned stops of process units, with their rows.
+    from services.adequacy import planned_stops
+
     base = n.copy()
     apply_energization(base)
-    status, cond = solve(base, wrap_lp(base, None))
+    planned_stops.apply(base)
+    status, cond = solve(base, planned_stops.wrap_lp(base, wrap_lp(base, None)))
     variants["baseline"] = {"status": status, "condition": cond,
                             "objective": float(base.objective) if status == "ok" else None}
 
@@ -1195,9 +1413,11 @@ def island_study(n, island, *, scenarios=None, solve=None, tol=1e-6) -> dict:
             continue
         c = n.copy()
         apply_energization(c)
+        planned_stops.apply(c)
         try:
             with linearised_uc(c, one) as kw:
-                status, cond = solve(c, wrap_lp(c, island_extra_functionality(one)), **kw)
+                status, cond = solve(
+                    c, planned_stops.wrap_lp(c, wrap_lp(c, island_extra_functionality(one))), **kw)
         except IslandRefusal as exc:
             variants[sc] = {"status": "refused", "objective": None, "reason": str(exc)}
             continue
@@ -1247,6 +1467,7 @@ def add_island_rows(n, snapshots, island, *, delta_p_plus=None, emit=None,
     from services.adequacy.island_config import GFM_CONTROLS
 
     emit = emit or (lambda msg: None)
+    setattr(n, CUTS_USED_ATTR, None)
     skipped = None if check else dispatch_only(n, island)
     if skipped:
         n._island_facts = {"skipped": skipped,
@@ -1322,6 +1543,13 @@ def add_island_rows(n, snapshots, island, *, delta_p_plus=None, emit=None,
                          "late_ups": [], "pcc": pcc}}
     if not_built:
         facts["not_built"] = not_built
+    if "seamless" in scenarios:
+        facts["settled_rule"] = SETTLED_RULE
+    if "seamless" in scenarios and (two := island.get("two_values")):
+        facts["two_values"] = list(two)
+        emit("the island settings and the campus file state different values, or only one of them states a value, for "
+             + ", ".join(STEADY_LIMITS[name] for name in two)
+             + " in the steady island: the frequency check judges neither, so the plan does not keep to it")
 
     # The unit the N+k test takes out of each genset: its sidecar unit_mw
     # (a fleet modelled as one asset), else a fixed unit's own rating. An
@@ -1341,8 +1569,14 @@ def add_island_rows(n, snapshots, island, *, delta_p_plus=None, emit=None,
             unit_rating[g] = float(frame.at[g, "p_nom"]) * eff
 
     labels = {_period_label(p, s_p): (p, s_p) for p, s_p in _periods(sns)}
-    cuts_by, not_applied = _sort_cuts(island.get("cuts") or (), labels, "seamless" in scenarios)
+    given, found_for = island.get("cuts") or (), island.get("cuts_found_for")
+    if given and _other_axis(found_for, sns):
+        cuts_by, not_applied = {}, [{**cut, "reason": OTHER_AXIS} for cut in given]
+    else:
+        cuts_by, not_applied = _sort_cuts(given, labels, "seamless" in scenarios)
     facts["cuts"] = {"applied": [], "not_applied": not_applied}
+    setattr(n, CUTS_USED_ATTR, {"given": len(given), "not_applied": len(not_applied), "found_for": found_for,
+                                "held": getattr(n, HELD_ATTR, None) is not None})
 
     def active(names, comp_of, period):
         label = "ALL" if period is None else period
@@ -1357,6 +1591,7 @@ def add_island_rows(n, snapshots, island, *, delta_p_plus=None, emit=None,
     def genset_comp(g):
         return "Generator" if g in n.generators.index else "Link"
 
+    carried = {}                                       # per period the energy row for another outage
     for period, sns_p in _periods(sns):
         g_p = active(gensets, genset_comp, period)
         rt_p = active(rt, lambda _: "StorageUnit", period)
@@ -1431,6 +1666,8 @@ def add_island_rows(n, snapshots, island, *, delta_p_plus=None, emit=None,
         in_row = [s for s in gfm_p if s in rt_p]
         e_rhs = bridge if in_row else _Lin(sns_p)
         _row(m, e_lhs, e_rhs, f"Island-energy{tag}", coord)
+        carried[period] = partial(_longer_outage_row, n, m, sns, sns_p, coord, tag, d, rt_p, e_rhs, dt,
+                                  cyclic_all, vals["sustained_h"])
 
         # B(t) for GFM storage outside RT: its own row.
         own = [s for s in gfm_p if s not in rt_p]
@@ -1458,7 +1695,9 @@ def add_island_rows(n, snapshots, island, *, delta_p_plus=None, emit=None,
     facts["fuel"] = _fuel(n, m, sns, units, gensets, vals, critical, unit_rating=unit_rating, k=k,
                           pipeline_holds=bool(req.get("fuel_pipeline_holds")),
                           delivery=(vals["fuel_delivery_h"], req["sources"].get("fuel_delivery_h", "assumed"))
-                          if vals.get("fuel_delivery_h") else None)
+                          if vals.get("fuel_delivery_h") else None,
+                          tank=(vals["fuel_tank_mwh"], req["sources"].get("fuel_tank_mwh", "assumed") == "assumed")
+                          if vals.get("fuel_tank_mwh") else None, carried=carried)
     n._island_facts = facts
     # saved with the network: the campus run compares it with what its check finds
     n.meta.pop(RESERVE_META, None)
@@ -1606,6 +1845,17 @@ def _cut_row(m, lhs: _Lin, cut, coord, facts):
     expr = _total(terms)
     m.add_constraints(expr >= cut["required"] - const, name=name)
     facts["cuts"]["applied"].append(name)
+
+
+#: Why cuts found on another time axis have no row: a cut names its hour by position.
+OTHER_AXIS = "it was found for other time steps, so its hour is another one here"
+
+
+def _other_axis(found_for, snapshots) -> bool:
+    from services.solver.cut_origin import time_digest
+
+    was = found_for.get("time") if isinstance(found_for, dict) else None
+    return was is not None and was != time_digest(snapshots)
 
 
 def _sort_cuts(cuts, labels, seamless) -> tuple[dict, list]:
@@ -1764,6 +2014,17 @@ def cut_estimates(n, island, cuts, cfg) -> list[dict]:
                          f"{'it' if len(free) == 1 else 'them'} as free.")
         row["estimate_note"] = " ".join(notes)
     return rows
+
+
+def _longer_outage_row(n, m, sns, sns_p, coord, tag, d, rt, held: _Lin, dt, cyclic, sustained_h, hours) -> None:
+    """``Island-energy`` for the ``hours`` the fuel has to last, where they are more than the ride-through's
+    ``sustained_h``: with fuel that has no limit the batteries carry what the gensets do not (GK A2)."""
+    if hours <= sustained_h + 1e-9:
+        return
+    lhs = _Lin(sns_p).var(-1.0 * _outage_sum(d, hours, dt, len(sns_p), cyclic))
+    for s in rt:
+        _add_soc_before(lhs, n, sns, sns_p, s, float(n.storage_units.at[s, "efficiency_dispatch"]))
+    _row(m, lhs, held, f"Island-fuel-ride{tag}", coord)
 
 
 def _add_soc_before(lin: _Lin, n, sns, sns_p, name, coef):
@@ -2082,6 +2343,7 @@ def _instant_rows(n, m, sns, sns_p, coord, tag, period, *, island, gensets, gfm,
     df_qss = limits["steady_island"]["values"]["qss_band_hz"]
     margin = 1.0 + vals["gfm_margin"]
     seamless, bridged = "seamless" in scenarios, "ups_bridged" in scenarios
+    allowed = _allowed_deviation(island, f0) if seamless else {}
     sv = lambda name: m.variables[name]                                  # noqa: E731
 
     def spec(x):
@@ -2153,6 +2415,15 @@ def _instant_rows(n, m, sns, sns_p, coord, tag, period, *, island, gensets, gfm,
                  for g in droop_gensets), default=0.0)
     k_sum.plus(-k * k_max)
 
+    def joined(hz):
+        """What the droop gensets give once they have joined and the frequency has moved by ``hz``, less the k largest
+        units: their gain, at most their rating."""
+        given = _Lin()
+        part = {g: _part_within(spec(g)["droop_pct"], f0, hz) for g in droop_gensets}
+        for g in droop_gensets:
+            nom_out(given, g, part[g])
+        return given.plus(-k * max((unit_rating[g] * part[g] for g in droop_gensets), default=0.0))
+
     bridge = _Lin(sns_p)
     cut_lhs: dict = {}
     if seamless:
@@ -2167,8 +2438,8 @@ def _instant_rows(n, m, sns, sns_p, coord, tag, period, *, island, gensets, gfm,
             gfm=gfm, upss=upss, l_c=l_c, joins_s=joins_s, links=links, fw_units=fw_units,
             delta_p_plus=delta_p_plus, facts=facts, active=active, period=period,
             p_out=p_out, nom_out=nom_out, on_out=on_out, online=online, p_store=p_store,
-            k_sum=k_sum, margin=margin, f0=f0,
-            rocof_max=rocof_max, df_qss=df_qss, cut_lhs=cut_lhs, blocks=vals.get("pickup_blocks"),
+            joined=joined, margin=margin, f0=f0, unit_rating=unit_rating,
+            rocof_max=rocof_max, allowed=allowed, cut_lhs=cut_lhs, blocks=vals.get("pickup_blocks"),
             event_rows=event_rows, loss_mw=loss_mw, reserve_s=reserve["seconds"])
         cut_lhs["droop_gain"] = k_sum
         for cut in cuts:
@@ -2203,7 +2474,7 @@ def _instant_rows(n, m, sns, sns_p, coord, tag, period, *, island, gensets, gfm,
 
 def _seamless_rows(n, m, sns, sns_p, coord, tag, *, units, gensets, spinning, gfm, upss, l_c,
                    joins_s, links, fw_units, delta_p_plus, facts, active, period, p_out,
-                   nom_out, on_out, online, p_store, k_sum, margin, f0, rocof_max, df_qss,
+                   nom_out, on_out, online, p_store, joined, margin, f0, unit_rating, rocof_max, allowed,
                    cut_lhs=None, blocks=None, event_rows=True, loss_mw=0.0, mva_short=None, reserve_s=None):
     """The ``seamless`` rows: the steps ΔP⁺ and ΔP⁻, headroom both ways, the
     MVA and inertia online at 0⁺, the droop gain, and B(t). ``cut_lhs``
@@ -2257,8 +2528,7 @@ def _seamless_rows(n, m, sns, sns_p, coord, tag, *, units, gensets, spinning, gf
         step.plus(loss_mw)
 
     # (b↑) upward headroom at 0⁺: the GFM storage, and the gensets online
-    # (spinning, or committed: u·p_max_pu·η·p_nom − η·p). ``without``: the
-    # same less one unit's own share (the N-1 rows below).
+    # (spinning, or committed: u·p_max_pu·η·p_nom − η·p).
     def genset_room(g):
         """One online genset's share of (b↑)."""
         room = _Lin(sns_p)
@@ -2275,25 +2545,10 @@ def _seamless_rows(n, m, sns, sns_p, coord, tag, *, units, gensets, spinning, gf
             room.plus(avail * fixed * eta)
         return p_out(room, g, -1.0)
 
-    # Each GFM battery's share of (b↑) and (b↓), built once: every headroom
-    # row below sums them.
+    # Each GFM battery's share of (b↑) and (b↓), built once.
     share_up, share_down = (
         {s: p_store(_add_nominal(_Lin(sns_p), n, "StorageUnit", s, 1.0), s, sign) for s in gfm}
         for sign in (-1.0, 1.0))
-
-    def headroom_up(without=None, credit=None):
-        """(b↑) less ``without``'s own share; ``credit``: a genset's share
-        replaced by its step credit (E1's up row and the event rows)."""
-        up = _Lin(sns_p)
-        for s in gfm:
-            if s == without:
-                continue
-            up.add(share_up[s])
-        for g in online + spinning:
-            if g == without:
-                continue
-            up.add(credit[g] if credit is not None else genset_room(g))
-        return up
 
     # Every up row (E1's and the event rows) credits a genset at min(its (b↑)
     # share, its load step): inside I6's window a joined genset gives at most
@@ -2309,25 +2564,54 @@ def _seamless_rows(n, m, sns, sns_p, coord, tag, *, units, gensets, spinning, gf
              f"Island-genset-step-{g}{tag}", coord)
         credit[g] = _Lin(sns_p).var(x)
 
-    # (b↓) downward power: the GFM storage absorbs the surplus.
-    def headroom_down(without=None):
-        down = _Lin(sns_p)
-        for s in gfm:
-            if s == without:
-                continue
-            down.add(share_down[s])
-        return down
+    # What each unit has given once an event has settled: at most its room, and at most its gain K = P_n/(R·f0) times
+    # the deviation the steady limits allow (``allowed``). It enters only rows that a larger one loosens, so where a row
+    # needs it, it can stand at the smaller of the two, as the check settles (gridspine ``_settled_hz``). Nothing reads
+    # its value.
+    def isochronous(u):
+        return units[u].get("governor") == "isochronous"
 
-    up, down = headroom_up(credit=credit), headroom_down()
+    def settled(u, side, room, rating):
+        """``room`` of ``u``, or a variable under it and under the gain of ``rating(lin, per MW)``."""
+        droop = spec(u).get("droop_pct")
+        if allowed[side] is None or droop is None or isochronous(u):
+            return room
+        c = m.add_variables(lower=0.0, coords=[coord], name=f"Island-settled-{side}-{u}{tag}")
+        _row(m, room, _Lin(sns_p).var(c), f"{SETTLED_ROW}{side}-{u}{tag}", coord)
+        _row(m, rating(_Lin(sns_p), _gain_within(droop, f0, allowed[side])), _Lin(sns_p).var(c),
+             f"Island-droop-{side}-{u}{tag}", coord)
+        return _Lin(sns_p).var(c)
+
+    given_up, given_down = (
+        {s: settled(s, side, share[s], lambda lin, per_mw, s=s: _add_nominal(lin, n, "StorageUnit", s, per_mw))
+         for s in gfm} for side, share in (("up", share_up), ("down", share_down)))
+
+    def running_rating(g):
+        """``rating`` of a genset that gives less than it runs at. Of one with several units only those that run count, and
+        their rating is at least what they give."""
+        several = _nominal(n, _genset_out(n, g)[0], g)[0] is not None or unit_rating[g] < _online_max(n, g) - 1e-9
+        return lambda lin, per_mw: (p_out if several else on_out)(lin, g, per_mw)
+
+    less = {g: settled(g, "down", p_out(_Lin(sns_p), g, 1.0), running_rating(g)) for g in gensets}
+
+    # (b↓) downward power: the GFM storage absorbs the surplus.
+    up, down = _sum_of(sns_p, {**share_up, **credit}), _sum_of(sns_p, share_down)
     _row(m, up, dp_up, f"Island-headroom-up{tag}", coord, facts=facts)
     _row(m, down, dp_down, f"Island-headroom-down{tag}", coord, facts=facts)
     steps = [("e1-up", "up", dp_up), ("e1-down", "down", dp_down)]
     if event_rows:
+        given_up |= {g: settled(g, "up", credit[g], lambda lin, per_mw, g=g: on_out(lin, g, per_mw))
+                     for g in online + spinning}
+        given_down |= less
+
+        def given(side, without=None):
+            """What the units left without ``without`` have given once the event has settled."""
+            return _sum_of(sns_p, given_up if side == "up" else given_down, without)
+
         steps += _event_rows(n, m, sns_p, coord, tag, units=units, gfm=gfm, gensets=gensets,
                     active=active, period=period, p_out=p_out, p_store=p_store,
-                    headroom_up=lambda without=None: headroom_up(without, credit),
-                    headroom_down=headroom_down, blocks=blocks, facts=facts, loss_mw=loss_mw,
-                    genset_credit_max=sum(_genset_credit_max(n, g, spec(g)) for g in online + spinning))
+                    given=given, room_down=lambda u: _sum_of(sns_p, share_down, u), blocks=blocks, facts=facts, loss_mw=loss_mw, band_hz=allowed["up"], f0=f0,
+                    running=online + spinning)
 
     # (b↓) SoC room until frequency-watt has curtailed the surplus.
     t_curt = max((spec(f)["fw_delay_s"] + spec(f)["fw_p_limit_mw"] / spec(f)["fw_ramp_mw_per_s"]
@@ -2380,10 +2664,23 @@ def _seamless_rows(n, m, sns, sns_p, coord, tag, *, units, gensets, spinning, gf
              f"Island-rocof-{side}{tag}", coord, facts=facts)
     if cut_lhs is not None:
         cut_lhs.update(inertia=two_m.scaled(0.5), headroom_up=up, headroom_down=down)
-    # (e) quasi-steady state, both steps, once the gensets have joined.
+    # (e) quasi-steady state, both steps: each battery at the smaller of its room and its gain, as in the event rows.
+    # Up, the droop gensets have joined; one that runs near its rating counts its whole gain (the check judges it), and a
+    # running isochronous one its credit. Down, a genset gives what it runs at, so one that joined gives nothing.
+    of_gensets = {"up": (joined(allowed["up"]), {g: credit[g] for g in online + spinning if isochronous(g)}),
+                  "down": (_Lin(), less)}
     for side, dp in (("up", dp_up), ("down", dp_down_joined)):
-        _row(m, _Lin(sns_p).add(k_sum.scaled(df_qss)), dp,
-             f"Island-qss-{side}{tag}", coord, facts=facts)
+        start, part = of_gensets[side]
+        name = f"Island-qss-{side}{tag}"
+        if allowed[side] is not None and not dp.terms and not part:
+            # A given step and fixed sizes: a gain too small by itself is refused by name, as a check of figures.
+            gain = _Lin().add(start)
+            for s in gfm:
+                _add_nominal(gain, n, "StorageUnit", s, _gain_within(spec(s)["droop_pct"], f0, allowed[side]))
+            if not gain.terms:
+                _row(m, gain, dp, name, coord)
+        lhs = _sum_of(sns_p, {**{s: given_up[s] if side == "up" else given_down[s] for s in gfm}, **part})
+        _row(m, lhs.add(start), dp, name, coord, facts=facts)
 
     # B(t) = max(ΔP⁺, 0)·(start_s + sync_s)/3600: b ≥ ΔP⁺, b ≥ 0, and b
     # only tightens the energy row it enters, so it settles at the max.
@@ -2403,6 +2700,51 @@ def _seamless_rows(n, m, sns, sns_p, coord, tag, *, units, gensets, spinning, gf
     elif facts["seamless_bridge"] is None:
         facts["seamless_bridge"] = "zero step"
     return bridge
+
+
+def _sum_of(sns_p, parts: dict, without=None) -> _Lin:
+    """The sum of ``parts``, ``{unit: its share}``, less ``without``'s."""
+    total = _Lin(sns_p)
+    for u, part in parts.items():
+        if u != without:
+            total.add(part)
+    return total
+
+
+def _gain_within(droop_pct, f0, hz) -> float:
+    """What a unit gives per MW of its rating once the frequency has moved by ``hz``, by its droop alone. No limit
+    without a droop, or where ``hz`` is None."""
+    return math.inf if droop_pct is None or hz is None else hz / (droop_pct / 100.0 * f0)
+
+
+def _part_within(droop_pct, f0, hz) -> float:
+    """``_gain_within`` of a unit that starts from 0: at most its rating."""
+    return min(1.0, _gain_within(droop_pct, f0, hz))
+
+
+def _allowed_deviation(island, f0) -> dict[str, float | None]:
+    """How far the frequency may settle from ``f0``, Hz, by the steady island's limits: ``up`` after a loss, when the
+    units have to give more (the frequency falls), and ``down`` after a surplus. The tighter of the band and the limit
+    on that side. A limit with two values (``two_values``) is not judged by the check, so it is left out; None where
+    none is left. Limits that do not lie around ``f0`` are refused."""
+    steady = island["requirements"]["frequency_limits"]["steady_island"]["values"]
+    two = island.get("two_values") or {}
+    out: dict[str, float | None] = {}
+    for side, name, room in (("up", "f_min_hz", f0 - steady["f_min_hz"]), ("down", "f_max_hz", steady["f_max_hz"] - f0)):
+        kept = [hz for limit, hz in (("qss_band_hz", steady["qss_band_hz"]), (name, room)) if limit not in two]
+        if kept and min(kept) <= 0.0:
+            what = "lowest" if name == "f_min_hz" else "highest"
+            raise IslandRefusal(
+                f"the {what} frequency allowed in the steady island is {steady[name]:g} Hz, and the site runs at {f0:g} Hz, "
+                f"so no event could settle within it. Enter limits for {f0:g} Hz")
+        out[side] = min(kept) if kept else None
+    return out
+
+
+def _online_max(n, g) -> float:
+    """The most a genset is built to, on the delivered side."""
+    comp, eta = _genset_out(n, g)
+    return _rating_max(n, comp, g) * eta
 
 
 def _rating_max(n, comp, name) -> float:
@@ -2432,10 +2774,12 @@ def _genset_credit_max(n, g, values) -> float:
 
 
 def _event_rows(n, m, sns_p, coord, tag, *, units, gfm, gensets, active, period, p_out, p_store,
-                headroom_up, headroom_down, blocks, facts, genset_credit_max=0.0, loss_mw=0.0):
-    """The seamless island's own events at 0⁺, as I6 judges them (gridspine
-    ``frequency.campus_frequency_study``), on the same headroom as (b↑)/(b↓),
-    a genset credited at min(its share, its load step):
+                given, room_down, blocks, facts, band_hz, f0, running=(), loss_mw=0.0):
+    """The seamless island's own events, as I6 judges them (gridspine
+    ``frequency.campus_frequency_study``), each on what the units have given
+    once it has settled within ``band_hz`` (``settled`` in ``_seamless_rows``):
+    at most their share of (b↑)/(b↓), a genset also at most its load step, so
+    the power at 0⁺ is held too:
 
     * E2, the largest load step: ``max(pickup_blocks)`` when given, else the
       hour's largest draw of any unit (frequency.py:1277): the largest load,
@@ -2445,15 +2789,14 @@ def _event_rows(n, m, sns_p, coord, tag, *, units, gfm, gensets, active, period,
     * E3, a unit trips: I6 trips the source that loses the most power (every
       model but ups/none, ``frequency.largest_trip``), of a genset of known
       unit size one unit. Here a row per source loses the whole genset, the
-      harder case, so a plan that holds it holds the loss of one unit: the headroom without it ≥ p_u up, and for storage
+      harder case, so a plan that holds it holds the loss of one unit: what the others give ≥ p_u up, and for storage
       ≥ −p_u down (a charging battery's trip is surplus). A trip that leaves
       no grid-forming unit gets no row: no dispatch survives it (facts
       ``n1_no_former``);
     * E5, the island's PV output is lost (``kind`` pv only,
-      frequency.py:1290): up headroom ≥ Σ p_pv.
+      frequency.py:1290): up ≥ Σ p_pv.
 
-    ``headroom_up(without)`` / ``headroom_down(without)``: (b↑)/(b↓) less
-    one unit's own share. Every row holds ``loss_mw`` on top: the site's
+    ``given(side, without)``: what the units give, less one unit's own share. Every row holds ``loss_mw`` on top: the site's
     losses, which the solve does not have. Returns the steps, as
     ``_event_reserve_rows`` takes them."""
     steps: list = []
@@ -2480,26 +2823,40 @@ def _event_rows(n, m, sns_p, coord, tag, *, units, gfm, gensets, active, period,
     else:
         step = None
     if step is not None:
-        event(headroom_up(), _Lin(sns_p).plus(step), f"Island-e2-up{tag}")
+        event(given("up"), _Lin(sns_p).plus(step), f"Island-e2-up{tag}")
         # what the row can reach at most, for the infeasibility hint: the GFM
         # storage from full charging (its lowest p_min_pu in the period) to its
         # rating, from 0 to it when idle, and the gensets' step credit
         rating = {s: _rating_max(n, "StorageUnit", s) for s in gfm}
         lowest = _dense(n, "StorageUnit", "p_min_pu", sns_p, gfm).min()
+
+        def spec(u):
+            return units[u]["values"]
+
+        def reach(hz):
+            """(from full charging, idle, gensets) in MW, before the frequency has moved by ``hz``."""
+            most = [(mw, mw * (1.0 - min(float(lowest[s]), 0.0)), mw * _gain_within(spec(s)["droop_pct"], f0, hz))
+                    for s, mw in rating.items()]
+            gens = [min(_genset_credit_max(n, g, spec(g)), _online_max(n, g) * _gain_within(
+                None if units[g].get("governor") == "isochronous" else spec(g).get("droop_pct"), f0, hz))
+                for g in running]
+            return (float(sum(min(full, gain) for _, full, gain in most)),
+                    float(sum(min(mw, gain) for mw, _, gain in most)), float(sum(gens)))
+
+        full, idle, gens = reach(band_hz)
+        power = reach(None)
         facts.setdefault("events", []).append({
-            "row": f"Island-e2-up{tag}", "step_mw": float(step.max()),
-            "gfm_mw": float(sum(mw * (1.0 - min(float(lowest[s]), 0.0)) for s, mw in rating.items())),
-            "gfm_idle_mw": float(sum(rating.values())),
-            "genset_mw": float(genset_credit_max)})
+            "row": f"Island-e2-up{tag}", "step_mw": float(step.max()), "gfm_mw": full, "gfm_idle_mw": idle,
+            "genset_mw": gens, "band_hz": band_hz, "power_mw": {"most": power[0] + power[2], "idle": power[1] + power[2]}})
     if not blocks:
         # I6's "largest load" is the most negative p_mw of any campus unit in
         # the hour (frequency.py:1277 over ``_hour_rows``): a charging battery's
         # draw counts as a load step too.
         for s in gfm:
-            event(headroom_up(), p_store(_Lin(sns_p), s, -1.0), f"Island-e2-up-{s}{tag}")
+            event(given("up"), p_store(_Lin(sns_p), s, -1.0), f"Island-e2-up-{s}{tag}")
         # ... and so does a process unit's draw (ticket 08): its p0 is a decision here, a row each.
         for u in active(_island_process_units(n), lambda _: "Link", period):
-            event(headroom_up(), _Lin(sns_p).var(m.variables["Link-p"].sel(snapshot=sns_p, name=u), 1.0),
+            event(given("up"), _Lin(sns_p).var(m.variables["Link-p"].sel(snapshot=sns_p, name=u), 1.0),
                   f"Island-e2-up-{u}{tag}")
     # E3. Left out, as they cannot bind: a PV unit's own trip when E5's row
     # (every PV unit lost, none below 0) is built, and a unit that cannot run
@@ -2527,16 +2884,21 @@ def _event_rows(n, m, sns_p, coord, tag, *, units, gfm, gensets, active, period,
             p_u.var(m.variables["Generator-p"].sel(snapshot=sns_p, name=u), 1.0)
         else:
             p_out(p_u, u, 1.0)
-        event(headroom_up(u), p_u, f"Island-n1-up-{u}{tag}")
+        event(given("up", u), p_u, f"Island-n1-up-{u}{tag}")
         if comp == "StorageUnit":
             # no step to hold energy for: with one battery there is no row, with several each holds its rating
-            _row(m, headroom_down(u), p_u.scaled(-1.0).plus(loss_mw), f"Island-n1-down-{u}{tag}", coord, facts=facts)
+            surplus = p_u.scaled(-1.0).plus(loss_mw)
+            if gensets:     # they help once it has settled, but at 0⁺ the batteries take the surplus alone
+                _row(m, room_down(u), surplus, f"Island-n1-down-{u}{tag}", coord, facts=facts)
+                _row(m, given("down", u), surplus, f"Island-n1-settled-{u}{tag}", coord, facts=facts)
+            else:
+                _row(m, given("down", u), surplus, f"Island-n1-down-{u}{tag}", coord, facts=facts)
     # E5
     if pv:
         lost = _Lin(sns_p)
         for u in pv:
             lost.var(m.variables["Generator-p"].sel(snapshot=sns_p, name=u), 1.0)
-        event(headroom_up(), lost, f"Island-e5-up{tag}")
+        event(given("up"), lost, f"Island-e5-up{tag}")
     return steps
 
 
@@ -2575,7 +2937,7 @@ def _holds_a_solve(n) -> bool:
 
 
 def _fuel(n, m, sns, units, gensets, vals, critical, *, unit_rating=None, k=0,
-          pipeline_holds=False, delivery=None) -> dict:
+          pipeline_holds=False, delivery=None, tank=None, carried=None) -> dict:
     """(c): the fuel on site carries the critical load, and the site's losses, for ``fuel_autonomy_h`` with
     ``k`` gensets out (``island_fuel``), in each period by the gensets and the Stores in service there
     (``active_mask``). A tank counts from its highest allowed level to its lowest; where its stored energy is
@@ -2584,8 +2946,18 @@ def _fuel(n, m, sns, units, gensets, vals, critical, *, unit_rating=None, k=0,
     unless the user states that it holds. ``delivery`` (hours, source) is recorded for the reader and changes
     nothing: a delivery that has not come yet is no fuel on site.
 
+    A genset drawn as a Generator has no fuel bus: its carrier says where its fuel comes from
+    (``fuel_source``), and ``tank`` (MWh of usable fuel, assumed) is the site's one tank for those on oil. An
+    answer that rests on a pipeline nobody drew, or on an assumed tank, is no answer: ``not checked``, with
+    ``why`` in words.
+
+    Where no fuel has a limit (a pipeline, said to hold or not, or an assumed tank that is too small, which the plan
+    then does not count) this asks nothing of the gensets alone: whether the power is there is the ride-through rows'
+    question, which count the batteries. ``carried`` asks it for the fuel's hours where those are more.
+
     ``have_mwh`` is what the project's own tank gives, also beside a Store this solve sizes (``status: row``);
     ``solved`` there says whether the project's solve chose it, and without one only the fixed Stores count."""
+    from services.adequacy import fuel_source as FS
     from services.adequacy.activity import active_mask
 
     hours = vals.get("fuel_autonomy_h")
@@ -2599,16 +2971,30 @@ def _fuel(n, m, sns, units, gensets, vals, critical, *, unit_rating=None, k=0,
                   + on("Link", [g for g in gensets if g in n.links.index], period)
                   for period, _ in _periods(sns)}
     running = [g for g in gensets if any(g in names for names in in_service.values())]
-    fed = [g for g in running if g in n.links.index]
+    source = {g: FS.source_of(n.generators.at[g, "carrier"]) for g in running if g in n.generators.index}
+    # The fuel buses nobody drew: the pipeline of the Generators on gas, and the site's tank.
+    of_site = {g: SITE_PIPELINE if kind == FS.PIPELINE else SITE_TANK for g, kind in source.items()
+               if kind == FS.PIPELINE or kind == FS.TANK and tank}
+    fed = [g for g in running if g in n.links.index or g in of_site]
+    unfed_why = _unfed_words(n, [g for g in running if g not in fed], source)
+    tank_words = FS.tank_words(n, running) if tank and running else None
+    unused = tank_words if FS.TANK not in source.values() else None
     if not fed:
         return {"status": "not checked", "unchecked": running,
-                "reason": "the gensets have no fuel bus" if running else NO_GENSETS}
+                "reason": "the gensets have no fuel bus" if running else NO_GENSETS,
+                **({"why": why} if (why := " ".join(filter(None, (unfed_why, unused)))) else {})}
+
+    comp = lambda g: "Link" if g in n.links.index else "Generator"  # noqa: E731
+    bus_of = lambda g: of_site.get(g) or str(n.links.at[g, "bus0"])  # noqa: E731
+    efficiency = {g: (float(n.links.at[g, "efficiency"]), False) if g in n.links.index else FS.efficiency_of(n, g)
+                  for g in fed}
     if hours is None:
         return {"status": "not requested", "unchecked": []}
     # ``unchecked``: the gensets whose fuel is in no tank of the model. Always written: a stored study
     # without it does not say.
     out = {"status": "row", "rule": IF.FUEL_RULE, "hours": float(hours), "buses": {},
-           "unchecked": [g for g in running if g not in fed], "notes": []}
+           "unchecked": [g for g in running if g not in fed], "notes": [],
+           **({"unfed_why": unfed_why} if unfed_why else {})}
     if delivery:
         source = "assumed" if delivery[1] == "assumed" else "stated"
         out["notes"].append(f"A fuel delivery takes {delivery[0]:g} h ({source}); "
@@ -2616,7 +3002,7 @@ def _fuel(n, m, sns, units, gensets, vals, critical, *, unit_rating=None, k=0,
     states, lasts, kept = set(), [], set()
     try:
         steps_of = [sns_p for _, sns_p in _periods(sns)]
-        fuel = {n.links.at[g, "bus0"] for g in fed}
+        fuel = {bus_of(g) for g in fed}
         IF.check_work(len(fuel), k, max(map(len, steps_of)), _step_hours(steps_of[0]), float(hours), len(steps_of),
                       len(fuel & set(n.stores.bus[list(_levels_modelled(n))])))
     except ValueError as exc:
@@ -2639,7 +3025,7 @@ def _fuel(n, m, sns, units, gensets, vals, critical, *, unit_rating=None, k=0,
             continue
         gens_of: dict[str, list[str]] = {}
         for g in fed_p:
-            gens_of.setdefault(str(n.links.at[g, "bus0"]), []).append(g)
+            gens_of.setdefault(bus_of(g), []).append(g)
         buses = sorted(gens_of)
         # The period's own load: a tank that is there in 2030 need not hold the load of 2035.
         on_fuel = {c: b for c in critical if (b := str(n.loads.at[c, "bus"])) in gens_of}
@@ -2652,10 +3038,10 @@ def _fuel(n, m, sns, units, gensets, vals, critical, *, unit_rating=None, k=0,
             mw, hh, _ = IF.outage_window(_dense(n, "Load", "p_set", sns_p, [c])[c], step_h, float(hours))
             burnt[b] += float(mw @ hh)
         out["basis"] = basis
-        eta = {b: min(float(n.links.at[g, "efficiency"]) for g in gens_of[b]) for b in buses}
+        eta = {b: min(efficiency[g][0] for g in gens_of[b]) for b in buses}
         for b in buses:
-            if len({round(float(n.links.at[g, "efficiency"]), 9) for g in gens_of[b]}) > 1:
-                note(f"The gensets on {_named([b])} differ in efficiency: the lowest counts.")
+            if len({round(efficiency[g][0], 9) for g in gens_of[b]}) > 1:
+                note(f"The gensets on {fuel_name(b)} differ in efficiency: the lowest counts.")
             others = _other_users(n, b, fed_p, on_fuel)
             if others:
                 note(f"{_named(others)} also draw fuel from {_named([b])}, which is not counted.")
@@ -2663,15 +3049,15 @@ def _fuel(n, m, sns, units, gensets, vals, critical, *, unit_rating=None, k=0,
         # What the gensets of a bus give at once. Beside gensets whose fuel is in no tank of the model the
         # tanks are asked for the whole load, as before those are counted.
         free = [g for g in in_service[period] if g not in fed]
-        out_mw = {g: _dense(n, "Link", "p_max_pu", sns_p, [g])[g].min() * float(n.links.at[g, "efficiency"])
-                  for g in fed_p}
-        sizable_mw = {g: _nominal(n, "Link", g)[0] for g in fed_p}
+        out_mw = {g: _dense(n, comp(g), "p_max_pu", sns_p, [g])[g].min()
+                  * (efficiency[g][0] if comp(g) == "Link" else 1.0) for g in fed_p}
+        sizable_mw = {g: _nominal(n, comp(g), g)[0] for g in fed_p}
         power, unit_mw = {}, {}
         for b in buses:
             unit_mw[b] = [] if free else [
                 u for g in gens_of[b] for u in _unit_sizes(n, g, out_mw[g], (unit_rating or {}).get(g), k)]
             power[b] = math.inf if free or any(sizable_mw[g] is not None for g in gens_of[b]) else sum(
-                out_mw[g] * float(n.links.at[g, "p_nom"]) for g in gens_of[b])
+                out_mw[g] * _nominal(n, comp(g), g)[1] for g in gens_of[b])
         losses = IF.lost_units(unit_mw, k)
         cases = [{b: max(0.0, power[b] - lost.get(b, 0.0)) for b in buses} for lost in losses]
 
@@ -2696,29 +3082,44 @@ def _fuel(n, m, sns, units, gensets, vals, critical, *, unit_rating=None, k=0,
                       fixed, share)
             energy[b] = (math.inf if any(v is not None for v in var_of[b].values())
                          else max(0.0, fixed - burnt[b]) * eta[b])
+        if SITE_TANK in buses:
+            own[SITE_TANK] = (float(tank[0]), float(tank[0]), {})
+            energy[SITE_TANK] = float(tank[0]) * eta[SITE_TANK]
         if full:
             note(f"{_named(full)} {'is' if len(full) == 1 else 'are'} counted as full (assumed): the model states no "
                  f"level for {'this tank' if len(full) == 1 else 'these tanks'}.")
-        piped = [b for b in buses if not tanks[b] and _has_supply(n, b, period)]
-        held = [b for b in buses if _has_supply(n, b, period)] if pipeline_holds else []
+        supplied = [b for b in buses if b == SITE_PIPELINE or _has_supply(n, b, period)]
+        piped = [b for b in supplied if not tanks[b]]
+        held = supplied if pipeline_holds else []
         for b in {*piped, *held}:
             energy[b] = math.inf
 
-        # A pipeline nobody said would hold. Where the site can do without it, with every tank and genset
-        # that this solve sizes at its largest, nothing below counts on it: the plan builds what is missing.
-        doubtful = set() if pipeline_holds else set(piped)
+        # Fuel nobody stated: a pipeline that may not hold, a tank size that is only assumed. Where the site can do
+        # without it, with every tank and genset that this solve sizes at its largest, nothing below counts on it:
+        # the plan builds what is missing.
+        assumed_tank = SITE_TANK in buses and tank[1]
+        doubtful = {*(() if pipeline_holds else piped), *([SITE_TANK] if assumed_tank else [])}
+        found: set[str] = set()                        # what this period leaves open
         if doubtful:
             largest = {b: power[b] if free else sum(
-                out_mw[g] * float(n.links.at[g, "p_nom" if sizable_mw[g] is None else "p_nom_max"])
+                out_mw[g] * float(getattr(n, _LIST_NAMES[comp(g)]).at[g, "p_nom" if sizable_mw[g] is None else "p_nom_max"])
                 for g in gens_of[b] if out_mw[g] > 0) for b in buses}
-            without = {b: max(0.0, sum(
+            most = [{b: max(0.0, largest[b] - lost.get(b, 0.0)) for b in buses} for lost in losses]
+            counted = {b: energy[b] if b == SITE_TANK or b in {*piped, *held} else max(0.0, sum(
                 usable[s] if var is None else own[b][2][s] * float(n.stores.at[s, "e_nom_max"])
                 for s, var in var_of[b].items() if var is None or own[b][2][s] > 0) - burnt[b]) * eta[b] for b in buses}
-            if not any(burnt[b] for b in doubtful) and all(IF.holds(
-                    load, h, {b: max(0.0, largest[b] - lost.get(b, 0.0)) for b in buses}, without) for lost in losses):
+            lasts_without = lambda gone: all(          # noqa: E731
+                IF.holds(load, h, c, {**counted, **dict.fromkeys(gone, 0.0)}) for c in most)
+            if not any(burnt[b] for b in doubtful) and lasts_without(doubtful):
                 energy.update(dict.fromkeys(doubtful, 0.0))
             else:
-                states.add("pipeline")
+                # What it rests on; both where either one would do.
+                pipes = doubtful - {SITE_TANK}
+                on_pipe, on_tank = (bool(gone) and (any(burnt[b] for b in gone) or not lasts_without(gone))
+                                    for gone in (pipes, doubtful - pipes))
+                either = not (on_pipe or on_tank)
+                found |= {w for w, on, here in (("pipeline", on_pipe, pipes), ("assumed", on_tank, assumed_tank))
+                          if here and (on or either)}
                 doubtful = set()                       # the rows hold what they can; the answer stays open
 
         def needs(b, **given):
@@ -2733,6 +3134,11 @@ def _fuel(n, m, sns, units, gensets, vals, critical, *, unit_rating=None, k=0,
                 keep(b, {"need_mwh": need_b, "status": "pipeline held"})
             elif b in piped:
                 keep(b, {"need_mwh": need_b, "status": "pipeline"})
+            elif b == SITE_TANK:
+                ok = have >= need_b * (1 - IF.TOL) - 1e-9
+                fails |= not ok
+                keep(b, {"need_mwh": need_b, "have_mwh": have, "status": "pass" if ok else "fail",
+                         **({} if ok else {"size_mwh": need_b})})
             elif not tanks[b]:
                 short = need_b > IF.TOL
                 fails |= short
@@ -2746,23 +3152,79 @@ def _fuel(n, m, sns, units, gensets, vals, critical, *, unit_rating=None, k=0,
                 if not ok and max(share.values()) > 0:
                     entry["size_mwh"] = need_b / max(share.values())
                 keep(b, entry)
-        if not fails and not all(IF.holds(load, h, c, energy) for c in cases):
+        unlimited = {*piped, *held}
+        if not fails and not unlimited.issuperset(buses) and not all(IF.holds(load, h, c, energy) for c in cases):
             fails, out["gensets_short"] = True, True   # full tanks, and too little power to burn them
         if fails:
-            states.add("fail")
+            # An assumed tank that is too small decides nothing, unless the site fails with any tank there.
+            any_tank = {**energy, SITE_TANK: math.inf}
+            found = {"undecided"} if assumed_tank and all(own[b][1] >= burnt[b] - 1e-9 for b in buses if tanks[b]) \
+                and all(IF.holds(load, h, c, any_tank) for c in cases) else {"fail"}
             lasts.append(IF.lasts_h(on_site, step_h, float(hours), cases, energy))
+        elif "assumed" in found and not lasts_without(()):
+            # Too small beside the largest tanks the plan may build.
+            found = {"undecided"}
+            lasts.append(IF.lasts_h(on_site, step_h, float(hours), most, counted))
+            out["buses"][SITE_TANK]["need_mwh"] = max(
+                out["buses"][SITE_TANK]["need_mwh"],
+                *(IF.need_of(SITE_TANK, load, h, c, counted) / eta[SITE_TANK] for c in most))
+        states |= found
+        if "fail" in found:
             continue                                   # a row on it would only make the solve infeasible
+        if doubtful:
+            note(f"Not counted, because it is only assumed: {', '.join(sorted(map(fuel_name, doubtful)))}.")
+        if "undecided" in found:                       # such a tank says nothing of the plan
+            unlimited.add(SITE_TANK)
+        in_rows = [b for b in buses if b not in doubtful]
+        if unlimited.issuperset(in_rows):
+            if carried and in_rows and not free:
+                carried[period](float(hours))
+            continue
         _fuel_rows(n, m, sns_p, tag, load, h, losses if not free else [{}],
-                   buses=[b for b in buses if b not in doubtful], gens_of=gens_of, out_mw=out_mw,
-                   eta=eta, burnt=burnt, tanks=tanks, usable=usable, unlimited={*piped, *held}, capped=not free, needs=needs)
+                   buses=in_rows, gens_of=gens_of, out_mw=out_mw,
+                   eta=eta, burnt=burnt, tanks=tanks, usable=usable, unlimited=unlimited,
+                   capped=not free, needs=needs, comp=comp,
+                   site_mwh=float(tank[0]) if tank else 0.0)
         kept.update(b for b in buses if b not in {*piped, *held} and not _levels_modelled(n).isdisjoint(tanks[b]))
     if kept:
         out["kept_every_hour"] = sorted(kept)
-    if states:
-        out["status"] = "fail" if "fail" in states else "pipeline"
     if lasts:
         out["lasts_h"] = min(lasts)
+    guessed = sorted(g for g in fed if efficiency[g][1])
+    if guessed:
+        out["eta_assumed"] = guessed
+        note(f"No efficiency is entered for {_named(guessed)}: {100 * FS.default_efficiency():.0f} % is assumed "
+             "(a usual diesel engine, on the lower heating value).")
+    if tank_words:
+        note(f"Fuel tank on site: {tank_words}")
+    if "fail" in states:
+        out["status"] = "fail"
+    elif "pipeline" in states and any(b["status"] == "pipeline" for name, b in out["buses"].items()
+                                      if name != SITE_PIPELINE):
+        out["status"] = "pipeline"
+    elif states:
+        out["status"] = "not checked"
+        if "undecided" in states or "assumed" in states:
+            out["tank"] = {"mwh": float(tank[0]), "holds": "undecided" not in states}
+        out["why"] = " ".join(filter(None, (PIPELINE_GENSETS_WORDS if "pipeline" in states else None,
+                                            unfed_why and capital(unfed_why), unused)))
     return out
+
+
+def _unfed_words(n, gensets, source) -> str | None:
+    """Why the fuel of ``gensets`` is in no tank and no pipeline, in words; None where the carrier gives no reason to
+    name (a site without any)."""
+    from services.adequacy import fuel_source as FS
+
+    on_tank = [g for g in gensets if source.get(g) == FS.TANK]
+    unknown = [g for g in gensets if g in source and source[g] is None]
+    said = []
+    if on_tank:
+        said.append(f"the size of the fuel tank for {_named(on_tank)} is not entered. Enter it as “{TANK_FIELD}” in the "
+                    "backup requirements.")
+    if unknown:
+        said.append(f"where the fuel of {_named(unknown)} comes from is not known from the carrier.")
+    return " ".join([said[0], *map(capital, said[1:])]) if said else None
 
 
 def _levels_modelled(n) -> set[str]:
@@ -2786,9 +3248,10 @@ def _unit_sizes(n, g, per_mw, rating, k) -> list[float]:
     """The units of a genset the N+k case can take out, MW: ``rating`` each, at most the genset itself."""
     if rating is None or not k:
         return []
-    if bool(n.links.at[g, "p_nom_extendable"]):
+    frame = n.links if g in n.links.index else n.generators
+    if bool(frame.at[g, "p_nom_extendable"]):
         return [rating] * k
-    mw = per_mw * float(n.links.at[g, "p_nom"])
+    mw = per_mw * float(frame.at[g, "p_nom"])
     return [rating] * min(k, int(mw // rating)) + ([mw % rating] if mw % rating > 1e-9 else [])
 
 
@@ -2814,10 +3277,10 @@ def _other_users(n, bus, gensets, critical_here) -> list[str]:
 
 def _fuel_rows(n, m, sns_p, tag, load, h, losses, *, buses, gens_of, out_mw, eta, burnt, tanks, usable, unlimited,
                capped,
-               needs) -> None:
+               needs, comp, site_mwh) -> None:
     """The fuel in the solve. Each bus holds a reserve: the need itself where one bus of known gensets carries
     the load, else what a dispatch of the outage draws from it, one per way to lose the spare gensets."""
-    sized_g = {g: _nominal(n, "Link", g) for b in buses for g in gens_of[b]}
+    sized_g = {g: _nominal(n, comp(g), g) for b in buses for g in gens_of[b]}
     alone = len(buses) == 1 and all(var is None for var, _ in sized_g.values())
     reserve = {}
     for b in buses:
@@ -2825,9 +3288,7 @@ def _fuel_rows(n, m, sns_p, tag, load, h, losses, *, buses, gens_of, out_mw, eta
             continue
         reserve[b] = needs(b) if alone or not capped and len(buses) == 1 else m.add_variables(
             lower=0.0, name=f"Island-fuel-reserve-{b}{tag}")
-    # Also with no tank to hold a reserve in: the gensets of a pipeline still need the power.
-    if any(not isinstance(r, float) for r in reserve.values()) or (
-            capped and any(var is not None for var, _ in sized_g.values())):
+    if any(not isinstance(r, float) for r in reserve.values()):
         # One dispatch per way, all in the same rows: a loop over the ways takes minutes (Security).
         steps = pd.RangeIndex(len(load), name="outage_step")
         ways = pd.RangeIndex(len(losses), name="outage_way")
@@ -2856,7 +3317,7 @@ def _fuel_rows(n, m, sns_p, tag, load, h, losses, *, buses, gens_of, out_mw, eta
         if known and not sizes and not modelled:
             continue                                   # a fixed tank, taken as full: ``_fuel`` compared it
         size, level = None, None
-        fixed_size, fixed_level = 0.0, pd.Series(0.0, index=sns_p)
+        fixed_size, fixed_level = site_mwh if b == SITE_TANK else 0.0, pd.Series(0.0, index=sns_p)
         coord = _snapshot_coord(m, sns_p)
         for s, (low, high) in tanks[b].items():
             var, val = _nominal(n, "Store", s, attr="e_nom")

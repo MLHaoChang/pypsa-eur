@@ -24,6 +24,9 @@ with the reference and any conversion in its note. It is not a quote. A
 campus file (``static/campus_invest.py``), whose tags are the three above, so
 a ``literature`` rating is refused here rather than there.
 
+A switchgear entry's ``i_rated_ka`` and ``capex_eur`` may also be tagged ``declared``:
+the user's own value for the project (owner decision BAY-RATING-1).
+
 Refused at load, each with a message naming the entry and the field:
 
 * an unknown kind, entry field or tag key, or a missing field;
@@ -84,14 +87,19 @@ _FIELDS = {
     "statcoms": ("vn_kv", "q_mvar", "losses_percent"),
     "switchgear": ("vn_kv", "ik_rated_ka", "ip_rated_ka"),
 }
+#: Display metadata for the stored peak rating in the equipment catalogue.
+LIBRARY_FIELD_LABELS = {"ip_rated_ka": ("Peak current", "kA")}
 #: Every field an entry of each kind carries. A cable is priced per km.
 REQUIRED = {k: (*f, *(("capex_eur_per_km", *_COST[1:]) if k == "cables" else _COST)) for k, f in _FIELDS.items()}
 KINDS = tuple(_FIELDS)
 #: Optional fields, untouched by ``REQUIRED`` (plan C13).
-OPTIONAL = {"transformers": ("vector_group", "tap"), "cables": ("r_basis",)}
+OPTIONAL = {"transformers": ("vector_group", "tap"), "cables": ("r_basis",), "switchgear": ("i_rated_ka",)}
 _MAY_BE_ZERO = frozenset({"pfe_kw", "i0_percent", "c_nf_per_km", "opex_frac"})
 _TOP = frozenset({"discount_rate", "currency", "price_year", *KINDS})
 _TAG_KEYS = frozenset({"value", "source", "note"})
+#: What a user states for a switchgear bay as the project's own choice (owner decision BAY-RATING-1), tagged
+#: ``declared``: its rated current and its price.
+_DECLARABLE = frozenset({"i_rated_ka", "capex_eur"})
 #: The fields that may be tagged ``literature``: every cost, and the library's discount rate.
 _COST_FIELDS = frozenset({"capex_eur_per_km", *_COST, "discount_rate"})
 
@@ -111,6 +119,8 @@ def _tagged(where, field, spec):
     if unknown:
         raise ContractError(f"{where}.{field}: unknown key(s) {short(unknown)}; allowed {sorted(_TAG_KEYS)}")
     allowed = COST_SOURCES if field in _COST_FIELDS else RATING_SOURCES
+    if field in _DECLARABLE and where.startswith("switchgear["):
+        allowed = allowed | {"declared"}
     if not isinstance(t["source"], str) or t["source"] not in allowed:
         if isinstance(t["source"], str) and t["source"] in COST_SOURCES:
             raise ContractError(
@@ -167,6 +177,8 @@ def _check_entry(kind, i, e, seen):
             check_vector_group(f"{where}.vector_group", _tagged_text(where, "vector_group", e))
         if "tap" in e:
             check_tap(f"{where}.tap", e["tap"], _tagged, with_pos=False)
+    if kind == "switchgear" and "i_rated_ka" in e and not _tagged(where, "i_rated_ka", e) > 0:
+        raise ContractError(f"{where}.i_rated_ka must be positive, got {value(e['i_rated_ka'])}")
     if kind == "cables" and "r_basis" in e:
         check_basis(f"{where}.r_basis", _tagged_text(where, "r_basis", e))
     if kind == "capacitor_banks" and not isinstance(v["steps"], int):

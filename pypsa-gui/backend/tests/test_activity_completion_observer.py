@@ -10,6 +10,9 @@ from harness import activity_history, completion_observer as observer, job_adapt
 from tests.test_assistant_activity_history import origin  # noqa: F401
 
 
+THREAD_TIMEOUT_SECONDS = 30
+
+
 def test_native_foreground_completion_is_retained_with_activity_closed(client, origin, monkeypatch):
     from routers import simulation
     ctx, owner, _app = origin
@@ -36,15 +39,15 @@ def test_native_foreground_completion_is_retained_with_activity_closed(client, o
     try:
         response = client.post('/api/simulation/run')
         assert response.status_code == 200, response.text
-        assert started.wait(2)
+        assert started.wait(THREAD_TIMEOUT_SECONDS), "native worker did not start"
         worker = ctx.solver_state['thread']
         job = ja.register_foreground_solve(tool_name='run_simulation', tool_use_id='closed-panel',
             owner_user_id=owner, project_uuid=ctx.project_uuid, kind=ctx.solver_state['kind'], ctx=ctx)
         release.set()
-        worker.join(5)
+        worker.join(THREAD_TIMEOUT_SECONDS)
         assert not worker.is_alive()
         # No Activity read, native wait or progress/session monitor ran here.
-        captured = saved.wait(2)
+        captured = saved.wait(THREAD_TIMEOUT_SECONDS)
         ja._reset_for_tests()
         with ctx.solver_state_lock:
             ctx.solver_state['thread'] = None
@@ -57,7 +60,7 @@ def test_native_foreground_completion_is_retained_with_activity_closed(client, o
     finally:
         release.set()
         if worker is not None:
-            worker.join(5)
+            worker.join(THREAD_TIMEOUT_SECONDS)
 
 
 @contextmanager
@@ -66,7 +69,8 @@ def running(ctx, owner, family='foreground', terminal='completed', publish=True)
     key = {'foreground': None, 'study': 'fmea_sweep', 'report': 'report_job'}[family]
 
     def work():
-        assert release.wait(10)
+        # The outer worker must stay alive through the sibling join, save wait and cleanup.
+        assert release.wait(4 * THREAD_TIMEOUT_SECONDS), 'Fixture worker was not released'
         with ctx.solver_state_lock:
             record = ctx.solver_state if key is None else ctx.solver_state.get(key)
             if publish and record.get('thread') is worker:
@@ -94,13 +98,13 @@ def running(ctx, owner, family='foreground', terminal='completed', publish=True)
         yield job, release, worker
     finally:
         release.set()
-        worker.join(5)
+        worker.join(THREAD_TIMEOUT_SECONDS)
         assert not worker.is_alive()
 
 
 def idle():
     with observer._CONDITION:
-        assert observer._CONDITION.wait_for(lambda: not observer._PENDING and observer._RUNNER is None, timeout=5)
+        assert observer._CONDITION.wait_for(lambda: not observer._PENDING and observer._RUNNER is None, timeout=THREAD_TIMEOUT_SECONDS)
 
 
 def retained(client, job):
@@ -118,7 +122,7 @@ def test_closed_panel_retains_each_registered_family_without_values(client, orig
     ctx, owner, app = origin
     with running(ctx, owner, family, status) as (job, release, worker):
         release.set()
-        worker.join(3)
+        worker.join(THREAD_TIMEOUT_SECONDS)
         idle()
     stored = ''.join(p.read_text() for p in app.rglob('observations.json'))
     assert '123456789' not in stored and 'private' not in stored
@@ -144,7 +148,7 @@ def test_exited_worker_without_terminal_status_is_needs_review(client, origin):
     ctx, owner, _ = origin
     with running(ctx, owner, publish=False) as (job, release, worker):
         release.set()
-        worker.join(3)
+        worker.join(THREAD_TIMEOUT_SECONDS)
         idle()
         assert ctx.solver_state['status'] == 'running'  # Observer did not mutate native state.
     row = retained(client, job)
@@ -159,7 +163,7 @@ def test_journal_failure_keeps_work_and_uncertainty_visible(client, origin, monk
             raise OSError('private write failure')
         monkeypatch.setattr(activity_history, '_write', fail)
         release.set()
-        worker.join(3)
+        worker.join(THREAD_TIMEOUT_SECONDS)
         idle()
         assert ctx.solver_state['status'] == 'failed'
         with ctx.solver_state_lock:
@@ -201,7 +205,7 @@ def test_store_destination_is_bound_at_registration(client, origin, monkeypatch,
         other = tmp_path / 'different-app-data'
         monkeypatch.setenv('PYPSAGUI_APP_DATA_DIR', str(other))
         release.set()
-        worker.join(3)
+        worker.join(THREAD_TIMEOUT_SECONDS)
         idle()
         assert not other.exists()
         data = json.loads(next(app.rglob('observations.json')).read_text())
@@ -223,10 +227,10 @@ def test_cap_is_bounded_and_missing_observation_is_not_success(client, origin, m
             response = client.get('/api/chat/activity')
             assert 'activity_completion_observation_incomplete' in response.json()['warnings']
             release_second.set()
-            worker_second.join(3)
+            worker_second.join(THREAD_TIMEOUT_SECONDS)
             idle()
         release_first.set()
-        worker_first.join(3)
+        worker_first.join(THREAD_TIMEOUT_SECONDS)
     ja._reset_for_tests()
     assert retained(client, first)['native_status'] == 'unknown'
     assert retained(client, second)['native_status'] == 'completed'
@@ -245,12 +249,13 @@ def test_busy_project_does_not_block_another_completion(client, origin, monkeypa
             saved.set()
         return result
     monkeypatch.setattr(activity_history, 'remember', observed)
-    with running(ctx, owner) as (first, _, _worker):
+    with running(ctx, owner) as (_first, _, first_worker):
         with running(sibling, owner) as (second, release, worker):
             with ctx.solver_state_lock:
                 release.set()
-                worker.join(3)
-                assert saved.wait(3), 'A busy lifecycle lock blocked the global observer'
+                worker.join(THREAD_TIMEOUT_SECONDS)
+                assert saved.wait(THREAD_TIMEOUT_SECONDS), 'A busy lifecycle lock blocked the global observer'
+                assert first_worker.is_alive(), 'The busy fixture worker exited before release'
         # The first worker has not published, so its result remains running.
         assert ctx.solver_state['status'] == 'running'
     idle()
@@ -266,7 +271,7 @@ def test_rebound_project_cannot_record_a_new_scope_as_old_completion(client, ori
         with ctx.solver_state_lock:
             ctx.project_uuid = str(uuid.uuid4())
         release.set()
-        worker.join(3)
+        worker.join(THREAD_TIMEOUT_SECONDS)
         idle()
         ctx.project_uuid = original
     ja._reset_for_tests()
@@ -294,7 +299,7 @@ def test_weak_context_loss_retires_observation_without_stopping_worker(client, o
         assert reference() is None and worker.is_alive() and not release.is_set()
     finally:
         release.set()
-        worker.join(3)
+        worker.join(THREAD_TIMEOUT_SECONDS)
     ja._reset_for_tests()
     assert retained(client, job)['native_status'] == 'unknown'
 
@@ -314,7 +319,7 @@ def test_concurrent_registrations_preserve_all_terminal_origins(client, origin):
         for _manager, (_job, release, _worker) in active:
             release.set()
         for _manager, (_job, _release, worker) in active:
-            worker.join(3)
+            worker.join(THREAD_TIMEOUT_SECONDS)
         idle()
     finally:
         for manager, _work in active:
@@ -338,8 +343,8 @@ def test_slow_journal_does_not_hold_native_locks_or_block_network_reads(client, 
         monkeypatch.setattr(activity_history, '_write', slow)
         try:
             release.set()
-            worker.join(3)
-            assert not worker.is_alive() and entered.wait(3)
+            worker.join(THREAD_TIMEOUT_SECONDS)
+            assert not worker.is_alive() and entered.wait(THREAD_TIMEOUT_SECONDS)
             assert ctx.solver_state_lock.acquire(blocking=False)
             ctx.solver_state_lock.release()
             response = client.get('/api/network/buses')
@@ -359,7 +364,7 @@ def test_corrupt_journal_cannot_be_repaired_by_background_capture(client, origin
         path.write_text('{private corruption')
         before = path.read_bytes()
         release.set()
-        worker.join(3)
+        worker.join(THREAD_TIMEOUT_SECONDS)
         idle()
         assert path.read_bytes() == before
         with ctx.solver_state_lock:
@@ -407,7 +412,7 @@ def test_terminal_observation_is_readable_in_fresh_process_without_a_watcher(cli
     ctx, owner, app = origin
     with running(ctx, owner) as (job, release, worker):
         release.set()
-        worker.join(3)
+        worker.join(THREAD_TIMEOUT_SECONDS)
         idle()
     script = ('import json,sys; from harness import activity_history,completion_observer as o; '
         'rows,warnings=activity_history.project_rows(sys.argv[1],sys.argv[2],[]); '

@@ -573,13 +573,18 @@ describe('one set of marks and one count (design §3.2)', () => {
   it('the section list counts only open items and keeps info as a muted line', async () => {
     const payload = flowPayload()
     const loads = payload.sections.find(x => x.section === 'loads')!
-    loads.items = [item('error'), item('info'), item('error', { in_scope: false })] as never
+    loads.items = [item('error'), item('info'), item('error', { in_scope: false }),
+      item('info', { target: { section: 'loads', panel: null, component: 'Load', entity: 'dc_it', field: null } })] as never
     vi.mocked(flowApi.getProjectFlow).mockResolvedValue(payload)
     const user = mount()
     await screen.findByTestId('hub-card-site')
     await user.click(screen.getByTestId('hub-rail-section-loads'))
     expect(await screen.findAllByTestId('section-item')).toHaveLength(1)
     expect(screen.getByTestId('section-infos').textContent).toContain('info item')
+    // An info about one asset opens it; one without an asset has nothing to open.
+    expect(screen.getAllByTestId('section-info-open')).toHaveLength(1)
+    await user.click(screen.getByTestId('section-info-open'))
+    expect(useUIStore.getState().fieldDrawer?.entity).toBe('dc_it')
   })
 })
 

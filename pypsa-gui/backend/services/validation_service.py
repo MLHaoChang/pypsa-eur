@@ -27,6 +27,8 @@ import numpy as np
 import pandas as pd
 
 from services import period_utils
+from services.snapshot_index import has_miscounted_step, has_unweighed_coarse_step
+from services.user_timeseries import averages_a_series
 from services.carrier_catalog import CARRIER_CATALOG
 from services.issue_titles import issue_title
 from services.solver import inactive_parts, minimum_times
@@ -201,6 +203,25 @@ def _check_network_level(n) -> list[Issue]:
                         f"snapshot_weightings['{col}'] has {len(bad)} NaN/inf value(s)."))
     except Exception:
         pass  # weights are optional — not having them is fine
+    if len(n.snapshots) and has_unweighed_coarse_step(n):
+        out.append(_err("calendar_step_unweighed", "", "",
+            "A weekly or monthly time step weighs 1 hour, so energy, cost and "
+            "emissions would come out far too small. Apply the time steps again "
+            "in Model Horizon › Snapshot window. You can keep the same dates and "
+            "resolution."))
+    if len(n.snapshots) and has_miscounted_step(n):
+        out.append(_warn("time_step_weights_miscounted", "", "",
+            "A time step weighs other hours than it covers, as an upload or an "
+            "import could leave it, so energy and cost come out wrong. Unless you "
+            "set these weights yourself, apply the time steps again in Model "
+            "Horizon \u203a Snapshot window. You can keep the same dates and "
+            "resolution."))
+    if len(n.snapshots) and averages_a_series(n):
+        out.append(_warn("series_averaged_to_steps", "", "",
+            "Uploaded series are finer than the time steps, so each step uses "
+            "their average. Short peaks and dips are not in this run, so it does "
+            "not show that the system copes with them. To include them, choose "
+            "shorter steps in Model Horizon \u203a Snapshot window."))
     return out
 
 
@@ -2796,7 +2817,8 @@ def _check_profiled_occurrence_units(n) -> list[Issue]:
         from services.adequacy.copt import (
             _membership_walk, occurrence_units, series_is_informative)
         from services.carrier_kind import electric_buses
-        from services.adequacy.occurrence import FLAG_COL, flag_is_set
+        from services.adequacy.occurrence import (
+            FLAG_COL, RANGE_SOURCE, flag_is_set)
         rows = occurrence_units(n)
     except Exception:                                         # noqa: BLE001
         return []
@@ -2853,7 +2875,8 @@ def _check_profiled_occurrence_units(n) -> list[Issue]:
         # A typed q of 0 has no outages to sample; the series is honoured
         # exactly as a must-take unit's would be, and a sentence about
         # sampled outages would be false (shipped-code review, finding 4).
-        if has_series and str(row["source"]) == "asset" and q > 0.0:
+        if has_series and str(row["source"]) in ("asset", RANGE_SOURCE) \
+                and q > 0.0:
             modelled.append(name)
         # The fold's own population: a static below 1 with NO column. A
         # static beside ANY column is inert everywhere — PyPSA reads the
@@ -2900,21 +2923,15 @@ def _check_profiled_occurrence_units(n) -> list[Issue]:
 
     issues: list[Issue] = []
     if modelled:
-        names, more = _names(modelled)
+        from services.adequacy.rare_outages import quoted
+
+        one = len(modelled) == 1
         issues.append(_warn(
-            "profile_and_outage_modelled", "Generator", "",
-            f"{len(modelled)} generator(s) carry BOTH an availability profile "
-            f"and outage data you entered: {names}{more}. The adequacy "
-            "engines model both: outages are sampled on the availability "
-            "series (available at the series' value when up, zero when "
-            "down) and the COPT mixes the unit exactly per hour over its "
-            "outage states. The reserve margin credits the same unit at "
-            "(1 - q) x the profile's mean over its peak window, the same "
-            "expectation (on a NaN hour the engines count 0 availability "
-            "while the margin's mean skips it). If the profile is a "
-            "historical capacity factor that already accounts for outages, "
-            "set p_max_pu_includes_outages on the asset so the rate is not "
-            "applied on top of it.",
+            "profile_and_outage_modelled", "Generator", str(sorted(modelled)[0]),
+            f"{quoted(sorted(modelled))} {'has' if one else 'have'} an availability over time and failure data, "
+            "and the reliability runs apply both. That is right if the availability comes from weather data. If "
+            "it comes from measured output, which already contains outages, tick “Availability includes outages” "
+            f"on the {'asset' if one else 'assets'}, so that they are not counted twice."
         ))
     if may_include:
         names, more = _names(may_include)

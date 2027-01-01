@@ -225,12 +225,14 @@ def test_the_baseline_solve_leaves_the_live_project_untouched(reset_backend):
 
 
 @pytest.mark.live_solve
-def test_the_baseline_is_cached_by_its_inputs(reset_backend):
+def test_the_baseline_is_cached_by_its_inputs(reset_backend, monkeypatch, tmp_path):
+    from services.pypsa_service import PyPSAService
     from services.results.finance_case import baseline_plan
     from services.solver_service import run_simulation
 
     n, com = _site(pv_cost=500_000.0)
     n, cfg = _solve(n, com)
+    monkeypatch.setattr(PyPSAService.solve_target_context(), "storage_dir", str(tmp_path))
     calls = []
 
     def counted(*a, **kw):
@@ -240,10 +242,15 @@ def test_the_baseline_is_cached_by_its_inputs(reset_backend):
     plan = baseline_plan(n, cfg)
     first = B.solve_baseline(n, cfg, plan, solve=counted)
     again = B.solve_baseline(n, cfg, plan, solve=counted)
-    # the cached baseline (its network the same object); issue 52: each call
-    # reports the LPs it ran, 1 on the miss and 0 on the hit
-    assert again.network is first.network and len(calls) == 1
-    assert again == dataclasses.replace(first, solves=0) and (first.solves, again.solves) == (1, 0)
+    # issue 52: each call reports the LPs it ran, 1 on the miss and 0 on the hit
+    assert len(calls) == 1 and (first.solves, again.solves) == (1, 0)
+    assert again == dataclasses.replace(first, network=again.network, solves=0)
+    for c in first.network.components:
+        pd.testing.assert_frame_equal(again.network.components[c.name].static, c.static)
+        for attr, frame in c.dynamic.items():
+            pd.testing.assert_frame_equal(again.network.components[c.name].dynamic[attr], frame)
+    assert again.network.objective == first.network.objective
+    assert again.network.meta == first.network.meta
 
 
 def test_a_baseline_that_does_not_solve_is_refused():

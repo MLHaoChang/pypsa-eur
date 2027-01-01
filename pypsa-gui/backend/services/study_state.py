@@ -329,6 +329,11 @@ def edited_since(
         revision = dirty_state.revision()
     if int(revision) != captured:
         return True
+    # Task 83: a planned stop the study read, moved, added or deleted since (saving one moves no counter).
+    from services.adequacy import planned_stops
+
+    if planned_stops.moved(record.get("project_dir"), record.get("planned_stops_read")):
+        return True
     # dc-expert 02: a sweep or an MC run names the solve it measured. When the readers now show another
     # one (the study run again, or the user's own solve), it is stale without any edit.
     if record.get("solve_source") is not None:

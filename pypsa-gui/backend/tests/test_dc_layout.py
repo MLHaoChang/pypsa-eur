@@ -15,6 +15,7 @@ import pytest
 
 import project_templates.eh_templates as T
 from services import dc_layout as L
+from services.dc_assumed import assumed_fields
 from services.dc_load_profile import DcLoadError
 
 DC = ["eh_datacenter", "eh_datacenter_staged"]
@@ -384,16 +385,20 @@ def test_the_default_layout_is_accepted_at_pue_2(tid):
     """At PUE 2.0 the counts not entered grow to fit. The staged template goes
     through create; the single-year template's own peak check refuses PUE 2.0
     before the layout is read, so its built network is resolved directly.
-    ``it_load`` is the critical share of the facility load (PUE included), so
-    the compute peak per DU grows with PUE although the IT MW does not."""
+    A typed share of the facility load grows with PUE, and the compute peak per
+    DU with it; without one the compute follows the IT MW, which does not (E6-04)."""
+    typed = {"layout": {}, "critical_share": 0.8}
     if tid == "eh_datacenter_staged":
-        r = T.dc_load_spec(tid, {"layout": {}, "pue_at_design": 2.0})._layout_resolved
-    else:
-        spec = T.dc_load_spec(tid, {"layout": {}}).model_copy(
-            update={"pue_at_design": 2.0}
+        r = T.dc_load_spec(tid, {**typed, "pue_at_design": 2.0})._layout_resolved
+        free = T.dc_load_spec(tid, {"layout": {}, "pue_at_design": 2.0})
+        at_13 = T.dc_load_spec(tid, {"layout": {}})
+        assert free._layout_resolved.du["compute"].demand_mw == pytest.approx(
+            at_13._layout_resolved.du["compute"].demand_mw
         )
+    else:
+        spec = T.dc_load_spec(tid, typed).model_copy(update={"pue_at_design": 2.0})
         r = T._resolve_layout(spec, T.BUILDERS[tid](load_spec=spec))
-    lower = T.dc_load_spec(tid, {"layout": {}})._layout_resolved
+    lower = T.dc_load_spec(tid, typed)._layout_resolved
     assert r.du["compute"].demand_mw > lower.du["compute"].demand_mw
     mva = {"compute": 4.0, "support": 2.0, "chillers": 4.0, "mechanical": 1.5}
     for rows in (r.du, r.core):
@@ -477,8 +482,9 @@ _MASTER_LEDGER = [
 @pytest.mark.parametrize("tid", DC)
 @pytest.mark.parametrize("body", [{}, {"layout": None}])
 def test_a_marker_without_a_layout_is_byte_identical_to_master(tid, body):
-    spec, assumed = T.dc_load_create(tid, body)
-    block = T.dc_load_meta(tid, spec, assumed)
+    """With the share typed as the template's was then (E6-04 made it follow the IT load)."""
+    stored = {**body, "architecture": "ac", "critical_share": 0.75}
+    block = T.dc_load_meta(tid, T.dc_load_spec(tid, stored), assumed_fields(body))
     raw = json.dumps(block, sort_keys=True, ensure_ascii=False).encode()
     assert hashlib.sha256(raw).hexdigest() == _MASTER_MARKER[tid]
     extra = ["project start"] if tid == "eh_datacenter_staged" else []
@@ -495,7 +501,8 @@ def test_a_created_layout_is_stored_and_rechecked_on_update(
     from tests.test_dc_load_update import _make, _marker
 
     body = {
-        "layout": {"du_count": 5, "classes": {"compute": {"count": 2}, "support": {}}}
+        "layout": {"du_count": 5, "classes": {"compute": {"count": 2}, "support": {}}},
+        "critical_share": 0.8,  # typed, so the compute's load follows the PUE
     }
     name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_layout", body)
     marker = _marker(client, name)
@@ -503,7 +510,7 @@ def test_a_created_layout_is_stored_and_rechecked_on_update(
     assert marker["layout"]["du"]["compute"] == {
         "count": 2,
         "count_source": "entered",
-        "demand_mw": pytest.approx(6.898756, abs=1e-6),
+        "demand_mw": pytest.approx(6.898756 * 0.8 / 0.75, abs=1e-6),
     }
     # A PUE raise lifts it_load past the entered 2 × 4 MVA compute group.
     r = client.put(

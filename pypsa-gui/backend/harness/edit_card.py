@@ -56,7 +56,8 @@ SETTINGS_EDITS = frozenset({
     "apply_generated_profile", "apply_generated_profiles", "apply_default_series",
     "update_project_layout", "set_project_sites",
     "gridspine_update_config", "gridspine_edit_template_param", "gridspine_set_dispatch_source",
-    "campus_set_island_config", "campus_set_library", "campus_apply_gfm_settings", "campus_draft_campus",
+    "campus_set_island_config", "campus_set_library", "campus_set_switchgear_bays",
+    "campus_apply_gfm_settings", "campus_draft_campus",
     # DC 12 slice 12b: the proposed GFM/GFL controls into the same island data.
     "campus_apply_control_strategy",
     "set_report_mapping", "set_report_template", "import_edited_report",
@@ -1704,7 +1705,8 @@ def _demand_preview(args: dict) -> list[dict]:
     rows = [{"component_class": "Load", "name": name, "field": f"p_set.{k}",
              "label": (f"Load factor ({card.LOAD_FACTOR_BASIS})" if k == "load_factor"
                        else f"Load {k.replace('_mwh', '')}"),
-             "old": round(old[k], 6), "new": round(new[k], 6), "unit": units[k], "role": "typed"} for k in new]
+             "old": round(old[k], 6), "new": round(new[k], 6), "unit": units[k], "role": "typed",
+             **(card.energy_row_words(n, "generators", name, "Load") if k == "energy_mwh" else {})} for k in new]
     differ = int((~np.isclose(old_v, new_v)).sum())
     rows.append(card._note("Load", name, "hours", f"{differ} of {len(new_v)} snapshots change"))
     if parsed["auto_tiled"]:

@@ -35,7 +35,7 @@ _NO_TABLE = ("aborted", "failed")
 
 def start(project: str, specs, work, inputs: dict | None = None, fingerprint: dict | None = None,
           sidecar_digests: dict | None = None, bess_sources_sha256: str | None = None,
-          request: dict | None = None) -> dict:
+          request: dict | None = None, planned_stops_read: dict | None = None) -> dict:
     """Start `work(stop_event, on_progress)` (returns `{"rows": [...]}`) in a thread; JobBusy if one is running.
     `inputs` (the values the run uses, each with its source) and `fingerprint` (`chosen_sheet.fingerprint`) are
     kept on the record as given, and so are `sidecar_digests` (the solve sidecars the run reads, C#18); `job_id`
@@ -47,7 +47,8 @@ def start(project: str, specs, work, inputs: dict | None = None, fingerprint: di
     record = {"job_id": uuid.uuid4().hex, "status": "running", "progress": {s.intent: "queued" for s in specs},
               "rows": [], "error": None, "started_at": time.time(), "finished_at": None, "stop_event": stop,
               "inputs": inputs, "fingerprint": fingerprint, "sidecar_digests": sidecar_digests,
-              "bess_sources_sha256": bess_sources_sha256, "request": request}
+              "bess_sources_sha256": bess_sources_sha256, "request": request,
+              "planned_stops_read": planned_stops_read}
 
     def on_progress(intent, state, row):
         with _LOCK:
@@ -120,6 +121,7 @@ def bess_requirements(project: str) -> dict | None:
             "finished_at": rec["finished_at"], "fingerprint": rec.get("fingerprint"),
             "sidecar_digests": rec.get("sidecar_digests"), "bess_sources_sha256": rec.get("bess_sources_sha256"),
             "request": rec.get("request"), "progress": rec["progress"],
+            "planned_stops_read": rec.get("planned_stops_read"),
             "intents": [{"intent": r.get("intent"), "outcome": r.get("outcome"),
                          "bess_requirement": None if r.get("status") in _NO_TABLE else r.get("bess_requirement")}
                         for r in rec["rows"]],

@@ -12,7 +12,7 @@ import type { Load, SolverConfig } from '../api/types'
 import {
   resolutionLabel, horizonRangeLabel,
   visibleSteps, isHorizonUnset, stepSummary,
-  type WeightingRow, type HorizonStepId, type HorizonSummaryContext, stepHoursForFreq, loadScalerEdit, loadGrowthEdit} from './modelHorizonModel'
+  type WeightingRow, type HorizonStepId, type HorizonSummaryContext, stepHoursForFreq, loadScalerEdit, loadGrowthEdit, resolutionOption} from './modelHorizonModel'
 import { NextSectionButton } from '../components/NextSectionButton'
 import { openSectionInExpert } from '../layout/flowNavigation'
 import { StepShell, STEP_LABELS } from './modelHorizon/StepShell'
@@ -153,6 +153,13 @@ export default function ModelHorizon() {
   // later snapshots refetch (e.g. after a profile upload) can't clobber an
   // in-progress edit.
   const rangeTouchedRef = useRef(false)
+  const freqTouchedRef = useRef(false)
+
+  // Resolution starts at the network's own, so applying again keeps it.
+  useEffect(() => {
+    const own = resolutionOption(snap?.freq)
+    if (own && !freqTouchedRef.current) setFreq(own)
+  }, [snap?.freq])
 
   // Seed Start/End from the network. Prefer the uploaded time-series extent
   // (ts_start / ts_end — the user's actual data range) and fall back to the
@@ -160,9 +167,11 @@ export default function ModelHorizon() {
   // a fresh 8760 h upload expands it) but never overwrites a manual edit.
   useEffect(() => {
     if (rangeTouchedRef.current || !snap) return
+    // A weekly or monthly axis ends later than its last label: `calendar_end`.
+    const covered = snap.calendar_end
     if (snap.ts_start && snap.ts_end) {
       setStart(toLocal(snap.ts_start))
-      setEnd(toLocal(snap.ts_end))
+      setEnd(toLocal(covered && covered > snap.ts_end ? covered : snap.ts_end))
       return
     }
     // `snap.snapshots` is plain ISO in both modes (see the accurate note on
@@ -174,10 +183,10 @@ export default function ModelHorizon() {
       const first = ss[0], last = ss[ss.length - 1]
       if (typeof first === 'string' && !first.startsWith('(')) {
         setStart(toLocal(first))
-        setEnd(toLocal(last))
+        setEnd(toLocal(covered ?? last))
       }
     }
-  }, [snap?.ts_start, snap?.ts_end, snap?.snapshots])
+  }, [snap?.ts_start, snap?.ts_end, snap?.snapshots, snap?.calendar_end])
 
   const periods: number[] = useMemo(() => ip?.periods ?? [], [ip])
   const periodWeightings = useMemo(
@@ -489,7 +498,11 @@ export default function ModelHorizon() {
     const startStr = extractLocalFromSnapshot(snap.snapshots[0])
     const endStr = extractLocalFromSnapshot(snap.snapshots[lastIdx])
     if (startStr) setMpStart(startStr)
-    if (endStr) setMpEnd(endStr)
+    const covered = snap.calendar_end
+    if (covered) setMpEnd(toLocal(covered))
+    else if (endStr) setMpEnd(endStr)
+    const own = resolutionOption(snap.freq)
+    if (own) setMpFreq(own)
     setMpHydrated(true)
   }, [snap, snapshotsAreMulti, mpHydrated])
 
@@ -716,6 +729,8 @@ export default function ModelHorizon() {
   // "Default" = the backend's default for this axis: the step length in hours
   // (15-min → 0.25, 3-hourly → 3, daily → 24), not a hard-coded 1 (WP1.0).
   const weightsAreDefault = useMemo(() => {
+    // Weekly and monthly steps differ in length, so the backend says it.
+    if (snap?.calendar_weights_default != null) return snap.calendar_weights_default
     const rows = (snap?.weightings ?? []) as WeightingRow[]
     const expected = stepHoursForFreq(snap?.freq) ?? 1
     return rows.every(r => {
@@ -723,7 +738,7 @@ export default function ModelHorizon() {
       const n = typeof raw === 'number' ? raw : Number(raw)
       return !Number.isFinite(n) || Math.abs(n - expected) < 1e-9
     })
-  }, [snap?.weightings, snap?.freq])
+  }, [snap?.weightings, snap?.freq, snap?.calendar_weights_default])
 
   // Feeds BOTH the StatCard strip above and the summary/rail below — same
   // `isMultiPeriod` / `periods` / `snap?.count` / `snap?.freq` / `rangeStr`
@@ -963,7 +978,7 @@ export default function ModelHorizon() {
           freq={freq}
           onStartChange={v => { rangeTouchedRef.current = true; setStart(v) }}
           onEndChange={v => { rangeTouchedRef.current = true; setEnd(v) }}
-          onFreqChange={setFreq}
+          onFreqChange={v => { freqTouchedRef.current = true; setFreq(v) }}
           resetRangeLabel={
             snap?.ts_start && snap?.ts_end
               ? `${toLocal(snap.ts_start).slice(0, 10)} → ${toLocal(snap.ts_end).slice(0, 10)}`

@@ -352,3 +352,175 @@ def test_a_stated_timezone_beside_offsets_is_ignored_and_says_so():
                           "m.csv", unit="MW", timezone="America/New_York")
     assert up.meta["upload"]["timezone"] is None
     assert "timezone_ignored_file_has_offsets" in up.notes
+
+
+def test_semicolon_readings_refuse_the_first_ambiguous_dot_in_file_order():
+    idx = _year(2025)
+    data = pd.DataFrame({"Office [MW]": "980", "Plant [MW]": "1,25"}, index=idx)
+    data.iloc[0, 1] = "1.250"
+    data.iloc[1, 0] = "1.125"
+    with pytest.raises(
+        UploadFormatError,
+        match=r"row 2, column Plant[^:]*: 1\.250 can be a decimal",
+    ):
+        read_load_upload(data.to_csv(sep=";").encode(), "readings.csv", unit=None)
+
+
+def test_semicolon_readings_honor_clear_decimal_comma_and_thousands():
+    idx = _year(2025)
+    cells = np.resize(["980", "1,25", "1.250,5", "2.350.500"], len(idx))
+    data = pd.DataFrame({"office [MW]": cells, "ignored [MW]": "1.250"}, index=idx)
+    result = read_load_upload(
+        data.to_csv(sep=";").encode(), "load.csv", unit=None, only={"office"}
+    )
+    np.testing.assert_array_equal(result.frame.iloc[:4, 0], [980, 1.25, 1250.5, 2350500])
+
+
+def test_date_only_hyphen_midnights_stay_on_the_naive_wall_clock():
+    hours = _year(2025)
+    labels = [
+        stamp.strftime("%d-%m-%Y" if stamp.hour == 0 else "%d-%m-%Y %H:%M")
+        for stamp in hours
+    ]
+    values = np.asarray(hours.month * 100 + hours.day, dtype=float)
+    result = read_load_upload(
+        _csv(pd.DataFrame({"office [MW]": values}, index=labels)),
+        "readings.csv",
+        unit=None,
+    )
+    np.testing.assert_array_equal(result.frame["office"], values)
+    assert result.frame.loc["2025-02-01 12:00", "office"] == 201
+    assert "time_basis_assumed_utc" in result.notes
+
+
+def test_date_only_hyphen_row_does_not_supply_a_utc_offset():
+    csv = b"time,office [MW]\n31-01-2025,131\n31-01-2025 01:00+0000,132\n"
+    with pytest.raises(UploadFormatError, match="some timestamps carry a UTC offset"):
+        read_load_upload(csv, "readings.csv", unit=None)
+
+
+def test_text_workbook_refuses_first_ambiguous_requested_cell():
+    idx = _year(2025)
+    data = pd.DataFrame(
+        {"Office [MW]": 100, "Plant [MW]": 200, "Ignored [MW]": "1.250"}, index=idx
+    ).astype(object)
+    data.iloc[1, 1] = "1.250"
+    data.iloc[2, 0] = "2.375"
+    stream = io.BytesIO()
+    data.to_excel(stream, engine="openpyxl")
+    with pytest.raises(UploadFormatError, match=r"row 3.*Plant.*1\.250"):
+        read_load_upload(
+            stream.getvalue(), "readings.xlsx", unit=None, only={"Office", "Plant"}
+        )
+
+
+def test_workbook_preserves_zero_leading_text_and_native_numbers():
+    idx = _year(2025)
+    data = pd.DataFrame({"Office [MW]": 100}, index=idx).astype(object)
+    data.iloc[:4, 0] = ["0.125", 2.375, 0.125, 1250]
+    stream = io.BytesIO()
+    data.to_excel(stream, engine="openpyxl")
+    result = read_load_upload(stream.getvalue(), "readings.xlsx", unit=None)
+    np.testing.assert_array_equal(result.frame.iloc[:4, 0], [0.125, 2.375, 0.125, 1250])
+
+
+def test_semicolon_zero_leading_decimal_point_is_unambiguous():
+    idx = _year(2025)
+    data = pd.DataFrame({"Office [MW]": "980"}, index=idx)
+    data.iloc[:3, 0] = ["0.125", "0,250", "0.375"]
+    result = read_load_upload(data.to_csv(sep=";").encode(), "readings.csv", unit=None)
+    np.testing.assert_array_equal(result.frame.iloc[:3, 0], [0.125, 0.25, 0.375])
+
+
+@pytest.mark.parametrize("separator", [";", ","])
+def test_load_header_limit_precedes_full_reader(monkeypatch, separator):
+    from services.profile_gen import load_upload
+
+    calls = []
+    reader = pd.read_csv
+
+    def track(*args, **kwargs):
+        calls.append(kwargs.get("nrows"))
+        return reader(*args, **kwargs)
+
+    monkeypatch.setattr(load_upload.pd, "read_csv", track)
+    headings = ["Time", *[f"Meter {i} [MW]" for i in range(2001)]]
+    data = (separator.join(headings) + "\n").encode()
+    with pytest.raises(load_upload.UploadFormatError, match="up to 2,000 columns"):
+        load_upload._read_table(data, "load.csv")
+    assert calls in ([], [0])
+
+
+@pytest.mark.parametrize("values", [["1234.567"], ["1.250", "12.5"], ["1.250", "0.75"]])
+def test_unambiguous_dot_is_decimal(values):
+    from services.profile_gen import load_upload
+
+    table = pd.DataFrame({"meter": values})
+    load_upload._read_number_text(table, decimal_comma=True)
+    assert pd.to_numeric(table["meter"]).tolist() == [float(value) for value in values]
+
+
+@pytest.mark.parametrize("value", ["inf", "-inf"])
+def test_infinite_reading_is_not_a_number(value):
+    from services.profile_gen import load_upload
+
+    data = f"Time,Office [MW]\n2025-01-01 00:00,{value}\n2025-01-01 01:00,1\n".encode()
+    with pytest.raises(load_upload.UploadFormatError, match="not a number"):
+        load_upload.read_load_upload(data, "load.csv", unit=None)
+
+
+@pytest.mark.parametrize("load_columns", [2000, 2001])
+def test_workbook_load_column_limit_counts_only_loads(load_columns):
+    from services.profile_gen import load_upload
+
+    buffer = io.BytesIO()
+    headings = [f"Meter {i} [MW]" for i in range(load_columns)]
+    frame = pd.DataFrame(columns=headings)
+    frame.index.name = "Time"
+    frame.to_excel(buffer, engine="openpyxl")
+    if load_columns == 2001:
+        with pytest.raises(load_upload.UploadFormatError, match="up to 2,000 columns"):
+            load_upload._read_table(buffer.getvalue(), "load.xlsx")
+    else:
+        table, kind = load_upload._read_table(buffer.getvalue(), "load.xlsx")
+        assert kind == "workbook"
+        assert table.columns.tolist() == headings
+
+
+def test_decimal_evidence_cannot_cross_load_columns():
+    from services.profile_gen import load_upload
+
+    table = pd.DataFrame({"Example A": ["1234.567", "12.5"], "Example B": ["1.250", "2"]})
+    with pytest.raises(UploadFormatError, match=r"row 2, column Example B: 1\.250"):
+        load_upload._read_number_text(table, decimal_comma=True)
+
+
+@pytest.mark.parametrize(
+    ("values", "row"),
+    [
+        (["1.250,5", "12.5", "1.250"], 4),
+        (["1.250.000", "1.250", "12.5"], 3),
+        (["850,5", "12.5", "1.250"], 4),
+    ],
+)
+def test_semicolon_decimal_evidence_does_not_override_grouping(values, row):
+    rows = "\n".join(f"2025-01-01 0{hour}:00Z;{value}" for hour, value in enumerate(values))
+    data = f"Time;Office [MW]\n{rows}\n".encode()
+    with pytest.raises(UploadFormatError, match=rf"row {row}, column Office.*1\.250 can be"):
+        read_load_upload(data, "readings.csv", unit=None)
+
+
+def test_measured_load_accepts_compact_utc_dates():
+    idx = _year(2025)
+    data = pd.DataFrame({"Office [MW]": np.arange(len(idx)) + 1}, index=idx.strftime("%Y%m%dT%H%MZ"))
+    result = read_load_upload(data.to_csv().encode(), "readings.csv", unit=None)
+    assert result.frame.loc["2025-02-01 00:00", "Office"] == 745
+
+
+def test_numeric_text_normalization_keeps_native_values():
+    from services.profile_gen import load_upload
+
+    table = pd.DataFrame({"meter": [1250, "850,5", None]})
+    load_upload._read_number_text(table, decimal_comma=True)
+    assert table["meter"].iloc[:2].tolist() == [1250, "850.5"]
+    assert pd.isna(table["meter"].iloc[2])

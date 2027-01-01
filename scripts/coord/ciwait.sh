@@ -76,7 +76,7 @@ for r in json.load(open(sys.argv[1]))["rows"]:
 
 # check <pr>: sets $hit to the hit line (FAIL/UNTESTED/READY/MACOS ...) or "", and $sha
 check() {
-  local pr=$1 runs fail pending since mid
+  local pr=$1 runs fail pending since mid quick
   hit=""
   sha=$(git ls-remote "$remote" "refs/pull/$pr/head" | cut -f1) || sha="" # a 503 is retried next round
   [[ -n $sha ]] || return 0
@@ -90,6 +90,10 @@ check() {
     && !($2 == "cancelled" && $3 == "Integration (macos)") { print $3, $2; exit }' <<<"$runs")
   if [[ -n $fail ]]; then hit="FAIL $pr $fail"; return 0; fi
   pending=$(awk -F'\t' '$1 != "completed" { print $3 }' <<<"$runs")
+  # The independent Quick checks also apply when the Test workflow skipped itself.
+  # A failed tree read is retried next round, before declaring the head ready.
+  quick=$(python3 "$(dirname "${BASH_SOURCE[0]}")/ci_required.py" --quick-checks own --head "$sha" --remote "$remote" <<<"$runs") || return 0
+  [[ -z $quick ]] || return 0
   # Skipped by the label `lands-in-batch`: nothing to call ready. Before "missing":
   # a run the label skipped never gets the checks a full run has.
   if [[ -z $pending ]] && grep -qx untested <<<"$label"; then hit="UNTESTED $pr $sha"; return 0; fi

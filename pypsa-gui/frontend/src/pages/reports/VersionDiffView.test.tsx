@@ -94,6 +94,18 @@ describe('VersionDiffView', () => {
     expect(api.getVersionDiff.mock.calls.length).toBe(calls)
   })
 
+  it('lists only the latest 200 versions in both comparison selectors', async () => {
+    renderView(205)
+    for (const label of ['Compare from', 'Compare to']) {
+      const select = screen.getByLabelText<HTMLSelectElement>(label)
+      expect(select.options).toHaveLength(200)
+      expect(select.options[0]?.value).toBe('205')
+      expect(select.options[199]?.value).toBe('6')
+    }
+    expect(screen.getByText('Showing the latest 200 versions.')).toBeTruthy()
+    await waitFor(() => expect(api.getVersionDiff).toHaveBeenCalledWith('Demo', REPORT_ID, 204, 205))
+  })
+
   it('shows a refusal as text and closes through the Close control', async () => {
     const { ReportsError } = await vi.importActual<typeof import('../../api/reports')>('../../api/reports')
     api.getVersionDiff.mockRejectedValue(new ReportsError(

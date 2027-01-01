@@ -522,7 +522,7 @@ def test_an_inconclusive_held_by_a_feeder_bound_names_the_feeder_not_draws():
     assert "it_bus" in f["title"] and "site_transformer" in f["title"]
     assert "43.8" in f["title"] and "straddles" not in f["title"]
     assert "second feeder" in f["recommendation"]
-    assert "issue 09" in f["recommendation"]  # GK R6: the two-area treatment
+    assert "its own area settles it" in f["recommendation"]  # GK R6
     assert "Outage data" not in f["recommendation"]
     assert out["summary"]["feeder_bound"] == _BOUND
 

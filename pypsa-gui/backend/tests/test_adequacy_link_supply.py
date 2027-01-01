@@ -173,6 +173,9 @@ def test_eh_h2_hub_names_its_firm_grid_import():
 
     n = T.BUILDERS["eh_h2_hub"]()
     n.links.loc["grid_import", ["outage_rate_value", "mttr_hours"]] = float("nan")
+    n.links.loc["grid_import", "outage_range"] = ""
+    # Without classes the wind and solar parks have no data either, so nothing is sampled.
+    n.generators["outage_range"] = ""
     b = sampled_fleet(n, keep_zero_capacity=True)
     assert (
         "grid import taken as never failing: no outage data for grid_import"
@@ -391,16 +394,25 @@ def test_link_membership_is_stable_across_iterates_that_build_differently():
 # ── The shared refusal (AL-7, #1318 F1) ───────────────────────────────────
 
 
-def test_every_loop_site_imports_the_one_predicate():
+def test_every_loop_site_imports_the_one_predicate(monkeypatch):
+    import inspect
+    import types
+
     from services.adequacy import (
         coupling_loop_runner,
         eh_stages,
         margin_loop_runner,
         mc_loop_runner,
+        site_shortfall,
     )
 
-    for mod in (coupling_loop_runner, margin_loop_runner, mc_loop_runner, eh_stages):
-        assert mod.nothing_to_sample is link_supply.nothing_to_sample
+    assert eh_stages.nothing_to_sample is link_supply.nothing_to_sample
+    # E4-13: these three ask it unless the grid behind the import Link can fail.
+    for mod in (coupling_loop_runner, margin_loop_runner, mc_loop_runner):
+        assert "site_shortfall.nothing_fails(" in inspect.getsource(mod)
+    monkeypatch.setattr(link_supply, "nothing_to_sample", lambda inputs: inputs)
+    site = types.SimpleNamespace(zonal_inputs=None, mc_inputs="fleet")
+    assert site_shortfall.nothing_fails(site) == "fleet"
     assert coupling.NOTHING_TO_SAMPLE == (
         "nothing to sample: no electrical generator carries resolvable occurrence data"
     )

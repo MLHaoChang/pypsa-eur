@@ -696,6 +696,8 @@ interface UIStore {
   // caller knows it, but keep the project name as a compatible fallback so
   // single-user mode and older persisted sessions still resume cleanly.
   lastProjectId: string | null
+  /** A successful rename of the open project, for in-memory view bindings. */
+  projectRename: { from: string; to: string } | null
   autosaveEnabled: boolean
   openTabs: OpenTab[]
   // ISO timestamp of the last save for each known project. UI consumers
@@ -713,6 +715,7 @@ interface UIStore {
   // handler in App.tsx, plus an explicit "Open palette" entry in the menus.
   // In-memory only — every session starts with the palette closed.
   paletteMode: PaletteMode
+  shortcutsOpen: boolean
   // Theme + density preferences. Persisted; applied to `<html>` via the
   // useEffect in App.tsx that mirrors these into `data-theme` / `data-density`
   // attributes which the CSS-var overrides in index.css key off.
@@ -884,6 +887,7 @@ interface UIStore {
   noteSaveHeldForResults: (name: string) => void
   pruneRecents: (validNames: readonly string[]) => void
   setPaletteMode: (m: PaletteMode) => void
+  setShortcutsOpen: (open: boolean) => void
 }
 
 export const useUIStore = create<UIStore>((set, get) => ({
@@ -973,6 +977,7 @@ export const useUIStore = create<UIStore>((set, get) => ({
   setOpenFailure: (f) => set({ openFailure: f }),
   currentProject: storedCurrentProject(),
   lastProjectId: storedLastProjectId(),
+  projectRename: null,
   autosaveEnabled: storedAutosave(INITIAL_UI_MODE.mode),
   openTabs: (() => {
     const tabs = storedOpenTabs()
@@ -992,6 +997,7 @@ export const useUIStore = create<UIStore>((set, get) => ({
     return list.slice(0, RECENTS_MAX)
   })(),
   paletteMode: null,
+  shortcutsOpen: false,
   theme: storedTheme(),
   density: storedDensity(),
   browserNotify: storedBrowserNotify(),
@@ -1475,6 +1481,7 @@ export const useUIStore = create<UIStore>((set, get) => ({
     return {
       currentProject: wasCurrent ? newName : s.currentProject,
       lastProjectId: nextLastProjectId,
+      ...(wasCurrent ? { projectRename: { from: oldName, to: newName } } : {}),
       openTabs: nextTabs,
       recents: nextRecents,
       lastSavedByProject: nextLastSaved,
@@ -1512,6 +1519,7 @@ export const useUIStore = create<UIStore>((set, get) => ({
     return { recents: next }
   }),
   setPaletteMode: (m) => set({ paletteMode: m }),
+  setShortcutsOpen: (open) => set({ shortcutsOpen: open }),
 }))
 
 // ── P28 C10 (deferred spec 2026-09-28 §3.3): multi-tab mode choice ──────────

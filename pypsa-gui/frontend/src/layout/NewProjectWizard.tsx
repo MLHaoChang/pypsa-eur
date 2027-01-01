@@ -56,6 +56,8 @@ export interface NewProjectWizardProps {
   initialTab?: NewProjectTab
   // The Duplicate tab starts with this project picked (the card menu's Duplicate).
   initialCloneSource?: string
+  /** A project card opens only the copy flow with this exact source selected. */
+  fixedCloneProject?: Pick<ProjectInfo, 'id' | 'name' | 'owner_email'>
   // Called after a decision study's intake was opened (the `decision` tab).
   // The projects home passes a navigation into the workbench, where the
   // decision panel lives; the workbench omits it.
@@ -97,9 +99,10 @@ export const TEMPLATES = [
 ] as const
 
 export default function NewProjectWizard({
-  existingProjects, onConfirm, onClose, isPending, initialTab = 'blank', initialCloneSource, onDecisionStart,
+  existingProjects, onConfirm, onClose, isPending, initialTab = 'blank', initialCloneSource, fixedCloneProject, onDecisionStart,
 }: NewProjectWizardProps) {
-  const [tab, setTab] = useState<Tab>(initialTab)
+  const [tab, setTab] = useState<Tab>(fixedCloneProject ? 'clone' : initialTab)
+  const title = fixedCloneProject ? 'Copy project' : 'New project'
   const { authEnabled } = useAuthMode()
   const titleId = useId()
 
@@ -119,15 +122,15 @@ export default function NewProjectWizard({
       >
         <div className="flex items-center gap-2">
           <FilePlus size={15} className="text-accent" />
-          <span id={titleId} className="text-sm font-semibold text-text">New project</span>
+          <span id={titleId} className="text-sm font-semibold text-text">{title}</span>
         </div>
-        <button onClick={onClose} aria-label="Close new project dialog" className="p-1 text-muted hover:text-text transition-colors">
+        <button onClick={onClose} aria-label={fixedCloneProject ? 'Close copy project dialog' : 'Close new project dialog'} className="p-1 text-muted hover:text-text transition-colors">
           <X size={15} />
         </button>
       </div>
 
       {/* Tab strip */}
-      <div className="flex items-center border-b border-border shrink-0 px-2">
+      {!fixedCloneProject && <div className="flex items-center border-b border-border shrink-0 px-2">
         <TabBtn id="blank"    active={tab === 'blank'}    onClick={() => setTab('blank')}    icon={<FilePlus size={12} />}   label={CREATE_LABEL.blank} />
         <TabBtn id="template" active={tab === 'template'} onClick={() => setTab('template')} icon={<BookOpen size={12} />}    label={CREATE_LABEL.template} />
         <TabBtn id="file"     active={tab === 'file'}     onClick={() => setTab('file')}     icon={<Upload size={12} />}     label={CREATE_LABEL.file} />
@@ -140,14 +143,14 @@ export default function NewProjectWizard({
         {!authEnabled && (
           <TabBtn id="folder" active={tab === 'folder'} onClick={() => setTab('folder')} icon={<FolderInput size={12} />} label={CREATE_LABEL.folder} />
         )}
-      </div>
+      </div>}
 
       {/* Body */}
       <div className="flex-1 min-h-0 overflow-y-auto">
         {tab === 'blank'    && <BlankTab    existingProjects={existingProjects} onConfirm={onConfirm} onClose={onClose} isPending={isPending} />}
         {tab === 'template' && <TemplateTab onClose={onClose} />}
         {tab === 'file'     && <FromFileTab onClose={onClose} />}
-        {tab === 'clone'    && <CloneTab    existingProjects={existingProjects} onClose={onClose} initialSource={initialCloneSource} />}
+        {tab === 'clone'    && <CloneTab    existingProjects={existingProjects} onClose={onClose} initialSource={initialCloneSource} fixedSource={fixedCloneProject} />}
         {tab === 'study'    && <StudyTab    existingProjects={existingProjects} onClose={onClose} />}
         {tab === 'decision' && <DecisionTab existingProjects={existingProjects} onClose={onClose} onStarted={onDecisionStart} onBlank={() => setTab('blank')} />}
         {tab === 'folder' && !authEnabled && <FromFolderTab onClose={onClose} />}
@@ -551,24 +554,27 @@ function hasUnsaved(info: { depth: number; unsaved: boolean } | undefined): bool
   return !!info && (info.unsaved || info.depth > 0)
 }
 
-function CloneTab({ existingProjects, onClose, initialSource }: {
+function CloneTab({ existingProjects, onClose, initialSource, fixedSource }: {
   existingProjects: ProjectInfo[]
   onClose: () => void
   initialSource?: string
+  fixedSource?: NewProjectWizardProps['fixedCloneProject']
 }) {
   const qc = useQueryClient()
   const setCurrentProject = useUIStore(s => s.setCurrentProject)
   const setProjectName    = useUIStore(s => s.setProjectName)
   const currentProject    = useUIStore(s => s.currentProject)
+  const lastProjectId     = useUIStore(s => s.lastProjectId)
   const readOnly          = useUIStore(s => s.readOnly)
   const openInWorkbench = useOpenInWorkbench()
-  const [sourceId, setSourceId] = useState<string | null>(initialSource ?? null)
+  const [sourceId, setSourceId] = useState<string | null>(fixedSource?.id ?? fixedSource?.name ?? initialSource ?? null)
+  const sourceName = fixedSource?.name ?? sourceId
   const [newName, setNewName]   = useState('')
 
   // Auto-suggest "<source>_copy" the first time a source is picked.
   useEffect(() => {
-    if (sourceId && !newName) setNewName(`${sourceId}_copy`)
-  }, [sourceId, newName])
+    if (sourceName && !newName) setNewName(`${sourceName}_copy`)
+  }, [sourceName, newName])
 
   // Refresh the list when modal opens — the parent may have a stale cache.
   const { data: freshList = existingProjects } = useQuery({
@@ -576,6 +582,13 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
     queryFn: projectsApi.list,
     staleTime: 10_000,
   })
+
+  const activeId = lastProjectId !== currentProject ? lastProjectId : null
+  const ambiguousActive = !!fixedSource && !activeId && currentProject === fixedSource.name
+    && freshList.filter(project => project.name === currentProject).length > 1
+  const sourceIsActive = fixedSource && activeId
+    ? fixedSource.id === activeId : currentProject === sourceName && !ambiguousActive
+  const saveBeforeCopy = 'Save the open project before copying a project with the same name.'
 
   // Dirty-state probe. Pending undo steps or unsaved results mean work in the
   // CURRENT project that the clone's `projectsApi.load(source)` step will
@@ -621,11 +634,14 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
         }
         qc.setQueryData(nk(currentProject, 'undoInfo'), fresh)
         if (hasUnsaved(fresh)) {
-          if (src !== currentProject && !dirty) {
+          if (ambiguousActive) {
+            throw new Error(saveBeforeCopy)
+          }
+          if (!sourceIsActive && !dirty) {
             // The user has not seen the warning that these would be discarded.
             throw new Error(`“${currentProject}” has unsaved changes. Nothing was changed. Save them first, or duplicate again to discard them.`)
           }
-          if (src === currentProject && !readOnly) await projectsApi.save(src, false, true, src)
+          if (sourceIsActive && !readOnly) await projectsApi.save(currentProject, false, true, currentProject)
         }
       }
       loadStage.current = 'loading'
@@ -642,7 +658,7 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
       setCurrentProject(res.saved)
       setProjectName(res.saved)
       qc.invalidateQueries({ queryKey: ['projects'] })
-      appLog('INFO', `Cloned '${sourceId}' → '${res.saved}' via wizard`)
+      appLog('INFO', `Cloned '${sourceName}' → '${res.saved}' via wizard`)
       if (!res.side_files_warning) toast.success(`Cloned to “${res.saved}”`)
       onClose()
       openInWorkbench(res.saved)
@@ -673,7 +689,7 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
       // because we can't reliably distinguish "save failed" from "saved
       // partially". Tell the user explicitly.
       toast.error(
-        `Clone failed: ${msg.replace(/\.$/, '')}. The in-memory network may now be “${sourceId}”. Reopen your original project to recover.`,
+        `Clone failed: ${msg.replace(/\.$/, '')}. The in-memory network may now be “${sourceName}”. Reopen your original project to recover.`,
         { duration: 8000 },
       )
       appLog('ERROR', `Clone failed: ${msg}`)
@@ -690,9 +706,10 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
   // there's an active project AND it's different from both src/dest AND there
   // are unsaved edits or results. If src === currentProject, the clone saves them
   // to the source first (see cloneMut).
-  const willDropDirty = dirty && currentProject != null && sourceId != null && currentProject !== sourceId
-  const willSaveSource = dirty && sourceId != null && currentProject === sourceId
-  const canClone = sourceId && trimmed && trimmed !== sourceId
+  const mustSaveFirst = dirty && ambiguousActive
+  const willDropDirty = dirty && currentProject != null && sourceId != null && !sourceIsActive && !ambiguousActive
+  const willSaveSource = dirty && sourceId != null && sourceIsActive
+  const canClone = sourceId && trimmed && trimmed !== sourceName && !mustSaveFirst
 
   return (
     <div className="p-5 flex flex-col gap-4">
@@ -700,7 +717,9 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
         <div className="text-[11px] font-bold uppercase tracking-wide text-muted/70 mb-1.5">
           Source project
         </div>
-        <div className="max-h-40 overflow-y-auto border border-border rounded">
+        {fixedSource ? <p className="text-sm text-text">
+          {fixedSource.name}{fixedSource.owner_email ? ` · ${fixedSource.owner_email}` : ''}
+        </p> : <div className="max-h-40 overflow-y-auto border border-border rounded">
           {freshList.length === 0 ? (
             <div className="px-3 py-4 text-xs text-muted text-center">No projects to clone from.</div>
           ) : (
@@ -719,10 +738,10 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
               </button>
             ))
           )}
-        </div>
+        </div>}
         {willSaveSource && (
           <p className="mt-1.5 text-xs text-muted">
-            {sourceId} has unsaved changes: they are saved to {sourceId} first, so both copies keep them.
+            {sourceName} has unsaved changes: they are saved to {sourceName} first, so both copies keep them.
           </p>
         )}
       </div>
@@ -734,7 +753,7 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
           value={newName}
           onChange={e => setNewName(e.target.value)}
           disabled={!sourceId}
-          placeholder={sourceId ? `${sourceId}_copy` : 'pick a source first'}
+          placeholder={sourceName ? `${sourceName}_copy` : 'pick a source first'}
           className="px-2.5 py-1.5 text-sm border border-border rounded focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent/20 font-mono disabled:opacity-40"
         />
       </label>
@@ -764,6 +783,7 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
           </span>
         </div>
       )}
+      {mustSaveFirst && <p role="alert" className="text-xs text-warn">{saveBeforeCopy}</p>}
 
       <div className="flex gap-2 pt-2 border-t border-border justify-end -mx-5 px-5">
         <button

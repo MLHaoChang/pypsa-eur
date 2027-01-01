@@ -37,3 +37,15 @@ The run has a note that it "does not sample the feeders of must-stay-on buses", 
 **Fix.** The run adds the feeders as the study does, before the verdict. The screening adds the same hours, and its sentence `feeder_not_counted` goes. Test: data centre, goal 1 h/yr, not met.
 
 **Both sizing loops too.** Same master, data centre, goal 1 h/yr, 2,000 draws, seed 1 (`repro/e13/test_loops_met_without_the_feeder.py`). The coupling loop and the margin loop each stop after their first plan, with status **met**, "confident": 0.365 h (0 to 0.79). The transformer's 43.8 h/yr are not in it. No size of any plant can reach this goal.
+
+## Decided and built
+
+Two pull requests. The first counts these outages, the second stops a "met" where something that can fail is in no figure at all (E4-23's feeds, a project's common-cause groups and maintenance windows in the loops).
+
+**First.** One function, `services/adequacy/site_shortfall.draw`, simulates the site for the hub study, the tab's run and both loops: its own fleet, the grid behind the import link with that grid's outages, and the feeders of loads that must stay on.
+
+- The simulation of both sides now draws common-cause groups and maintenance windows too, so the tab's run keeps them.
+- A loop does not start where feeders alone take more hours than the goal allows, or where their hours are not known, unless a solve may build something there. The reason stands where the verdict would.
+- The hub study's figures do not change, so no stored study is marked out of date.
+- The capacity credits still leave feeders and the grid's units out, and the run says so.
+- The screening still leaves the feeders out and says so. It counts them with E4-23, which reads every single feed.

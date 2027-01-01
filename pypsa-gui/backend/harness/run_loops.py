@@ -60,6 +60,8 @@ logger = logging.getLogger(__name__)
 LOOP = "L1"
 STAGE = "input_gate"
 REASON_CHARS = 240
+# A refusal names the cause and what to do (E4-13), and its end is what to do.
+REFUSAL_CHARS = 1200
 L2 = "L2"
 RESULT_STAGE = "result_gate"
 RESULT_STAGES = ("solve", RESULT_STAGE)  # the gates whose failure may start L2
@@ -787,7 +789,7 @@ def _engine_stop(path, step_id, reason, detail=None, status="failed"):
     def change(task):
         step = next(s for s in task["steps"] if s["id"] == step_id)
         step["status"] = status
-        step["error"] = (f"{reason}: {detail}" if detail else reason)[:REASON_CHARS * 2]
+        step["error"] = (f"{reason}: {detail}" if detail else reason)[:REFUSAL_CHARS]
         run = task["run"]
         stage = run["stages"][RESULT_STAGE]
         stage["status"], stage["reason"] = "failed", reason
@@ -882,7 +884,10 @@ def start_engine(path, ctx, step, *, instance):
         if carded:
             runner._update(path, lambda t: run_envelope.settle_carded(
                 t, next(s for s in t["steps"] if s["id"] == step["id"]), 0))
-        _engine_stop(path, step["id"], "engine_refused", str(exc.detail))
+        detail = exc.detail
+        if isinstance(detail, dict) and {"error_kind", "message"} <= detail.keys():
+            detail = f"{detail['error_kind']}: {detail['message']}"
+        _engine_stop(path, step["id"], "engine_refused", str(detail))
         _gate_on_refusal(path, ctx)
         return "engine_refused"
     except BaseException:

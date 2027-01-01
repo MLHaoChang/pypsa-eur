@@ -18,11 +18,13 @@ from fastapi import HTTPException
 from pydantic import BaseModel as _BaseModel
 
 from models.schemas import Finite as _Finite
+from services.adequacy import critical_load_gate
 from services.adequacy.demand import with_loads_off
 from services.adequacy.island_config import project_island
 from services.adequacy.joint_ends import at_bad_ends, worse_end
-from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
-from services.adequacy.coupling import _is_infeasible, snapshot_hash as _snapshot_hash
+from services.adequacy import site_shortfall
+from services.adequacy.mc_loop_runner import project_outages
+from services.adequacy.coupling import _is_infeasible
 from services.adequacy.eh_study_runner import voll_refusal
 from services.adequacy.lole_verdict import (
     LOOP_JUDGES_THE_AVERAGE,
@@ -30,7 +32,8 @@ from services.adequacy.lole_verdict import (
     met_range_text,
     not_confident_copy,
 )
-from services.adequacy.enough_draws import MAX_LOOP_DRAWS, draw_plan
+from services.adequacy.enough_draws import MAX_LOOP_DRAWS
+from services.adequacy.range_certificate import loop_limit
 from services.adequacy.range_text import (
     met_condition,
     missing_note,
@@ -211,7 +214,6 @@ def start_coupling_loop(
         MC_WARNING_V1,
         clock_field,
         fleet_disclosures,
-        mc_adequacy,
     )
     from services.adequacy.metrics import horizon_years, resolve_time_basis
     from services.adequacy.private_study import (
@@ -329,37 +331,57 @@ def start_coupling_loop(
         try:
             # Phase 12c-0: the LP's demand basis — the plan the loop
             # certifies was built on it (the fifteenth finding).
-            island = project_island(active_project_dir())
-            inputs = sampled_fleet(n, keep_zero_capacity=True, cfg=cfg, island=island)
+            project_dir = active_project_dir()
+            island = project_island(project_dir)
+            read = site_shortfall.read_loop(n, cfg, island)
+            # E4-22: with the project's common-cause groups and maintenance windows, as the tab's run has them.
+            outages, ram_basis, outages_text = project_outages(
+                n, read[0].mc_inputs, project_dir
+            )
+            read = (
+                site_shortfall.with_fleet(read[0], outages(read[0].mc_inputs)),
+                *read[1:],
+            )
+            inputs = read[0].mc_inputs
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         nyears = float(horizon_years(n))
-        sized_on = sizing_note(n, inputs)
+        sized_on = (
+            sizing_note(n, read[0])
+            + site_shortfall.counted_text(read[0])
+            + outages_text
+        )
         no_data = without_data(n, storage=inputs.storage)
+        most = loop_limit(n, read[0], draws) or MAX_LOOP_DRAWS
 
     # Adequacy loops 01 (AL-7): the one refusal every loop site shares.
-    _refusal = nothing_to_sample(inputs)
+    _refusal = site_shortfall.nothing_fails(read[0])
+    if _refusal is not None:
+        raise HTTPException(422, _refusal)
+    # E4-13: and no search for a goal that the feeders alone keep out of reach.
+    with PyPSAService.get_lock():
+        _refusal = site_shortfall.out_of_reach(n, read[0], target)
     if _refusal is not None:
         raise HTTPException(422, _refusal)
 
     # [S11] the up-front resolution floor. One shortfall hour in one draw
     # contributes that hour's WEIGHT to the mean, so the smallest non-zero
-    # LOLE a loop can resolve is `min positive weight / MAX_LOOP_DRAWS`. A target
+    # LOLE a loop can resolve is `min positive weight / most`. A target
     # under it is undecidable: every verdict the run could reach — met or
     # missed — would be an artefact of the sample size, and the study would
     # answer with a confident number that means nothing.
     _w = inputs.weights[inputs.weights > 0]
-    floor_h = (float(_w.min()) / MAX_LOOP_DRAWS) if _w.size else None
+    floor_h = (float(_w.min()) / most) if _w.size else None
     if floor_h is not None and target < floor_h:
         need = int(math.ceil(float(_w.min()) / target))
         raise HTTPException(
             422,
             f"target_lole_h={target:g} h is below this study's resolution "
-            f"floor of {floor_h:g} h at {MAX_LOOP_DRAWS} draws: a single shortfall "
+            f"floor of {floor_h:g} h at {most} draws: a single shortfall "
             "hour in a single draw already exceeds it, so no verdict here "
             "could distinguish a compliant plan from a lucky sample. It would "
             f"take about {need} draws, and a loop makes at most "
-            f"{MAX_LOOP_DRAWS} for one plan. Allow more shortfall.",
+            f"{most} for one plan. Allow more shortfall.",
         )
 
     eps0 = getattr(body, "eps0", None)
@@ -382,18 +404,18 @@ def start_coupling_loop(
 
     # ── the bindings (spec §3) ────────────────────────────────────────────
 
-    def _fleet():
+    def _read() -> tuple:
         # `base_cfg` is captured in the request — the worker never reads
         # `solver_state` — and the scalers do not change across iterates.
         with lock:
-            return sampled_fleet(
-                n, keep_zero_capacity=True, cfg=base_cfg, island=island
-            )
+            return site_shortfall.read_loop(n, base_cfg, island, outages)
 
-    def _hash(mc_inputs) -> str:
-        """sha256 over exactly what the MC reads — the sorted
-        ``(name, capacity_mw)`` unit vector, the sorted
-        ``(name, p_nom_mw, e_nom_mwh)`` storage vector, and the residual bytes.
+    def _ready():
+        return site_shortfall.ready(*_read())
+
+    def _hash(site) -> str:
+        """sha256 over exactly what the MC reads: units, storage and residual
+        of the site and of the grid behind it, and the feeders.
 
         NOT the objective (plan [B3]): degenerate optima give equal cost for
         different plans, and with DSR configured the objective moves (variable
@@ -403,7 +425,7 @@ def start_coupling_loop(
         """
         # Phase 12d: one implementation for both loops, testable
         # (`tests/test_adequacy_activity.py` E8).
-        return _snapshot_hash(mc_inputs)
+        return site_shortfall.fingerprint(site)
 
     _margin_bound_flag = [False]
 
@@ -412,7 +434,7 @@ def start_coupling_loop(
     plan_no_data: dict[float, dict | None] = {}
 
     def _note_missing(x: float) -> None:
-        storage = _fleet().storage
+        storage = _read()[0].mc_inputs.storage
         with lock:
             plan_no_data[float(x)] = without_data(n, storage=storage)
 
@@ -481,30 +503,36 @@ def start_coupling_loop(
     # than the up-front estimate, which is for the most draws (E4-27).
     eval_state: dict = {"floor": floor_h}
 
+    # The plan judged last, for what its feeders take.
+    last_site: list = [read[0]]
+
     def evaluate():
-        fleet = _fleet()
-        # The ends follow from the fleet, so its hash stands for both.
-        mc_inputs = at_bad_ends(fleet)
+        site = _ready()
+        # The ends follow from the site, so its hash stands for both.
+        bad = at_bad_ends(site)
+
+        def judged(case):
+            metrics = site_shortfall.draw(
+                case, target, first=draws, seed=seed, stop_event=stop_event,
+                limit=most, progress=on_drawing)  # fmt: skip
+            return site_shortfall.withheld(case, metrics, target)
+
         # E4-27: every plan is drawn until it is decided, on the same random
         # numbers, so two plans share their draws up to the smaller count. A
         # stop raises: no plan is judged by the draws it left.
-        _, metrics = worse_end(
-            mc_inputs,
-            lambda fleet: draw_plan(
-                lambda hub, _areas, **sampling: mc_adequacy(hub, **sampling),
-                fleet, target, first=draws, seed=seed, stop_event=stop_event,
-                progress=on_drawing))  # fmt: skip
+        _, metrics = worse_end(bad, judged)
         try:
             eval_state["floor"] = metrics.get("resolution_floor_h")
         except AttributeError:  # noqa: BLE001
             pass
-        return _hash(fleet), metrics
+        last_site[0] = site
+        return _hash(site), metrics
 
     def _plan_hash():
         """The duck-typed probe of spec v1.2 §1. The hash comes from the
         snapshot alone, so the controller can skip an MC on a plateau instead
         of running one and throwing the result away."""
-        return _hash(_fleet())
+        return _hash(_ready())
 
     evaluate.plan_hash = _plan_hash
 
@@ -523,7 +551,7 @@ def start_coupling_loop(
         "basis": basis,
         "horizon_years": nyears,
         "draws": draws,
-        "draws_limit": MAX_LOOP_DRAWS,
+        "draws_limit": most,
         # Where the plan being priced stands (`enough_draws.PlanDraws.drew`).
         "drawing": None,
         "seed": seed,
@@ -726,7 +754,7 @@ def start_coupling_loop(
             if restore == "final" and _restore_word[0] == FINAL_WITHHELD:
                 return (
                     f"A plan meeting {target:g} h was verified at ε* = "
-                    f"{cap_text}‱, but not applied: your network was edited "
+                    f"{cap_text}‱, but not applied: your project was edited "
                     "during the run. Nothing was written to your solver "
                     "settings and nothing was re-solved. To keep it, set "
                     f"ens_cap_permyriad = {cap_text} and re-solve."
@@ -786,6 +814,7 @@ def start_coupling_loop(
                     max_solves=max_solves,
                     stop_event=stop_event,
                     on_iteration=on_iteration,
+                    withheld=critical_load_gate.with_next(load_note[0]),
                 )
             except BaseException as exc:  # noqa: BLE001
                 # The controller is total by construction; this is the belt
@@ -829,6 +858,7 @@ def start_coupling_loop(
             )
             if staged:
                 warning += " " + LOOP_JUDGES_THE_AVERAGE + " " + MULTI_PERIOD_WARNING_V1
+            share = site_shortfall.feeders_share_text(last_site[0], status, target)
             # ONE atomic apply, under the same lock `on_iteration` rebinds
             # under: a GET landing between the status flip and the verdict
             # would otherwise serve a finished study with a running study's
@@ -868,8 +898,10 @@ def start_coupling_loop(
                     base_restored=bool(base_restored),
                 )
                 + met_range_text((res or {}).get("final"), nyears)
+                + share
                 + met_condition(status, missing)
                 + ram_floor_copy(status, record.get("ram")),
+                feeders_share=share.strip() or None,
                 no_failure_data=missing,
                 warning=warning,
                 judges_the_average=staged,
@@ -889,6 +921,7 @@ def start_coupling_loop(
     live_n, shared_lock = n, lock
     private_stack: list = [None]
     private_revision: list = [None]
+    load_note: list = [None]  # why no plan of this project can pass (E6-04)
 
     def worker():
         nonlocal n, lock, base_cfg
@@ -908,7 +941,8 @@ def start_coupling_loop(
                     live_n, lock=shared_lock, source_ctx=study_ctx, cleanup=topology
                 )
                 private_revision[0] = preflight_revision
-                mark_basis(record, study_ctx, private, KEY)
+                mark_basis(record, study_ctx, private, KEY, ram_basis=ram_basis)
+                load_note[0] = private.critical_load_note
                 n, lock = private.network, private.lock
                 topology.enter_context(preserve_bus_topology(n, lock))
                 # DC chain 17: the RAM stage's firm floor, from a fresh record

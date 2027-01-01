@@ -120,6 +120,58 @@ def test_a_boundary_line_asks(repo, line):
     assert asked(repo, {ENGINE: f"{line}\n"})[0] == ENGINE
 
 
+SERVICE = "pypsa-gui/backend/services/adequacy/fresh.py"
+PAGE = "pypsa-gui/frontend/src/components/Fresh.tsx"
+TOOL = "tools/fresh.sh"
+ROUTE_, UPLOAD, SECRET, DELETE = (
+    "a new file with a server route",
+    "a new file that takes an upload",
+    "a new file that handles keys or environment secrets",
+    "a new file that deletes files",
+)
+NEW_FILES = [
+    (SERVICE, "r = APIRouter()\n", ROUTE_),
+    (SERVICE, "@app.get('/x')\ndef x(): pass\n", ROUTE_),
+    (SERVICE, "x.add_api_route('/x', f)\n", ROUTE_),
+    (SERVICE, "def x(f: UploadFile): pass\n", UPLOAD),
+    (PAGE, "const d = new FormData()\n", UPLOAD),
+    (PAGE, '<input type="file" />\n', UPLOAD),
+    (SERVICE, "import os\nX = os.environ['X']\n", SECRET),
+    (SERVICE, "from os import getenv\n", SECRET),
+    (PAGE, "const k = import.meta.env.VITE_K\n", SECRET),
+    (SERVICE, "def x(p): p.unlink()\n", DELETE),
+    (SERVICE, "import os\ndef x(p): os.remove(p)\n", DELETE),
+    (SERVICE, "from os import path, remove\n", DELETE),
+    (PAGE, "fs.rmSync(p)\n", DELETE),
+    (TOOL, 'set -e\nrm -rf "$1"\n', DELETE),
+    ("tools/fresh.ps1", "Remove-Item $p\n", DELETE),
+]
+
+
+@pytest.mark.parametrize("path, text, why", NEW_FILES)
+def test_a_new_file_of_the_four_kinds_asks(repo, path, text, why):
+    assert asked(repo, {path: text}) == (path, why)
+
+
+@pytest.mark.parametrize("path, text, why", NEW_FILES)
+def test_a_line_added_to_an_old_file_asks_for_no_new_file_reason(repo, path, text, why):
+    found = asked(repo, {path: "x = 1\n" + text}, {path: "x = 1\n"})
+    assert found is None or not found[1].startswith("a new file")
+
+
+@pytest.mark.parametrize(
+    "path, text",
+    [
+        (SERVICE, "def remove(items, x): items.remove(x)\n"),
+        (PAGE, "export const unlinkAsset = () => confirm('Delete?')\n"),
+        ("pypsa-gui/backend/tests/test_fresh.py", "def t(p): p.unlink()\n"),
+        (".scratch/x/fresh.py", "import shutil\nshutil.rmtree('x')\n"),
+    ],
+)
+def test_other_new_files_do_not_ask(repo, path, text):
+    assert asked(repo, {path: text}) is None
+
+
 def test_a_removed_check_asks(repo):
     hit = asked(repo, {ENGINE: "x = 1\n"}, {ENGINE: "x = 1\ncheck_permission(x)\n"})
     assert hit[0] == ENGINE

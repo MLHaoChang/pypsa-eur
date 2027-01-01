@@ -47,6 +47,9 @@ YEARS = (2027, 2030, 2035)
 HORIZON_END = 2045
 DISCOUNT_RATE = 0.07
 
+#: The assumed failure data of a park, by carrier (``assumed_ranges.CLASSES``).
+PARKS = {"wind": "wind_farm", "solar": "solar_park"}
+
 #: The H2 offtake grows as the customer's demand ramps (MW of H2, LHV); the
 #: process load stays at the single-year template's 40 MW.
 H2_OFFTAKE_MW = {2027: 10.0, 2030: 18.0, 2035: 25.0}
@@ -166,18 +169,20 @@ def build_eh_h2_hub_staged(T, planning=None) -> "pypsa.Network":  # noqa: F821
             net.add("Generator", g, bus="hub", carrier=carrier, p_nom=0.0,
                     p_nom_extendable=True, p_nom_max=pmax, build_year=y)
             T._price(net, "generators", g, tech)
+            T._assume(net, "generators", g, PARKS[carrier])
             net.generators_t.p_max_pu[g] = np.tile(prof, len(years))
         b = f"bess_new_{y}"
         net.add("StorageUnit", b, bus="hub", carrier="battery", p_nom=0.0,
                 p_nom_extendable=True, p_nom_max=80.0, max_hours=4.0, efficiency_store=0.95,
                 efficiency_dispatch=0.95, cyclic_state_of_charge=True, build_year=y)
         T._price(net, "storage_units", b, "battery")
+        T._assume(net, "storage_units", b, "battery")
         e = f"electrolyser_new_{y}"
         net.add("Link", e, bus0="hub", bus1="h2", p_nom=0.0, p_nom_extendable=True,
                 p_nom_max=40.0, efficiency=0.68, carrier="electrolysis", build_year=y)
         T._price(net, "links", e, "electrolysis")
         net.links.at[e, "eh_role"] = "electrolyser"
-        T._outage(net, "links", e, 0.04, 48.0)
+        T._assume(net, "links", e, "electrolyser")
 
     # The existing electrolyser is 30 MW: 20 MW of H2, the 2027 offtake with room.
     n.links.at["electrolyser", "p_nom"] = 30.0
@@ -326,17 +331,19 @@ def build_eh_microgrid_staged(T, planning=None) -> "pypsa.Network":  # noqa: F82
                 p_nom_max=8.0, marginal_cost=260.0, build_year=y,
                 efficiency=T._pack_efficiency("diesel-genset"))
         T._price(net, "generators", g, "diesel-genset")
-        T._outage(net, "generators", g, 0.05, 48.0)
+        T._assume(net, "generators", g, "diesel_engine")
         b = f"bess_new_{y}"
         net.add("StorageUnit", b, bus="island", carrier="battery", p_nom=0.0,
                 p_nom_extendable=True, p_nom_max=10.0, max_hours=4.0, efficiency_store=0.94,
                 efficiency_dispatch=0.94, cyclic_state_of_charge=True, build_year=y)
         T._price(net, "storage_units", b, "battery")
+        T._assume(net, "storage_units", b, "battery")
         for v, carrier, tech, pmax, prof in ((f"pv_new_{y}", "solar", "solar-utility", 10.0, sun),
                                              (f"wind_new_{y}", "wind", "onwind", 6.0, wind)):
             net.add("Generator", v, bus="island", carrier=carrier, p_nom=0.0,
                     p_nom_extendable=True, p_nom_max=pmax, build_year=y)
             T._price(net, "generators", v, tech)
+            T._assume(net, "generators", v, PARKS[carrier])
             net.generators_t.p_max_pu[v] = np.tile(prof, len(years))
 
     _site().stage_network(
@@ -421,9 +428,32 @@ def _mg_island_blocks(T, droop_pct: float, tau_f_s: float) -> tuple[dict, dict, 
     return bess, pv, wind
 
 
-def _mg_requirements(T, ride_through_storage: list[str]) -> dict:
+#: The microgrids' fuel tank where the example's own years are kept (``tank_for_72h`` of the built network; a test
+#: compares them).
+MG_TANK_MWH, MG_STAGED_TANK_MWH = 570.0, 920.0
+
+
+def tank_for_72h(n) -> float:
+    """MWh of diesel for the 72 hours of the plan in which the diesels must give most while the rest of the site's
+    supply works, rounded up to 10 (FUEL-TANK-1; three days as in BBK, Praxis im Bevoelkerungsschutz 13, p. 17). The
+    battery is left out, so it is never too little. Wind and sun: what stands today."""
+    from services.adequacy.fuel_source import default_efficiency
+
+    renewable = [g for g in ("pv_plant", "wind_turbines") if g in n.generators.index]
+    load = n.get_switchable_as_dense("Load", "p_set")
+    feeder = float(n.links.at["hospital_feeder", "efficiency"])
+    need = load["residential"] + load["hospital_load"] / feeder
+    made = n.get_switchable_as_dense("Generator", "p_max_pu")[renewable] * n.generators.loc[renewable, "p_nom"]
+    left = (need - made.sum(axis=1)).clip(lower=0.0)
+    hours = left.groupby(level=0) if left.index.nlevels > 1 else [(None, left)]
+    most = max(sum(year.to_numpy()[np.arange(i, i + 72) % len(year)]) for _, year in hours for i in range(len(year)))
+    return 10.0 * float(np.ceil(most / default_efficiency() / 10.0))
+
+
+def _mg_requirements(T, ride_through_storage: list[str], tank_mwh: float) -> dict:
     a = T._a
     return {
+        "fuel_tank_mwh": a(tank_mwh),
         "bridge_s": a(600.0), "sustained_h": a(24.0), "fuel_autonomy_h": a(24.0),
         "genset_redundancy_n": a(1), "scenarios": ["seamless"],
         "island_loss_mw": a(MG_LOSS_MW), "battery_reserve_s": a(MG_BATTERY_RESERVE_S),
@@ -434,7 +464,7 @@ def _mg_requirements(T, ride_through_storage: list[str]) -> dict:
     }
 
 
-def _mg_island(T, years=YEARS) -> dict:
+def _mg_island(T, years=YEARS, tank_mwh=MG_STAGED_TANK_MWH) -> dict:
     """The island's own sidecar: diesel droop and a grid-forming battery
     holding the steady island (``seamless``; the tie is open, so there is no
     import to lose at 0⁺), with one candidate of each kind per period."""
@@ -451,7 +481,7 @@ def _mg_island(T, years=YEARS) -> dict:
     units["hospital_load"] = {"kind": "load", "critical": True}
     units["residential"] = {"kind": "load", "critical": False}
     return {"units": units,
-            "requirements": _mg_requirements(T, ["island_battery", *[f"bess_new_{y}" for y in years]])}
+            "requirements": _mg_requirements(T, ["island_battery", *[f"bess_new_{y}" for y in years]], tank_mwh)}
 
 
 def _mg_island_single_year(T) -> dict:
@@ -466,7 +496,7 @@ def _mg_island_single_year(T) -> dict:
     units["wind_turbines"] = copy.deepcopy(wind)
     units["hospital_load"] = {"kind": "load", "critical": True}
     units["residential"] = {"kind": "load", "critical": False}
-    return {"units": units, "requirements": _mg_requirements(T, ["island_battery", "bess_new"])}
+    return {"units": units, "requirements": _mg_requirements(T, ["island_battery", "bess_new"], MG_TANK_MWH)}
 
 
 # ── The registries ──────────────────────────────────────────────────────────
@@ -577,7 +607,8 @@ def register(T) -> None:
     T._PLANNED_META["eh_h2_hub_staged"] = lambda p, _spec: _h2_meta(T, p)
     T._PLANNED_META["eh_microgrid_staged"] = lambda p, _spec: _mg_meta(T, p)
     T._PLANNED_ISLAND["eh_h2_hub_staged"] = lambda p: _h2_island(T, p.years)
-    T._PLANNED_ISLAND["eh_microgrid_staged"] = lambda p: _mg_island(T, p.years)
+    T._PLANNED_ISLAND["eh_microgrid_staged"] = lambda p: _mg_island(
+        T, p.years, tank_for_72h(build_eh_microgrid_staged(T, p)))
 
 
 def _h2_island(T, years=YEARS) -> dict:

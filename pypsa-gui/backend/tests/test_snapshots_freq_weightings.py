@@ -280,7 +280,7 @@ def test_hold_positions_tolerates_a_tz_aware_source_on_a_naive_axis():
 
 def test_a_calendar_frequency_leaves_no_old_weight_behind(client, install_network):
     """Re-review C3: `W`/`MS` has no fixed step; overlapping rows must not
-    keep a previously-set weight while new rows get PyPSA's 1.0."""
+    keep a previously-set weight: each weighs its own month."""
     install_network(build_network())
     body = {"start": "2030-01-01 00:00", "end": "2030-03-31 00:00", "freq": "h",
             "weightings": 52.14}
@@ -288,4 +288,5 @@ def test_a_calendar_frequency_leaves_no_old_weight_behind(client, install_networ
     body = {"start": "2030-01-01 00:00", "end": "2030-12-31 00:00", "freq": "MS"}
     assert client.post("/api/network/snapshots", json=body).status_code == 200
     w = _weights(client)
-    assert sorted(w["objective"].astype(float).unique()) == [1.0]
+    assert w["objective"].astype(float).tolist() == [
+        744, 672, 744, 720, 744, 720, 744, 744, 720, 744, 720, 721]

@@ -1,0 +1,18 @@
+{
+  "entries": [
+    {
+      "id": "library_shelves_read",
+      "title": "Browse Library shelves and check what fits",
+      "disposition": "unbuilt",
+      "reason": "Open the Library to browse shelves, search for entries, or check which entries fit the open project. These reads are not available in chat yet.",
+      "page": "Library",
+      "panel": null,
+      "keywords": ["shelf", "shelves"],
+      "routes": [
+        ["GET", "/api/library/shelves"],
+        ["GET", "/api/library/shelves/search"],
+        ["GET", "/api/library/shelves/fit/{project_id}"]
+      ]
+    }
+  ]
+}

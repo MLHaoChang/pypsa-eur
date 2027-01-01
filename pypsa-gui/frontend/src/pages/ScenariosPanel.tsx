@@ -29,6 +29,7 @@ import { Dialog } from '../components/Dialog'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { signFirstEuro } from '../utils/format'
 import { detailsText } from '../utils/projectDetails'
+import { projectRoot } from '../utils/projectTree'
 import ScenarioBundleManager from './scenarioBundle/ScenarioBundleManager'
 import { useHubTemplate } from './hubDesign/useHubData'
 import { hasStudyChain } from './scenarioBundle/bundleWords'
@@ -55,17 +56,8 @@ export interface ScenarioNode {
  * whole list when no project is open or the open one isn't in it yet.
  */
 export function scopeToProjectTree(projects: ProjectInfo[], current: string | null | undefined): ProjectInfo[] {
-  const byName = new Map(projects.map(p => [p.name, p]))
-  if (!current || !byName.has(current)) return projects
-  const seen = new Set<string>()
-  let root = current
-  while (!seen.has(root)) {
-    seen.add(root)
-    const pp = byName.get(root)?.parent_project
-    if (!pp || !byName.has(pp)) break
-    root = pp
-  }
-  const keep = new Set<string>([root])
+  if (!current || !projects.some(p => p.name === current)) return projects
+  const keep = new Set<string>([projectRoot(projects, current)])
   let grew = true
   while (grew) {
     grew = false

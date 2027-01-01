@@ -713,14 +713,14 @@ def test_a_size_that_cannot_be_used_is_refused_in_its_own_words(tmp_path):
     ],  # fmt: skip
 )
 def test_what_the_project_states_and_the_run_does_not_count(tmp_path, monkeypatch, note, key):  # fmt: skip
-    monkeypatch.setattr(ram_inputs, note, lambda folder: "1 stored")
+    monkeypatch.setattr(ram_inputs, note, lambda folder, *_: "1 stored")
     r = design(tmp_path, site()).result
     assert key in ids(r.upgrade.row) and r.upgrade.outcome != C.PROVEN
 
 
 def test_maintenance_windows_are_dates_of_the_modelled_year(tmp_path, monkeypatch):
     assert design(tmp_path, site()).result.time.same_all_year
-    monkeypatch.setattr(ram_inputs, "maintenance_note", lambda folder: "3 stored")
+    monkeypatch.setattr(ram_inputs, "maintenance_note", lambda folder, *_: "3 stored")
     assert not design(tmp_path, site()).result.time.same_all_year
 
 
@@ -908,6 +908,17 @@ def test_the_critical_load_has_its_own_hours_and_the_worst_end_of_the_whole_site
     assert critical(none).low > 100 and none.goal_state == C.NOT_REACHED
 
 
+def test_who_is_switched_off_first_is_asked_only_beside_a_critical_load(tmp_path):
+    asked = [
+        "others_first" in {x.id for x in design(tmp_path, n, goal).result.left_out}
+        for n, goal in (
+            (with_critical(4.0), hours(100.0)),
+            (with_critical(10.0), hours(100.0, C.CRITICAL_LOAD)),
+        )
+    ]
+    assert asked == [False, False]
+
+
 def with_a_hall(**feeder):
     """``with_critical``, and 2 MW of the plant in a hall of its own that nobody marked as critical."""
     n = with_critical(4.0, q=0.0)
@@ -982,6 +993,20 @@ def test_the_inputs_say_what_changed_since(plain, tmp_path):
         "%",
     )
     assert store._changed(r, Now(inputs=input_values.of(site(), tmp_path))) == ()
+
+
+def test_assumed_repair_hours_of_the_sites_own_machine_are_told_as_assumed(tmp_path):
+    """The share is the project's; the hours are those of a gas engine's bad case."""
+    n = site()
+    n.links.loc["tie", "outage_range"] = "gas_engine"
+    n.links.loc["tie", "mttr_hours"] = float("nan")
+    shown = {i.id: i for i in input_values.of(n, tmp_path)}
+    assert shown["links:tie:rate"].source == C.Source(
+        "user", "outage data of the project"
+    )
+    assert shown["links:tie:repair"].source == C.Source(
+        C.ASSUMED, "bad case of the assumed failure data"
+    )
 
 
 # --- without the grid -----------------------------------------------------------------------------------------------
@@ -1077,6 +1102,28 @@ def test_the_rule_is_that_of_the_frequency_of_the_site(tmp_path):
     limit = normal_operation.holds_island(got, own, folder)
     assert limit.state == C.BROKEN and "inertia" in limit.reason
     assert normal_operation.NO_RESERVE in limit.reason
+
+
+@pytest.mark.parametrize("both", [False, True])
+def test_a_limit_with_two_values_holds_no_set_as_it_holds_no_solve_of_the_project(tmp_path, both):  # fmt: skip
+    """These units cannot settle within 0.01 Hz. Where the campus file still says 1 Hz, no check judges the band, so the
+    project's own solve leaves it out, and so do the dispatch and the check of a set."""
+    import yaml
+
+    n, own, folder = _rule_site(tmp_path, 1, "eh_microgrid")
+    needs = own["requirements"]
+    needs["frequency_limits"]["steady_island"]["values"].update(qss_band_hz=0.01)
+    held = json.loads(json.dumps(json.loads((folder / SIDECAR_NAME).read_text())["requirements"]))  # fmt: skip
+    if not both:
+        held["frequency_limits"]["steady_island"]["qss_band_hz"]["value"] = 0.01
+    file = grid_checks.own_model(folder)
+    file.parent.mkdir(exist_ok=True)
+    file.write_text(yaml.safe_dump({"campus": {"f_hz": 50, "island": held}}))
+    got = normal_operation.dispatch(n, RULE_ON, folder, island=own)
+    limit = normal_operation.holds_island(got, own, folder)
+    assert (got.without_rule is None, limit.state) == ((True, C.HELD) if both else (False, C.BROKEN)), limit.reason  # fmt: skip
+    # Their droop is what is short, so no reason may say that their free power is.
+    assert both or got.without_rule.startswith("No way to run these units serves every load"), got.without_rule  # fmt: skip
 
 
 def test_a_rule_that_cannot_be_read_or_ends_without_an_answer_proves_nothing(tmp_path, monkeypatch):  # fmt: skip

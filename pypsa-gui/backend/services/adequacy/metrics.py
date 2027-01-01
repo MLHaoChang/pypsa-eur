@@ -98,8 +98,9 @@ def electrical_columns(n, columns) -> list[str]:
     electricity-only target scope of spec §4.3.
 
     Columns may be **Load ids** (P6(b) per-Load capture) or **bus ids**
-    (legacy / bus roll-up). A Load is electric by its bus, not by its own
-    carrier (``carrier_kind.electric_loads``); a bus column counts when it is
+    (legacy / bus roll-up); for names that are buses use ``electrical_buses``.
+    A Load is electric by its bus, not by its own carrier
+    (``carrier_kind.electric_loads``); a bus column counts when it is
     electric or has an electric Load.
 
     A column with NO matching Load or bus is KEPT: the metric must not
@@ -114,6 +115,30 @@ def electrical_columns(n, columns) -> list[str]:
         if (str(col) in loads if str(col) in load_names
             else str(col) in buses or str(col) not in bus_names)
     ]
+
+
+def electrical_buses(n, names) -> list[str]:
+    """
+    The subset of the BUSES ``names`` that ``electrical_columns`` counts as bus
+    columns. That lookup is for load columns: a load may be called like a bus
+    and says nothing about it (E4-50).
+
+    A name with no matching bus is KEPT, as there.
+    """
+    from services.carrier_kind import demand_buses
+
+    buses, bus_names = demand_buses(n), set(map(str, n.buses.index))
+    return [b for b in names if str(b) in buses or str(b) not in bus_names]
+
+
+def name_clash(n) -> bool:
+    """Whether a load named like a bus is electric where the bus is not, or the
+    other way round: a figure from before E4-50 then read that bus wrongly."""
+    try:
+        shared = n.buses.index.intersection(n.loads.index)
+        return electrical_columns(n, shared) != electrical_buses(n, shared)
+    except Exception:  # noqa: BLE001  no network, or an unreadable one, shows none
+        return False
 
 
 # ── time basis ────────────────────────────────────────────────────────────
