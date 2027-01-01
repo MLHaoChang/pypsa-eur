@@ -48,7 +48,7 @@ In work: 1. Waiting in the queue: 19.
 
 ## CODEX-B: Codex (`gridspine-codex-b`)
 
-In work: 0. Waiting in the queue: 26.
+In work: 0. Waiting in the queue: 29.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -93,6 +93,9 @@ In work: 0. Waiting in the queue: 26.
 | CX-121-r1 | One shared reader for typed numbers | - | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-161-r1 | The chat in the browser with a real model | - | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-169-r1 | A clickable mock-up: how the assistant works as an agent, in Guided and in Expert | 114 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-186-r1 | Result: what is built in each year, and where the year's energy comes from and goes | 54 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
+| CX-187-r1 | Guided steps 9 and 10: what must never be exceeded, and how clean it must be | 51 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
+| CX-188-r1 | Guided step 11: how much may it cost | 51 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
 
 ## CODEX-C: Codex (`gridspine-codex-c`)
 
@@ -2833,3 +2836,45 @@ In work: 0. Waiting in the queue: 25.
 - **Depends on:** nothing
 - **Tests and mutants:** the five above and the odd inputs. Plant: "later years' weights not scaled up"; "the current year also sampled"; "the last year treated as having a look ahead".
 - **Reviewers outside Codex:** GK A2 (figures), second pass.
+
+### CX-186-r1: Result: what is built in each year, and where the year's energy comes from and goes
+
+- **Team:** CODEX-B, session `gridspine-codex-b`
+- **Specification:** on `claude/merge-batches-list`, `.scratch/design-approved-2026-12-31/` (wins; `README.md`): picture `pictures/51.webp` (the parts "Energy in 2050", "Equipment by year"), also 27, 52 to 55; `.scratch/integrated-tool-2026-12-31/issues/54-*.md`
+- **Accepted when:**
+  - The hand figures appear as 869 GWh, 80 %, 85 MW with the fixture.
+  - Each bar names label, value and unit for screen readers.
+- **Allowed files:** `pypsa-gui/frontend/src/pages/result/energy/**`, `pypsa-gui/frontend/src/texts/pages/resultEnergy.ts`, `doc/release-notes.d/codex-cx-186-result-energy.md`
+- **Not allowed:** everything else. Delete nothing. The page stays behind the switch that is off; index files, `ui/contracts.ts`, routes and the switch are not yours (connecting comes later). A missing part: stand-in in the TEST, named in the HANDOFF.
+- **Branch and base:** `codex/cx-186-result-energy` from `2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f`
+- **Depends on:** nothing
+- **Tests and mutants:** the three formulas; each odd input. Plant: "share over uses instead of sources"; "null shown as 0"; "total row summed over mixed units".
+- **Reviewers outside Codex:** GK A2 (figures), GK app, UX, second pass.
+
+### CX-187-r1: Guided steps 9 and 10: what must never be exceeded, and how clean it must be
+
+- **Team:** CODEX-B, session `gridspine-codex-b`
+- **Specification:** on `claude/merge-batches-list`, `.scratch/design-approved-2026-12-31/` (wins; `README.md`): pictures `pictures/23.webp`, `24.webp` (data centre), `43.webp`, `45.webp` (port); `.scratch/integrated-tool-2026-12-31/issues/51-*.md`
+- **Accepted when:**
+  - With the fixture and no typing, Next is reachable by keyboard in both steps.
+  - Only the edited value is passed on.
+- **Allowed files:** `pypsa-gui/frontend/src/pages/guided/limits/**`, `pypsa-gui/frontend/src/pages/guided/co2/**`, `pypsa-gui/frontend/src/texts/pages/guidedLimits.ts`, `pypsa-gui/frontend/src/texts/pages/guidedCo2.ts`, `doc/release-notes.d/codex-cx-187-guided-limits-co2.md`
+- **Not allowed:** everything else. Delete nothing. The page stays behind the switch that is off; index files, `ui/contracts.ts`, routes and the switch are not yours (connecting comes later). A missing part: stand-in in the TEST, named in the HANDOFF.
+- **Branch and base:** `codex/cx-187-guided-limits-co2` from `2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f`
+- **Depends on:** nothing
+- **Tests and mutants:** each rule; each odd input. Plant: "range accepted high first"; "empty sent as 0"; "a preset chip sets goal but not 80".
+- **Reviewers outside Codex:** GK A2 (rules and words), GK app, UX, second pass.
+
+### CX-188-r1: Guided step 11: how much may it cost
+
+- **Team:** CODEX-B, session `gridspine-codex-b`
+- **Specification:** on `claude/merge-batches-list`, `.scratch/design-approved-2026-12-31/` (wins; `README.md`): pictures `pictures/25.webp` (data centre), `46.webp` (port); `.scratch/integrated-tool-2026-12-31/issues/51-*.md`
+- **Accepted when:**
+  - 4.90 % and 94,393 appear with the fixture; at interest 0 the page shows 50,000.
+  - A card calls `onKeepLow` once and changes no value.
+- **Allowed files:** `pypsa-gui/frontend/src/pages/guided/money/**`, `pypsa-gui/frontend/src/texts/pages/guidedMoney.ts`, `doc/release-notes.d/codex-cx-188-guided-money.md`
+- **Not allowed:** everything else. Delete nothing. The page stays behind the switch that is off; index files, `ui/contracts.ts`, routes and the switch are not yours (connecting comes later). A missing part: stand-in in the TEST, named in the HANDOFF.
+- **Branch and base:** `codex/cx-188-guided-money` from `2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f`
+- **Depends on:** nothing
+- **Tests and mutants:** both formulas with the hand figures and interest 0; each rule; each odd input. Plant: "interest minus inflation" (gives 5.00); "a null limit counted as 0 in the total"; "tax of 120 accepted".
+- **Reviewers outside Codex:** GK A2 (formulas; Finance questions go there), GK app, UX, second pass.

@@ -1,6 +1,6 @@
 # Task register
 
-Written by `tools/register.py` on 01 January 2027, 13:28 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `2d2dd9cac88a`.
+Written by `tools/register.py` on 01 January 2027, 13:29 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `2d2dd9cac88a`.
 
 **112 tasks**, and 106 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
@@ -179,6 +179,9 @@ Written by `tools/register.py` on 01 January 2027, 13:28 UTC; don't edit by hand
 | CX-180-r1 | 94 the measurement | `codex/cx-180-three-ways-measured` | `.scratch/three-ways/measure.py`, `.scratch/three-ways/results.md`, `.scratch/three-ways/results.json`, `pypsa-gui/backend/tests/test_three_ways_measure_table.py`, `doc/release-notes.d/codex-cx-180-three-ways-measured.md` | OFFERED |
 | CX-181-r1 | 95 proof before the change | `codex/cx-181-yearly-limits-by-way` | `pypsa-gui/backend/tests/test_yearly_limits_by_way.py`, `pypsa-gui/backend/tests/test_one_stage_is_one_year.py`, `doc/release-notes.d/codex-cx-181-yearly-limits-by-way.md` | OFFERED |
 | CX-182-r1 | 96 proof before the change | `codex/cx-182-look-ahead-hours-by-hand` | `pypsa-gui/backend/tests/test_look_ahead_hours_by_hand.py`, `doc/release-notes.d/codex-cx-182-look-ahead-hours-by-hand.md` | OFFERED |
+| CX-186-r1 | 54 page part 1: equipment by year and energy of a year | `codex/cx-186-result-energy` | `pypsa-gui/frontend/src/pages/result/energy/**`, `pypsa-gui/frontend/src/texts/pages/resultEnergy.ts`, `doc/release-notes.d/codex-cx-186-result-energy.md` | RESERVED_CODEX |
+| CX-187-r1 | 51 steps 9 and 10 | `codex/cx-187-guided-limits-co2` | `pypsa-gui/frontend/src/pages/guided/limits/**`, `pypsa-gui/frontend/src/pages/guided/co2/**`, `pypsa-gui/frontend/src/texts/pages/guidedLimits.ts`, `pypsa-gui/frontend/src/texts/pages/guidedCo2.ts`, `doc/release-notes.d/codex-cx-187-guided-limits-co2.md` | RESERVED_CODEX |
+| CX-188-r1 | 51 step 11 | `codex/cx-188-guided-money` | `pypsa-gui/frontend/src/pages/guided/money/**`, `pypsa-gui/frontend/src/texts/pages/guidedMoney.ts`, `doc/release-notes.d/codex-cx-188-guided-money.md` | RESERVED_CODEX |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 
@@ -189,7 +192,7 @@ Written by `tools/register.py` on 01 January 2027, 13:28 UTC; don't edit by hand
 | Status | Tasks | Meaning |
 |---|---|---|
 | UNASSIGNED_READY | 0 | nobody has it, can start |
-| RESERVED_CODEX | 41 | given to Codex, not acknowledged yet |
+| RESERVED_CODEX | 43 | given to Codex, not acknowledged yet |
 | ASSIGNED_WAITING | 6 | given to someone, not started |
 | IN_DEVELOPMENT | 10 | being built |
 | UNPUBLISHED_WORK | 0 | being built, code not on GitHub yet |
@@ -200,10 +203,10 @@ Written by `tools/register.py` on 01 January 2027, 13:28 UTC; don't edit by hand
 | AWAITING_CI | 1 | tests are running |
 | AWAITING_MERGE | 1 | approved and planned for the next batch |
 | MERGED | 1 | live on master |
-| BLOCKED | 42 | waits for other work, nobody has started |
+| BLOCKED | 40 | waits for other work, nobody has started |
 | OWNER_DECISION | 0 | waits for the owner |
 
-## RESERVED_CODEX (41)
+## RESERVED_CODEX (43)
 
 | No. | Task | Platform | Who | Change | Waits for | Still to do | Codex | If it is handed on |
 |---|---|---|---|---|---|---|---|---|
@@ -223,6 +226,8 @@ Written by `tools/register.py` on 01 January 2027, 13:28 UTC; don't edit by hand
 | [47](../../.scratch/integrated-tool-2026-12-31/issues/47-guided-step-6-one-time-series-editor-for-both-modes.md) | Guided step 6: one time series editor for both modes | codex CX-040-r1 | - | - | 14, 08 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-141-r1 (A time series from twelve months and a typical day) reserved for CODEX-D | - |
 | [49](../../.scratch/integrated-tool-2026-12-31/issues/49-import-from-a-grid-code-a-workbook-or-a-diagram.md) | Import from a grid code, a workbook or a diagram | codex CX-031-r1 | - | - | 45, 47 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-115-r1 (The last dates that are read with day and month swapped) reserved for CODEX-C | - |
 | [50](../../.scratch/integrated-tool-2026-12-31/issues/50-guided-steps-9-and-10-goal-outages-maintenance.md) | Guided steps 9 and 10: goal, outages, maintenance | codex CX-101-r1 | - | - | 14, 29 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-103-r1 (Guided 8b: when is it serviced, and what fails together) reserved for CODEX-B | - |
+| [51](../../.scratch/integrated-tool-2026-12-31/issues/51-guided-steps-11-to-13-technical-limits-co2-money.md) | Guided steps 11 to 13: technical limits, CO2, money | codex CX-187-r1 | - | - | 50, 39 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-188-r1 (Guided step 11: how much may it cost) reserved for CODEX-B | - |
+| [54](../../.scratch/integrated-tool-2026-12-31/issues/54-all-results-equipment-and-energy.md) | All results: equipment and energy | codex CX-186-r1 | - | - | 53 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-186-r1 (Result: what is built in each year, and where the year's energy comes from and goes) reserved for CODEX-B | - |
 | [58](../../.scratch/integrated-tool-2026-12-31/issues/58-reports-and-the-result-workbook.md) | Reports and the result workbook | codex CX-055-r1 | - | - | 53, 37 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-178-r1 (The comparison of many scenarios as a sheet in the workbook) reserved for CODEX-C | - |
 | [59](../../.scratch/integrated-tool-2026-12-31/issues/59-files-for-the-grid-operator.md) | Files for the grid operator | codex CX-026-r1 | - | - | 56 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-179-r1 (What is in a set of files for the grid operator, and what is missing) reserved for CODEX-C | - |
 | [66](../../.scratch/integrated-tool-2026-12-31/issues/66-explain-this-result-and-how-do-i-reach-the-goal.md) | Explain this result, and how do I reach the goal? | codex CX-174-r1 | - | - | 24, 31, 53 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-174-r1 (Which calculated designs reach the goal, and what each adds) reserved for CODEX-C | - |
@@ -318,7 +323,7 @@ Written by `tools/register.py` on 01 January 2027, 13:28 UTC; don't edit by hand
 |---|---|---|---|---|---|---|---|---|
 | [01](../../.scratch/integrated-tool-2026-12-31/issues/01-plan-specs-function-list-and-owner-decisions-on-master.md) | Plan, specs, function list and owner decisions on master | claude | `EycvVWxS` | [#3597](https://github.com/MLHaoChang/pypsa-eur/pull/3597) | - | - | WAIT: finished | nothing to do |
 
-## BLOCKED (42)
+## BLOCKED (40)
 
 | No. | Task | Platform | Who | Change | Waits for | Still to do | Codex | If it is handed on |
 |---|---|---|---|---|---|---|---|---|
@@ -341,10 +346,8 @@ Written by `tools/register.py` on 01 January 2027, 13:28 UTC; don't edit by hand
 | [41](../../.scratch/integrated-tool-2026-12-31/issues/41-site-area-in-the-search-and-in-the-verdict.md) | Site area in the search and in the verdict | none | - | - | 40, 81 | everything | WAIT: waits for 40, 81 | free to take when they are live |
 | [44](../../.scratch/integrated-tool-2026-12-31/issues/44-settings-help-sign-in-and-desktop-app.md) | Settings, help, sign-in and desktop app | none | - | - | 14 | everything | WAIT: waits for 14 | free to take when they are live |
 | [48](../../.scratch/integrated-tool-2026-12-31/issues/48-guided-steps-7-and-8-what-may-be-built-prices.md) | Guided steps 7 and 8: what may be built, prices | none | - | - | 46, 40, 22 | everything | WAIT: waits for 46, 40, 22 | free to take when they are live |
-| [51](../../.scratch/integrated-tool-2026-12-31/issues/51-guided-steps-11-to-13-technical-limits-co2-money.md) | Guided steps 11 to 13: technical limits, CO2, money | none | - | - | 50, 39 | everything | WAIT: waits for 50, 39 | free to take when they are live |
 | [52](../../.scratch/integrated-tool-2026-12-31/issues/52-guided-step-14-check-and-calculate.md) | Guided step 14: check and calculate | none | - | - | 50, 81 | everything | WAIT: waits for 50, 81 | free to take when they are live |
 | [53](../../.scratch/integrated-tool-2026-12-31/issues/53-result-page-answer-site-and-need.md) | Result page: answer, site and need | none | - | - | 20, 81, 12 | everything | WAIT: waits for 20, 81, 12 | free to take when they are live |
-| [54](../../.scratch/integrated-tool-2026-12-31/issues/54-all-results-equipment-and-energy.md) | All results: equipment and energy | none | - | - | 53 | everything | WAIT: waits for 53 | free to take when they are live |
 | [55](../../.scratch/integrated-tool-2026-12-31/issues/55-all-results-reliability-and-failures.md) | All results: reliability and failures | none | - | - | 53 | everything | WAIT: waits for 53 | free to take when they are live |
 | [56](../../.scratch/integrated-tool-2026-12-31/issues/56-all-results-grid-checks.md) | All results: grid checks | none | - | - | 53 | everything | WAIT: waits for 53 | free to take when they are live |
 | [57](../../.scratch/integrated-tool-2026-12-31/issues/57-all-results-money.md) | All results: money | none | - | - | 53, 39 | everything | WAIT: waits for 53, 39 | free to take when they are live |

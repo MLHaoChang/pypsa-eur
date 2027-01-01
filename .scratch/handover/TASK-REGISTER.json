@@ -1,5 +1,5 @@
 {
- "written": "01 January 2027, 13:28 UTC",
+ "written": "01 January 2027, 13:29 UTC",
  "master": "2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f",
  "driver": "Claude coordinates; Codex is an additional team (owner, HYBRID-TEAM-1)",
  "status_meaning": {
@@ -6024,6 +6024,98 @@
    "validation": "the five above and the odd inputs. Plant: \"later years' weights not scaled up\"; \"the current year also sampled\"; \"the last year treated as having a look ahead\".",
    "reviewers": "GK A2 (figures), second pass.",
    "offer": "posted"
+  },
+  {
+   "id": "CX-186-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 54,
+   "part": "page part 1: equipment by year and energy of a year",
+   "title": "Result: what is built in each year, and where the year's energy comes from and goes",
+   "branch": "codex/cx-186-result-energy",
+   "files": [
+    "pypsa-gui/frontend/src/pages/result/energy/**",
+    "pypsa-gui/frontend/src/texts/pages/resultEnergy.ts",
+    "doc/release-notes.d/codex-cx-186-result-energy.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T13:29Z",
+   "start": "queue",
+   "next": "CODEX-B: check, then ACK or BLOCKED",
+   "team": "CODEX-B",
+   "session": "gridspine-codex-b",
+   "base": "2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f",
+   "specification": "on `claude/merge-batches-list`, `.scratch/design-approved-2026-12-31/` (wins; `README.md`): picture `pictures/51.webp` (the parts \"Energy in 2050\", \"Equipment by year\"), also 27, 52 to 55; `.scratch/integrated-tool-2026-12-31/issues/54-*.md`",
+   "acceptance": [
+    "The hand figures appear as 869 GWh, 80 %, 85 MW with the fixture.",
+    "Each bar names label, value and unit for screen readers."
+   ],
+   "not_allowed": "everything else. Delete nothing. The page stays behind the switch that is off; index files, `ui/contracts.ts`, routes and the switch are not yours (connecting comes later). A missing part: stand-in in the TEST, named in the HANDOFF.",
+   "validation": "the three formulas; each odd input. Plant: \"share over uses instead of sources\"; \"null shown as 0\"; \"total row summed over mixed units\".",
+   "reviewers": "GK A2 (figures), GK app, UX, second pass."
+  },
+  {
+   "id": "CX-187-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 51,
+   "part": "steps 9 and 10",
+   "title": "Guided steps 9 and 10: what must never be exceeded, and how clean it must be",
+   "branch": "codex/cx-187-guided-limits-co2",
+   "files": [
+    "pypsa-gui/frontend/src/pages/guided/limits/**",
+    "pypsa-gui/frontend/src/pages/guided/co2/**",
+    "pypsa-gui/frontend/src/texts/pages/guidedLimits.ts",
+    "pypsa-gui/frontend/src/texts/pages/guidedCo2.ts",
+    "doc/release-notes.d/codex-cx-187-guided-limits-co2.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T13:29Z",
+   "start": "queue",
+   "next": "CODEX-B: check, then ACK or BLOCKED",
+   "team": "CODEX-B",
+   "session": "gridspine-codex-b",
+   "base": "2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f",
+   "specification": "on `claude/merge-batches-list`, `.scratch/design-approved-2026-12-31/` (wins; `README.md`): pictures `pictures/23.webp`, `24.webp` (data centre), `43.webp`, `45.webp` (port); `.scratch/integrated-tool-2026-12-31/issues/51-*.md`",
+   "acceptance": [
+    "With the fixture and no typing, Next is reachable by keyboard in both steps.",
+    "Only the edited value is passed on."
+   ],
+   "not_allowed": "everything else. Delete nothing. The page stays behind the switch that is off; index files, `ui/contracts.ts`, routes and the switch are not yours (connecting comes later). A missing part: stand-in in the TEST, named in the HANDOFF.",
+   "validation": "each rule; each odd input. Plant: \"range accepted high first\"; \"empty sent as 0\"; \"a preset chip sets goal but not 80\".",
+   "reviewers": "GK A2 (rules and words), GK app, UX, second pass."
+  },
+  {
+   "id": "CX-188-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 51,
+   "part": "step 11",
+   "title": "Guided step 11: how much may it cost",
+   "branch": "codex/cx-188-guided-money",
+   "files": [
+    "pypsa-gui/frontend/src/pages/guided/money/**",
+    "pypsa-gui/frontend/src/texts/pages/guidedMoney.ts",
+    "doc/release-notes.d/codex-cx-188-guided-money.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T13:29Z",
+   "start": "queue",
+   "next": "CODEX-B: check, then ACK or BLOCKED",
+   "team": "CODEX-B",
+   "session": "gridspine-codex-b",
+   "base": "2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f",
+   "specification": "on `claude/merge-batches-list`, `.scratch/design-approved-2026-12-31/` (wins; `README.md`): pictures `pictures/25.webp` (data centre), `46.webp` (port); `.scratch/integrated-tool-2026-12-31/issues/51-*.md`",
+   "acceptance": [
+    "4.90 % and 94,393 appear with the fixture; at interest 0 the page shows 50,000.",
+    "A card calls `onKeepLow` once and changes no value."
+   ],
+   "not_allowed": "everything else. Delete nothing. The page stays behind the switch that is off; index files, `ui/contracts.ts`, routes and the switch are not yours (connecting comes later). A missing part: stand-in in the TEST, named in the HANDOFF.",
+   "validation": "both formulas with the hand figures and interest 0; each rule; each odd input. Plant: \"interest minus inflation\" (gives 5.00); \"a null limit counted as 0 in the total\"; \"tax of 120 accepted\".",
+   "reviewers": "GK A2 (formulas; Finance questions go there), GK app, UX, second pass."
   }
  ],
  "task_counts": {
@@ -6034,8 +6126,8 @@
   "AWAITING_MERGE": 1,
   "ASSIGNED_WAITING": 6,
   "APPROVED": 1,
-  "RESERVED_CODEX": 41,
-  "BLOCKED": 42,
+  "RESERVED_CODEX": 43,
+  "BLOCKED": 40,
   "PR_SUBMITTED": 3
  },
  "batch": {
@@ -8285,10 +8377,10 @@
    "spec": ".scratch/integrated-tool-2026-12-31/issues/51-guided-steps-11-to-13-technical-limits-co2-money.md",
    "step": 5,
    "track": "Guided steps 9 to 14",
-   "status": "BLOCKED",
-   "platform": "none",
-   "assignment_id": null,
-   "last_update": "2026-12-31 08:40Z",
+   "status": "RESERVED_CODEX",
+   "platform": "codex",
+   "assignment_id": "CX-187-r1",
+   "last_update": "2027-01-01T13:29Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -8302,18 +8394,27 @@
     "39"
    ],
    "blocked_by_text": "50, 39",
-   "files_reserved": [],
+   "files_reserved": [
+    "pypsa-gui/frontend/src/pages/guided/limits/**",
+    "pypsa-gui/frontend/src/pages/guided/co2/**",
+    "pypsa-gui/frontend/src/texts/pages/guidedLimits.ts",
+    "pypsa-gui/frontend/src/texts/pages/guidedCo2.ts",
+    "doc/release-notes.d/codex-cx-187-guided-limits-co2.md",
+    "pypsa-gui/frontend/src/pages/guided/money/**",
+    "pypsa-gui/frontend/src/texts/pages/guidedMoney.ts",
+    "doc/release-notes.d/codex-cx-188-guided-money.md"
+   ],
    "files_named_in_spec": [],
    "done": "",
-   "remaining": "everything",
+   "remaining": "the rest stays with Claude and waits for what the issue names",
    "done_when": "Each limit is shown again in the result with \"kept\" or \"missed\".",
    "tests": "as in `Done when`; scripts/coord/prepush.sh, and the before and after table of the templates if a figure can move",
    "reviewers": "GK app, SP17 (second pass), Design check, Finance",
    "findings": "",
    "owner_decision": "",
-   "codex": "WAIT",
-   "codex_why": "waits for 50, 39",
-   "if_handed_on": "free to take when they are live"
+   "codex": "RESERVED",
+   "codex_why": "CX-188-r1 (Guided step 11: how much may it cost) reserved for CODEX-B",
+   "if_handed_on": "-"
   },
   {
    "id": "52",
@@ -8398,10 +8499,10 @@
    "spec": ".scratch/integrated-tool-2026-12-31/issues/54-all-results-equipment-and-energy.md",
    "step": 5,
    "track": "Results",
-   "status": "BLOCKED",
-   "platform": "none",
-   "assignment_id": null,
-   "last_update": "2026-12-31 08:40Z",
+   "status": "RESERVED_CODEX",
+   "platform": "codex",
+   "assignment_id": "CX-186-r1",
+   "last_update": "2027-01-01T13:29Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -8413,18 +8514,22 @@
     "53"
    ],
    "blocked_by_text": "53",
-   "files_reserved": [],
+   "files_reserved": [
+    "pypsa-gui/frontend/src/pages/result/energy/**",
+    "pypsa-gui/frontend/src/texts/pages/resultEnergy.ts",
+    "doc/release-notes.d/codex-cx-186-result-energy.md"
+   ],
    "files_named_in_spec": [],
    "done": "",
-   "remaining": "everything",
+   "remaining": "the rest stays with Claude and waits for what the issue names",
    "done_when": "No result of today is missing.",
    "tests": "as in `Done when`; scripts/coord/prepush.sh, and the before and after table of the templates if a figure can move",
    "reviewers": "GK app, SP17 (second pass), Design check",
    "findings": "",
    "owner_decision": "",
-   "codex": "WAIT",
-   "codex_why": "waits for 53",
-   "if_handed_on": "free to take when they are live"
+   "codex": "RESERVED",
+   "codex_why": "CX-186-r1 (Result: what is built in each year, and where the year's energy comes from and goes) reserved for CODEX-B",
+   "if_handed_on": "-"
   },
   {
    "id": "55",
