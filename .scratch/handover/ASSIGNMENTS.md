@@ -4,7 +4,7 @@ Written by `tools/assignments.py` from `data/assignments.json`. Don't edit by ha
 
 ## CODEX-A: Codex (`gridspine-pilot-root`)
 
-In work: 1. Waiting in the queue: 26.
+In work: 1. Waiting in the queue: 25.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -37,7 +37,7 @@ In work: 1. Waiting in the queue: 26.
 | CX-089-r1 | The joint optimisation of a campus judges its steps rightly, buys nothing in vain and no longer stops at one missing product | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-090-r1 | A test holds the search loops, the Reliability tab and the study to one answer for a site with inner feeders | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-091-r1 | The optimisation of normal and emergency operation lets no supply reach a load against a one-way connection | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
-| CX-094-r1 | Runs that go side by side share their helper processes instead of opening one set each | 106 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-094-r1 | Runs that go side by side share their helper processes instead of opening one set each | 106 | RELEASED | live on master since 2027-01-01T05:49:00Z |
 | CX-095-r1 | The time limit on the search for invalid characters measures the search, not the garbage collector | 113 | RELEASED | live on master since 2026-12-31T20:27:19Z |
 | CX-123-r1 | A switchgear board that exists is charged only for the bays a design adds (replaces #3336) | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-124-r1 | The campus study checks that the site lasts the outage asked (replaces #3594) | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
@@ -90,7 +90,7 @@ In work: 0. Waiting in the queue: 29.
 
 ## CODEX-C: Codex (`gridspine-codex-c`)
 
-In work: 0. Waiting in the queue: 27.
+In work: 0. Waiting in the queue: 25.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -108,7 +108,7 @@ In work: 0. Waiting in the queue: 27.
 | CX-036-r1 | Read a single line diagram drawn in draw.io | 49 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-035-r1 | Prove the control strategy's tests with planted faults | - | RELEASED | moved to CODEX-D as CX-142 |
 | CX-052-r1 | One list of everything in the library, with counts and a search in plain words | 78 | RELEASED | live on master since 2027-01-01T02:42:00Z |
-| CX-053-r1 | What a project card may say: kind, place, goal, and since when | 42 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-053-r1 | What a project card may say: kind, place, goal, and since when | 42 | RELEASED | live on master since 2027-01-01T05:49:00Z |
 | CX-054-r1 | Library pages 1: home, search in plain words, shelf as cards and as table | 78 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-055-r1 | Reports page 1: list, make a report, follow the job, download | 58 | RELEASED | live on master since 2027-01-01T05:01:21Z |
 | CX-063-r1 | Library pages 2: the page of one entry, and "Use in this project" | 78 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
@@ -128,7 +128,7 @@ In work: 0. Waiting in the queue: 27.
 | CX-112-r1 | Dates with the day first are read right, or refused | 49 | RELEASED | live on master since 2026-12-31T23:58:25Z |
 | CX-113-r1 | All Excel readers share one check of the file's size | 49 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-114-r1 | A new project never lands on an existing one | 24 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
-| CX-115-r1 | The last dates that are read with day and month swapped | 49 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-115-r1 | The last dates that are read with day and month swapped | 49 | RELEASED | live on master since 2027-01-01T05:49:00Z |
 | CX-117-r1 | A report's versions come from the files that exist | 58 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-118-r1 | Library: the addresses for values over the years and by region | 78 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-119-r1 | The assistant reads the Library: shelves, search and what fits the site | 78 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
