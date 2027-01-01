@@ -4,6 +4,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRef } from 'react'
 import { networkApi } from '../../../api/network'
 import { simulationApi } from '../../../api/simulation'
+import type { Load } from '../../../api/types'
+import { isTonneBus } from '../../../catalogue/parameterRows'
 import { useUIStore } from '../../../store/uiStore'
 import { guidedYearsText as words } from '../../../texts/pages/guidedYears'
 import { blockerMessage } from '../../../utils/blockerMessage'
@@ -27,20 +29,27 @@ function knownSolverCarrier(raw: string) {
 }
 
 async function readYears(): Promise<YearsData> {
-  const [{ periods }, config, loads, profiles, buses] = await Promise.all([
+  const [{ periods, weightings }, config, loads, profiles, buses] = await Promise.all([
     networkApi.getInvestmentPeriods(), simulationApi.getSolverConfig(), networkApi.getLoads(),
     networkApi.getLoadProfiles(), networkApi.getBuses(),
   ])
-  const units = new Map(buses.map(bus => [bus.name, bus.unit?.trim()]))
+  const busByName = new Map(buses.map(bus => [bus.name, { ...bus }]))
+  const yearWeights = Object.fromEntries(weightings.flatMap(row => {
+    const period = Number(row.period ?? row.name)
+    const years = row.years
+    return Number.isSafeInteger(period) && typeof years === 'number' && Number.isFinite(years) && years >= 0
+      ? [[period, years] as const] : []
+  }))
   return {
-    periods, config,
-    loads: loads.map(load => {
+    periods, config, yearWeights,
+    loads: loads.map((load: Load & { active?: boolean }) => {
       const raw = (load.carrier ?? '').trim().toLowerCase()
       const solverKey = knownSolverCarrier(raw)
-      const unit = units.get(load.bus) || ''
+      const bus = busByName.get(load.bus)
+      const unit = bus ? (isTonneBus(bus) ? 't/h' : 'MW') : ''
       const profile = profiles[load.name]
       const base = profile?.has_profile === false && Number.isFinite(load.p_set) && load.p_set >= 0 ? load.p_set : null
-      return { id: load.name, energyType: solverKey ?? (raw || words.unknownCarrier), solverKey, unit, base }
+      return { id: load.name, energyType: solverKey ?? (raw || words.unknownCarrier), solverKey, unit, base, active: load.active }
     }),
   }
 }
@@ -51,7 +60,7 @@ function matchesEdit(before: YearsData, fresh: YearsData, edit: Edit): boolean {
     const removed = effectiveYears(before).filter(year => !edit.years.includes(year))
     if (!removed.length) return true
     const affected = (data: YearsData) => rawLoadTable(data, []).rows.flatMap(row => removed.flatMap(year => {
-      const value = row.years[year]?.value
+      const value = row.active === false ? null : row.years[year]?.value
       return value == null ? [] : [JSON.stringify([row.id, row.unit, year, value])]
     })).sort()
     return JSON.stringify(affected(before)) === JSON.stringify(affected(fresh))
@@ -61,7 +70,7 @@ function matchesEdit(before: YearsData, fresh: YearsData, edit: Edit): boolean {
       && before.config.load_growth_base_year === fresh.config.load_growth_base_year
   }
   const carrier = edit.group.energyType
-  const source = (data: YearsData) => data.loads.filter(load => load.solverKey === carrier)
+  const source = (data: YearsData) => data.loads.filter(load => load.active !== false && load.solverKey === carrier)
     .map(({ id, unit, base }) => [id, unit, base]).sort(([left], [right]) => String(left).localeCompare(String(right)))
   return effectiveFactor(before.config, carrier, edit.year) === effectiveFactor(fresh.config, carrier, edit.year)
     && JSON.stringify(source(before)) === JSON.stringify(source(fresh))

@@ -3,6 +3,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { AxiosHeaders } from 'axios'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { networkApi } from '../../../api/network'
 import { simulationApi } from '../../../api/simulation'
@@ -37,14 +38,127 @@ beforeEach(() => {
   vi.mocked(simulationApi.getSolverConfig).mockResolvedValue(config)
 })
 
-function open(readOnly?: string) {
+function open(readOnly?: string, onCalculationSettings?: () => void) {
   const onOpenLoad = vi.fn()
   const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(<QueryClientProvider client={query}>
-    <GuidedYears onNext={vi.fn()} onOpenLoad={onOpenLoad} readOnly={readOnly} />
+    <GuidedYears onNext={vi.fn()} onOpenLoad={onOpenLoad} readOnly={readOnly} onCalculationSettings={onCalculationSettings} />
   </QueryClientProvider>)
   return { user: userEvent.setup(), onOpenLoad }
 }
+
+it.each([
+  // Bus and load rows from the shipped staged concentrator and ammonia templates.
+  { name: 'site', carrier: 'AC', unit: '', v_nom: 33, loadName: 'site_services', pSet: 3, hasProfile: false, rateUnit: 'MW', group: 'electricity' },
+  { name: 'concentrate', carrier: 'concentrate', unit: 't', v_nom: 1, loadName: 'shipments', pSet: 0, hasProfile: true, rateUnit: 't/h', group: 'concentrate' },
+  { name: 'nh3', carrier: 'NH3', unit: 'MWh', v_nom: 1, loadName: 'nh3_delivery', pSet: 0, hasProfile: true, rateUnit: 'MW', group: 'nh3' },
+])('shows $rateUnit for the shipped $name bus with stored unit "$unit"', async ({ name, carrier, unit, v_nom, loadName, pSet, hasProfile, rateUnit, group }) => {
+  vi.mocked(networkApi.getBuses).mockResolvedValue([
+    { name, carrier, unit, v_nom, x: 0, y: 0, country: '', control: 'PQ', sub_network: '' },
+  ])
+  const templateLoad = { ...load(loadName, pSet), bus: name, carrier, active: true }
+  vi.mocked(networkApi.getLoads).mockResolvedValue([templateLoad])
+  vi.mocked(networkApi.getLoadProfiles).mockResolvedValue({
+    [loadName]: hasProfile
+      ? { has_profile: true, section: 'other', bus: name, rows: 4, start: null, end: null, mean: 3, peak: 8, sum: 12 }
+      : { has_profile: false, section: 'electricity', bus: name },
+  })
+  open()
+  const total = await screen.findByRole<HTMLInputElement>('textbox', { name: `Total ${group}, 2030, ${rateUnit}` })
+  expect(total.value).toBe(hasProfile ? '' : String(pSet))
+  expect(total.readOnly).toBe(hasProfile)
+  expect(screen.getByRole('figure', { name: `Load by planning year for ${group} (${rateUnit})` })).toBeTruthy()
+})
+
+function showOneSwitchedOffLoad() {
+  const off = { ...load('Example cooling', 5), active: false }
+  vi.mocked(networkApi.getLoads).mockResolvedValue([load('Example IT', 3), off])
+}
+
+it('shows a switched-off 5 MW row without counting it in the 3 MW total, share or chart stack', async () => {
+  showOneSwitchedOffLoad()
+  const { user, onOpenLoad } = open()
+  const total = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Total electricity, 2030, MW' })
+  expect(total.value).toBe('3')
+  const chart = screen.getByRole('figure', { name: 'Load by planning year for electricity (MW)' })
+  expect(chart.querySelectorAll('[data-bar-part]')).toHaveLength(periods.length)
+  expect(within(chart).queryByText('Example cooling')).toBeNull()
+  const activeRow = screen.getByRole('button', { name: 'Example IT' }).closest('tr')!
+  expect(within(activeRow).getAllByText('100% of load')).toHaveLength(periods.length)
+  const inactive = screen.getByRole('button', { name: 'Example cooling' })
+  const inactiveRow = inactive.closest('tr')!
+  expect(within(inactiveRow).getByText('Switched off')).toBeTruthy()
+  expect(within(inactiveRow).queryByText(/% of load/)).toBeNull()
+  expect(within(inactiveRow).queryByRole('textbox')).toBeNull()
+  await user.click(inactive)
+  expect(onOpenLoad).toHaveBeenCalledExactlyOnceWith('Example cooling')
+})
+
+it('saves a factor of 4 and reads back 12 MW when 3 MW is active and 5 MW is switched off', async () => {
+  showOneSwitchedOffLoad()
+  vi.mocked(simulationApi.updateSolverConfig).mockImplementationOnce(async body => {
+    const updated = { ...config, ...body }
+    vi.mocked(simulationApi.getSolverConfig).mockResolvedValue(updated)
+    return updated
+  })
+  const { user } = open()
+  const total = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Total electricity, 2030, MW' })
+  await user.clear(total)
+  await user.type(total, '12{Enter}')
+  await waitFor(() => expect(simulationApi.updateSolverConfig).toHaveBeenCalledExactlyOnceWith({
+    load_scalers_by_carrier: { hydrogen: { 2040: 1.2 }, electrical: { 2030: 4 } },
+  }))
+  await waitFor(() => expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Example IT, 2030, MW' }).value).toBe('12'))
+  expect(total.value).toBe('12')
+})
+
+it('keeps switched-off loads visible when they are the only loads', async () => {
+  const off = { ...load('Example cooling', 5), active: false }
+  vi.mocked(networkApi.getLoads).mockResolvedValue([off])
+  open()
+  expect(await screen.findByText('Switched off')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Example cooling' })).toBeTruthy()
+  expect(screen.queryByRole('figure')).toBeNull()
+  expect(screen.queryByRole('textbox', { name: 'Total electricity, 2030, MW' })).toBeNull()
+})
+
+it('refuses to rescale after a switched-off load becomes active during an edit', async () => {
+  showOneSwitchedOffLoad()
+  const { user } = open()
+  const total = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Total electricity, 2030, MW' })
+  await user.clear(total)
+  vi.mocked(networkApi.getLoads).mockResolvedValue([load('Example IT', 3), load('Example cooling', 5)])
+  await user.type(total, '12{Enter}')
+  expect(await screen.findByText(/settings changed while this edit was open/i)).toBeTruthy()
+  expect(simulationApi.updateSolverConfig).not.toHaveBeenCalled()
+})
+
+it('shows the server’s one-year weight after adding a year between two ten-year periods', async () => {
+  vi.mocked(networkApi.getInvestmentPeriods).mockResolvedValue({
+    periods: [2030, 2040],
+    weightings: [{ period: 2030, years: 10, objective: 1 }, { period: 2040, years: 10, objective: 0.9 }],
+  })
+  vi.mocked(networkApi.setInvestmentPeriods).mockImplementationOnce(async () => {
+    vi.mocked(networkApi.getInvestmentPeriods).mockResolvedValue({
+      periods,
+      weightings: [{ period: 2040, years: 10, objective: 0.9 }, { period: 2035, years: 1, objective: 1 }, { period: 2030, years: 10, objective: 1 }],
+    })
+    return { data: { count: periods.length }, status: 200, statusText: 'OK', headers: {}, config: { headers: new AxiosHeaders() } }
+  })
+  const onCalculationSettings = vi.fn()
+  const { user } = open(undefined, onCalculationSettings)
+  const input = await screen.findByRole('textbox', { name: 'Add a year' })
+  await user.type(input, '2035')
+  await user.click(screen.getByRole('button', { name: 'Add year' }))
+  expect(networkApi.setInvestmentPeriods).toHaveBeenCalledExactlyOnceWith({ periods })
+  expect(await screen.findByText('2035 counts for 1 year.')).toBeTruthy()
+  expect(screen.getByText('2030 counts for 10 years.')).toBeTruthy()
+  expect(screen.getByText('2040 counts for 10 years.')).toBeTruthy()
+  await user.click(screen.getByRole('button', { name: 'Calculation settings' }))
+  expect(onCalculationSettings).toHaveBeenCalledOnce()
+  expect(networkApi.updateInvestmentPeriodWeightings).not.toHaveBeenCalled()
+  expect(simulationApi.updateSolverConfig).not.toHaveBeenCalled()
+})
 
 it('writes one carrier map and reads the saved factor back while individual loads stay read-only', async () => {
   const latest = { ...config, load_scalers_by_carrier: { hydrogen: { 2040: 1.4 } } }

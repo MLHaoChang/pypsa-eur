@@ -4,6 +4,7 @@ export type LoadGroup = { energyType: string; unit: string }
 export type LoadCell = { value: number | null; assumed?: true }
 export type LoadRow = LoadGroup & {
   id: string
+  active?: boolean
   locked: boolean
   today: number | null
   years: Readonly<Record<number, LoadCell>>
@@ -57,6 +58,7 @@ export function changeYears(table: YearsLoad, requested: readonly number[], conf
   for (const year of table.years) {
     if (retained.has(year)) continue
     for (const row of table.rows) {
+      if (row.active === false) continue
       const value = amount(row, year)
       if (value !== null) removed.push({ year, rowId: row.id, value })
     }
@@ -81,6 +83,7 @@ export function changeYears(table: YearsLoad, requested: readonly number[], conf
 export function yearTotals(table: YearsLoad, year: number | null): (LoadGroup & { value: number | null })[] {
   const groups = new Map<string, LoadGroup & { tenths: number | null }>()
   for (const { energyType, unit, ...row } of table.rows) {
+    if (row.active === false) continue
     const key = JSON.stringify([energyType, unit])
     const prior = groups.get(key)
     const value = year === null ? row.today : row.years[year]?.value ?? null
@@ -96,7 +99,7 @@ export function editLoad(table: YearsLoad, rowId: string, year: number, value: n
   if (!table.years.includes(year)) return refuse(table, 'invalidYear')
   if (value !== null && !validLoad(value)) return refuse(table, 'invalidLoad')
   const row = table.rows.find(candidate => candidate.id === rowId)
-  if (!row) return refuse(table, 'unknownRow')
+  if (!row || row.active === false) return refuse(table, 'unknownRow')
   if (row.locked) return refuse(table, 'lockedRow')
   if (row.years[year]?.value === value && !row.years[year].assumed) return success(table, table)
   const rows = table.rows.map(candidate => candidate === row
@@ -152,6 +155,7 @@ export function roundLoadDisplay(table: YearsLoad): YearsLoad {
   const rows = table.rows.map(row => ({ ...row, years: { ...row.years } }))
   const groups = new Map<string, typeof rows>()
   for (const row of rows) {
+    if (row.active === false) continue
     const key = JSON.stringify([row.energyType, row.unit])
     const group = groups.get(key)
     if (group) group.push(row)
@@ -180,7 +184,7 @@ export function roundLoadDisplay(table: YearsLoad): YearsLoad {
 export function editTotal(table: YearsLoad, group: LoadGroup, year: number, total: number): YearsLoadEdit {
   if (!table.years.includes(year)) return refuse(table, 'invalidYear')
   if (!validLoad(total)) return refuse(table, 'invalidLoad')
-  const selected = table.rows.filter(row => sameGroup(row, group))
+  const selected = table.rows.filter(row => row.active !== false && sameGroup(row, group))
   if (!selected.length) return refuse(table, 'unknownRow')
   const editable = selected.filter(row => !row.locked)
   if (!editable.length) return refuse(table, 'allLocked')
