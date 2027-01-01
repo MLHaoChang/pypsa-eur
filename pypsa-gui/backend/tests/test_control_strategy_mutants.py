@@ -248,9 +248,7 @@ def test_proposal_without_a_run_grid_connection(project_files, connection, cause
         }
 
 
-def test_proposal_without_converters_and_plan_refusal(
-    project_files,
-):
+def test_proposal_without_converters_plan_refuses(project_files):
     files = project_files(converters=False)
     files.pin_run()
     dump(files.run / ce.STRENGTH_ERROR, {"error": "No converters"})
@@ -415,19 +413,21 @@ def test_plan_without_sidecar_refuses_to_write(ready):
     assert not ready.side.exists()
 
 
+def assert_apply_refusal(files, message, status=422):
+    before = files.contents()
+    with pytest.raises(HTTPException, match=message) as exc:
+        cst.apply(files.project)
+    assert exc.value.status_code == status
+    assert files.contents() == before
+
+
 def test_pending_disagreement_preserves_both_files(ready):
     side = json.loads(ready.side.read_text())
     side["units"]["bess_new"]["control"] = "gfl_fw"
     dump(ready.side, side)
     ready.pin_run()
-    before = ready.contents()
-    with pytest.raises(
-        HTTPException,
-        match="battery is gfl_fw in the island data and gfl_qu in the campus file",
-    ) as exc:
-        cst.apply(ready.project)
-    assert exc.value.status_code == 422
-    assert ready.contents() == before
+    message = "battery is gfl_fw in the island data and gfl_qu in the campus file"
+    assert_apply_refusal(ready, message)
 
 
 @pytest.mark.parametrize("enabled", [True, False])
@@ -511,11 +511,7 @@ def test_apply_refuses_a_queued_project_job(ready, monkeypatch):
         "kind": "solve",
     }
     monkeypatch.setattr(solve_queue.solve_queue, "list_jobs", lambda: [job])
-    before = ready.contents()
-    with pytest.raises(HTTPException, match="solve job queued") as exc:
-        cst.apply(ready.project)
-    assert exc.value.status_code == 409
-    assert ready.contents() == before
+    assert_apply_refusal(ready, "solve job queued", status=409)
 
 
 def test_shipped_template_already_at_proposed_control_is_unchanged(project_files):
@@ -525,12 +521,10 @@ def test_shipped_template_already_at_proposed_control_is_unchanged(project_files
     before = files.contents()
     proposal = cst.proposal(files.project)
     assert proposal["state"] == "ready"
+    assert files.contents() == before
     modes = {row["unit"]: row["mode"] for row in proposal["rows"]}
     assert modes["battery"] == "gfm_droop"
-    with pytest.raises(HTTPException, match="nothing to apply") as exc:
-        cst.apply(files.project)
-    assert exc.value.status_code == 422
-    assert files.contents() == before
+    assert_apply_refusal(files, "nothing to apply")
 
 
 @pytest.mark.parametrize(
@@ -620,13 +614,9 @@ def test_plan_accepts_exact_byte_limit_and_refuses_one_less(ready, monkeypatch):
     monkeypatch.setattr(ce, "MAX_ISLAND_BYTES", size)
     assert cst.card_rows(ready.project)
     monkeypatch.setattr(ce, "MAX_ISLAND_BYTES", size - 1)
-    before = ready.contents()
-    with pytest.raises(
-        HTTPException, match=f"the island config would be larger than {size - 1} bytes"
-    ) as exc:
-        cst.apply(ready.project)
-    assert exc.value.status_code == 422
-    assert ready.contents() == before
+    assert_apply_refusal(
+        ready, f"the island config would be larger than {size - 1} bytes"
+    )
 
 
 def test_plan_refuses_invalid_campus_before_writing(ready):
@@ -634,11 +624,7 @@ def test_plan_refuses_invalid_campus_before_writing(ready):
     campus["campus"]["f_hz"] = 0
     ready.campus.write_text(yaml.safe_dump(campus, sort_keys=False))
     ready.pin_run()
-    before = ready.contents()
-    with pytest.raises(HTTPException, match="campus.f_hz must be 50 or 60") as exc:
-        cst.apply(ready.project)
-    assert exc.value.status_code == 422
-    assert ready.contents() == before
+    assert_apply_refusal(ready, "campus.f_hz must be 50 or 60")
 
 
 def test_pending_changed_units_keep_explicit_blocks_under_a_project_preset(ready):
@@ -653,6 +639,22 @@ def test_pending_changed_units_keep_explicit_blocks_under_a_project_preset(ready
     for name, mode in [("bess_new", "gfm_droop"), ("solar", "gfl_qu")]:
         assert written["units"][name]["preset"] is None
         assert written["units"][name]["control"] == mode
+
+
+def test_pending_profile_removal_has_typed_refusal(ready, monkeypatch):
+    write_strength(ready.run, [study_row("site", 50, islanding_outages='["tie"]')])
+    changes = cst._changes_control
+
+    def after_readiness(*args):
+        ready.profile.unlink()
+        return changes(*args)
+
+    monkeypatch.setattr(cst, "_changes_control", after_readiness)
+    with pytest.raises(HTTPException) as exc:
+        cst.proposal(ready.project)
+    assert exc.value.status_code == 422
+    assert exc.value.detail["error_kind"] == "control_strategy_input_unreadable"
+    assert "unknown grid-code profile None" in exc.value.detail["message"]
 
 
 def test_pending_leaves_unchanged_sidecar_block(ready):
@@ -679,12 +681,11 @@ def test_pending_equal_q_curve_and_non_gfm_plan(project_files, monkeypatch, pv_m
     if pv_mode == "gfl_qu":
         pv["qu_points"] = tagged(Q_POINTS)
     files.put_unit("pv", pv)
-    before = files.contents()
     if pv_mode == "gfl_qu":
+        before = files.contents()
         assert cst.proposal(files.project)["loss"]["verdict"] == "passes"
-        with pytest.raises(HTTPException, match="nothing to apply"):
-            cst.apply(files.project)
         assert files.contents() == before
+        assert_apply_refusal(files, "nothing to apply")
     else:
         result = cst.apply(files.project)
         values = {c["field"]: c["to"] for c in result["changes"]}
