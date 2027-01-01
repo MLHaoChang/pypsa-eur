@@ -1,5 +1,5 @@
 {
- "written": "01 January 2027, 05:24 UTC",
+ "written": "01 January 2027, 05:35 UTC",
  "master": "5f46227c2f5cc4bb6df3a01febe9cee66d1567a4",
  "driver": "Claude coordinates; Codex is an additional team (owner, HYBRID-TEAM-1)",
  "status_meaning": {
@@ -446,10 +446,10 @@
     "tests/gridspine/test_case_equipment.py",
     "doc/release-notes.d/codex-cx-026-case-equipment.md"
    ],
-   "state": "OFFERED",
+   "state": "RELEASED",
    "last_update": "2026-12-31T09:26:58Z",
    "start": "queue, place 6 of CODEX-C: start it when a builder is free",
-   "next": "CODEX-C: check, then ACK or BLOCKED",
+   "next": "moved to CODEX-D as CX-140",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
    "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
@@ -847,10 +847,10 @@
     "pypsa-gui/backend/tests/test_profile_gen_calendar_shape.py",
     "doc/release-notes.d/codex-cx-033-calendar-shape.md"
    ],
-   "state": "OFFERED",
+   "state": "RELEASED",
    "last_update": "2026-12-31T09:27:01Z",
    "start": "queue, place 7 of CODEX-C: start it when a builder is free",
-   "next": "CODEX-C: check, then ACK or BLOCKED",
+   "next": "moved to CODEX-D as CX-141",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
    "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
@@ -973,10 +973,10 @@
     "pypsa-gui/backend/tests/test_control_strategy_mutants.py",
     "doc/release-notes.d/codex-cx-035-control-strategy-tests.md"
    ],
-   "state": "OFFERED",
+   "state": "RELEASED",
    "last_update": "2026-12-31T09:27:11Z",
    "start": "queue, place 11 of CODEX-C: start it when a builder is free",
-   "next": "CODEX-C: check, then ACK or BLOCKED",
+   "next": "moved to CODEX-D as CX-142",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
    "base": "20b89ef806e219aab608e0b5f63d857996340b6e",
@@ -4393,7 +4393,10 @@
    "not_allowed": "everything else.",
    "validation": "helpers end after their parent, waiting, computing and during `init`; `_start` in a process without a parent ends nothing; two maps in a row give the serial result",
    "reviewers": "GK A2, Security.",
-   "offer": "posted"
+   "offer": "posted",
+   "released": {
+    "gridspine/static/parallel.py": "only _start and one helper beside it; import inside the helper"
+   }
   },
   {
    "id": "CX-133-r1",
@@ -4532,7 +4535,15 @@
    "not_allowed": "everything else.",
    "validation": "`ci_required` with each job missing, skipped, cancelled, failed and green; an older head; a batch head; the short run has the goal step once and the full run is unchanged",
    "reviewers": "GK app (merge rules), Security, second pass. Then **the owner says yes to the exact head** before it lands; a push after that needs a new yes. The coordinator asks.",
-   "offer": "posted"
+   "offer": "posted",
+   "released": {
+    ".github/workflows/quick-checks.yaml": "owner 1 January: prepare stricter checks; exact head goes to the owner",
+    "scripts/coord/ci_required.py": "owner 1 January: prepare stricter checks; exact head goes to the owner",
+    "templates/agent-coordination/files/scripts/coord/ci_required.py": "owner 1 January: prepare stricter checks; exact head goes to the owner",
+    "test/test_coord_ci_required.py": "owner 1 January: prepare stricter checks; exact head goes to the owner",
+    "pypsa-gui/frontend/scripts/template-journeys.mjs": "owner 1 January: prepare stricter checks; exact head goes to the owner",
+    "pypsa-gui/frontend/scripts/template-journeys-skips.mjs": "owner 1 January: prepare stricter checks; exact head goes to the owner"
+   }
   },
   {
    "id": "CX-139-r1",
@@ -4560,7 +4571,39 @@
    "not_allowed": "everything else.",
    "validation": "this file 20 times in a row; the whole folder `src/ui/table` once; `tsc`",
    "reviewers": "GK app only (test files).",
-   "offer": "posted"
+   "offer": "posted",
+   "released": {
+    "pypsa-gui/frontend/src/ui/table/DataTable.edit.test.tsx": "the clean-up after each test only; CX-121 joins it later"
+   }
+  },
+  {
+   "id": "CX-140-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 59,
+   "part": "the check behind \"carries the taken design\"",
+   "title": "does the exported grid file hold the design it says it holds?",
+   "branch": "codex/cx-140-case-equipment",
+   "files": [
+    "gridspine/readback/case_equipment.py",
+    "tests/gridspine/test_case_equipment.py",
+    "doc/release-notes.d/codex-cx-140-case-equipment.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T05:34Z",
+   "start": "queue",
+   "next": "CODEX-D: check, then ACK or BLOCKED",
+   "team": "CODEX-D",
+   "session": "gridspine-codex-d",
+   "base": "5f46227c2f5cc4bb6df3a01febe9cee66d1567a4",
+   "specification": "`.scratch/integrated-tool-2026-12-31/issues/59-*.md` on branch `claude/merge-batches-list` (the background; this offer is complete and holds where they differ)",
+   "acceptance": [
+    "a net with the kinds above written by `write_raw` in versions 33, 35 and 36 and by `write_dgs` gives no finding; each kind of finding is caused by one edit of the net **after** the expected list was made, for both formats (`other_bus` in RAW reads as one missing and one not expected); the order of rows changes nothing; the module opens nothing, the caller reads."
+   ],
+   "not_allowed": "everything else, above all what many share: `models/schemas.py`, `frontend/src/api/**`, `alembic/**`, route and tool inventories, `harness/catalogue*`, lock files. In particular `gridspine/handoff/**` and `gridspine/ingest/**`.",
+   "validation": "written first; the acceptance criteria. Mutants: \"extra units ignored\", \"power compared without the status\", \"`scale0` ignored\", \"empty list counts as ok\", \"nearest rating hides a missing unit\".",
+   "reviewers": "GK A2 and second pass. Not Security: the module opens no file and has no route; the package that connects it asks Security."
   }
  ],
  "task_counts": {
@@ -7111,7 +7154,7 @@
    "status": "RESERVED_CODEX",
    "platform": "codex",
    "assignment_id": "CX-026-r1",
-   "last_update": "2026-12-31T08:58Z",
+   "last_update": "2027-01-01T05:34Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -7126,7 +7169,10 @@
    "files_reserved": [
     "gridspine/readback/case_equipment.py",
     "tests/gridspine/test_case_equipment.py",
-    "doc/release-notes.d/codex-cx-026-case-equipment.md"
+    "doc/release-notes.d/codex-cx-026-case-equipment.md",
+    "gridspine/readback/case_equipment.py",
+    "tests/gridspine/test_case_equipment.py",
+    "doc/release-notes.d/codex-cx-140-case-equipment.md"
    ],
    "files_named_in_spec": [],
    "done": "",
@@ -7137,7 +7183,7 @@
    "findings": "",
    "owner_decision": "",
    "codex": "RESERVED",
-   "codex_why": "CX-026-r1 (does the exported grid file hold the design it says it holds?) reserved for CODEX-C",
+   "codex_why": "CX-140-r1 (does the exported grid file hold the design it says it holds?) reserved for CODEX-D",
    "if_handed_on": "-"
   },
   {
@@ -9427,6 +9473,32 @@
   }
  ],
  "pull_requests": [
+  {
+   "id": "#3776",
+   "kind": "open-change",
+   "title": "Keep STATCOM-only boards out of island voltage judgement when unsupplied",
+   "tasks": [],
+   "status": "PR_SUBMITTED",
+   "platform": "codex",
+   "assignment_id": "CX-132-r1",
+   "last_update": "2027-01-01T05:26:35Z",
+   "assigned_to": "",
+   "branch": "codex/cx-132-statcom-on-a-later-board",
+   "sha": "183b8b1a2c1125e333d6cc91902bd5d86cc35d1d",
+   "base": "master",
+   "draft": true,
+   "batch": "",
+   "verdicts": {},
+   "missing": "reviews of this version not read yet",
+   "waits_for": "",
+   "next_step": "see what is missing",
+   "overlap": "",
+   "landing_place": 1000,
+   "files_changed": 3,
+   "codex": "CONTINUE",
+   "codex_why": "Codex's own assignment",
+   "if_handed_on": "continue from its branch, never write it again"
+  },
   {
    "id": "#3775",
    "kind": "open-change",

@@ -599,8 +599,8 @@
    "status": "RESERVED_CODEX",
    "platform": "codex",
    "codex": "RESERVED",
-   "why": "CX-026-r1 (does the exported grid file hold the design it says it holds?) reserved for CODEX-C",
-   "last_update": "2026-12-31T08:58Z",
+   "why": "CX-140-r1 (does the exported grid file hold the design it says it holds?) reserved for CODEX-D",
+   "last_update": "2027-01-01T05:34Z",
    "remaining": "the rest stays with Claude and waits for what the issue names",
    "if_handed_on": "-"
   },
@@ -5975,6 +5975,35 @@
    "released": {
     "pypsa-gui/frontend/src/ui/table/DataTable.edit.test.tsx": "the clean-up after each test only; CX-121 joins it later"
    }
+  },
+  {
+   "id": "CX-140-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 59,
+   "part": "the check behind \"carries the taken design\"",
+   "title": "does the exported grid file hold the design it says it holds?",
+   "branch": "codex/cx-140-case-equipment",
+   "files": [
+    "gridspine/readback/case_equipment.py",
+    "tests/gridspine/test_case_equipment.py",
+    "doc/release-notes.d/codex-cx-140-case-equipment.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T05:34Z",
+   "start": "queue",
+   "next": "CODEX-D: check, then ACK or BLOCKED",
+   "team": "CODEX-D",
+   "session": "gridspine-codex-d",
+   "base": "5f46227c2f5cc4bb6df3a01febe9cee66d1567a4",
+   "specification": "`.scratch/integrated-tool-2026-12-31/issues/59-*.md` on branch `claude/merge-batches-list` (the background; this offer is complete and holds where they differ)",
+   "acceptance": [
+    "a net with the kinds above written by `write_raw` in versions 33, 35 and 36 and by `write_dgs` gives no finding; each kind of finding is caused by one edit of the net **after** the expected list was made, for both formats (`other_bus` in RAW reads as one missing and one not expected); the order of rows changes nothing; the module opens nothing, the caller reads."
+   ],
+   "not_allowed": "everything else, above all what many share: `models/schemas.py`, `frontend/src/api/**`, `alembic/**`, route and tool inventories, `harness/catalogue*`, lock files. In particular `gridspine/handoff/**` and `gridspine/ingest/**`.",
+   "validation": "written first; the acceptance criteria. Mutants: \"extra units ignored\", \"power compared without the status\", \"`scale0` ignored\", \"empty list counts as ok\", \"nearest rating hides a missing unit\".",
+   "reviewers": "GK A2 and second pass. Not Security: the module opens no file and has no route; the package that connects it asks Security."
   }
  ]
 }

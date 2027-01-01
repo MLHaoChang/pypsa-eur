@@ -1,4 +1,7 @@
 pr	file
+#3776	doc/release-notes.d/codex-cx-132-statcom-on-a-later-board.md
+#3776	gridspine/static/island_flow.py
+#3776	tests/gridspine/test_island_statcom_on_a_later_board.py
 #3775	doc/release-notes.d/codex-cx-134-owed-board-and-bay-tests.md
 #3775	pypsa-gui/backend/tests/test_owed_board_faults_and_grid_code.py
 #3774	doc/release-notes.d/codex-cx-129-owed-tests.md

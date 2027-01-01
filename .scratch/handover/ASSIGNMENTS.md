@@ -90,23 +90,23 @@ In work: 0. Waiting in the queue: 29.
 
 ## CODEX-C: Codex (`gridspine-codex-c`)
 
-In work: 0. Waiting in the queue: 30.
+In work: 0. Waiting in the queue: 27.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
 | CX-011-r1 | Kinds of findings and the confirmation rule | 102 | RELEASED | live on master since 2026-12-31T23:58:25Z |
 | CX-014-r1 | Compare any number of results, with differences to the base | 109 | RELEASED | live on master since 2026-12-31T20:27:19Z |
 | CX-010-r1 | Engine checks as items of the one list | 101 | RELEASED | live on master since 2027-01-01T05:01:21Z |
-| CX-026-r1 | does the exported grid file hold the design it says it holds? | 59 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-026-r1 | does the exported grid file hold the design it says it holds? | 59 | RELEASED | moved to CODEX-D as CX-140 |
 | CX-030-r1 | Read an uploaded text or Word file | - | RELEASED | live on master since 2027-01-01T05:01:21Z |
 | CX-031-r1 | What stands in this workbook, and which column fits which field | 49 | RELEASED | live on master since 2027-01-01T05:01:21Z |
 | CX-032-r1 | One list for every value found in a file | 49 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-037-r1 | Extra reading of five engine pull requests, set A | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
-| CX-033-r1 | A time series from twelve months and a typical day | 47 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-033-r1 | A time series from twelve months and a typical day | 47 | RELEASED | moved to CODEX-D as CX-141 |
 | CX-034-r1 | Eight tests that reviewers still ask for | - | RELEASED | moved to CODEX-D as CX-129 |
 | CX-038-r1 | Extra reading of six pull requests on failure data, products and money, set B | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-036-r1 | Read a single line diagram drawn in draw.io | 49 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
-| CX-035-r1 | Prove the control strategy's tests with planted faults | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-035-r1 | Prove the control strategy's tests with planted faults | - | RELEASED | moved to CODEX-D as CX-142 |
 | CX-052-r1 | One list of everything in the library, with counts and a search in plain words | 78 | RELEASED | live on master since 2027-01-01T02:42:00Z |
 | CX-053-r1 | What a project card may say: kind, place, goal, and since when | 42 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-054-r1 | Library pages 1: home, search in plain words, shelf as cards and as table | 78 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
@@ -139,7 +139,7 @@ In work: 0. Waiting in the queue: 30.
 
 ## CODEX-D: Codex (`gridspine-codex-d`)
 
-In work: 0. Waiting in the queue: 13.
+In work: 0. Waiting in the queue: 14.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -156,6 +156,7 @@ In work: 0. Waiting in the queue: 13.
 | CX-133-r1 | Helper processes of a solve end with the app | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-137-r1 | Every pull request builds the app and runs the tests that hold lists | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-139-r1 | The data table test waits for its scroll timer | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
+| CX-140-r1 | does the exported grid file hold the design it says it holds? | 59 | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
 
 ## Details
 
@@ -2160,3 +2161,16 @@ In work: 0. Waiting in the queue: 13.
 - **Depends on:** nothing
 - **Tests and mutants:** this file 20 times in a row; the whole folder `src/ui/table` once; `tsc`
 - **Reviewers outside Codex:** GK app only (test files).
+
+### CX-140-r1: does the exported grid file hold the design it says it holds?
+
+- **Team:** CODEX-D, session `gridspine-codex-d`
+- **Specification:** `.scratch/integrated-tool-2026-12-31/issues/59-*.md` on branch `claude/merge-batches-list` (the background; this offer is complete and holds where they differ)
+- **Accepted when:**
+  - a net with the kinds above written by `write_raw` in versions 33, 35 and 36 and by `write_dgs` gives no finding; each kind of finding is caused by one edit of the net **after** the expected list was made, for both formats (`other_bus` in RAW reads as one missing and one not expected); the order of rows changes nothing; the module opens nothing, the caller reads.
+- **Allowed files:** `gridspine/readback/case_equipment.py`, `tests/gridspine/test_case_equipment.py`, `doc/release-notes.d/codex-cx-140-case-equipment.md`
+- **Not allowed:** everything else, above all what many share: `models/schemas.py`, `frontend/src/api/**`, `alembic/**`, route and tool inventories, `harness/catalogue*`, lock files. In particular `gridspine/handoff/**` and `gridspine/ingest/**`.
+- **Branch and base:** `codex/cx-140-case-equipment` from `5f46227c2f5cc4bb6df3a01febe9cee66d1567a4`
+- **Depends on:** nothing
+- **Tests and mutants:** written first; the acceptance criteria. Mutants: "extra units ignored", "power compared without the status", "`scale0` ignored", "empty list counts as ok", "nearest rating hides a missing unit".
+- **Reviewers outside Codex:** GK A2 and second pass. Not Security: the module opens no file and has no route; the package that connects it asks Security.

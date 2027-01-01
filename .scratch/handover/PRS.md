@@ -1,6 +1,6 @@
 # Open pull requests
 
-Written by `tools/register.py` on 01 January 2027, 05:24 UTC; don't edit by hand. 120 open, 17 old drafts. PR_SUBMITTED 89, CHANGES_REQUESTED 12, IN_REVIEW 11, AWAITING_CI 5, APPROVED 3.
+Written by `tools/register.py` on 01 January 2027, 05:35 UTC; don't edit by hand. 121 open, 17 old drafts. PR_SUBMITTED 90, CHANGES_REQUESTED 12, IN_REVIEW 11, AWAITING_CI 5, APPROVED 3.
 
 In the order they are planned to land. **Reviews**: ok = approved on this version; old ok = approved on an earlier one, look again; - = not read. **Missing** is what the merge check asks for. "own tests skipped" means that the batch's full test counts. **Waits for** = must land first. **Who** = builder now (end of the session's id, note in `work/`). Hand-kept: `data/assignments.json`.
 
@@ -126,6 +126,7 @@ In the order they are planned to land. **Reviews**: ok = approved on this versio
 | [#3773](https://github.com/MLHaoChang/pypsa-eur/pull/3773) | Merge batch 98: library values over years and by region, empty projects | `claude/batch-1228-190` @3bd5706fc8 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3774](https://github.com/MLHaoChang/pypsa-eur/pull/3774) | Cover solve-time figures and interrupted study records (draft) | `codex/cx-129-owed-tests` @b77c09a69d | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3775](https://github.com/MLHaoChang/pypsa-eur/pull/3775) | Cover board fault power and bay voltage rules (draft) | `codex/cx-134-owed-board-and-bay-tests` @a3566555d3 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
+| [#3776](https://github.com/MLHaoChang/pypsa-eur/pull/3776) | Keep STATCOM-only boards out of island voltage judgement when unsupplied (draft) | `codex/cx-132-statcom-on-a-later-board` @183b8b1a2c | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 
 ## Old drafts: check, then close
 
