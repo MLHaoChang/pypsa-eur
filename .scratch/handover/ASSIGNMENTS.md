@@ -139,7 +139,7 @@ In work: 0. Waiting in the queue: 25.
 
 ## CODEX-D: Codex (`gridspine-codex-d`)
 
-In work: 0. Waiting in the queue: 17.
+In work: 0. Waiting in the queue: 20.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -160,6 +160,9 @@ In work: 0. Waiting in the queue: 17.
 | CX-141-r1 | A time series from twelve months and a typical day | 47 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-142-r1 | Prove the control strategy's tests with planted faults | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-143-r1 | Failed starts, branch outages and capacity credits joined with the live version | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
+| CX-144-r1 | Which stages a scenario can take from its parent | 108 | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
+| CX-145-r1 | groups of loads, switched off in an order, with a limit for each break | 88 | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
+| CX-146-r1 | a poor year's yield (P90) and the debt it carries | 91 | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
 
 ## Details
 
@@ -2225,3 +2228,46 @@ In work: 0. Waiting in the queue: 17.
 - **Depends on:** nothing
 - **Tests and mutants:** the failing test on all four trees; the tests of `services/adequacy` and of the files that both sides changed, once per joined tree; the script for the parity file leaves no difference on a second run; Guards
 - **Reviewers outside Codex:** GK A2, Security (also second pass), GK app for UX, all for the joined lines only.
+
+### CX-144-r1: Which stages a scenario can take from its parent
+
+- **Team:** CODEX-D, session `gridspine-codex-d`
+- **Specification:** `.scratch/integrated-tool-2026-12-31/issues/108-*.md` and section 3 of `scenarios-together.md`, on branch `claude/merge-batches-list`
+- **Accepted when:**
+  - Changing an input that a stage pins makes that stage and everything downstream not taken; a stage that doesn't read it stays taken. Shown for both groups.
+  - A test over every kind of pin (each ledger row, the network fingerprint, each file, each pin, each solve rule): change one, and at least the stages that pinned it are not taken.
+  - A record written before a pin existed (the field is missing) is never taken.
+  - The parent's records are unchanged after the call (compare deep copies).
+  - In the PR text, a list: for each stage of both groups, which inputs it pins today, and every input of the calculation you found that NO stage pins. This list is the main hand-over for our part 2; a gap is reported, never fixed here.
+- **Allowed files:** `pypsa-gui/backend/services/stage_reuse.py`, `pypsa-gui/backend/tests/test_stage_reuse.py`, `doc/release-notes.d/codex-cx-144-stage-reuse.md`
+- **Not allowed:** everything else. Above all `services/study_chain/**`, `services/integrated_design/**`, `harness/guards.py`.
+- **Branch and base:** `codex/cx-144-stage-reuse` from `2a0923e49bbb439b4eaddda33cd12e0dd23e494e`
+- **Depends on:** nothing
+- **Tests and mutants:** written first; the points above. Mutants: "upstream not required", "a missing pin counts as equal", "a failed parent stage is taken". Commands: `VALIDATION.md`.
+- **Reviewers outside Codex:** GK A2, second pass; GK GridSpine reads the list for the grid stages.
+
+### CX-145-r1: groups of loads, switched off in an order, with a limit for each break
+
+- **Team:** CODEX-D, session `gridspine-codex-d`
+- **Specification:** `.scratch/integrated-tool-2026-12-31/issues/88-*.md` on branch `claude/merge-batches-list` (the background; this offer is complete and holds where they differ)
+- **Accepted when:**
+  - in every hour the sum over the groups equals the shortage plus `cut_but_not_missing`; no group is short while one before it still has load; the order of the input list changes nothing; 8,760 hours x 10 groups x 20 draws (an array with a leading axis) in one call without a loop over hours in `share`.
+- **Allowed files:** `pypsa-gui/backend/services/load_group_order.py`, `pypsa-gui/backend/tests/test_load_group_order.py`, `doc/release-notes.d/codex-cx-145-load-group-order.md`
+- **Not allowed:** everything else, above all what many share: `models/schemas.py`, `frontend/src/api/**`, `alembic/**`, route and tool inventories, `harness/catalogue*`, lock files.
+- **Branch and base:** `codex/cx-145-load-group-order` from `2a0923e49bbb439b4eaddda33cd12e0dd23e494e`
+- **Depends on:** nothing
+- **Tests and mutants:** written first; the acceptance criteria. Mutants: "place 1 is switched off last", "break counted across a period boundary", "limit compared with >= instead of >", "UPS sized on the sum of the single peaks", "blocks rounded down".
+- **Reviewers outside Codex:** GK A2, GK GridSpine, second pass. Your own internal review before that.
+
+### CX-146-r1: a poor year's yield (P90) and the debt it carries
+
+- **Team:** CODEX-D, session `gridspine-codex-d`
+- **Specification:** `.scratch/integrated-tool-2026-12-31/issues/91-*.md` on branch `claude/merge-batches-list` (the background; this offer is complete and holds where they differ)
+- **Accepted when:**
+  - the three examples to 1e-6 relative; with yield factor 1 the debt equals `build_debt` bit for bit; revenue that does not depend on production never moves; the inputs are not mutated.
+- **Allowed files:** `pypsa-gui/backend/services/lender_yield.py`, `pypsa-gui/backend/tests/test_lender_yield.py`, `doc/release-notes.d/codex-cx-146-lender-yield.md`
+- **Not allowed:** everything else, above all what many share: `models/schemas.py`, `frontend/src/api/**`, `alembic/**`, route and tool inventories, `harness/catalogue*`, lock files.
+- **Branch and base:** `codex/cx-146-lender-yield` from `2a0923e49bbb439b4eaddda33cd12e0dd23e494e`
+- **Depends on:** nothing
+- **Tests and mutants:** the above, each refusal, and as mutants: "systematic part divided by the years too", "spreads added instead of root of squares", "fixed costs scaled with the yield", "largest instead of smallest debt", "z of the wrong side".
+- **Reviewers outside Codex:** Finance, GK A2, second pass. Your own internal review before that.

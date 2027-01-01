@@ -571,9 +571,9 @@
   "108": {
    "status": "RESERVED_CODEX",
    "platform": "codex",
-   "why": "CX-013-r1 (Which stages a scenario can take from its parent) reserved for CODEX-A",
+   "why": "CX-144-r1 (Which stages a scenario can take from its parent) reserved for CODEX-D",
    "remaining": "the rest of the task stays with Claude and waits for what the issue names",
-   "last_update": "2026-12-31T08:57Z",
+   "last_update": "2027-01-01T09:13Z",
    "codex": "RESERVED",
    "if_handed_on": "-"
   },
@@ -617,8 +617,8 @@
    "status": "RESERVED_CODEX",
    "platform": "codex",
    "codex": "RESERVED",
-   "why": "CX-023-r1 (groups of loads, switched off in an order, with a limit for each break) reserved for CODEX-A",
-   "last_update": "2026-12-31T08:58Z",
+   "why": "CX-145-r1 (groups of loads, switched off in an order, with a limit for each break) reserved for CODEX-D",
+   "last_update": "2027-01-01T09:13Z",
    "remaining": "the rest stays with Claude and waits for what the issue names",
    "if_handed_on": "-"
   },
@@ -626,8 +626,8 @@
    "status": "RESERVED_CODEX",
    "platform": "codex",
    "codex": "RESERVED",
-   "why": "CX-020-r1 (a poor year's yield (P90) and the debt it carries) reserved for CODEX-A",
-   "last_update": "2026-12-31T08:58Z",
+   "why": "CX-146-r1 (a poor year's yield (P90) and the debt it carries) reserved for CODEX-D",
+   "last_update": "2027-01-01T09:13Z",
    "remaining": "the rest stays with Claude and waits for what the issue names",
    "if_handed_on": "-"
   },
@@ -6130,6 +6130,97 @@
     "pypsa-gui/frontend/src/test/fixtures/templateParity.generated.json": "the three joins; the parity file only through its script",
     "pypsa-gui/backend/tests/test_run_profile_microgrid.py": "the three joins; the parity file only through its script"
    }
+  },
+  {
+   "id": "CX-144-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 108,
+   "part": "the decision, pure",
+   "title": "Which stages a scenario can take from its parent",
+   "branch": "codex/cx-144-stage-reuse",
+   "files": [
+    "pypsa-gui/backend/services/stage_reuse.py",
+    "pypsa-gui/backend/tests/test_stage_reuse.py",
+    "doc/release-notes.d/codex-cx-144-stage-reuse.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T09:13Z",
+   "start": "queue",
+   "next": "CODEX-D: check, then ACK or BLOCKED",
+   "team": "CODEX-D",
+   "session": "gridspine-codex-d",
+   "base": "2a0923e49bbb439b4eaddda33cd12e0dd23e494e",
+   "specification": "`.scratch/integrated-tool-2026-12-31/issues/108-*.md` and section 3 of `scenarios-together.md`, on branch `claude/merge-batches-list`",
+   "acceptance": [
+    "Changing an input that a stage pins makes that stage and everything downstream not taken; a stage that doesn't read it stays taken. Shown for both groups.",
+    "A test over every kind of pin (each ledger row, the network fingerprint, each file, each pin, each solve rule): change one, and at least the stages that pinned it are not taken.",
+    "A record written before a pin existed (the field is missing) is never taken.",
+    "The parent's records are unchanged after the call (compare deep copies).",
+    "In the PR text, a list: for each stage of both groups, which inputs it pins today, and every input of the calculation you found that NO stage pins. This list is the main hand-over for our part 2; a gap is reported, never fixed here."
+   ],
+   "not_allowed": "everything else. Above all `services/study_chain/**`, `services/integrated_design/**`, `harness/guards.py`.",
+   "validation": "written first; the points above. Mutants: \"upstream not required\", \"a missing pin counts as equal\", \"a failed parent stage is taken\". Commands: `VALIDATION.md`.",
+   "reviewers": "GK A2, second pass; GK GridSpine reads the list for the grid stages."
+  },
+  {
+   "id": "CX-145-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 88,
+   "part": "the pure rule for PR 1 and PR 2",
+   "title": "groups of loads, switched off in an order, with a limit for each break",
+   "branch": "codex/cx-145-load-group-order",
+   "files": [
+    "pypsa-gui/backend/services/load_group_order.py",
+    "pypsa-gui/backend/tests/test_load_group_order.py",
+    "doc/release-notes.d/codex-cx-145-load-group-order.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T09:13Z",
+   "start": "queue",
+   "next": "CODEX-D: check, then ACK or BLOCKED",
+   "team": "CODEX-D",
+   "session": "gridspine-codex-d",
+   "base": "2a0923e49bbb439b4eaddda33cd12e0dd23e494e",
+   "specification": "`.scratch/integrated-tool-2026-12-31/issues/88-*.md` on branch `claude/merge-batches-list` (the background; this offer is complete and holds where they differ)",
+   "acceptance": [
+    "in every hour the sum over the groups equals the shortage plus `cut_but_not_missing`; no group is short while one before it still has load; the order of the input list changes nothing; 8,760 hours x 10 groups x 20 draws (an array with a leading axis) in one call without a loop over hours in `share`."
+   ],
+   "not_allowed": "everything else, above all what many share: `models/schemas.py`, `frontend/src/api/**`, `alembic/**`, route and tool inventories, `harness/catalogue*`, lock files.",
+   "validation": "written first; the acceptance criteria. Mutants: \"place 1 is switched off last\", \"break counted across a period boundary\", \"limit compared with >= instead of >\", \"UPS sized on the sum of the single peaks\", \"blocks rounded down\".",
+   "reviewers": "GK A2, GK GridSpine, second pass. Your own internal review before that."
+  },
+  {
+   "id": "CX-146-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 91,
+   "part": "the pure part of PR 2 and PR 3",
+   "title": "a poor year's yield (P90) and the debt it carries",
+   "branch": "codex/cx-146-lender-yield",
+   "files": [
+    "pypsa-gui/backend/services/lender_yield.py",
+    "pypsa-gui/backend/tests/test_lender_yield.py",
+    "doc/release-notes.d/codex-cx-146-lender-yield.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T09:13Z",
+   "start": "queue",
+   "next": "CODEX-D: check, then ACK or BLOCKED",
+   "team": "CODEX-D",
+   "session": "gridspine-codex-d",
+   "base": "2a0923e49bbb439b4eaddda33cd12e0dd23e494e",
+   "specification": "`.scratch/integrated-tool-2026-12-31/issues/91-*.md` on branch `claude/merge-batches-list` (the background; this offer is complete and holds where they differ)",
+   "acceptance": [
+    "the three examples to 1e-6 relative; with yield factor 1 the debt equals `build_debt` bit for bit; revenue that does not depend on production never moves; the inputs are not mutated."
+   ],
+   "not_allowed": "everything else, above all what many share: `models/schemas.py`, `frontend/src/api/**`, `alembic/**`, route and tool inventories, `harness/catalogue*`, lock files.",
+   "validation": "the above, each refusal, and as mutants: \"systematic part divided by the years too\", \"spreads added instead of root of squares\", \"fixed costs scaled with the yield\", \"largest instead of smallest debt\", \"z of the wrong side\".",
+   "reviewers": "Finance, GK A2, second pass. Your own internal review before that."
   }
  ]
 }
