@@ -5580,9 +5580,9 @@
     ".scratch/design-agent/mockup/notes.md",
     ".scratch/design-agent/mockup/shots/**"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T12:58Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T12:59:44Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-B: check, then ACK or BLOCKED",
    "team": "CODEX-B",
    "session": "gridspine-codex-b",
@@ -5597,7 +5597,8 @@
    ],
    "not_allowed": "everything else. No app code: nothing is built before the owner approves the plan and this mock-up.",
    "validation": "a pass through all states in Chromium, light and dark, with one picture each",
-   "reviewers": "GK app with UX (a Guided reader, an Expert reader, a first-click reader); then the owner sees it as a private page"
+   "reviewers": "GK app with UX (a Guided reader, an Expert reader, a first-click reader); then the owner sees it as a private page",
+   "offer": "posted"
   }
  ],
  "task_counts": {

@@ -91,7 +91,7 @@ In work: 0. Waiting in the queue: 26.
 | CX-116-r1 | A copied text stays a text | 31 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-121-r1 | One shared reader for typed numbers | - | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-161-r1 | The chat in the browser with a real model | - | OFFERED | CODEX-B: check, then ACK or BLOCKED |
-| CX-169-r1 | A clickable mock-up: how the assistant works as an agent, in Guided and in Expert | 114 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
+| CX-169-r1 | A clickable mock-up: how the assistant works as an agent, in Guided and in Expert | 114 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 
 ## CODEX-C: Codex (`gridspine-codex-c`)
 

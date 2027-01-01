@@ -165,7 +165,7 @@ Written by `tools/register.py` on 01 January 2027, 12:59 UTC; don't edit by hand
 | CX-165-r1 | 0 assistant with real models | `codex/cx-165-tie-makes-no-power` | `pypsa-gui/backend/services/validation_service.py`, `pypsa-gui/backend/tests/test_link_makes_no_power.py`, `doc/release-notes.d/codex-cx-165-a-tie-makes-no-power.md`, `pypsa-gui/backend/services/assistant_tools.py`, `pypsa-gui/backend/harness/edit_card.py`, `pypsa-gui/backend/services/network_crud.py`, `pypsa-gui/backend/services/network_bulk.py` | OFFERED |
 | CX-166-r1 | 0 assistant with real models | `codex/cx-166-cost-answer-that-adds-up` | `pypsa-gui/backend/services/chat_dispatchers/explanation.py`, `pypsa-gui/backend/services/cost_answer.py`, `pypsa-gui/backend/tests/test_cost_answer.py`, `doc/release-notes.d/codex-cx-166-cost-answer-that-adds-up.md` | OFFERED |
 | CX-167-r1 | 0 assistant with real models | `codex/cx-167-grid-readiness-short-table` | `pypsa-gui/backend/services/chat_dispatchers/campus_electrical.py`, `pypsa-gui/backend/tests/test_grid_readiness_answer.py`, `doc/release-notes.d/codex-cx-167-grid-readiness-short-table.md` | OFFERED |
-| CX-169-r1 | 114 design agent | `codex/cx-169-agent-mockup` | `.scratch/design-agent/mockup/index.html`, `.scratch/design-agent/mockup/notes.md`, `.scratch/design-agent/mockup/shots/**` | RESERVED_CODEX |
+| CX-169-r1 | 114 design agent | `codex/cx-169-agent-mockup` | `.scratch/design-agent/mockup/index.html`, `.scratch/design-agent/mockup/notes.md`, `.scratch/design-agent/mockup/shots/**` | OFFERED |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 
