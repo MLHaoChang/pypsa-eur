@@ -25,3 +25,16 @@ percent/per-unit rounding artifacts, and harmonic orders use numeric identities.
 Internal campus design bands receive no withstand direction. Page extraction
 and edition inspection remain available without the optional grid study engine;
 profile comparison reports that missing dependency explicitly.
+
+Extraction now selects the electrical quantity context before matching bounded
+Decimal endpoints, including leading decimals and millisecond durations.
+Unsupported signs, decimal commas and incomplete ranges remain for manual
+review. Incidental nominal frequency and efficiency text does not propose
+limits. Template-filled draft values are shown as not stated, with synthetic
+clauses removed; quote checks expose both claimed and found file pages.
+Future adoption text does not establish an edition as in force.
+
+A single unambiguous timed Hz or per-unit expression can also propose a
+withstand candidate without a repeated quantity name. Percent still needs a
+named context. Complete spaced hyphen ranges are distinguished from standalone
+unsupported signs.
