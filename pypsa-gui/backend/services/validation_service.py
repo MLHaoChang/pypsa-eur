@@ -555,6 +555,64 @@ def _check_efficiency(
     return out
 
 
+def _check_link_same_carrier_efficiency(n) -> list[Issue]:
+    """Reject links that create more of a carrier than they consume.
+
+    Link efficiencies are conversion coefficients, so values above one are
+    valid for heat pumps and other cross-carrier conversions.  When an output
+    has the same carrier as bus0, however, all positive same-carrier outputs
+    share the input and their efficiencies must sum to at most one.  Read the
+    time-varying columns when present so a valid static default cannot hide a
+    gain at one snapshot.
+    """
+    if n.links.empty or n.buses.empty:
+        return []
+    out: list[Issue] = []
+    snapshots = n.snapshots
+    links_t = getattr(n, "links_t", None)
+    for name, row in n.links.iterrows():
+        bus0 = str(row.get("bus0", "")).strip()
+        if not bus0 or bus0 == "nan" or bus0 not in n.buses.index:
+            continue
+        carrier0 = str(n.buses.at[bus0, "carrier"]).strip() if "carrier" in n.buses.columns else ""
+        if not carrier0 or carrier0 == "nan":
+            continue
+        total = pd.Series(0.0, index=snapshots, dtype=float)
+        matched = False
+        for port in range(1, 10):
+            bus_col = f"bus{port}"
+            eff_col = "efficiency" if port == 1 else f"efficiency{port}"
+            bus = str(row.get(bus_col, "")).strip()
+            if not bus or bus == "nan" or bus not in n.buses.index:
+                continue
+            carrier = str(n.buses.at[bus, "carrier"]).strip() if "carrier" in n.buses.columns else ""
+            if carrier != carrier0:
+                continue
+            matched = True
+            series = getattr(links_t, eff_col, None) if links_t is not None else None
+            if series is not None and name in getattr(series, "columns", ()):
+                values = pd.to_numeric(series[name], errors="coerce").reindex(snapshots)
+            else:
+                values = pd.Series(row.get(eff_col, 0.0), index=snapshots, dtype=float)
+            # Negative multi-port efficiencies are extraction legs, not output
+            # gains. Non-finite values belong to the existing finite-value
+            # checks; they must not turn this aggregate into a false refusal.
+            total = total.add(values.where(values > 0, 0.0).fillna(0.0), fill_value=0.0)
+        if not matched:
+            continue
+        above = total[total > 1.0 + 1e-9]
+        if not above.empty:
+            peak = float(above.max())
+            snapshot = above.index[above.argmax()]
+            out.append(_err(
+                "link_same_carrier_efficiency_invalid", "Link", str(name),
+                f"Link {name!r} delivers {peak:g} times its input on the "
+                f"same carrier ({carrier0!r}) at snapshot {snapshot!s}; "
+                "same-carrier link outputs must total at most 1."
+            ))
+    return out
+
+
 def _check_transformer_types(n) -> list[Issue]:
     """
     Transformer.type is a foreign key into n.transformer_types. Any value
@@ -2225,6 +2283,7 @@ def _check_lopf(n, solver_config) -> list[Issue]:
                    if not (i.code == "link_no_capital_cost" and ("Link", i.name) in tied)]
     out += link_issues
     out += _check_efficiency(n.links, "Link", "efficiency", upper=None)
+    out += _check_link_same_carrier_efficiency(n)
     # Multi-link efficiency2 / efficiency3 / efficiency4 are validated only
     # on rows where the target bus_n is populated — PyPSA ignores eff_n
     # otherwise (see _check_buses). For multi-output Links, a NEGATIVE
