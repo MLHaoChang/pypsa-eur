@@ -127,3 +127,12 @@ def test_a_file_with_rules_is_refused_even_when_the_row_names_it(ask, tmp_path):
     ask()
     (tmp_path / "data" / "shared-files.json").write_text(json.dumps({"AGENTS.md": "rules: the owner's yes"}))
     assert ask("CX-001-r1", assignments=[package(files=["AGENTS.md"], shared=["AGENTS.md"])])[0] == 1
+
+
+def test_a_file_the_coordinator_released_is_free_for_this_package_only(ask):
+    held = {"7": {"branch": "claude/x", "files": [B + "tests/test_table.py", B + "services/table/a.py"]}}
+    one = package(files=[B + "tests/test_table.py"], released={B + "tests/test_table.py": "line 40 only"})
+    assert ask(open_=held, assignments=[one])[0] == 0
+    # the other files of the same package stay guarded, and so does the next package
+    assert ask(open_=held, assignments=[{**one, "files": [*one["files"], B + "services/table/**"]}])[0] == 1
+    assert ask(open_=held, assignments=[package(files=[B + "tests/test_table.py"])])[0] == 1

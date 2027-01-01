@@ -94,7 +94,7 @@ So that this works, before Codex stops: push everything to the package's branch 
 - **The team lead's session receives the offers** and sends every ACK. Builders and reviewers under it don't write ACKs.
 - **The first ACK of the right team holds the assignment.** If a team gets a new lead session, it says so in STATUS and the coordinator changes `data/teams.json`.
 - **The branch is the lock.** The first push creates `codex/cx-<number>-…` on GitHub. If the branch is already there and you are not the holder: stop and ask.
-- **Files:** two packages given out at the same time never share a file; `check_assignment.py` refuses it.
+- **Files:** two packages given out at the same time never share a file; `check_assignment.py` refuses it. Only the coordinator can release a held file for one package (`released` in its row, with the exact places); the checker then says "free".
 
 ## Evidence and working rules
 

@@ -113,7 +113,8 @@ def reasons(targets, kept, prs, folder, team=None):
     me = known.get(targets[0]) if len(targets) == 1 else None
     if me is None and any(re.fullmatch(r"[A-Z]+-\d+(-r\d+)?", t) for t in targets):
         return [f"{targets[0]} is not in data/assignments.json: an older or unknown assignment gives no permission"]
-    wanted = me["files"] if me else targets
+    # "released": files the coordinator gave this one package although others hold them, each with the exact places or reason
+    wanted = [f for f in me["files"] if f not in me.get("released", {})] if me else targets
     found = []
     if me and me["state"] == "RELEASED":
         found.append(f"{me['id']} has been released")

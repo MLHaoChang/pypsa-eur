@@ -5793,7 +5793,10 @@
    "not_allowed": "everything else.",
    "validation": "helpers end after their parent, waiting, computing and during `init`; `_start` in a process without a parent ends nothing; two maps in a row give the serial result",
    "reviewers": "GK A2, Security.",
-   "offer": "posted"
+   "offer": "posted",
+   "released": {
+    "gridspine/static/parallel.py": "only _start and one helper beside it; import inside the helper"
+   }
   },
   {
    "id": "CX-133-r1",
@@ -5932,7 +5935,15 @@
    "not_allowed": "everything else.",
    "validation": "`ci_required` with each job missing, skipped, cancelled, failed and green; an older head; a batch head; the short run has the goal step once and the full run is unchanged",
    "reviewers": "GK app (merge rules), Security, second pass. Then **the owner says yes to the exact head** before it lands; a push after that needs a new yes. The coordinator asks.",
-   "offer": "posted"
+   "offer": "posted",
+   "released": {
+    ".github/workflows/quick-checks.yaml": "owner 1 January: prepare stricter checks; exact head goes to the owner",
+    "scripts/coord/ci_required.py": "owner 1 January: prepare stricter checks; exact head goes to the owner",
+    "templates/agent-coordination/files/scripts/coord/ci_required.py": "owner 1 January: prepare stricter checks; exact head goes to the owner",
+    "test/test_coord_ci_required.py": "owner 1 January: prepare stricter checks; exact head goes to the owner",
+    "pypsa-gui/frontend/scripts/template-journeys.mjs": "owner 1 January: prepare stricter checks; exact head goes to the owner",
+    "pypsa-gui/frontend/scripts/template-journeys-skips.mjs": "owner 1 January: prepare stricter checks; exact head goes to the owner"
+   }
   },
   {
    "id": "CX-139-r1",
@@ -5960,7 +5971,10 @@
    "not_allowed": "everything else.",
    "validation": "this file 20 times in a row; the whole folder `src/ui/table` once; `tsc`",
    "reviewers": "GK app only (test files).",
-   "offer": "posted"
+   "offer": "posted",
+   "released": {
+    "pypsa-gui/frontend/src/ui/table/DataTable.edit.test.tsx": "the clean-up after each test only; CX-121 joins it later"
+   }
   }
  ]
 }
