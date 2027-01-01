@@ -173,3 +173,5 @@ GK app, 31 December 15:50Z: ask only for about 20 cards on the screen at a time;
 - Helper processes stay when the app itself is killed, on master too: they end by themselves when their parent is gone.
 - A run with a share of 1 stops only after the solve at hand; say so where the run is stopped.
 - Each run enters `given(...)` in its own thread, with a test.
+
+- **#3670's table, before a page or the assistant shows it** (GK A2, 1 January): the rows campus and short_circuit say "Choose the period when transformers or cables have build years", but the app offers no such choice. Say instead: "This check uses the transformers and cables in service in each year."
