@@ -21,7 +21,9 @@ from services.library.reference_catalogue import list_references
 FIXTURE = Path(__file__).parent / "fixtures" / "library_values_without_facts.json"
 _MONEY_UNIT = re.compile(r"(?:[A-Z]{3}|[$€£¥₹₽])(?=\b|/|\s|$)")
 _NON_MONEY_CODE = {"MVA", "MW", "MWH", "KVA", "KW", "KWH", "KVAR", "MVAR"}
-_MISSING_REASON = re.compile(r"(?:not\s+(?:available|modelled|modeled)|placeholder|unavailable)", re.I)
+_MISSING_REASON = re.compile(
+    r"(?:not\s+(?:available|modelled|modeled)|placeholder|unavailable)", re.I
+)
 
 
 def _shipped_entries(*, region: str | None = None):
@@ -29,7 +31,9 @@ def _shipped_entries(*, region: str | None = None):
 
     pack = load_defaults_pack(region=region)
     references = (
-        europe_reference.load_europe_technology_reference(r.technology, r.projection_year)
+        europe_reference.load_europe_technology_reference(
+            r.technology, r.projection_year
+        )
         for r in list_references()
     )
     return shelves.collect(
@@ -59,29 +63,50 @@ def missing_facts(entries: list[shelves.Entry]) -> list[dict[str, str]]:
                 issues.append({"id": entry.id, "rule": "unit", "label": figure.label})
             if numeric and not math.isfinite(figure.value):
                 issues.append({"id": entry.id, "rule": "finite", "label": figure.label})
-            if figure.value is not None and not (figure.source or entry.source or figure.assumed):
+            if figure.value is not None and not (
+                figure.source or entry.source or figure.assumed
+            ):
                 issues.append({"id": entry.id, "rule": "source", "label": figure.label})
             if figure.value is None and not (
                 entry.mark == "missing"
                 or figure.region_basis == "unpriced"
                 or _MISSING_REASON.search(figure.label)
             ):
-                issues.append({"id": entry.id, "rule": "missing_value", "label": figure.label})
+                issues.append(
+                    {"id": entry.id, "rule": "missing_value", "label": figure.label}
+                )
             money_match = _MONEY_UNIT.search(figure.unit)
-            if numeric and money_match and money_match.group(0).rstrip("/") not in _NON_MONEY_CODE:
-                if not isinstance(figure.money_year, int) or not 1900 <= figure.money_year <= 2200:
-                    issues.append({"id": entry.id, "rule": "money_year", "label": figure.label})
+            if (
+                numeric
+                and money_match
+                and money_match.group(0).rstrip("/") not in _NON_MONEY_CODE
+            ):
+                if (
+                    not isinstance(figure.money_year, int)
+                    or not 1900 <= figure.money_year <= 2200
+                ):
+                    issues.append(
+                        {"id": entry.id, "rule": "money_year", "label": figure.label}
+                    )
             has_low, has_high = figure.low is not None, figure.high is not None
             if has_low != has_high:
-                issues.append({"id": entry.id, "rule": "range_pair", "label": figure.label})
+                issues.append(
+                    {"id": entry.id, "rule": "range_pair", "label": figure.label}
+                )
             elif has_low:
                 if not figure.range_source:
-                    issues.append({"id": entry.id, "rule": "range_source", "label": figure.label})
+                    issues.append(
+                        {"id": entry.id, "rule": "range_source", "label": figure.label}
+                    )
                 if numeric and not figure.low <= figure.value <= figure.high:
-                    issues.append({"id": entry.id, "rule": "range_bounds", "label": figure.label})
+                    issues.append(
+                        {"id": entry.id, "rule": "range_bounds", "label": figure.label}
+                    )
                 for bound in (figure.low, figure.high):
                     if type(bound) in (int, float) and not math.isfinite(bound):
-                        issues.append({"id": entry.id, "rule": "finite", "label": figure.label})
+                        issues.append(
+                            {"id": entry.id, "rule": "finite", "label": figure.label}
+                        )
     return issues
 
 
@@ -91,24 +116,17 @@ def _figure(**kwargs):
 
 
 def _entry(*figures, **kwargs):
-    return shelves.Entry("synthetic", "prices", "Test", "Test", tuple(figures), **kwargs)
+    return shelves.Entry(
+        "synthetic", "prices", "Test", "Test", tuple(figures), **kwargs
+    )
 
 
 @pytest.mark.parametrize("region", [None, *available_regions()])
 def test_every_shipped_value_has_its_facts(region):
     issues = missing_facts(_shipped_entries(region=region))
-    expected = [
-        {key: value for key, value in row.items() if key != "reason"}
-        for row in json.loads(FIXTURE.read_text())
-    ]
-    if region is None:
-        assert issues == expected
-    else:
-        # Regional packs may replace an EU missing row with a priced regional row,
-        # but may not introduce any new unrecorded exception.
-        def key(issue):
-            return tuple(sorted(issue.items()))
-        assert {key(issue) for issue in issues} <= {key(issue) for issue in expected}
+    _assert_exception_inventory(
+        issues, json.loads(FIXTURE.read_text()), regional=region is not None
+    )
 
 
 @pytest.mark.parametrize(
@@ -143,19 +161,39 @@ def test_boundary_and_marked_values_pass(entry):
 
 
 def test_auto_populated_missing_tuple_does_not_exempt_an_unexplained_none():
-    entry = _entry(shelves.Figure("Unexplained", None, unit="MW", source="source"))
-    assert any(issue["rule"] == "missing_value" for issue in missing_facts([entry]))
+    entry = shelves._entry(
+        "synthetic",
+        "prices",
+        "Test",
+        "Mixed presence",
+        figures=(
+            _figure(),
+            shelves.Figure("Unexplained", None, unit="MW", source="source"),
+        ),
+    )
+    assert entry.mark == "sourced" and entry.missing == ("Unexplained",)
+    assert missing_facts([entry]) == [
+        {"id": entry.id, "rule": "missing_value", "label": "Unexplained"}
+    ]
 
 
-def _assert_exception_inventory(actual, rows):
+def _assert_exception_inventory(actual, rows, *, regional=False):
     assert all(row.get("reason", "").strip() for row in rows)
-    expected = [{key: value for key, value in row.items() if key != "reason"} for row in rows]
-    assert actual == expected
+    expected = [
+        {key: value for key, value in row.items() if key != "reason"} for row in rows
+    ]
+    if regional:
+        # A priced regional row can replace an EU gap, but cannot add one.
+        assert all(issue in expected for issue in actual)
+    else:
+        assert actual == expected
 
 
 def test_duplicate_ids_are_rejected():
     entry = _entry(_figure())
-    assert any(issue["rule"] == "duplicate_id" for issue in missing_facts([entry, entry]))
+    assert any(
+        issue["rule"] == "duplicate_id" for issue in missing_facts([entry, entry])
+    )
 
 
 def test_stale_exception_is_rejected():
@@ -165,4 +203,3 @@ def test_stale_exception_is_rejected():
     stale = [*rows, {"id": "gone", "rule": "unit", "label": "old", "reason": "removed"}]
     with pytest.raises(AssertionError):
         _assert_exception_inventory(actual, stale)
-
