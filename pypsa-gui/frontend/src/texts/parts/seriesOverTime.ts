@@ -6,6 +6,7 @@ export const timeWords = {
   week: 'Week',
   day: 'Day',
   sorted: 'Sorted',
+  wholeSeries: 'Whole series',
   peak: 'Highest',
   mean: 'Mean',
   low: 'Lowest',
