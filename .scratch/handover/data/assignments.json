@@ -5918,9 +5918,9 @@
     "pypsa-gui/frontend/src/pages/hubDesign/journeySkips.test.ts",
     "doc/release-notes.d/codex-cx-137-stricter-checks-for-every-change.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T04:51Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T04:52:44Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-D: check, then ACK or BLOCKED",
    "team": "CODEX-D",
    "session": "gridspine-codex-d",
@@ -5931,7 +5931,8 @@
    ],
    "not_allowed": "everything else.",
    "validation": "`ci_required` with each job missing, skipped, cancelled, failed and green; an older head; a batch head; the short run has the goal step once and the full run is unchanged",
-   "reviewers": "GK app (merge rules), Security, second pass. Then **the owner says yes to the exact head** before it lands; a push after that needs a new yes. The coordinator asks."
+   "reviewers": "GK app (merge rules), Security, second pass. Then **the owner says yes to the exact head** before it lands; a push after that needs a new yes. The coordinator asks.",
+   "offer": "posted"
   }
  ]
 }

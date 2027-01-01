@@ -154,7 +154,7 @@ In work: 0. Waiting in the queue: 12.
 | CX-134-r1 | Three rules of switchboard faults and the grid code of the bays have a test | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-135-r1 | Helpers of a grid study end with the study | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-133-r1 | Helper processes of a solve end with the app | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
-| CX-137-r1 | Every pull request builds the app and runs the tests that hold lists | - | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
+| CX-137-r1 | Every pull request builds the app and runs the tests that hold lists | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 
 ## Details
 
