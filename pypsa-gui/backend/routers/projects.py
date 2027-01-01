@@ -848,10 +848,10 @@ def _drop_unopened_staged_flow(n, project_dir: pathlib.Path) -> tuple[dict, str 
     """The same for a project whose saved ``network.nc`` was read into ``n`` without opening it: its metadata as opening
     it would leave them, and why it reads as not solved when nothing but that flow was saved."""
     from services.ac_pf_service import drop_saved_staged_flow
-    from services.period_utils import has_stages
+    from services.solver.pf_stages import counted_every_period
 
     meta = _read_meta(project_dir)
-    if not has_stages(n):
+    if not counted_every_period(n):
         return meta, None
     changes = drop_saved_staged_flow(n, meta, _saved_results_state(project_dir))
     if "status" in changes:
@@ -878,12 +878,12 @@ def saved_flow_only(project_dir: pathlib.Path) -> str | None:
 
 
 def _saved_condition(meta: dict, n) -> str:
-    """The saved solve's condition. A flow over investment periods is not kept (`without_staged_flow`): the
-    optimisation before it stands."""
-    from services.period_utils import has_stages
+    """The saved solve's condition. A flow that counted every period's parts is not kept (`without_staged_flow`):
+    the optimisation before it stands."""
+    from services.solver.pf_stages import counted_every_period
 
     condition = meta.get("condition") or "optimal"
-    return "optimal" if condition in ("ac_pf_ok", "lopf+ac_pf_ok") and has_stages(n) else condition
+    return "optimal" if condition in ("ac_pf_ok", "lopf+ac_pf_ok") and counted_every_period(n) else condition
 
 
 def _read_meta(project_dir: pathlib.Path) -> dict:
@@ -5802,7 +5802,7 @@ def get_results_bundle(
     # AC-PF dispatch (+ convergence) live ONLY in results_state.pkl — the netcdf
     # can't carry them. None when the project never ran Stage 2. Same shape as
     # _state["ac_pf_results"]: a {'<accessor>_t.<attr>': DataFrame} dict.
-    from services.period_utils import has_stages
+    from services.solver.pf_stages import counted_every_period
 
     ac_pf_snap: dict | None = None
     ac_pf_convergence_list = None
@@ -5810,7 +5810,7 @@ def get_results_bundle(
     if results_path.exists():
         try:
             data = _unwrap_results_state(_safe_unpickle_results(results_path.read_bytes()))
-            if isinstance(data, dict) and not has_stages(temp_n):
+            if isinstance(data, dict) and not counted_every_period(temp_n):
                 snap = data.get("ac_pf_results")
                 ac_pf_snap = snap if isinstance(snap, dict) else None
                 ac_pf_convergence_list = data.get("ac_pf_convergence_list")

@@ -71,7 +71,7 @@ def _limits_per_period(n, cfg) -> bool:
 
 def _power_flow_with_stages(n, cfg) -> bool:
     """E3-11: a run of the AC power flow alone on a project with investment periods counted every branch in every one.
-    It is refused now, so only a stored one is reached."""
+    Since version 2 it runs one flow per period, with what stands in it (STAGED-AC-1)."""
     from services.period_utils import has_stages
 
     return _setting(cfg, "mode") == "pf" and has_stages(n)
@@ -331,7 +331,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "budget_counts_additions": (1, _budget_counts_additions),
     "demand_charge_full_year": (1, _demand_charge_full_year),
     "limits_per_period": (1, _limits_per_period),
-    "power_flow_with_stages": (1, _power_flow_with_stages),
+    "power_flow_with_stages": (2, _power_flow_with_stages),
     "n1_with_stages": (1, _n1_with_stages),
     whole_numbers.RULE: (whole_numbers.VERSION, whole_numbers.touches),
     whole_numbers.MODULES_RULE: (
