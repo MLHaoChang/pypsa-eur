@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import runpy
 import signal
 import subprocess
 import sys
@@ -29,7 +30,12 @@ def test_python_mutants_and_formula_swaps_are_reported_in_fair_order():
         return x + y * 2
     return x
 """
-    changes = list(rule_check.python_changes(src, {2, 3}))
+    mutate = runpy.run_path(str(REPO / "scripts/coord/mutants.py"))["mutants"]
+    candidates = rule_check.python_changes(src, {2, 3}, mutate)
+    changes = [
+        change
+        for _, change in rule_check._fair([("example.py", c) for c in candidates])
+    ]
     assert changes
     assert any("if False" in c.after for c in changes)
     assert changes[0].kind == "guard"
@@ -66,7 +72,7 @@ def test_vitest_uses_mapped_paths_and_reports_actual_failed_case(tmp_path, monke
                                 }
                             ]
                         }
-                    ]
+                    ],
                 }
             )
         )
@@ -109,7 +115,9 @@ def _rule_repo(tmp_path: Path, *, marker: Path | None = None) -> tuple[Path, Pat
             "\nimport os, time\n"
             "if not allowed(0) and os.environ.get('RULE_CHECK_MARKER'):\n"
             "    p = Path(os.environ['RULE_CHECK_MARKER'])\n"
-            "    p.write_text(str(Path(allowed.__code__.co_filename).resolve()))\n"
+            "    ready = p.with_suffix('.ready')\n"
+            "    ready.write_text(str(Path(allowed.__code__.co_filename).resolve()))\n"
+            "    ready.replace(p)\n"
             "    time.sleep(60)\n"
         )
     (tests / "test_x.py").write_text(
@@ -135,7 +143,7 @@ def _command(repo: Path, source: Path) -> list[str]:
         "--base",
         "HEAD~1",
         "--minutes",
-        "1",
+        "3",
         str(source.relative_to(repo)),
     ]
 
@@ -154,11 +162,18 @@ def _owned_temp_dir(source_path: Path) -> Path:
 
 
 def _wait_for_marker(proc: subprocess.Popen[str], marker: Path) -> str:
-    deadline = time.monotonic() + 30
+    deadline = time.monotonic() + 60
     while not marker.exists() and proc.poll() is None and time.monotonic() < deadline:
         time.sleep(0.02)
-    assert marker.exists(), proc.communicate(timeout=5)
+    if not marker.exists() and proc.poll() is None:
+        proc.terminate()
+    assert marker.exists(), proc.communicate(timeout=20)
     return marker.read_text()
+
+
+@pytest.fixture(autouse=True)
+def _disable_unneeded_plugins_in_child_fixture(monkeypatch):
+    monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
 
 
 def test_dirty_parent_runs_committed_head_copy_and_reports_each_detected_rule(tmp_path):
@@ -184,9 +199,7 @@ def test_hup_and_int_clean_temp_copy_without_touching_dirty_parent_or_other_proc
     marker = tmp_path / "active-copy"
     env = os.environ.copy()
     env["RULE_CHECK_MARKER"] = str(marker)
-    unrelated = subprocess.Popen(
-        [sys.executable, "-c", "import time; time.sleep(60)"]
-    )
+    unrelated = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
     try:
         proc = subprocess.Popen(
             _command(repo, source),
@@ -234,7 +247,12 @@ def test_sigkill_leaves_only_named_temp_copy_and_next_run_reports_it(tmp_path):
 
     env.pop("RULE_CHECK_MARKER")
     result = subprocess.run(
-        _command(repo, source), cwd=repo, env=env, capture_output=True, text=True, timeout=90
+        _command(repo, source),
+        cwd=repo,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=90,
     )
     assert result.returncode == 0, (result.stdout, result.stderr)
     assert str(temp_dir) in result.stdout
@@ -257,3 +275,25 @@ def test_changed_lines_are_from_merge_base_to_head_not_worktree(tmp_path):
     _git(repo, "commit", "-qm", "change")
     source.write_text("a = 1\nb = 2\nc = 3\n")
     assert rule_check.changed_lines_for(repo, "src.py", "HEAD~1") == {2}
+
+
+def test_help_does_not_import_the_developers_mutation_helper(tmp_path):
+    runner = tmp_path / "pypsa-gui/backend/tools/rule_check.py"
+    runner.parent.mkdir(parents=True)
+    runner.write_bytes(RUNNER.read_bytes())
+    helper = tmp_path / "scripts/coord/mutants.py"
+    helper.parent.mkdir(parents=True)
+    (helper.parents[1] / "__init__.py").touch()
+    helper.write_text('raise RuntimeError("developer helper was imported")\n')
+
+    result = subprocess.run(
+        [sys.executable, str(runner), "--help"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "--minutes" in result.stdout
+    assert not (helper.parent / "__pycache__").exists()

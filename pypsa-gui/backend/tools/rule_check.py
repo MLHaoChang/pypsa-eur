@@ -19,11 +19,6 @@ from collections import defaultdict, deque
 from dataclasses import dataclass
 from pathlib import Path
 
-TOOL_REPO = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(TOOL_REPO))
-from scripts.coord.mutants import mutants as parent_mutants  # noqa: E402
-
-
 @dataclass(frozen=True)
 class Change:
     line: int
@@ -34,9 +29,7 @@ class Change:
 
 
 def _git(repo: Path, *args, check=True):
-    return subprocess.run(
-        ["git", *args], cwd=repo, env=_clean_env(), capture_output=True, text=True, check=check
-    )
+    return subprocess.run(["git", *args], cwd=repo, env=_clean_env(), capture_output=True, text=True, check=check)
 
 
 _GIT_ENV = (
@@ -58,63 +51,30 @@ def _root() -> Path:
 
 
 def changed_files(repo: Path, merge: str, head: str) -> list[str]:
-    result = subprocess.run(
-        ["git", "diff", "--name-only", "-z", "--diff-filter=ACMRT", merge, head],
-        cwd=repo,
-        capture_output=True,
-        check=True,
-    )
+    result = subprocess.run(["git", "diff", "--name-only", "-z", "--diff-filter=ACMRT", merge, head], cwd=repo, env=_clean_env(), capture_output=True, check=True)
     return [p.decode("utf-8", "surrogateescape") for p in result.stdout.split(b"\0") if p]
 
 
 def changed_lines_for(repo: Path, path: str, base: str) -> set[int]:
     merge = _git(repo, "merge-base", base, "HEAD").stdout.strip()
-    diff = _git(
-        repo,
-        "diff",
-        "--no-ext-diff",
-        "--no-textconv",
-        "-U0",
-        "--no-color",
-        merge,
-        "HEAD",
-        "--",
-        f":(literal){path}",
-    ).stdout
-    lines = set()
-    for row in diff.splitlines():
-        match = re.match(r"@@ -\S+ \+(\d+)(?:,(\d+))? @@", row)
-        if match:
-            first, count = int(match.group(1)), int(match.group(2) or 1)
-            lines.update(range(first, first + count))
-    return lines
+    diff = _git(repo, "diff", "--no-ext-diff", "--no-textconv", "-U0", "--no-color", merge, "HEAD", "--", f":(literal){path}").stdout
+    return {n for row in diff.splitlines() if (m := re.match(r"@@ -\S+ \+(\d+)(?:,(\d+))? @@", row)) for n in range(int(m[1]), int(m[1]) + int(m[2] or 1))}
 
 
 def _eligible(path: str) -> bool:
     p = Path(path)
-    if p.suffix not in {".py", ".ts", ".tsx"} or p.name.endswith(".d.ts"):
-        return False
-    if p.name.endswith((".test.ts", ".test.tsx", ".spec.ts", ".spec.tsx")):
-        return False
-    return not (
-        "tests" in p.parts
-        or p.parts[:4] == ("pypsa-gui", "frontend", "src", "test")
-        or p.name.startswith(("test_", "_test"))
-        or ".generated." in p.name
-        or p.name.endswith(".generated.ts")
-    )
+    return (p.suffix in {".py", ".ts", ".tsx"} and not p.name.endswith((".d.ts", ".test.ts", ".test.tsx", ".spec.ts", ".spec.tsx", ".generated.ts"))
+            and "tests" not in p.parts and p.parts[:4] != ("pypsa-gui", "frontend", "src", "test")
+            and not p.name.startswith(("test_", "_test")) and ".generated." not in p.name)
 
 
 def _normalise_arg(value: str, repo: Path) -> str:
     path = Path(value)
-    candidates = [path] if path.is_absolute() else [repo / path, Path.cwd() / path]
-    for candidate in candidates:
+    for candidate in ([path] if path.is_absolute() else [repo / path, Path.cwd() / path]):
         try:
             return candidate.resolve().relative_to(repo).as_posix()
         except ValueError:
-            continue
-    if path.is_absolute():
-        return path.as_posix()
+            pass
     return path.as_posix()
 
 
@@ -130,17 +90,12 @@ def _load_module(root: Path, relative: str, name: str):
 
 def _byte_span(raw: bytes, node: ast.AST) -> tuple[int, int]:
     starts = [0]
-    for row in raw.splitlines(keepends=True):
-        starts.append(starts[-1] + len(row))
-    return (
-        starts[node.lineno - 1] + node.col_offset,
-        starts[node.end_lineno - 1] + node.end_col_offset,
-    )
+    for row in raw.splitlines(keepends=True): starts.append(starts[-1] + len(row))
+    return starts[node.lineno - 1] + node.col_offset, starts[node.end_lineno - 1] + node.end_col_offset
 
 
-def python_changes(source: str, lines: set[int], mutate=None) -> list[Change]:
+def python_changes(source: str, lines: set[int], mutate) -> list[Change]:
     """Use the shared Python AST mutator and add arithmetic operator swaps."""
-    mutate = mutate or parent_mutants
     try:
         generated = list(mutate(source, lines))
     except (SyntaxError, ValueError, UnicodeError):
@@ -173,20 +128,16 @@ def python_changes(source: str, lines: set[int], mutate=None) -> list[Change]:
 def _utf16_index(text: str, offset: int) -> int:
     units = 0
     for index, char in enumerate(text):
-        if units == offset:
-            return index
+        if units == offset: return index
         units += 2 if ord(char) > 0xFFFF else 1
-        if units > offset:
-            raise ValueError("offset splits a UTF-16 surrogate pair")
-    if units == offset:
-        return len(text)
+        if units > offset: raise ValueError("offset splits a UTF-16 surrogate pair")
+    if units == offset: return len(text)
     raise ValueError("UTF-16 offset outside source")
 
 
 def apply_site(source: str, record: dict, replacement: str) -> str:
     start, end = _utf16_index(source, int(record["start"])), _utf16_index(source, int(record["end"]))
-    if end < start:
-        raise ValueError("site range is reversed")
+    if end < start: raise ValueError("site range is reversed")
     if record.get("before") is not None and source[start:end] != record["before"]:
         raise ValueError("site source does not match expected text")
     return source[:start] + replacement + source[end:]
@@ -207,13 +158,7 @@ class TemporaryWorktree:
         self.pycache = self.root / "pycache"
         self.sequence = 0
         self.mtime_base = int(time.time()) + 60
-        self.marker.write_text(json.dumps({
-            "version": 1,
-            "nonce": self.nonce,
-            "repo": str(repo),
-            "head": head,
-            "worktree": str(self.path),
-        }))
+        self.marker.write_text(json.dumps({"nonce": self.nonce, "repo": str(repo)}))
 
     @staticmethod
     def report_leftovers(repo: Path, temp_base: Path) -> None:
@@ -238,18 +183,10 @@ class TemporaryWorktree:
             self.repo,
         )
         self._command(["git", "sparse-checkout", "init", "--cone"], self.path)
-        tracked_dirs = set(
-            _git(self.repo, "ls-tree", "-d", "--name-only", self.head).stdout.splitlines()
-        )
-        sparse = ["pypsa-gui", "scripts"]
-        sparse.extend(
-            name
-            for name in (
-                "gridspine", "test", "tests", "docs", "data", "config",
-                "resources", "templates", "envs",
-            )
-            if name in tracked_dirs
-        )
+        tracked = set(_git(self.repo, "ls-tree", "-d", "--name-only", self.head).stdout.splitlines())
+        sparse = ["pypsa-gui", "scripts", *(name for name in
+                  ("gridspine", "test", "tests", "docs", "data", "config", "resources", "templates", "envs")
+                  if name in tracked)]
         self._command(["git", "sparse-checkout", "set", *sparse], self.path)
         self._command(["git", "reset", "--hard", self.head], self.path)
         deps = self.repo / "pypsa-gui/frontend/node_modules"
@@ -287,13 +224,7 @@ class TemporaryWorktree:
             print(f"Temporary copy left at {self.root}; ownership marker changed.")
             return
         if self.path.exists():
-            result = subprocess.run(
-                ["git", "worktree", "remove", "--force", str(self.path)],
-                cwd=self.repo,
-                capture_output=True,
-                text=True,
-            )
-            if result.returncode:
+            if _git(self.repo, "worktree", "remove", "--force", str(self.path), check=False).returncode:
                 print(f"Temporary copy left at {self.root}; worktree cleanup failed.")
                 return
         self.marker.unlink(missing_ok=True)
@@ -430,24 +361,18 @@ def _node_changes(work: TemporaryWorktree, source: Path, lines: set[int], timeou
     text = source.read_bytes().decode("utf-8")
     changes = []
     for record in records:
-        start = _utf16_index(text, int(record["start"]))
-        end = _utf16_index(text, int(record["end"]))
+        start, end = _utf16_index(text, int(record["start"])), _utf16_index(text, int(record["end"]))
         replacement = record["text"]
-        try:
-            mutated = apply_site(text, record, replacement)
-        except (KeyError, ValueError):
-            continue
-        changes.append(Change(
-            int(record["line"]), text[start:end], replacement, mutated,
-            "guard" if record.get("kind") == "guard_false" else record.get("kind", "rule"),
-        ))
+        try: mutated = apply_site(text, record, replacement)
+        except (KeyError, ValueError): continue
+        changes.append(Change(int(record["line"]), text[start:end], replacement, mutated,
+                              "guard" if record.get("kind") == "guard_false" else record.get("kind", "rule")))
     return changes, ""
 
 
 def _report(status: str, path: str, change: Change, test: str, elapsed: float):
-    before = json.dumps(change.before, ensure_ascii=False)
-    after = json.dumps(change.after, ensure_ascii=False)
-    print(f"{status} {path}:{change.line} {before} -> {after} [{test}] time={elapsed:.2f}s", flush=True)
+    print(f"{status} {path}:{change.line} {json.dumps(change.before, ensure_ascii=False)} -> "
+          f"{json.dumps(change.after, ensure_ascii=False)} [{test}] time={elapsed:.2f}s", flush=True)
 
 
 def _fair(changes):
@@ -495,8 +420,7 @@ def main(argv=None) -> int:
     for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         old_handlers[sig] = signal.signal(sig, lambda signum, frame: (_ for _ in ()).throw(KeyboardInterrupt()))
     totals = {"noticed": 0, "survived": 0, "not_run": 0, "non_rule_lines": 0, "left_out": 0}
-    started = time.monotonic()
-    deadline = started + args.minutes * 60
+    deadline = time.monotonic() + args.minutes * 60
     try:
         work.setup()
         mutants_module = _load_module(work.path, "scripts/coord/mutants.py", "rule_check_committed_mutants")
@@ -581,7 +505,7 @@ def main(argv=None) -> int:
             duration = time.monotonic() - before
             baseline[path] = (status, duration, detail)
             print(f"Baseline {path}: {status} time={duration:.2f}s tests={','.join(tests)}", flush=True)
-        rule_times = []
+        timed = total_time = max_time = 0.0
         for index, (path, source, runner, tests, change) in enumerate(ordered):
             bstatus, baseline_time, baseline_detail = baseline.get(
                 path, ("NOT RUN", 0.0, "baseline unavailable")
@@ -605,7 +529,9 @@ def main(argv=None) -> int:
             before = time.monotonic()
             status, output, detail = _run_tests(work, runner, tests, limit)
             elapsed = time.monotonic() - before
-            rule_times.append(elapsed)
+            timed += 1
+            total_time += elapsed
+            max_time = max(max_time, elapsed)
             if status == "FAIL" and detail:
                 totals["noticed"] += 1
                 _report("NOTICED", path, change, detail, elapsed)
@@ -620,7 +546,10 @@ def main(argv=None) -> int:
             f"not_run={totals['not_run']} non_rule_lines={totals['non_rule_lines']} "
             f"left_out={totals['left_out']}"
         )
-        print(f"Per-rule time: {rule_times}")
+        print(
+            f"Per-rule time: n={int(timed)} "
+            f"average={total_time / timed if timed else 0:.2f}s max={max_time:.2f}s"
+        )
         success = totals["survived"] == 0 and totals["not_run"] == 0 and totals["left_out"] == 0
         return 0 if success else 1
     except KeyboardInterrupt:
