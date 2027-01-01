@@ -6,6 +6,7 @@
 
 import importlib.util
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -410,3 +411,28 @@ def test_quick_gate_reads_only_the_exact_target_tree(tmp_path, monkeypatch):
     assert ci.head_has_quick_workflow(new)
     with pytest.raises(ValueError, match="cannot read"):
         ci.head_has_quick_workflow("0" * 40)
+
+    for base, required, decision in (
+        (old, "", "landing allowed"),
+        (new, ".github/workflows/quick-checks.yaml\n", "landing blocked"),
+    ):
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(COORD / "ci_required.py"),
+                "--quick-checks",
+                "landing",
+                "--head",
+                old,
+                "--adopted-base",
+                base,
+            ],
+            input="",
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        assert result.stdout == required
+        assert old in result.stderr
+        assert base in result.stderr
+        assert decision in result.stderr
