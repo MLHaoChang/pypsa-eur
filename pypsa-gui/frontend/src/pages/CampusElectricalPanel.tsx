@@ -35,7 +35,7 @@ import { SiteTypeSelect } from '../components/reliabilityGoal/SiteTypeSelect'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { parseDocument } from 'yaml'
 import CampusFileForm from './CampusFileForm'
-import { setInDocument } from './campusFileForm'
+import { setInDocument } from './campusFormData'
 import { num } from './campusNumbers'
 import { LoadPfLines, LoadPfSummary } from './LoadPfChecks'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -441,8 +441,8 @@ function CampusFileSection({ name, state, onChange }: {
 }
 
 /** The grid connection of the study (section 3): the grid code the PCC is held to,
- *  the connection-agreement power factor, and who owns the PCC switchgear and
- *  moves its taps. The study settings in section 8 read the same draft. */
+ *  the connection-agreement power factor, and who pays the bay of the grid connection
+ *  and moves the taps. The study settings in section 8 read the same draft. */
 function GridConnectionSection({ name, state }: { name: string; state: CampusState }) {
   const { draft, patch } = useCampusDraft(name, state.settings ?? DEFAULT_SETTINGS)
   return (
@@ -454,8 +454,8 @@ function GridConnectionSection({ name, state }: { name: string; state: CampusSta
           <input aria-label="Connection-agreement power factor" className={`${INPUT} w-[90px]`} inputMode="decimal" value={draft.pf}
                  placeholder="code" onChange={e => patch({ pf: e.target.value })} />
         </Field>
-        <Field label="PCC switchgear owned by the grid operator (not costed)" row>
-          <input type="checkbox" aria-label="PCC switchgear owned by the grid operator (not costed)" checked={draft.byOperator}
+        <Field label="Grid operator pays the bay of the grid connection (not costed)" row>
+          <input type="checkbox" aria-label="Grid operator pays the bay of the grid connection (not costed)" checked={draft.byOperator}
                  disabled={!draft.invest} onChange={e => patch({ byOperator: e.target.checked })} />
         </Field>
         <Field label="PCC transformer taps held by the grid operator (at the campus file's position)" row>
@@ -466,7 +466,7 @@ function GridConnectionSection({ name, state }: { name: string; state: CampusSta
       </div>
       {!draft.invest && (
         <p className="text-[11.5px] text-muted mt-2">
-          Who owns the PCC switchgear and moves its taps only matters when the study buys assets from the
+          Who pays the bay of the grid connection and moves the PCC taps only matters when the study buys assets from the
           library; that is set in the study settings.
         </p>
       )}

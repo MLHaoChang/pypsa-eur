@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { slidePanelClickShouldClose } from './utils/slidePanelDismiss'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { FailureInfo } from './api/types'
@@ -6,6 +7,11 @@ import AppHeader from './layout/AppHeader'
 import ProjectTabs from './layout/ProjectTabs'
 import Sidebar from './layout/Sidebar'
 import PropertiesPanel from './layout/PropertiesPanel'
+import { newFrame } from './frame/frameSwitch'
+import { isKey, isTyping, pressed } from './frame/keys'
+import { NewFrame } from './layout/NewFrame'
+import { OpenEditLock, OpenOtherProject } from './layout/NewHeader'
+import { NewWindows } from './layout/NewSearch'
 import RecipeCard from './layout/properties/RecipeCard'
 import { RECIPE_FIELD } from './pages/hubDesign/holdWords'
 import { SCENARIO_BUNDLE_FIELD } from './pages/scenarioBundle/bundleField'
@@ -293,7 +299,8 @@ export default function App() {
   }, [density])
   const qc = useQueryClient()
   const [recoveryAttempted, setRecoveryAttempted] = useState(false)
-  const [showShortcuts, setShowShortcuts] = useState(false)
+  const showShortcuts = useUIStore(s => s.shortcutsOpen)
+  const setShowShortcuts = useUIStore(s => s.setShortcutsOpen)
 
   // Backend project list — used in two places: (1) prune recents of names that
   // no longer exist on disk (after a delete from another tab), (2) seed
@@ -582,7 +589,7 @@ export default function App() {
       // second Esc then closes the panel as before.
       //
       // Skipped entirely while the caret is in an editable element, using the
-      // same INPUT / TEXTAREA / contentEditable check as the '?' branch below.
+      // same check as the '?' branch below (`isTyping`, frame/keys.ts).
       // The assistant's composer is now permanently on screen (AssistantDock),
       // and ChatPanel binds Escape in it to "stop dictation" — so without this
       // guard the keystroke that stops the mic also closes the compare rail,
@@ -595,31 +602,20 @@ export default function App() {
       //
       // ShortcutsHelp's own Escape (via Dialog) now owns closing it — no
       // special-case here anymore, so this branch never fires while it's open.
-      if (e.key === 'Escape') {
-        const t = e.target as HTMLElement | null
-        const isEditableTarget =
-          t?.tagName === 'INPUT' || t?.tagName === 'TEXTAREA' || !!t?.isContentEditable
-        if (!isEditableTarget) {
-          if (compareRailOpen) { setCompareRailOpen(false); return }
-          if (activeSlidePanel) setSlidePanel(null)
-        }
+      if (pressed(e, 'close')) {
+        if (compareRailOpen) { setCompareRailOpen(false); return }
+        if (activeSlidePanel) setSlidePanel(null)
       }
       // "?" opens the keyboard-shortcuts help (unless the user is typing).
-      if (e.key === '?') {
-        const t = e.target as HTMLElement | null
-        if (t?.tagName !== 'INPUT' && t?.tagName !== 'TEXTAREA' && !t?.isContentEditable) {
-          e.preventDefault()
-          setShowShortcuts(true)
-          return
-        }
+      if (pressed(e, 'help')) {
+        e.preventDefault()
+        setShowShortcuts(true)
+        return
       }
-      const modifier = e.ctrlKey || e.metaKey
-      if (!modifier) return
-      const isPaletteKey =
-        e.key === 'k' || e.key === 'K' || e.key === 'p' || e.key === 'P'
-      if (!isPaletteKey) return
+      const find = isKey(e, 'search') ? 'all' : isKey(e, 'projects') ? 'projects' : null
+      if (!find) return
       // Always suppress the browser shortcut (Cmd+K=focus address bar in
-      // some browsers, Cmd+P=print). This call must precede the input check
+      // some browsers, Cmd+P=print). This call must precede the typing check
       // — otherwise typing in any field (including the palette's own
       // search input) bypasses suppression and the print dialog fires.
       e.preventDefault()
@@ -627,16 +623,14 @@ export default function App() {
       // state — they're either inside the palette itself (already open, no
       // need to reopen) or in some other field where stealing focus would
       // be jarring. The browser shortcut is still suppressed above.
-      const tag = (e.target as HTMLElement | null)?.tagName
-      const isEditable = (e.target as HTMLElement | null)?.isContentEditable
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || isEditable) return
-      useUIStore
-        .getState()
-        .setPaletteMode(e.key === 'k' || e.key === 'K' ? 'all' : 'projects')
+      if (isTyping(e.target)) return
+      // First close the list of keys: it gives the focus back, and would lie over the search.
+      flushSync(() => setShowShortcuts(false))
+      useUIStore.getState().setPaletteMode(find)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [activeSlidePanel, setSlidePanel, compareRailOpen, setCompareRailOpen])
+  }, [activeSlidePanel, setSlidePanel, compareRailOpen, setCompareRailOpen, setShowShortcuts])
 
   // Click-outside-to-close for slide panels. Mounts a document `mousedown`
   // listener only while a panel is open. Closes the panel unless the click
@@ -661,20 +655,9 @@ export default function App() {
     return () => document.removeEventListener('mousedown', onPointerDown, true)
   }, [activeSlidePanel, setSlidePanel])
 
-  return (
-    <AuthMismatchGate>
-      <AppErrorBoundary>
-      <div className="flex flex-col h-screen overflow-hidden bg-bg">
-        {/* First Tab stop: jump past the header and sidebar to the work area. */}
-        <a
-          href="#main-content"
-          data-testid="skip-to-main"
-          onClick={e => { e.preventDefault(); document.getElementById('main-content')?.focus() }}
-          className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-[100] focus:rounded focus:bg-panel focus:px-3 focus:py-1.5 focus:text-[11px] focus:text-text focus:outline focus:outline-2 focus:outline-accent"
-        >
-          Skip to main content
-        </a>
-        <ProjectMismatchWatcher isStudy={tabIsStudy} />
+  // The parts of the shell, the same in today's frame and in the new one (frame/frameSwitch.ts).
+  const header = (
+    <>
         {/* ── Crash recovery banner ──────────────────────────────────── */}
         {/* Renders only when a project has an orphaned `.tmp` sibling — a
             tell-tale of a save killed before the atomic rename. Hidden
@@ -707,17 +690,22 @@ export default function App() {
 
         {/* ── Project tab strip ──────────────────────────────────────── */}
         <ProjectTabs />
-
-        {/* ── Three-column body ──────────────────────────────────────── */}
-        <div className="relative flex flex-1 min-h-0 overflow-hidden">
-
-          {/* Zone 0 — Sectioned nav sidebar */}
-          <Sidebar />
-
-          {/* Zone 2 — Centre: the canvas (+ bottom panel). Most sidebar tabs
-              open alongside it as a HALF-WIDTH panel (the canvas stays visible,
-              shrunk to the other half); Results takes the whole area. */}
-          <main id="main-content" tabIndex={-1} className="flex flex-1 min-w-0 min-h-0 overflow-hidden outline-none">
+    </>
+  )
+  // In the new frame the header stands on top and what it says about the project under it.
+  const newHeader = (
+    <>
+      <AppHeader inNewFrame />
+      <ProjectTabs />
+      <OpenOtherProject />
+      <CrashRecoveryBanner />
+      <RunStrip />
+      <RunNotices />
+      <ProjectOpeningBanner />
+    </>
+  )
+  const page = (
+    <>
             {!activeSlidePanel && <h1 className="sr-only text-h2">{canvasView === 'site' ? '3D site' : canvasView === 'blank' ? 'Network canvas' : 'Map'}</h1>}
 
             {/* Canvas column — full width normally, the rest beside a tab panel,
@@ -793,8 +781,10 @@ export default function App() {
                 </ErrorBoundary>
               </div>
             )}
-          </main>
-
+    </>
+  )
+  const properties = (
+    <>
           {/* Zone 3 — Right properties panel. Only renders alongside the
               Topology Canvas — hidden while a tab panel occupies the right half. */}
           {/* Beside the Issues list too (J9): an item opens its field here and
@@ -806,17 +796,9 @@ export default function App() {
               <PropertiesPanel showFootprintEditor={!componentDrawer} />
             </div>
           )}
-
-          {/* Zone 5 — The assistant. Outside the panel container on purpose:
-              it must stay on screen while a full-screen tab owns the main
-              area, because it is what put that tab there. A direct flex child
-              of this row (not nested inside the `flex-1` zone above) so its
-              saved width can shrink to available space. On phones both the
-              dock and collapsed companion use this body as their positioned
-              container while the chat stays mounted. */}
-          <AssistantDock />
-          <GuideDrawer />
-          {uiMode === 'guided' && (
+    </>
+  )
+  const fieldPanel = uiMode === 'guided' && (
             <FieldDrawer>
               {t => t.field === SITE_ANCHOR_TARGET.field
                 // Site 3D rule 4: the coordinate field's Guided home.
@@ -842,13 +824,12 @@ export default function App() {
                 ? <PropertiesPanel />
                 : <FullPageTab panel={t.panel as SlidePanel} onClose={() => useUIStore.getState().setFieldDrawer(null)} />}
             </FieldDrawer>
-          )}
-        </div>
-
-        <FlowReturnButton />
-        <StatusBar />
-        <CommandPalette />
-        <ShortcutsHelp open={showShortcuts} onClose={() => setShowShortcuts(false)} />
+          )
+  const hosts = (
+    <>
+        {newFrame()
+          ? <NewWindows />
+          : <><CommandPalette /><ShortcutsHelp open={showShortcuts} onClose={() => setShowShortcuts(false)} /></>}
         {/* Single app-wide instance of the impedance-rescale consent dialog
             (D-B4, Finding 1 of the 2026-07-31 review). Every write path that
             can change a line's length — MapCanvas drag/recalc, PropertiesPanel's
@@ -865,6 +846,73 @@ export default function App() {
             the Results panel its button lives in, so the button cannot host
             it). Renders nothing until such a tour starts. */}
         <GuidedTourHost />
+    </>
+  )
+
+  if (newFrame()) {
+    return (
+      <AuthMismatchGate>
+        <AppErrorBoundary>
+          <ProjectMismatchWatcher isStudy={tabIsStudy} />
+          <NewFrame assistant={<AssistantDock />} bands={<OpenEditLock />} header={newHeader} statusBar={<StatusBar />}>
+            {page}
+            {properties}
+            <GuideDrawer />
+            {fieldPanel}
+          </NewFrame>
+          <FlowReturnButton />
+          {hosts}
+        </AppErrorBoundary>
+      </AuthMismatchGate>
+    )
+  }
+
+  return (
+    <AuthMismatchGate>
+      <AppErrorBoundary>
+      <div className="flex flex-col h-screen overflow-hidden bg-bg">
+        {/* First Tab stop: jump past the header and sidebar to the work area. */}
+        <a
+          href="#main-content"
+          data-testid="skip-to-main"
+          onClick={e => { e.preventDefault(); document.getElementById('main-content')?.focus() }}
+          className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-[100] focus:rounded focus:bg-panel focus:px-3 focus:py-1.5 focus:text-[11px] focus:text-text focus:outline focus:outline-2 focus:outline-accent"
+        >
+          Skip to main content
+        </a>
+        <ProjectMismatchWatcher isStudy={tabIsStudy} />
+        {header}
+
+        {/* ── Three-column body ──────────────────────────────────────── */}
+        <div className="relative flex flex-1 min-h-0 overflow-hidden">
+
+          {/* Zone 0 — Sectioned nav sidebar */}
+          <Sidebar />
+
+          {/* Zone 2 — Centre: the canvas (+ bottom panel). Most sidebar tabs
+              open alongside it as a HALF-WIDTH panel (the canvas stays visible,
+              shrunk to the other half); Results takes the whole area. */}
+          <main id="main-content" tabIndex={-1} className="flex flex-1 min-w-0 min-h-0 overflow-hidden outline-none">
+            {page}
+          </main>
+
+          {properties}
+
+          {/* Zone 5 — The assistant. Outside the panel container on purpose:
+              it must stay on screen while a full-screen tab owns the main
+              area, because it is what put that tab there. A direct flex child
+              of this row (not nested inside the `flex-1` zone above) so its
+              saved width can shrink to available space. On phones both the
+              dock and collapsed companion use this body as their positioned
+              container while the chat stays mounted. */}
+          <AssistantDock />
+          <GuideDrawer />
+          {fieldPanel}
+        </div>
+
+        <FlowReturnButton />
+        <StatusBar />
+        {hosts}
       </div>
       </AppErrorBoundary>
     </AuthMismatchGate>

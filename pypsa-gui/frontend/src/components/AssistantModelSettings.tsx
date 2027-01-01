@@ -51,9 +51,13 @@ import {
 } from '../api/llmSettings'
 import { useInvalidateLLMSettings, useLLMSettings } from '../hooks/useLLMSettings'
 import { CHAT_PROFILES_QUERY_KEY } from '../hooks/useChatProfiles'
+import { newFrame } from '../frame/frameSwitch'
 import { useUIStore } from '../store/uiStore'
+import { Heading } from '../ui/Heading'
 import { confirmToast } from '../utils/toasts'
 import { ConfirmDialog } from './ConfirmDialog'
+
+const ABOUT = 'Choose which model answers in the chat assistant, and manage its connection.'
 
 /**
  * The two ids `services/llm_config.py` synthesizes in code and never lets a
@@ -832,12 +836,12 @@ export default function AssistantModelSettings() {
 
   return (
     <div ref={sectionRef} id="assistant-model" data-testid="assistant-model-settings" className="space-y-3">
-      <div>
-        <h3 className="text-h3 font-semibold">Assistant model</h3>
-        <p className="text-xs text-muted">
-          Choose which model answers in the chat assistant, and manage its connection.
-        </p>
-      </div>
+      {newFrame() ? <Heading level={2} subtitle={ABOUT} text="Assistant model" /> : (
+        <div>
+          <h3 className="text-h3 font-semibold">Assistant model</h3>
+          <p className="text-xs text-muted">{ABOUT}</p>
+        </div>
+      )}
 
       {active_profile_problem && (
         <p role="alert" className="text-xs text-warn" data-testid="assistant-model-active-problem">

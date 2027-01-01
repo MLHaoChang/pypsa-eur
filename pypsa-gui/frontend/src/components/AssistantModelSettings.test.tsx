@@ -4,7 +4,7 @@
 // `key_present`/`key_hint`, NEVER a key value, so a stored key must never
 // appear in this component's inputs — that is asserted explicitly below,
 // not just assumed from the API shape.
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import toast from 'react-hot-toast'
@@ -152,6 +152,14 @@ describe('AssistantModelSettings', () => {
     renderSection()
     expect(await screen.findByText('Claude Sonnet')).toBeTruthy()
     expect(screen.getByText('Local Ollama')).toBeTruthy()
+  })
+
+  it('has a heading of the size of its neighbours in the new page frame', async () => {
+    vi.stubEnv('VITE_NEW_FRAME', '1')
+    onTestFinished(() => { vi.unstubAllEnvs() })
+    vi.mocked(fetchLLMSettingsOrNull).mockResolvedValue(payload())
+    renderSection()
+    expect(await screen.findByRole('heading', { level: 2, name: 'Assistant model' })).toBeTruthy()
   })
 
   it('posts the clicked profile as active, and does not re-post the one already active', async () => {

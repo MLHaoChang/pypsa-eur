@@ -278,6 +278,8 @@ def _extra_terms(ctx):
         or any(w["objective_eur"] for w in charged(n))
         or unreadable(n)
         or commercial.get("items")
+        # Its stored demand charge can't be read, so the check can't claim there is none.
+        or "demand_record_unreadable" in (commercial.get("flags") or ())
     )
 
 

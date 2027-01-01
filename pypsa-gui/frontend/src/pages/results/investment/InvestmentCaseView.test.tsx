@@ -653,6 +653,34 @@ describe('InvestmentCaseView: campus electrical equipment (campus-IC 02/05)', ()
       expect(line).not.toMatch(/MILP/)
     })
 
+  it.each([
+    [3, '3 campus items have no cost and are not in this case. The grid study’s investment table gives the reasons.'],
+    [1, '1 campus item has no cost and is not in this case. The grid study’s investment table gives the reason.'],
+    [undefined, 'The grid study did not record which campus items have no cost. Run it again to see them.'],
+  ])('says how many campus items the case leaves out (%s)', async (count, words) => {
+    await renderCampus({ extra_assets: [campusAsset('campus:TR_132_33_40#1')],
+                         campus_study: { study_method: 'least_cost', unresolved: [], not_costed: count } })
+    expect(screen.getByTestId('ic-campus-not-costed').textContent).toBe(words)
+  })
+
+  it.each([
+    [2, /The joint optimisation’s investment table gives the reasons\.$/],
+    [null, /^The joint optimisation did not record which campus items have no cost\. Run it again to see them\.$/],
+  ])('names the joint optimisation when the case took its result (%s)', async (count, words) => {
+    await renderCampus({ extra_assets: [campusAsset('campus:TR_132_33_40#1')],
+                         campus_study: { study_method: 'milp', unresolved: [], not_costed: count } })
+    expect(screen.getByTestId('ic-campus-not-costed').textContent).toMatch(words)
+  })
+
+  it('says it when the study bought nothing, and says nothing when no item is left out', async () => {
+    await renderCampus({ campus_study: { study_method: null, unresolved: [], not_costed: 3 } })
+    expect(screen.getByTestId('ic-campus-not-costed')).toBeTruthy()
+    cleanup()
+    await renderCampus({ extra_assets: [campusAsset('campus:TR_132_33_40#1')],
+                         campus_study: { study_method: 'least_cost', unresolved: [], not_costed: 0 } })
+    expect(screen.queryByTestId('ic-campus-not-costed')).toBeNull()
+  })
+
   it.each([[undefined, [], true, false], [true, [], true, false], [false, [], false, false],
            [false, [{ need: 'reactive', reason: 'none' }], false, true]])(
     'marks the equipment cost (preliminary %s, unmet %j)', async (preliminary, unresolved, isPreliminary, isIncomplete) => {

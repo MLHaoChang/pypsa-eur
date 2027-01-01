@@ -98,7 +98,8 @@ prepared and ranked run, with the same profile and power factor as
 ``campus_investment.csv``
     One row per need and purchase: library id, kind, units, length, the
     period it is invested in, capex, opex and annualised cost, existing,
-    status (``chosen``, ``kept``, ``not_needed``, ``unresolved``), the reason
+    status (``chosen``, ``kept``, ``not_needed``, ``unresolved``,
+    ``not_costed``; empty costs are not known, never 0), the reason
     and the ``action`` (``buy``, ``add``, ``keep``, ``replace``; plan C13;
     ``renew``, plan C14). Units added next to an existing transformer group
     give two rows: the kept units (``keep``) and the new ones (``add``),
@@ -124,7 +125,7 @@ prepared and ranked run, with the same profile and power factor as
 ``campus_invest_dispatch.csv``
     The reactive dispatch per hour: inverters, STATCOMs, steps.
 ``campus_invest_scope.json``
-    Who buys the PCC switchgear (``pcc_switchgear``), the rules a unit
+    Who pays the bay of the grid connection (``pcc_switchgear``), the rules a unit
     added next to existing transformers had to meet (``parallel``,
     ``ParallelRules.scope``: tolerances tagged assumed), who moves the
     PCC transformer's taps (``pcc_tap_control``, plan C15), and the study
@@ -211,7 +212,7 @@ from gridspine.schema.campus import HOURLY_CSV, P_TOL_MW, PCC_CSV, TIE_OPEN_TOL_
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.refusal import load_yaml
 from gridspine.schema.sources import is_assumed
-from gridspine.schema.switches import refuse_beside_island, refuse_built, refuse_switches
+from gridspine.schema.switches import contacts, refuse_beside_island, refuse_built, refuse_switches
 from gridspine.static.cable_r import BASIS_NOTE, with_basis
 from gridspine.static.branch_years import (
     at_period,
@@ -233,10 +234,11 @@ from gridspine.static.campus_flow import (
     solve_cases,
     trafo_groups,
 )
+from gridspine.static.campus_bays import NOT_CHECKED, BayRule, currents_table, never_standing, read_currents, worst_currents
 from gridspine.static.campus_reactive import (ibr_q_capability, ibr_q_curve, reactive_need, requirement_from,
                                               size_compensation, supplier_rating)
 from gridspine.static.campus_compliance import OPEN_TIE_CLAUSE, Supply, campus_compliance, require_solved, supply_of
-from gridspine.static.campus_invest import HourRun, ParallelRules, period_spans, select_assets, unsolved_hours
+from gridspine.static.campus_invest import CABLE_JUDGING_RULE, HourRun, ParallelRules, period_spans, select_assets, unsolved_hours
 from gridspine.static.campus_joint import JointLimit, select_joint
 from gridspine.static.campus_load_pf import COLUMNS as LOAD_PF_COLUMNS
 from gridspine.static.campus_load_pf import demand_table, leading_left_out, load_pf_cases, withhold_leading
@@ -306,6 +308,8 @@ LF_TRAFO_CSV = "campus_lf_trafo.csv"
 LF_BUS_CSV = "campus_lf_bus.csv"
 LF_PCC_CSV = "campus_lf_pcc.csv"
 LF_LINE_CSV = "campus_lf_line.csv"
+#: Every feeder's largest current at its bus (``static/campus_bays``), for the switchgear bays.
+FEEDER_CSV = "campus_feeder_currents.csv"
 #: Each series capacitor's current per hour and case (GC-01f); written only for a campus with one.
 LF_SERIES_CAP_CSV = "campus_lf_series_cap.csv"
 #: Only for a campus with switches: each contact's current per hour and case, the fault levels of every switch
@@ -313,6 +317,8 @@ LF_SERIES_CAP_CSV = "campus_lf_series_cap.csv"
 LF_SWITCH_CSV = "campus_lf_switch.csv"
 SC_POSITIONS_CSV = "campus_sc_positions.csv"
 SC_SWITCH_CSV = "campus_sc_switch.csv"
+#: The bay rule (``static/campus_bays``) counts the feeders of a bus, not its switches.
+SWITCH_BAYS = f"{NOT_CHECKED}: the bays of the switches at this bus are not counted"
 CABLE_SWITCH_BASIS = "The switches in their normal position; the load after switching over is not in the design current."
 SWITCHGEAR_RATING_CSV = "campus_switchgear_rating.csv"
 CABLE_RATING_CSV = "campus_cable_rating.csv"
@@ -1500,8 +1506,9 @@ def _size_hour(context, at) -> dict:
     except Exception as exc:
         raise ContractError(f"The load flow of period {at[0]} hour {at[1]} failed: {exc}") from exc
     out = {"trafo": [], "bus": [], "pcc": [], "q": [], "line": [], "cap": [], "reactive": r,
+           "feeders": worst_currents({at: cases}),
            # the sizing reads the transformers alone; the other tables of an hour are not kept twice
-           "flows": {c: dataclasses.replace(f, bus=None, line=None, series_cap=None) for c, f in cases.items()}}
+           "flows": {c: dataclasses.replace(f, bus=None, line=None, series_cap=None, feeders=None) for c, f in cases.items()}}
     for case, f in cases.items():
         key = {"case": case}
         out["pcc"].append({**key, "converged": f.converged, "p_mw": f.pcc_p_mw, "q_mvar": f.pcc_q_mvar,
@@ -1631,6 +1638,12 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
     pcc_frame = with_basis(pd.DataFrame(pcc_rows), campus.net)  # LG-05 (GK A R3)
     _write_text_atomic(run_dir / LF_PCC_CSV, pcc_frame.to_csv(index=False))
     _write_text_atomic(run_dir / LF_LINE_CSV, line.to_csv(index=False))
+    worst = {}
+    for part in parts.values():
+        for k, i_ka in part["feeders"].items():
+            worst[k] = max(worst.get(k, 0.0), i_ka)
+    in_order = dict(sorted(worst.items(), key=lambda kv: (kv[0][0], str(kv[0][1]))))
+    _write_text_atomic(run_dir / FEEDER_CSV, currents_table(in_order).to_csv(index=False))
     if campus.series_capacitors.empty:  # GC-01f: no file for a campus without one, and none left from before
         (run_dir / LF_SERIES_CAP_CSV).unlink(missing_ok=True)
     else:
@@ -1681,9 +1694,39 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
             "ibr_q_curve": curve, "reported_requirements": reported}
 
 
+def _with_bays(run_dir: Path, sg: pd.DataFrame, lib: dict, margin: float, profile: dict | None,
+               branch_years: dict) -> pd.DataFrame:
+    """The switchgear ratings with each bus's ``bays`` by the investment's rule (``static/campus_bays``), how many of
+    them are the grid operator's side (``grid_side_bays``) and what the count rests on (``bays_note``). A transformer
+    or cable whose ``branch_years`` lie outside every period of the run has no bay, as in the investment."""
+    c = _run_campus_spec(run_dir, rate_campus)["campus"]
+    switched = {str(at) for name, row in (c.get("switches") or {}).items()
+                for _, one, other, _ in contacts(name, row) for at in (one, other)}
+    if (run_dir / HOURLY_CSV).is_file():
+        hourly = pd.read_csv(run_dir / HOURLY_CSV, dtype={"unit_id": str})
+        built = frozenset(hourly.loc[hourly["status"] == 1, "unit_id"])
+        absent = never_standing(branch_years, sorted(set(hourly["period"])))
+    else:
+        built, absent = frozenset(map(str, c.get("units") or {})), frozenset()
+    currents = read_currents(run_dir / FEEDER_CSV) if (run_dir / FEEDER_CSV).is_file() else {}
+    unsolved = 0
+    if (run_dir / LF_PCC_CSV).is_file():
+        unsolved = int((pd.read_csv(run_dir / LF_PCC_CSV)["converged"].astype(str) != "True").sum())
+    by_id = {e["id"]: e for e in lib["switchgear"]}
+    rule = BayRule(built, margin, profile=profile, absent=absent)
+    site = dataclasses.replace(rule, grid_side=False)
+    out = []
+    for bus, chosen in zip(sg["bus"].astype(str), sg["chosen_id"]):
+        e = by_id.get(chosen, {})                      # no rating chosen: one bay a feeder, not checked
+        n = rule.count(c, bus, e, currents)
+        out.append((n, n - site.count(c, bus, e, currents), ". ".join(
+            x for x in (rule.note(c, bus, e, currents, unsolved), SWITCH_BAYS if bus in switched else "") if x)))
+    return sg.assign(**dict(zip(("bays", "grid_side_bays", "bays_note"), zip(*out)))) if out else sg
+
+
 def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria(),
                 switchgear: SwitchgearAssumptions = SwitchgearAssumptions(),
-                cables: CableAssumptions = CableAssumptions()) -> dict:
+                cables: CableAssumptions = CableAssumptions(), profile: str | None = None, profile_dirs=()) -> dict:
     """Choose a switchgear rating per bus and a cable per run from a sized
     run (DC review 09, ``static/campus_ratings``): reads the short-circuit
     table and the per-case cable currents ``size_campus`` wrote, writes
@@ -1691,7 +1734,9 @@ def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria
     assumptions, and returns ``{"switchgear", "cables", "assumptions"}``.
     The campus file is not changed: a declared rating stays, flagged when
     below the chosen one. ``library`` is a path, or None for the shipped
-    library; ``criteria.margin`` is the same margin the transformers get."""
+    library; ``criteria.margin`` is the same margin the transformers get.
+    ``profile``, as for ``size_campus``, gives the lowest voltage that a note
+    on the bays names; None takes the assumed one."""
     run_dir = Path(run_dir)
     lib = load_asset_library(library)
     campus = load_run_campus(run_dir, rate_campus)
@@ -1699,6 +1744,8 @@ def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria
     f_hz = int(round(float(net.f_hz)))
     short_circuit = pd.read_csv(_require(run_dir, SHORT_CIRCUIT_CSV), dtype={"bus": str})  # a name may be digits only
     sg = choose_switchgear(short_circuit, lib, f_hz, criteria.margin, switchgear)
+    code = None if profile is None else load_grid_code(profile, extra_dirs=profile_dirs)
+    sg = _with_bays(run_dir, sg, lib, criteria.margin, code, campus.branch_years)
     lines = pd.read_csv(_require(run_dir, LF_LINE_CSV))
     ith = bus_thermal_currents(short_circuit, f_hz, cables.t_clear_s, switchgear.n)
     names = net.bus["name"].astype(str)
@@ -1766,8 +1813,8 @@ def invest_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriter
     """Least-cost electrical assets for a ranked run, AC-checked at every hour
     of the solved project (module docstring). ``library`` is a path, or None for the shipped library;
     ``profile`` may be a project profile in ``profile_dirs``, as for
-    ``size_campus``. ``pcc_switchgear`` False leaves the PCC's switchgear to
-    the grid operator (``select_assets``); the choice is written with the
+    ``size_campus``. ``pcc_switchgear`` False leaves the bay of the grid
+    connection to the grid operator (``select_assets``); the choice is written with the
     results. ``cables`` are the assumptions of ``rate_campus``: a bought cable
     passes the same checks.
     Writes the investment files and returns ``{"investment", "cost",
@@ -1847,7 +1894,7 @@ def invest_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriter
     _write_text_atomic(run_dir / COMPLIANCE_INVESTED_CSV, out["compliance"].to_csv(index=False))
     _write_text_atomic(run_dir / INVEST_HISTORY_CSV, out["history"].to_csv(index=False))
     _write_text_atomic(run_dir / INVEST_DISPATCH_CSV, out["dispatch"].to_csv(index=False))
-    _write_text_atomic(run_dir / INVEST_SCOPE_JSON, json.dumps(out["scope"], indent=2))
+    _write_text_atomic(run_dir / INVEST_SCOPE_JSON, json.dumps({**out["scope"], "cable_judging": CABLE_JUDGING_RULE}, indent=2))
     _write_text_atomic(run_dir / INVEST_TAPS_CSV, out["taps"].to_csv(index=False))
     if method == "milp":
         _write_text_atomic(run_dir / MILP_HISTORY_CSV, out["milp_history"].to_csv(index=False))
@@ -2301,7 +2348,7 @@ HARMONIC_ENVELOPE_CSV = "campus_harmonic_envelope.csv"
 HARMONIC_RESONANCE_CSV = "campus_harmonic_resonance.csv"
 
 
-def harmonic_scan_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=()):
+def harmonic_scan_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), should_stop=None):
     """The harmonic impedance scan of a prepared run from its PCC
     (``static/harmonic_scan.py``), written to ``campus_harmonic_scan.csv``
     (R(h), X(h) per short-circuit case and capacitor state),
@@ -2312,13 +2359,14 @@ def harmonic_scan_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(
     them), read from the project network, which must be unchanged since the
     run was prepared. While two links may be one connection (``run_unstated``)
     no resonance reads "clear" (``_screen_not_judged``) and the notes say why.
+    ``should_stop()`` is asked before each switch position (``parallel.Stopped``, nothing written).
     Returns the ``ScanStudy``."""
     from gridspine.static import harmonic_scan as hs
     from gridspine.static import harmonics as hm
 
     run_dir = Path(run_dir)
     n = _unchanged_project(run_dir)
-    campus = load_run_campus(run_dir)
+    campus = load_run_campus(run_dir, harmonic_scan_campus)
     bus, cases, notes = hs.campus_cases(campus)
     spectrum_orders, demo, unseen = set(), False, []
     for u in harmonic_units(n, str(campus.net.bus.at[bus, "name"])).to_dict("records"):
@@ -2335,10 +2383,9 @@ def harmonic_scan_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(
         notes.append(f"no harmonic spectrum for {hm.name_list(unseen)}: a resonance is judged on the characteristic "
                      "orders and the known spectra only")
     unstated = run_unstated(run_dir)
-    study = hs.merge_states([
-        (state, hs.impedance_scan(here.net, bus, cases, spectrum_orders=sorted(spectrum_orders), spectrum_demo=demo,
-                                  limit_h=limit, limit_assumed=not_code, notes=notes))
-        for state, here in states(campus, _run_periods(run_dir))], float(campus.net.f_hz))
+    study = hs.states_scan(states(campus, _run_periods(run_dir)), bus, cases, spectrum_orders=sorted(spectrum_orders),
+                           spectrum_demo=demo, limit_h=limit, limit_assumed=not_code, notes=notes,
+                           should_stop=should_stop)
     later = branch_differences(run_dir)
     if later:
         study = dataclasses.replace(
