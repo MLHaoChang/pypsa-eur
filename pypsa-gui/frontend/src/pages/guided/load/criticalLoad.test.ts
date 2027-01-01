@@ -63,6 +63,7 @@ describe('critical load quantities', () => {
     for (const sample of cases) {
       const split = splitLoad(sample.loadMw, sample.criticalMw, { kind: 'switch-off' })
       expect(split).toEqual({ state: 'known', mustStayOnMw: sample.criticalMw, canWaitMw: 0, canSwitchOffMw: sample.loadMw - sample.criticalMw })
+      if (split.state !== 'known') throw new Error('Expected a known switch-off split')
       expect(Math.abs(split.mustStayOnMw + split.canWaitMw + split.canSwitchOffMw - sample.loadMw))
         .toBeLessThanOrEqual(Number.EPSILON * Math.max(1, sample.loadMw) * 2)
       expect(Object.values(split).filter((value): value is number => typeof value === 'number').every(value => Number.isFinite(value) && value >= 0)).toBe(true)
