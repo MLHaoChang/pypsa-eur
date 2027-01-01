@@ -5862,7 +5862,7 @@
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
-   "base": "4a182cb3b2509a77dc3f484631a5112892e3db1a",
+   "base": "95a5f2e6631bed63073dc9ae640e262c2fe0a415",
    "specification": "none; this offer is complete",
    "acceptance": [
     "no limit is raised; every reader refuses a file over the limit before it opens it, with a spy that shows the reader wasn't called."
@@ -5870,7 +5870,19 @@
    "not_allowed": "everything else.",
    "validation": "each reader refuses over the limit in its own words; each reads a normal .xlsx, and .xls where it does today; optional parts missing; needed parts missing; the three sheets; the guard",
    "reviewers": "Security first, then GK app and the second pass.",
-   "offer": "posted"
+   "offer": "posted",
+   "released": {
+    "gridspine/ingest/xlsx_safe.py": "whole file, on top of #3760",
+    "gridspine/ingest/excel_import.py": "_read_native only",
+    "gridspine/producers/external.py": "_read_frame only",
+    "pypsa-gui/backend/services/chat_tools.py": "the Excel reads at 7112 and 7220 to 7227 only",
+    "pypsa-gui/backend/services/assistant_tools.py": "the read at 236 to 245 only",
+    "pypsa-gui/backend/routers/io.py": "_map_xlsx_strings only",
+    "pypsa-gui/backend/services/study_chain/data_request.py": "_read_answers only",
+    "pypsa-gui/backend/services/assurance_artifacts.py": "parse_table only",
+    "pypsa-gui/backend/harness/pending_readback.py": "the one read",
+    "pypsa-gui/backend/harness/series_readback.py": "the one read"
+   }
   },
   {
    "id": "CX-138-r1",

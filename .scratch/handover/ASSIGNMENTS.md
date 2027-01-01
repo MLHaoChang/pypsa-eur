@@ -2121,7 +2121,7 @@ In work: 0. Waiting in the queue: 17.
   - no limit is raised; every reader refuses a file over the limit before it opens it, with a spy that shows the reader wasn't called.
 - **Allowed files:** `gridspine/ingest/xlsx_safe.py`, `gridspine/ingest/excel_import.py`, `gridspine/producers/external.py`, `pypsa-gui/backend/services/chat_tools.py`, `pypsa-gui/backend/services/assistant_tools.py`, `pypsa-gui/backend/routers/io.py`, `pypsa-gui/backend/services/study_chain/data_request.py`, `pypsa-gui/backend/services/assurance_artifacts.py`, `pypsa-gui/backend/harness/pending_readback.py`, `pypsa-gui/backend/harness/series_readback.py`, `pypsa-gui/backend/tests/test_all_excel_readers_share_one_check.py`, `tests/gridspine/test_xlsx_optional_parts.py`, `doc/release-notes.d/codex-cx-136-all-excel-readers-one-check.md`
 - **Not allowed:** everything else.
-- **Branch and base:** `codex/cx-136-all-excel-readers-one-check` from `4a182cb3b2509a77dc3f484631a5112892e3db1a`
+- **Branch and base:** `codex/cx-136-all-excel-readers-one-check` from `95a5f2e6631bed63073dc9ae640e262c2fe0a415`
 - **Depends on:** nothing
 - **Tests and mutants:** each reader refuses over the limit in its own words; each reads a normal .xlsx, and .xls where it does today; optional parts missing; needed parts missing; the three sheets; the guard
 - **Reviewers outside Codex:** Security first, then GK app and the second pass.
