@@ -156,7 +156,7 @@ In work: 0. Waiting in the queue: 14.
 | CX-133-r1 | Helper processes of a solve end with the app | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-137-r1 | Every pull request builds the app and runs the tests that hold lists | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-139-r1 | The data table test waits for its scroll timer | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
-| CX-140-r1 | does the exported grid file hold the design it says it holds? | 59 | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
+| CX-140-r1 | does the exported grid file hold the design it says it holds? | 59 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 
 ## Details
 

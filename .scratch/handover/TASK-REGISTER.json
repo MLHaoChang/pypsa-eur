@@ -4590,9 +4590,9 @@
     "tests/gridspine/test_case_equipment.py",
     "doc/release-notes.d/codex-cx-140-case-equipment.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T05:34Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T05:35:32Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-D: check, then ACK or BLOCKED",
    "team": "CODEX-D",
    "session": "gridspine-codex-d",
@@ -4603,7 +4603,8 @@
    ],
    "not_allowed": "everything else, above all what many share: `models/schemas.py`, `frontend/src/api/**`, `alembic/**`, route and tool inventories, `harness/catalogue*`, lock files. In particular `gridspine/handoff/**` and `gridspine/ingest/**`.",
    "validation": "written first; the acceptance criteria. Mutants: \"extra units ignored\", \"power compared without the status\", \"`scale0` ignored\", \"empty list counts as ok\", \"nearest rating hides a missing unit\".",
-   "reviewers": "GK A2 and second pass. Not Security: the module opens no file and has no route; the package that connects it asks Security."
+   "reviewers": "GK A2 and second pass. Not Security: the module opens no file and has no route; the package that connects it asks Security.",
+   "offer": "posted"
   }
  ],
  "task_counts": {

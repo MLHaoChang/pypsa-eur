@@ -137,7 +137,7 @@ Written by `tools/register.py` on 01 January 2027, 05:35 UTC; don't edit by hand
 | CX-138-r1 | 0 project fit | `codex/cx-138-380-and-400-kv-one-level` | `pypsa-gui/backend/services/library/project_fit.py`, `pypsa-gui/backend/tests/test_library_project_fit.py`, `doc/release-notes.d/codex-cx-138-380-and-400-kv-one-level.md` | OFFERED |
 | CX-137-r1 | 0 stricter checks | `codex/cx-137-stricter-checks-for-every-change` | `.github/workflows/quick-checks.yaml`, `scripts/coord/ci_required.py`, `templates/agent-coordination/files/scripts/coord/ci_required.py`, `test/test_coord_ci_required.py`, `pypsa-gui/frontend/scripts/template-journeys.mjs`, `pypsa-gui/frontend/scripts/template-journeys-skips.mjs`, `pypsa-gui/frontend/src/pages/hubDesign/journeySkips.test.ts`, `doc/release-notes.d/codex-cx-137-stricter-checks-for-every-change.md` | OFFERED |
 | CX-139-r1 | 0 stable tests | `codex/cx-139-table-test-waits` | `pypsa-gui/frontend/src/ui/table/DataTable.edit.test.tsx` | OFFERED |
-| CX-140-r1 | 59 the check behind "carries the taken design" | `codex/cx-140-case-equipment` | `gridspine/readback/case_equipment.py`, `tests/gridspine/test_case_equipment.py`, `doc/release-notes.d/codex-cx-140-case-equipment.md` | RESERVED_CODEX |
+| CX-140-r1 | 59 the check behind "carries the taken design" | `codex/cx-140-case-equipment` | `gridspine/readback/case_equipment.py`, `tests/gridspine/test_case_equipment.py`, `doc/release-notes.d/codex-cx-140-case-equipment.md` | OFFERED |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 
