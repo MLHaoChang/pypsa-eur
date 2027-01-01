@@ -58,6 +58,7 @@ interface FitPage {
 const fitPageSize = 50
 // Fit pages cover all shelves. Cap a lookup at 1,000 entries (20 requests).
 const maxFitPages = 20
+export const maxFitEntries = fitPageSize * maxFitPages
 const emptyShelfPage = 'A Library shelf page returned no entries.'
 
 export const libraryKeys = {
@@ -97,7 +98,7 @@ export const shelvesApi = {
   },
   async fit(project: string, total: number, signal?: AbortSignal): Promise<Record<string, Fit>> {
     const pages = Math.ceil(total / fitPageSize)
-    if (!Number.isSafeInteger(total) || total < 0 || pages > maxFitPages) {
+    if (!Number.isSafeInteger(total) || total < 0 || total > maxFitEntries) {
       throw new Error('Too many Library entries to read project fits.')
     }
     const fits: Record<string, Fit> = Object.create(null)

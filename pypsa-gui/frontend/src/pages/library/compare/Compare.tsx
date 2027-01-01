@@ -32,7 +32,7 @@ interface NamedSeries {
   series: YearSeries
 }
 
-const number = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 21 })
+const number = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 12 })
 const yearsEntry = /^(?:pack|reference|outlook):/
 const costQuantities = ['investment', 'price', 'upkeep'] as const
 
@@ -87,6 +87,7 @@ function CompareTable({ columns, onOpenEntry, remove }: {
             {row.state !== 'same' && <p className="text-ui-small text-ink-600">{w.rowStates[row.state]}</p>}
           </th>
           {row.figures.map((figure, i) => <td key={columns[i].id} className="p-ui-field-x">
+            {figure && figure.label !== row.label && <p className="mb-1 text-ui-small text-ink-600">{figure.label}</p>}
             <FigureValue figure={figure} name={columns[i].name} />
           </td>)}
         </tr>)}

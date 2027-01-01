@@ -67,7 +67,7 @@ it('renders the chart, money years and keyboard-reachable figure source', async 
   expect(screen.getByText('2030: 0.21 EUR/MWh (Assumed)')).toBeTruthy()
   const table = screen.getByRole('table', { name: 'Compare figures' })
   const overnight = within(table).getByRole('row', { name: /Overnight cost/ })
-  expect(within(overnight).getByText('Not comparable')).toBeTruthy()
+  expect(within(overnight).getByText('Not directly comparable')).toBeTruthy()
   expect(within(overnight).getByText('Prices of 2024')).toBeTruthy()
   expect(within(overnight).getByText('Prices of 2025')).toBeTruthy()
   const source = within(overnight).getByLabelText('Source for Example One')
@@ -104,7 +104,7 @@ it('deduplicates, keeps unknown and unreadable columns, and caps at four distinc
   const table = await screen.findByRole('table', { name: 'Compare figures' })
   expect(within(table).getAllByRole('columnheader')).toHaveLength(5)
   expect(screen.getByText('Showing the first four entries.')).toBeTruthy()
-  expect(within(table).getByRole('columnheader', { name: /Unknown entry/ })).toBeTruthy()
+  expect(within(table).getByRole('columnheader', { name: /This entry could not be found in the library/ })).toBeTruthy()
   expect(within(table).getByText('This entry could not be read.')).toBeTruthy()
 })
 
@@ -129,10 +129,46 @@ it.each(['money year', 'capacity basis'] as const)(
       left_out: [],
     }))
     mount([a, b], { readYears })
-    expect(await screen.findByText('There are no comparable price series.')).toBeTruthy()
+    expect(await screen.findByText('No price chart: at least two entries with comparable prices are needed.')).toBeTruthy()
     expect(screen.queryByText(/is lower than/)).toBeNull()
     expect(screen.getByRole('table', { name: 'Compare figures' })).toBeTruthy()
   })
+
+it('rounds display noise in a comparison figure', async () => {
+  const [first, ...rest] = entries
+  vi.mocked(shelvesApi.read).mockResolvedValue({
+    ...shelves,
+    entries: [{ ...first, figures: first.figures.map(figure => figure.label === 'Overnight cost'
+      ? { ...figure, value: 1383305.9000000001 }
+      : figure) }, ...rest],
+  })
+  mount([a, b])
+
+  const table = await screen.findByRole('table', { name: 'Compare figures' })
+  const displayed = new Intl.NumberFormat().format(1383305.9)
+  expect(within(table).getByText(`${displayed} EUR/MW`)).toBeTruthy()
+})
+
+it('keeps both displayed values distinct when the comparison finds a difference', async () => {
+  const values = [1000000, 1000000.004]
+  vi.mocked(shelvesApi.read).mockResolvedValue({
+    ...shelves,
+    entries: entries.slice(0, 2).map((entry, index) => ({
+      ...entry,
+      figures: entry.figures.map(figure => figure.label === 'Overnight cost'
+        ? { ...figure, value: values[index], money_year: 2025 }
+        : figure),
+    })),
+  })
+  mount([a, b])
+
+  const table = await screen.findByRole('table', { name: 'Compare figures' })
+  const row = within(table).getByRole('row', { name: /Overnight cost/ })
+  expect(within(row).getByText('Different')).toBeTruthy()
+  for (const value of values) {
+    expect(within(row).getByText(`${new Intl.NumberFormat().format(value)} EUR/MW`)).toBeTruthy()
+  }
+})
 
 it('excludes a split SOFC investment beside a whole gas engine plant', async () => {
   const sofc = 'pack:sofc'
@@ -151,4 +187,26 @@ it('excludes a split SOFC investment beside a whole gas engine plant', async () 
   }) })
   expect(await screen.findByText('Solid-oxide fuel cell: The price of this entry is split into parts, so it is not in the chart.')).toBeTruthy()
   expect(screen.queryByText(/Central projection/)).toBeNull()
+})
+
+it('shows shipped fuel-cell figure labels and the direct-comparison hint', async () => {
+  const sofc = 'pack:sofc'
+  const pemfc = 'pack:pemfc'
+  const sofcEfficiency = "Solid-oxide fuel cell (SOFC, natural gas) electric efficiency, average over a stack's life"
+  const pemfcEfficiency = 'Low-temperature PEM fuel cell (hydrogen) electric efficiency at full load'
+  vi.mocked(shelvesApi.read).mockResolvedValue({ ...shelves, entries: [
+    { ...example(sofc, 'Solid-oxide fuel cell (SOFC, natural gas)', 2025), figures: [
+      { label: sofcEfficiency, value: 0.6, unit: 'per unit', money_year: null, pack_key: 'sofc.stack.efficiency' },
+    ] },
+    { ...example(pemfc, 'Low-temperature PEM fuel cell (hydrogen)', 2025), figures: [
+      { label: pemfcEfficiency, value: 0.5, unit: 'per unit', money_year: null, pack_key: 'pemfc.stack.efficiency' },
+    ] },
+  ] })
+  mount([sofc, pemfc])
+
+  const table = await screen.findByRole('table', { name: 'Compare figures' })
+  const row = within(table).getByRole('row', { name: /Stack efficiency/ })
+  expect(within(row).getByText('Not directly comparable')).toBeTruthy()
+  expect(within(row).getByText(sofcEfficiency)).toBeTruthy()
+  expect(within(row).getByText(pemfcEfficiency)).toBeTruthy()
 })

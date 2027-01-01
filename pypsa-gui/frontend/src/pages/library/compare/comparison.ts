@@ -29,6 +29,26 @@ const hasValue = (figure: Figure | null): figure is Figure & { value: number | s
 const knownYear = (year: unknown): year is number =>
   typeof year === 'number' && Number.isSafeInteger(year) && year > 0
 
+function comparisonBasis(figure: Figure) {
+  const part = packPart(figure.pack_key)
+  const terms: ReadonlyArray<readonly [string, RegExp]> = [
+    ['.efficiency', /(?:efficiency|cop)\b/],
+    ['.overnight', /overnight cost\b/],
+    ['.start_cost', /start-up cost\b/],
+  ]
+  const term = terms.find(([suffix]) => part?.endsWith(suffix))?.[1]
+  if (!term) return undefined
+  const label = figure.label.toLowerCase()
+  const match = term.exec(label)
+  if (!match) return 'unspecified'
+  const start = part?.endsWith('.efficiency') ? match.index + match[0].length : match.index
+  const perMegawatt = [...label.matchAll(/\(\s*per mw of ([^)]+)\)/gi)]
+    .map(found => `per mw of ${found[1].replace(/[^a-z0-9]+/gi, ' ').trim().toLowerCase()}`)
+  const basis = label.slice(start).replace(/\(\s*per mw of [^)]+\)/gi, ' ')
+    .replace(/[^a-z0-9]+/g, ' ').trim()
+  return [basis, ...perMegawatt].join(' | ')
+}
+
 function rowState(figures: readonly (Figure | null)[]): ComparisonState {
   const known = figures.filter(hasValue)
   if (!known.length || known.length !== figures.length) return 'incomplete'
@@ -37,6 +57,9 @@ function rowState(figures: readonly (Figure | null)[]): ComparisonState {
   const hasPriceBasis = isCurrencyUnit(first.unit) || year != null
   if (known.some(figure => figure.unit !== first.unit || (figure.money_year ?? null) !== year)
     || (hasPriceBasis && !knownYear(year))) return 'not comparable'
+
+  const bases = known.map(comparisonBasis).filter((basis): basis is string => basis !== undefined)
+  if (bases.length > 1 && new Set(bases).size > 1) return 'not comparable'
 
   const values = known.map(figure => figure.value)
   if (values.every((value): value is number => typeof value === 'number')) {

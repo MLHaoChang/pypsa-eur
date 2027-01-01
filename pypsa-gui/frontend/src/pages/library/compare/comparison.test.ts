@@ -22,7 +22,7 @@ describe('compareRows', () => {
         fig('Investment cost', 3, { pack_key: 'two.stack.overnight' })]),
     ])
     expect(rows.map(({ label, state }) => [label, state])).toEqual([
-      ['Overnight cost', 'same'], ['Fixed upkeep', 'incomplete'],
+      ['Overnight cost', 'same'], ['Power part fixed operation and maintenance', 'incomplete'],
       ['Variable operation and maintenance', 'incomplete'], ['Stack overnight cost', 'incomplete'],
     ])
     expect(rows[0].figures.map(figure => figure?.pack_key)).toEqual([
@@ -120,6 +120,73 @@ describe('crossover', () => {
   })
 })
 
+it('keeps the IT basis visible and refuses an overnight cost with a different MW basis', () => {
+  const rows = compareRows([
+    entry('dc-arch-ac', [fig('AC power chain overnight cost (per MW of IT)', 1600,
+      { pack_key: 'dc-arch-ac.investment.overnight', unit: 'EUR/MW', money_year: 2025 })]),
+    entry('gas-genset', [fig('Gas genset (OCGT) overnight cost', 633,
+      { pack_key: 'gas-genset.investment.overnight', unit: 'EUR/MW', money_year: 2025 })]),
+  ])
+  expect(rows[0].state).toBe('not comparable')
+  expect(rows[0].figures.map(figure => figure?.label)).toEqual([
+    'AC power chain overnight cost (per MW of IT)', 'Gas genset (OCGT) overnight cost',
+  ])
+})
+
+it('matches a per-MW qualifier whether it precedes or follows the figure name', () => {
+  const rows = compareRows([
+    entry('dc-arch-ac', [fig('AC power chain (per MW of IT) overnight cost', 1600,
+      { pack_key: 'dc-arch-ac.investment.overnight', unit: 'EUR/MW', money_year: 2025 })]),
+    entry('dc-arch-mv-ups', [fig('MV UPS power chain overnight cost (per MW of IT)', 1500,
+      { pack_key: 'dc-arch-mv-ups.investment.overnight', unit: 'EUR/MW', money_year: 2025 })]),
+  ])
+  expect(rows[0].state).toBe('different')
+})
+
+it('refuses an overnight figure with a parenthesized non-electric MW basis', () => {
+  const rows = compareRows([
+    entry('haber-bosch', [fig('Haber-Bosch loop (per MW of NH3 output) overnight cost', 1842.9888,
+      { pack_key: 'haber-bosch.investment.overnight', unit: 'EUR/MW', money_year: 2025 })]),
+    entry('ccgt', [fig('Combined-cycle gas turbine (CCGT) overnight cost', 1108.7166,
+      { pack_key: 'ccgt.investment.overnight', unit: 'EUR/MW', money_year: 2025 })]),
+  ])
+  expect(rows[0].state).toBe('not comparable')
+})
+
+it('refuses the shipped CCGT warm-start cost beside the unqualified OCGT start cost', () => {
+  const rows = compareRows([
+    entry('ccgt', [fig('Combined-cycle gas turbine (CCGT) start-up cost per MW started (warm start)', 60,
+      { pack_key: 'ccgt.investment.start_cost', unit: 'EUR/MW/start', money_year: 2025 })]),
+    entry('scgt', [fig('Simple-cycle gas turbine (open cycle, incl. aeroderivative) start-up cost per MW started', 57.4395,
+      { pack_key: 'scgt.investment.start_cost', unit: 'EUR/MW/start', money_year: 2025 })]),
+  ])
+  expect(rows[0].state).toBe('not comparable')
+})
+
+it('keeps the shipped heat-pump COP and boiler efficiency comparable on the same heat basis', () => {
+  const rows = compareRows([
+    entry('industrial-heat-pump-ht', [fig(
+      'High-temperature industrial heat pump, up to 150 degC COP (heat out per electricity in, annual average)',
+      3.05, { pack_key: 'industrial-heat-pump-ht.investment.efficiency', unit: 'per unit', money_year: null },
+    )]),
+    entry('electric-boiler-steam', [fig(
+      'Electric (electrode) steam boiler, 10 kV efficiency (heat out per electricity in, annual average)',
+      0.99, { pack_key: 'electric-boiler-steam.investment.efficiency', unit: 'per unit', money_year: null },
+    )]),
+  ])
+  expect(rows[0].state).toBe('different')
+})
+
+it('keeps same-basis shipped annual efficiency rows comparable', () => {
+  const rows = compareRows([
+    entry('gas-genset', [fig('Gas genset (OCGT) efficiency (electricity, annual average)', 0.4,
+      { pack_key: 'gas-genset.investment.efficiency', unit: 'per unit', money_year: null })]),
+    entry('fuel-cell', [fig('Fuel cell (LT-PEMFC) efficiency (electricity, annual average)', 0.5,
+      { pack_key: 'fuel-cell.investment.efficiency', unit: 'per unit', money_year: null })]),
+  ])
+  expect(rows[0].state).toBe('different')
+})
+
 it('pairs known lifetime values for the European onshore wind and ground-mounted solar pack rows', () => {
   const rows = compareRows([
     entry('onwind', [fig('Onshore wind lifetime', 30, { pack_key: 'onwind.investment.lifetime', unit: 'years', money_year: null })]),
@@ -166,5 +233,62 @@ it('joins all three shipped onshore wind and rooftop solar investment figures', 
     ['Overnight cost', [1383.3059 * 1000, 883.8138 * 1000]],
     ['Fixed operation and maintenance', [1.2167 * 0.01, 1.4234 * 0.01]],
     ['Lifetime', [30, 40]],
+  ])
+})
+
+it('compares shared operating rows across technologies with neutral labels', () => {
+  const operating = (technology: string, minLoad: number, warm: number, ramp: number) => ({
+    ...entry(technology, [
+      fig(`${technology} minimum load`, minLoad, { pack_key: `${technology}.investment.min_load`, unit: 'per unit', money_year: null }),
+      fig(`${technology} warm start-up time`, warm, { pack_key: `${technology}.investment.start_time_warm`, unit: 'h', money_year: null }),
+      fig(`${technology} ramp`, ramp, { pack_key: `${technology}.investment.ramp`, unit: 'per unit/h', money_year: null }),
+    ]), pack_technology: technology,
+  })
+  const rows = compareRows([operating('ccgt', 0.4, 1, 0.05), operating('scgt', 0.5, 5, 0.1)])
+  expect(rows.map(row => [row.label, row.figures.map(figure => figure?.value)])).toEqual([
+    ['Minimum load', [0.4, 0.5]], ['Warm start-up time', [1, 5]], ['Ramp limit', [0.05, 0.1]],
+  ])
+})
+
+it('names shared battery and supercapacitor parts without joining unlike parts', () => {
+  const battery = { ...entry('battery', [
+    fig('Battery inverter fixed O&M', 0.003375, { pack_key: 'battery.power.fom_share', unit: 'share/year', money_year: null }),
+    fig('Battery round-trip efficiency', 0.92, { pack_key: 'battery.round_trip_efficiency', unit: 'per unit', money_year: null }),
+  ]), pack_technology: 'battery' }
+  const supercapacitor = { ...entry('supercapacitor', [
+    fig('Supercapacitor fixed O&M', 0.00107527, { pack_key: 'supercapacitor.power.fom_share', unit: 'share/year', money_year: null }),
+    fig('Supercapacitor round-trip efficiency', 0.91, { pack_key: 'supercapacitor.round_trip_efficiency', unit: 'per unit', money_year: null }),
+  ]), pack_technology: 'supercapacitor' }
+  expect(compareRows([battery, supercapacitor]).map(row => [row.label, row.figures.map(figure => figure?.value)])).toEqual([
+    ['Power part fixed operation and maintenance', [0.003375, 0.00107527]], ['Round-trip efficiency', [0.92, 0.91]],
+  ])
+})
+
+it('keeps shared stack and balance-of-plant maintenance labels distinct', () => {
+  const equipment = (technology: string) => entry(technology, [
+    fig(`${technology} stack fixed O&M`, 0.01, { pack_key: `${technology}.stack.fom_share`, unit: 'share/year', money_year: null }),
+    fig(`${technology} balance-of-plant fixed O&M`, 0.02, { pack_key: `${technology}.bop.fom_share`, unit: 'share/year', money_year: null }),
+  ])
+  expect(compareRows([equipment('sofc'), equipment('pemfc')]).map(row => row.label)).toEqual([
+    'Stack fixed operation and maintenance', 'Balance of plant fixed operation and maintenance',
+  ])
+})
+
+it('keeps shipped fuel-cell efficiency bases visible and marks them not comparable', () => {
+  const rows = compareRows([
+    entry('sofc', [fig(
+      "Solid-oxide fuel cell (SOFC, natural gas) electric efficiency, average over a stack's life",
+      0.6, { pack_key: 'sofc.stack.efficiency', unit: 'per unit', money_year: null },
+    )]),
+    entry('pemfc', [fig(
+      'Low-temperature PEM fuel cell (hydrogen) electric efficiency at full load',
+      0.5, { pack_key: 'pemfc.stack.efficiency', unit: 'per unit', money_year: null },
+    )]),
+  ])
+  expect(rows).toHaveLength(1)
+  expect(rows[0].state).toBe('not comparable')
+  expect(rows[0].figures.map(figure => figure?.label)).toEqual([
+    "Solid-oxide fuel cell (SOFC, natural gas) electric efficiency, average over a stack's life",
+    'Low-temperature PEM fuel cell (hydrogen) electric efficiency at full load',
   ])
 })
