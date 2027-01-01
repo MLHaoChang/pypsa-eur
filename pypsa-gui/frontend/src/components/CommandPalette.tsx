@@ -26,6 +26,8 @@ import { buildParameterIndex } from '../catalogue/searchIndex'
 import { parameterRows, type PaletteAsset } from '../catalogue/parameterRows'
 import { openParameter, takePaletteSeed } from '../catalogue/openParameter'
 import { openGuide } from '../catalogue/guideStore'
+import { newFrame } from '../frame/frameSwitch'
+import { keysOf } from '../frame/keys'
 import { shiftEnterLabel } from '../utils/platformKeys'
 import type { Bus, Generator, Load, Line, Link, StorageUnit, Store, Transformer } from '../api/types'
 
@@ -36,9 +38,9 @@ const capitalise = (word: string) => word.charAt(0).toUpperCase() + word.slice(1
 
 // Command "kinds" determine the row icon + group heading. They also drive
 // the ⌘P pre-filter (only kind='project' commands shown).
-type CommandKind = 'action' | 'project' | 'snapshot' | 'asset' | 'parameter'
+export type CommandKind = 'action' | 'step' | 'project' | 'snapshot' | 'asset' | 'parameter'
 
-interface Command {
+export interface Command {
   id: string                    // stable key for the row
   kind: CommandKind
   title: string                 // primary text (matched against query)
@@ -301,6 +303,7 @@ function PaletteShell({ mode, onClose, onRequestConfirm }: {
 
 const GROUP_LABELS: Record<CommandKind, string> = {
   action: 'Actions',
+  step: 'Pages', // only in the new frame's search (layout/NewSearch.tsx)
   project: 'Projects',
   snapshot: 'Snapshots',
   asset: 'Assets',
@@ -328,7 +331,7 @@ function usePaletteAssets(mode: PaletteMode, currentProject: string | null) {
 // `searchIndex`, not the fuzzy scorer, each shown on the project's assets of its
 // class. Only for a typed query; Enter opens the field in either mode, Shift+Enter
 // the entry in the Parameter guide.
-function useParameterCommands(mode: PaletteMode, query: string): Command[] {
+export function useParameterCommands(mode: PaletteMode, query: string): Command[] {
   const currentProject = useUIStore(s => s.currentProject)
   const { buses, generators, loads, lines, links, storageUnits, stores, transformers } = usePaletteAssets(mode, currentProject)
   const catalogue = useCatalogue(mode === 'all')
@@ -363,7 +366,7 @@ function useParameterCommands(mode: PaletteMode, query: string): Command[] {
 // project/snapshot queries. Each `useQuery` is keyed exactly like the
 // consumers in the rest of the app so we hit cached results when the user
 // opens the palette during normal browsing.
-function useCommands(mode: PaletteMode): Command[] {
+export function useCommands(mode: PaletteMode): Command[] {
   const qc = useQueryClient()
   const navigate = useNavigate()
   // Per-field zustand selectors instead of `useUIStore()` for the whole store.
@@ -391,7 +394,7 @@ function useCommands(mode: PaletteMode): Command[] {
   // shares each hook's own cached query, so this costs no extra request.
   const localSettingsAvailable = useLocalSettingsAvailable()
   const llmSettingsAvailable   = useLLMSettingsAvailable()
-  const settingsAvailable    = localSettingsAvailable || llmSettingsAvailable
+  const settingsAvailable    = newFrame() || localSettingsAvailable || llmSettingsAvailable
 
   // Project list — shared cache with App.tsx + Sidebar.
   const { data: projects = [] } = useQuery({
@@ -424,7 +427,7 @@ function useCommands(mode: PaletteMode): Command[] {
           kind: 'action',
           title: 'Save project',
           subtitle: currentProject ?? 'Will prompt for a name',
-          hint: 'Ctrl S',
+          hint: keysOf('save').join(' '),
           icon: <SaveIcon size={14} />,
           run: async () => {
             if (!currentProject) {
@@ -447,7 +450,7 @@ function useCommands(mode: PaletteMode): Command[] {
           kind: 'action',
           title: 'Toggle the assistant',
           subtitle: 'Ask about the open network, drive tools, get taken to the view',
-          hint: 'Cmd J',
+          hint: keysOf('assistant').join(' '),
           icon: <MessageSquare size={14} />,
           run: () => {
             const ui = useUIStore.getState()
@@ -780,7 +783,10 @@ function score(needle: string, hay: string): number {
   return s
 }
 
-function fuzzyFilter(cmds: Command[], query: string): Command[] {
+/** The most hits `fuzzyFilter` keeps, unless asked for more. */
+export const HIT_LIMIT = 50
+
+export function fuzzyFilter(cmds: Command[], query: string, limit = HIT_LIMIT): Command[] {
   if (!query.trim()) {
     // No query: keep the original order — actions first, then projects, etc.
     // (Final grouping in the renderer handles section ordering anyway.)
@@ -790,6 +796,6 @@ function fuzzyFilter(cmds: Command[], query: string): Command[] {
     .map(c => ({ c, s: Math.max(score(query, c.title), score(query, c.subtitle ?? '') * 0.6) }))
     .filter(x => x.s > 0)
     .sort((a, b) => b.s - a.s)
-    .slice(0, 50)
+    .slice(0, limit)
     .map(x => x.c)
 }
