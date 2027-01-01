@@ -504,7 +504,7 @@ def test_what_the_review_says_of_a_held_goal():
     ]
     assert (
         said["title"]
-        == "Certification not decided: no shortfall expected, under the 3 h/yr goal."
+        == "Reliability goal not decided: no shortfall expected, under the 3 h/yr goal."
     )
     assert "“feed” (5 h/yr)" in said["recommendation"]
     cert = {**cert, "verdict": "pass", "feeder_bound": None, "feeds_note": "Beside it."}
@@ -645,10 +645,10 @@ def test_a_loops_verdict_names_the_branch(client, install_network, loop, monkeyp
     "rate, made, status, old",
     [
         (_hours(0.4), None, "met", True),  # a record from before the mark
-        (_hours(0.4), 27, "met", True),
+        (_hours(0.4), 19, "met", True),
         (_hours(0.4), ENGINE_REVISION, "met", False),
-        (_hours(0.4), 27, "unreachable", False),  # only a "met" could be wrong
-        (0.0, 27, "met", False),  # nothing on this site was left out
+        (_hours(0.4), 19, "unreachable", False),  # only a "met" could be wrong
+        (0.0, 19, "met", False),  # nothing on this site was left out
     ],
 )
 def test_a_kept_met_from_before_the_correction_no_longer_counts(
@@ -662,7 +662,7 @@ def test_a_kept_met_from_before_the_correction_no_longer_counts(
 @pytest.mark.parametrize("file", [ram_inputs.CC_FILE, ram_inputs.MW_FILE])
 def test_a_kept_met_ends_for_stored_groups_and_windows(tmp_path, file):
     ctx = SimpleNamespace(network=_feed(rate=0.0), storage_dir=str(tmp_path))
-    old = {"status": "met", ENGINE_KEY: 27}
+    old = {"status": "met", ENGINE_KEY: 19}
     assert loop_outdated(old, ctx) is False
     (tmp_path / file).write_text("not to be read")
     assert loop_outdated(old, ctx) is True
@@ -671,7 +671,7 @@ def test_a_kept_met_ends_for_stored_groups_and_windows(tmp_path, file):
 @pytest.mark.parametrize("site", [_hub, _grid_site])
 def test_a_kept_met_ends_for_the_feeders_and_the_grid_side_too(tmp_path, site):
     ctx = SimpleNamespace(network=site(), storage_dir=str(tmp_path))
-    assert loop_outdated({"status": "met", ENGINE_KEY: 27}, ctx) is True
+    assert loop_outdated({"status": "met", ENGINE_KEY: 19}, ctx) is True
 
 
 def test_a_kept_met_on_a_site_that_cannot_be_read_no_longer_counts():
