@@ -166,18 +166,31 @@ A result belongs to a **tree** (`git rev-parse HEAD^{tree}`). Same tree, same re
 | Text, notes, pictures | nothing | |
 | Full test | the merge lead, once per batch | any team, any PR |
 
-- **Deliberate faults:** one per new rule or formula, not per test. None for wiring, text or types.
+- **Deliberate faults:** one per new rule or formula, not per test; see "Quality proof". None for wiring, text or types.
 - **Long solves and measurements:** only when the OFFER asks for one or an engine figure changes; once.
 - **The internal reviewer reads the change and tries inputs of its own.** It doesn't repeat the builder's tests. The outside reviewers do the same.
 - A red test: find the cause first. A repeat needs a new reason.
 
 ## What the internal reviewer looks for (13 of the first 18 pull requests came back for these)
 
-1. **Odd input:** missing, null, empty, zero, negative, damaged, different lengths. Missing stays missing, never 0. A damaged entry costs only itself.
+1. **Odd input:** missing, null, empty, zero, negative, damaged, different lengths, very large. **States too:** failed run, running, interrupted, unsaved, staged, a write that stops halfway. Missing stays missing, never 0. A damaged entry costs only itself.
 2. **Comparisons:** different hours, years, money years or units give no difference; percent against a negative or zero base is right or absent.
 3. **Neighbours:** same field names and formula as the package that produces or reads the data, tested with its real output.
 4. **Clock:** count calls; no test depends on seconds.
-5. **Labels:** the name says what the figure is, with unit and period.
+5. **Labels:** the name says what the figure is, with unit and period. A figure from the library also shows its source, its year, the money year, and "assumed" where the value or the range is assumed.
+6. **Status words:** "reached", "saved", "published" only when the data says so, also after a failed or interrupted run.
+
+## Quality proof (owner, 1 January 2027: QUALITY-PROOF-1)
+
+77 reviews of the first 48 pull requests said no, with about 125 asks. About half were odd inputs, states and rules without a real test, although the rules above existed. So each handover now carries the proof; without it the coordinator sends it back unread. It applies to code; text and pictures need none.
+
+1. **Odd inputs tried:** a short table in the PR text: input or state, what the code did. Every row of points 1 and 2 above that can reach the change; "can't occur" with the reason counts.
+2. **Each new rule has a test that fails without it.** Take each new guard, condition and formula out once (or flip it) and run its test. List what survived and why that is right. By hand until the script of CX-120 is live, then with the script.
+3. **Real data:** whatever shows or reads library values, results or files is tested with a real answer of the server, a shipped library entry or a shipped template, never only with made-up rows. The offer names what each figure has to carry.
+4. **Numbers typed or read from files** go through the shared reader of CX-121 once it is live. Until then, test "1,200", "1.250" and "0,28".
+5. **After a "not OK":** one row per ask from every verdict: ask, fix, test. Then points 1 and 2 once more for the NEW code. Four of the five repeat rounds came from incomplete or faulty corrections.
+
+In the handover, the line `Tested:` ends with `Proof: in the PR text`. The coordinator compares the send-back rate after the next 20 pull requests (before: 11 of 48 without any "not OK").
 
 ## Handover: five lines
 
