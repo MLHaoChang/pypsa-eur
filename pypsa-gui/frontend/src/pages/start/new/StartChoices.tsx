@@ -68,6 +68,7 @@ export function HowToBegin({ kind, grid, onGrid, onExample, onDiagram, onBuild }
 }) {
   const island = kind === 'island'
   const example = readyExample(kind)
+  const offGrid = island && grid === 'no'
   return (
     <>
       <p className="text-ui text-ink-600">{text.kinds[kind][0]}. {text.beginHint}</p>
@@ -77,11 +78,12 @@ export function HowToBegin({ kind, grid, onGrid, onExample, onDiagram, onBuild }
           value={grid ?? null} onChange={onGrid} />
       </div>}
       {(!example || (island && grid === 'yes')) && <p role="status">{text.noExample}</p>}
+      {offGrid && <p role="status">{text.noOffGridSite}</p>}
       <ChoiceCards label={text.begin} starts>
         {example && (!island || grid === 'no') && <ChoiceCard title={text.example}
           text={text.exampleHint} onSelect={() => onExample(example.id)} />}
         {onDiagram && <ChoiceCard title={text.diagram} text={text.diagramHint} onSelect={() => onDiagram(kind)} />}
-        <ChoiceCard title={text.build} text={text.buildHint} onSelect={onBuild} />
+        {!offGrid && <ChoiceCard title={text.build} text={text.buildHint} onSelect={onBuild} />}
       </ChoiceCards>
     </>
   )

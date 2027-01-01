@@ -13,7 +13,7 @@ import { StartNew } from './StartNew'
 
 const start = vi.hoisted(() => vi.fn())
 vi.mock('./useStartCreation', () => ({ useStartCreation: () => ({
-  start, retry: vi.fn(), confirm: vi.fn(), cancel: vi.fn(), confirming: false, clearNameConflict: vi.fn(),
+  start, back: vi.fn(), retry: vi.fn(), confirm: vi.fn(), cancel: vi.fn(), confirming: false, clearNameConflict: vi.fn(),
 }) }))
 
 function show(props: Partial<React.ComponentProps<typeof StartNew>> = {}) {
@@ -166,10 +166,10 @@ it('shows the shared loading and failure states when site settings need to be re
 
 
 it.each([
-  ['Industrial plant', 'industrial', '8', 'industrial plant'],
-  ['Data centre', 'other', '5', 'other site'],
-  ['Truck charging depot', 'other', '5', 'other site'],
-  ['Mining concentrator', 'other', '5', 'other site'],
+  ['Industrial plant', 'industrial', '8', 'of an industrial plant'],
+  ['Data centre', 'other', '5', 'for the Other site preset'],
+  ['Truck charging depot', 'other', '5', 'for the Other site preset'],
+  ['Mining concentrator', 'other', '5', 'for the Other site preset'],
 ])('uses a fitting own-site preset for %s', async (kind, type, load, preset) => {
   const getForm = vi.spyOn(projectsApi, 'getSiteTemplateForm').mockResolvedValue(siteForm as SiteForm)
   try {
@@ -179,7 +179,7 @@ it.each([
     await user.click(screen.getByRole('button', { name: 'Build it myself' }))
     expect((await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Kind of own site' })).value).toBe(type)
     expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Peak load in stage 1' }).value).toBe(load)
-    expect(screen.getByText(`These are starting values for an ${preset}. Change them to yours.`)).toBeTruthy()
+    expect(screen.getByText(`These are starting values ${preset}. Change them to yours.`)).toBeTruthy()
   } finally {
     getForm.mockRestore()
   }

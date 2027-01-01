@@ -30,6 +30,7 @@ export interface StartNewProps extends StartWays {
 export function StartNew({ projects, disabled, blankAvailable, onOpened, onBack, ...ways }: StartNewProps) {
   const headingId = useId()
   const nameId = useId()
+  const saveNameId = useId()
   const wrapper = useRef<HTMLElement>(null)
   const [view, setView] = useState<View>('kind')
   const [picked, setPicked] = useState<SiteKind>()
@@ -38,6 +39,7 @@ export function StartNew({ projects, disabled, blankAvailable, onOpened, onBack,
   const [from, setFrom] = useState<'kind' | 'begin'>('kind')
   const [name, setName] = useState('')
   const [touched, setTouched] = useState(false)
+  const [saveName, setSaveName] = useState<string>()
   const taken = projects.map(project => project.name)
   const creation = useStartCreation({ taken, disabled, blankAvailable, onOpened })
   const title = view === 'kind' ? text.what : view === 'begin' ? text.begin : text.create
@@ -71,9 +73,28 @@ export function StartNew({ projects, disabled, blankAvailable, onOpened, onBack,
     else void creation.start(exampleRequest(choice, name))
   }
 
-  const blocked = !!(disabled || creation.stage || creation.hasCreated)
-  const back = creation.stage || creation.hasCreated ? undefined : view === 'kind' ? onBack :
-    () => setView(view === 'begin' ? 'kind' : from)
+  const blocked = !!(disabled || creation.stage || creation.hasCreated || creation.canContinue)
+  const back = creation.stage ? undefined : view === 'kind' ? onBack : () => {
+    creation.back()
+    setSaveName(undefined)
+    setView(view === 'begin' ? 'kind' : from)
+  }
+  const closeConfirmation = () => {
+    setSaveName(undefined)
+    creation.cancel()
+  }
+  const createdName = creation.createdName
+  const failureCause = createdName && creation.failureAction === 'open' && creation.error === text.activeChanged
+    ? text.createdChanged(createdName) : creation.error
+  const recoveryActions = creation.canContinue ? [
+    { label: text.retry, onClick: creation.retrySave },
+    { label: text.continueWithoutSaving, onClick: () => { void creation.continueWithoutSaving() } },
+    { label: text.cancel, onClick: closeConfirmation },
+  ] : createdName ? [
+    { label: text.openCreated(createdName), onClick: () => { void creation.openCreated() } },
+  ] : [
+    { label: text.retry, onClick: () => { wrapper.current?.querySelector('form')?.requestSubmit() } },
+  ]
   const nameField = <Field id={nameId} label={text.name} input={{ type: 'text' }} value={name}
     readOnly={blocked ? (disabled ?? text.identifying) : undefined}
     fault={fault} onChange={value => { creation.clearNameConflict(); setName(value); setTouched(true) }} />
@@ -91,7 +112,7 @@ export function StartNew({ projects, disabled, blankAvailable, onOpened, onBack,
           {view === 'begin' && picked && <HowToBegin kind={picked} grid={grid} onGrid={setGrid}
             onDiagram={ways.onDiagram} onExample={id => choose(id, 'begin')} onBuild={() => choose('own', 'begin')} />}
           {view === 'create' && (choice === 'own'
-            ? <OwnSite name={nameField} blocked={blocked} onCreate={submit} />
+            ? <OwnSite initialType={picked === 'industrial' ? 'industrial' : 'other'} name={nameField} blocked={blocked} onCreate={submit} />
             : <form className="grid max-w-xl gap-ui-field-x"
                 onSubmit={event => { event.preventDefault(); if (!blocked) submit() }}>
                 {nameField}
@@ -100,15 +121,29 @@ export function StartNew({ projects, disabled, blankAvailable, onOpened, onBack,
                 </div>
               </form>)}
           {creation.stage && <p role="status">{creation.stage === 'opening' ? text.identifying : text.loading}</p>}
-          {view === 'create' && creation.error && <Failed title={text.failed} cause={creation.error}
-            others={[{ label: text.retry, onClick: () => {
-              if (creation.hasCreated) void creation.retry()
-              else wrapper.current?.querySelector('form')?.requestSubmit()
-            } }]} />}
-          {creation.confirming && <Dialog open title={text.dirtyTitle} onClose={creation.cancel}
-            main={{ label: text.saveContinue, onClick: () => { void creation.confirm() } }}
-            actions={[{ label: text.cancel, onClick: creation.cancel }]}>
-            <p>{text.dirtyReason(creation.confirming)}</p>
+          {view === 'create' && failureCause && <Failed
+            title={text.failed[creation.failureAction]} cause={failureCause} others={recoveryActions} />}
+          {creation.confirming && <Dialog open
+            title={creation.confirmingUnbound ? text.unboundDirtyTitle : text.dirtyTitle}
+            onClose={closeConfirmation}
+            main={saveName !== undefined ? {
+              label: text.saveContinue, disabled: nameProblem(saveName, [...taken, name]) ?? undefined,
+              onClick: () => { void creation.confirm(saveName); setSaveName(undefined) },
+            } : creation.confirmingUnbound ? {
+              label: text.saveAs, onClick: () => setSaveName(creation.confirming || ''),
+            } : {
+              label: text.saveContinue, onClick: () => { void creation.confirm() },
+            }}
+            actions={[{ label: text.cancel, onClick: closeConfirmation }, ...(creation.confirmingUnbound ? [{
+              label: text.continueWithoutSaving,
+              onClick: () => { setSaveName(undefined); void creation.continueWithoutSaving() },
+            }] : [])]}>
+            <p>{creation.confirmingUnbound
+              ? text.unboundDirtyReason(creation.confirming)
+              : text.dirtyReason(creation.confirming)}</p>
+            {saveName !== undefined && <Field id={saveNameId} label={text.unboundName}
+              input={{ type: 'text' }} value={saveName} onChange={setSaveName}
+              fault={nameProblem(saveName, [...taken, name]) ?? undefined} />}
           </Dialog>}
         </>
       )}

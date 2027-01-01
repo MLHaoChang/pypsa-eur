@@ -15,6 +15,7 @@ import {
 } from '../../hubDesign/genericSite'
 
 interface OwnSiteProps {
+  initialType: 'industrial' | 'other'
   name: ReactNode
   blocked: boolean
   onCreate: (params: Record<string, unknown>) => void
@@ -22,7 +23,7 @@ interface OwnSiteProps {
 
 export function OwnSite(props: OwnSiteProps) {
   const query = useQuery({ queryKey: ['siteTemplateForm'], queryFn: projectsApi.getSiteTemplateForm })
-  if (query.isError) return <Failed title={text.failed} cause={blockerMessage(query.error)}
+  if (query.isError) return <Failed title={text.failed.settings} cause={blockerMessage(query.error)}
     others={[{ label: text.retry, onClick: () => { void query.refetch() } }]} />
   if (!query.data) return <Loading state="loading" what={text.siteSettings} shape="form" />
   return <OwnSiteForm site={query.data} {...props} />
@@ -45,8 +46,8 @@ function NumberField({ label, unit, value, fault, readOnly, onChange }: {
     fault={fault} readOnly={readOnly} onChange={next => { setRaw(next); onChange(readNumber(next)) }} />
 }
 
-function OwnSiteForm({ site, name, blocked, onCreate }: OwnSiteProps & { site: SiteForm }) {
-  const [draft, setDraft] = useState(() => initialDraft(site))
+function OwnSiteForm({ site, initialType, name, blocked, onCreate }: OwnSiteProps & { site: SiteForm }) {
+  const [draft, setDraft] = useState(() => initialDraft(site, initialType))
   const [attempted, setAttempted] = useState(false)
   const id = useId()
   const problems = validate(draft, site.bounds)
@@ -59,6 +60,7 @@ function OwnSiteForm({ site, name, blocked, onCreate }: OwnSiteProps & { site: S
       setAttempted(true)
       if (!firstProblem && !blocked) onCreate(requestBody(draft))
     }}>
+      <p>{text.sitePreset[initialType]}</p>
       {name}
       <Field id={id} label={text.siteType} input={{ type: 'select', options: site.site_types }}
         value={value.site_type} readOnly={readOnly}

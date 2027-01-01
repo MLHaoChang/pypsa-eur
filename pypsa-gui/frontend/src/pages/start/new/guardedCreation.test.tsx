@@ -20,9 +20,15 @@ vi.mock('react-hot-toast', () => ({
 }))
 vi.mock('../../../api/projects')
 vi.mock('../../../api/network')
+vi.mock('../../../pages/TopologyCanvas', () => ({ flushPendingLayoutToServer: vi.fn(async () => ({ status: 'none' })) }))
+vi.mock('../../../site3d/sitesStore', () => ({ flushPendingSitesToServer: vi.fn(async () => ({ status: 'none' })) }))
+vi.mock('../../../pages/mapLayoutStore', () => ({ flushPendingMapLayoutToServer: vi.fn(async () => ({ status: 'none' })) }))
+vi.mock('../../../utils/pendingEdgeDeletes', () => ({
+  flushPendingEdgeDeletes: vi.fn(async () => ({ flushed: 0, failed: 0 })),
+}))
 vi.mock('../../../api/simulation', async importOriginal => ({
   ...await importOriginal<typeof import('../../../api/simulation')>(),
-  resultsApi: { getEhTemplate: vi.fn().mockResolvedValue(null) },
+  resultsApi: { getEhTemplate: vi.fn(async () => null) },
 }))
 
 function wrap({ children }: PropsWithChildren) {
@@ -37,7 +43,7 @@ const clash = { response: { status: 409, data: { detail: `Project '${name}' alre
 const result = { imported: name, summary: { buses: 1 } } as Awaited<ReturnType<typeof projectsApi.createFromTemplate>>
 
 beforeEach(() => {
-  vi.clearAllMocks()
+  vi.resetAllMocks()
   useUIStore.setState({ currentProject: null, lastProjectId: null, unsavedNetwork: null, openTabs: [], readOnly: false })
   vi.mocked(networkApi.undoInfo).mockResolvedValue({ depth: 0, unsaved: false } as Awaited<ReturnType<typeof networkApi.undoInfo>>)
 })
@@ -175,7 +181,7 @@ it('can save a loaded file as a separate project before starting a new project',
   markDirty()
   vi.mocked(projectsApi.save).mockResolvedValueOnce(savedProject)
   vi.mocked(projectsApi.createFromTemplate).mockResolvedValueOnce(result)
-  vi.mocked(projectsApi.list).mockResolvedValue([createdRow])
+  vi.mocked(projectsApi.list).mockResolvedValueOnce([createdRow]).mockResolvedValueOnce([createdRow])
   const { user, onOpened } = await startBlank()
   expect(projectsApi.createFromTemplate).not.toHaveBeenCalled()
   await user.click(await screen.findByRole('button', { name: 'Save as project' }))
@@ -184,7 +190,7 @@ it('can save a loaded file as a separate project before starting a new project',
   await user.type(input, savedProject.saved)
   await user.click(screen.getByRole('button', { name: 'Save and continue' }))
   await waitFor(() => expect(onOpened).toHaveBeenCalledExactlyOnceWith('blank-id'))
-  expect(projectsApi.save).toHaveBeenCalledExactlyOnceWith(savedProject.saved, false, true, undefined, true)
+  expect(projectsApi.save).toHaveBeenCalledExactlyOnceWith(savedProject.saved, false, true, savedProject.saved)
   expect(vi.mocked(projectsApi.save).mock.invocationCallOrder[0])
     .toBeLessThan(vi.mocked(projectsApi.createFromTemplate).mock.invocationCallOrder[0])
 })
@@ -204,6 +210,8 @@ it('offers a protected explicit open after the workspace changes during creation
   markDirty()
   await user.click(screen.getByRole('button', { name: `Open ${name}` }))
   expect(projectsApi.activate).not.toHaveBeenCalled()
+  await user.click(await screen.findByRole('button', { name: 'Cancel' }))
+  await user.click(screen.getByRole('button', { name: `Open ${name}` }))
   vi.mocked(projectsApi.save).mockResolvedValueOnce(savedProject)
   await user.click(await screen.findByRole('button', { name: 'Save and continue' }))
   await waitFor(() => expect(onOpened).toHaveBeenCalledExactlyOnceWith('blank-id'))
@@ -220,4 +228,40 @@ it('uses distinct create and opening failure titles', async () => {
   await user.click(screen.getByRole('button', { name: 'Try again' }))
   expect(await screen.findByText('The project was created but could not be opened')).toBeTruthy()
   expect(onOpened).not.toHaveBeenCalled()
+})
+
+
+it.each(['Cancel', 'Continue without saving'])(
+  'requires a decision for an unsaved network without a project or file label: %s', async decision => {
+    markDirty()
+    if (decision === 'Continue without saving') {
+      vi.mocked(projectsApi.createFromTemplate).mockResolvedValueOnce(result)
+      vi.mocked(projectsApi.list).mockResolvedValueOnce([createdRow])
+    }
+    const { user, onOpened } = await startBlank()
+    expect(projectsApi.createFromTemplate).not.toHaveBeenCalled()
+    await user.click(await screen.findByRole('button', { name: decision }))
+    expect(projectsApi.save).not.toHaveBeenCalled()
+    if (decision === 'Cancel') {
+      expect(projectsApi.createFromTemplate).not.toHaveBeenCalled()
+      expect(onOpened).not.toHaveBeenCalled()
+    } else {
+      await waitFor(() => expect(onOpened).toHaveBeenCalledExactlyOnceWith('blank-id'))
+      expect(projectsApi.createFromTemplate).toHaveBeenCalledTimes(1)
+    }
+  },
+)
+
+it('keeps Back available and never activates duplicate matches after creation', async () => {
+  vi.mocked(projectsApi.createFromTemplate).mockResolvedValueOnce(result)
+  const duplicates = [createdRow, { ...createdRow, id: 'same-name-other-id' }]
+  vi.mocked(projectsApi.list).mockResolvedValueOnce(duplicates).mockResolvedValueOnce(duplicates)
+  const { user, onOpened } = await startBlank()
+  await user.click(await screen.findByRole('button', { name: `Open ${name}` }))
+  expect(await screen.findByText('The project was created but could not be opened')).toBeTruthy()
+  expect(projectsApi.createFromTemplate).toHaveBeenCalledTimes(1)
+  expect(projectsApi.activate).not.toHaveBeenCalled()
+  expect(onOpened).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: 'Back' }))
+  expect(screen.getByRole('heading', { name: 'What do you want to plan?' })).toBeTruthy()
 })
