@@ -1,5 +1,5 @@
 {
- "written": "01 January 2027, 14:05 UTC",
+ "written": "01 January 2027, 14:14 UTC",
  "master": "e09511f58484c1ab521938e575b4664cf1648e01",
  "driver": "Claude coordinates; Codex is an additional team (owner, HYBRID-TEAM-1)",
  "status_meaning": {
@@ -6435,6 +6435,36 @@
    "validation": "each case above with one deliberate fault; copy and paste inside the app gives the same values back; the full npx vitest run",
    "reviewers": "Security, GK app, second pass",
    "offer": "posted"
+  },
+  {
+   "id": "CX-196-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 30,
+   "part": "battery hours",
+   "title": "What changes when the calculation also chooses a battery's hours: measured on every template",
+   "branch": "codex/cx-196-battery-hours-measured",
+   "files": [
+    "pypsa-gui/backend/smoke/battery_hours.py",
+    "pypsa-gui/backend/tests/test_battery_hours_measure.py",
+    ".scratch/battery-hours/table.md",
+    ".scratch/battery-hours/plan.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T14:14Z",
+   "start": "queue",
+   "next": "CODEX-D: check, then ACK or BLOCKED",
+   "team": "CODEX-D",
+   "session": "gridspine-codex-d",
+   "base": "e09511f58484c1ab521938e575b4664cf1648e01",
+   "specification": "this offer",
+   "acceptance": [
+    "the unchanged case agrees as in point 2; the same run twice gives the same figures; template files and stored projects aren't touched; every figure in the table comes from the script's output."
+   ],
+   "not_allowed": "everything else. No engine, template or library change.",
+   "validation": "a small site by hand where 2 h is right at a high price of energy and 8 h at a low one, with one deliberate fault; point 2 on one template; listtests.sh once",
+   "reviewers": "GK A2 and finance, second pass"
   }
  ],
  "task_counts": {
@@ -6445,8 +6475,8 @@
   "AWAITING_MERGE": 1,
   "ASSIGNED_WAITING": 6,
   "APPROVED": 1,
-  "RESERVED_CODEX": 46,
-  "BLOCKED": 37,
+  "RESERVED_CODEX": 47,
+  "BLOCKED": 36,
   "PR_SUBMITTED": 3
  },
  "batch": {
@@ -7795,10 +7825,10 @@
    "spec": ".scratch/integrated-tool-2026-12-31/issues/30-search-goal-prices-and-least-cost-for-every-site.md",
    "step": 4,
    "track": "Search",
-   "status": "BLOCKED",
-   "platform": "none",
-   "assignment_id": null,
-   "last_update": "2026-12-31 08:40Z",
+   "status": "RESERVED_CODEX",
+   "platform": "codex",
+   "assignment_id": "CX-196-r1",
+   "last_update": "2027-01-01T14:14Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -7812,18 +7842,23 @@
     "25"
    ],
    "blocked_by_text": "29, 25",
-   "files_reserved": [],
+   "files_reserved": [
+    "pypsa-gui/backend/smoke/battery_hours.py",
+    "pypsa-gui/backend/tests/test_battery_hours_measure.py",
+    ".scratch/battery-hours/table.md",
+    ".scratch/battery-hours/plan.md"
+   ],
    "files_named_in_spec": [],
    "done": "",
-   "remaining": "everything",
+   "remaining": "the rest stays with Claude and waits for what the issue names",
    "done_when": "Every template: goal, search and the best passing design in one run.",
    "tests": "as in `Done when`; scripts/coord/prepush.sh, and the before and after table of the templates if a figure can move",
    "reviewers": "GK A2 (engine), SP18 (second pass), GridSpine for the campus",
    "findings": "",
    "owner_decision": "",
-   "codex": "WAIT",
-   "codex_why": "waits for 29, 25",
-   "if_handed_on": "free to take when they are live"
+   "codex": "RESERVED",
+   "codex_why": "CX-196-r1 (What changes when the calculation also chooses a battery's hours: measured on every template) reserved for CODEX-D",
+   "if_handed_on": "-"
   },
   {
    "id": "31",
@@ -11428,6 +11463,32 @@
   }
  ],
  "pull_requests": [
+  {
+   "id": "#3817",
+   "kind": "open-change",
+   "title": "Test yearly planning limits and independent stage costs",
+   "tasks": [],
+   "status": "PR_SUBMITTED",
+   "platform": "codex",
+   "assignment_id": "CX-181-r1",
+   "last_update": "2027-01-01T14:11:35Z",
+   "assigned_to": "",
+   "branch": "codex/cx-181-yearly-limits-by-way",
+   "sha": "327fbc27903ab0073ff71a13971415d80a211239",
+   "base": "master",
+   "draft": true,
+   "batch": "",
+   "verdicts": {},
+   "missing": "reviews of this version not read yet",
+   "waits_for": "",
+   "next_step": "see what is missing",
+   "overlap": "",
+   "landing_place": 1000,
+   "files_changed": 3,
+   "codex": "CONTINUE",
+   "codex_why": "Codex's own assignment",
+   "if_handed_on": "continue from its branch, never write it again"
+  },
   {
    "id": "#3816",
    "kind": "open-change",

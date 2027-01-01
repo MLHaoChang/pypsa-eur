@@ -174,7 +174,7 @@ In work: 0. Waiting in the queue: 35.
 
 ## CODEX-D: Codex (`gridspine-codex-d`)
 
-In work: 0. Waiting in the queue: 23.
+In work: 0. Waiting in the queue: 24.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -211,6 +211,7 @@ In work: 0. Waiting in the queue: 23.
 | CX-184-r1 | Port with shore power and truck charging: the parts as data, and one day worked out by hand | 69 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-185-r1 | One command takes a template from a new project to a written report, with no paid service | 72 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-194-r1 | The list of all solve calls follows #3601 | 26 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
+| CX-196-r1 | What changes when the calculation also chooses a battery's hours: measured on every template | 30 | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
 
 ## Details
 
@@ -3032,3 +3033,16 @@ In work: 0. Waiting in the queue: 23.
 - **Depends on:** nothing
 - **Tests and mutants:** each case above with one deliberate fault; copy and paste inside the app gives the same values back; the full npx vitest run
 - **Reviewers outside Codex:** Security, GK app, second pass
+
+### CX-196-r1: What changes when the calculation also chooses a battery's hours: measured on every template
+
+- **Team:** CODEX-D, session `gridspine-codex-d`
+- **Specification:** this offer
+- **Accepted when:**
+  - the unchanged case agrees as in point 2; the same run twice gives the same figures; template files and stored projects aren't touched; every figure in the table comes from the script's output.
+- **Allowed files:** `pypsa-gui/backend/smoke/battery_hours.py`, `pypsa-gui/backend/tests/test_battery_hours_measure.py`, `.scratch/battery-hours/table.md`, `.scratch/battery-hours/plan.md`
+- **Not allowed:** everything else. No engine, template or library change.
+- **Branch and base:** `codex/cx-196-battery-hours-measured` from `e09511f58484c1ab521938e575b4664cf1648e01`
+- **Depends on:** nothing
+- **Tests and mutants:** a small site by hand where 2 h is right at a high price of energy and 8 h at a low one, with one deliberate fault; point 2 on one template; listtests.sh once
+- **Reviewers outside Codex:** GK A2 and finance, second pass

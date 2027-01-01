@@ -927,6 +927,15 @@
    "last_update": "2027-01-01T13:44Z",
    "remaining": "the rest stays with Claude and waits for what the issue names",
    "if_handed_on": "-"
+  },
+  "30": {
+   "status": "RESERVED_CODEX",
+   "platform": "codex",
+   "codex": "RESERVED",
+   "why": "CX-196-r1 (What changes when the calculation also chooses a battery's hours: measured on every template) reserved for CODEX-D",
+   "last_update": "2027-01-01T14:14Z",
+   "remaining": "the rest stays with Claude and waits for what the issue names",
+   "if_handed_on": "-"
   }
  },
  "prs": {
@@ -7961,6 +7970,36 @@
    "validation": "each case above with one deliberate fault; copy and paste inside the app gives the same values back; the full npx vitest run",
    "reviewers": "Security, GK app, second pass",
    "offer": "posted"
+  },
+  {
+   "id": "CX-196-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 30,
+   "part": "battery hours",
+   "title": "What changes when the calculation also chooses a battery's hours: measured on every template",
+   "branch": "codex/cx-196-battery-hours-measured",
+   "files": [
+    "pypsa-gui/backend/smoke/battery_hours.py",
+    "pypsa-gui/backend/tests/test_battery_hours_measure.py",
+    ".scratch/battery-hours/table.md",
+    ".scratch/battery-hours/plan.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T14:14Z",
+   "start": "queue",
+   "next": "CODEX-D: check, then ACK or BLOCKED",
+   "team": "CODEX-D",
+   "session": "gridspine-codex-d",
+   "base": "e09511f58484c1ab521938e575b4664cf1648e01",
+   "specification": "this offer",
+   "acceptance": [
+    "the unchanged case agrees as in point 2; the same run twice gives the same figures; template files and stored projects aren't touched; every figure in the table comes from the script's output."
+   ],
+   "not_allowed": "everything else. No engine, template or library change.",
+   "validation": "a small site by hand where 2 h is right at a high price of energy and 8 h at a low one, with one deliberate fault; point 2 on one template; listtests.sh once",
+   "reviewers": "GK A2 and finance, second pass"
   }
  ]
 }

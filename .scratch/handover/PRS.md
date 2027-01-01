@@ -1,6 +1,6 @@
 # Open pull requests
 
-Written by `tools/register.py` on 01 January 2027, 14:05 UTC; don't edit by hand. 90 open, 17 old drafts. PR_SUBMITTED 60, IN_REVIEW 11, CHANGES_REQUESTED 11, AWAITING_CI 5, APPROVED 3.
+Written by `tools/register.py` on 01 January 2027, 14:14 UTC; don't edit by hand. 91 open, 17 old drafts. PR_SUBMITTED 61, IN_REVIEW 11, CHANGES_REQUESTED 11, AWAITING_CI 5, APPROVED 3.
 
 In the order they are planned to land. **Reviews**: ok = approved on this version; old ok = approved on an earlier one, look again; - = not read. **Missing** is what the merge check asks for. "own tests skipped" means that the batch's full test counts. **Waits for** = must land first. **Who** = builder now (end of the session's id, note in `work/`). Hand-kept: `data/assignments.json`.
 
@@ -96,6 +96,7 @@ In the order they are planned to land. **Reviews**: ok = approved on this versio
 | [#3814](https://github.com/MLHaoChang/pypsa-eur/pull/3814) | Merge batch 102: assistant answers, planning start, found values, Library shelves for the assistant | `claude/batch-1228-198` @7232d8af2c | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3815](https://github.com/MLHaoChang/pypsa-eur/pull/3815) | Show yearly equipment and energy in results (draft) | `codex/cx-186-result-energy` @a8d9b9316f | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3816](https://github.com/MLHaoChang/pypsa-eur/pull/3816) | Add Guided technical limits and carbon settings (draft) | `codex/cx-187-guided-limits-co2` @949211001d | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
+| [#3817](https://github.com/MLHaoChang/pypsa-eur/pull/3817) | Test yearly planning limits and independent stage costs (draft) | `codex/cx-181-yearly-limits-by-way` @327fbc2790 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 
 ## Old drafts: check, then close
 

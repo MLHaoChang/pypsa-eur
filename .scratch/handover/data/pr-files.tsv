@@ -1,4 +1,7 @@
 pr	file
+#3817	doc/release-notes.d/codex-cx-181-yearly-limits-by-way.md
+#3817	pypsa-gui/backend/tests/test_one_stage_is_one_year.py
+#3817	pypsa-gui/backend/tests/test_yearly_limits_by_way.py
 #3816	doc/release-notes.d/codex-cx-187-guided-limits-co2.md
 #3816	pypsa-gui/frontend/src/pages/guided/co2/GuidedCo2.test.tsx
 #3816	pypsa-gui/frontend/src/pages/guided/co2/GuidedCo2.tsx

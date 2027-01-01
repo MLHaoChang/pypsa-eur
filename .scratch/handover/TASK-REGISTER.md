@@ -1,8 +1,8 @@
 # Task register
 
-Written by `tools/register.py` on 01 January 2027, 14:05 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `e09511f58484`.
+Written by `tools/register.py` on 01 January 2027, 14:14 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `e09511f58484`.
 
-**112 tasks**, and 82 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
+**112 tasks**, and 83 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
 **Ready does not mean free.** Only UNASSIGNED_READY is free. "Who" is the end of the session's id; its note is `work/<id>.md`. No reservation ends by itself: silence frees nothing.
 
@@ -192,6 +192,7 @@ Written by `tools/register.py` on 01 January 2027, 14:05 UTC; don't edit by hand
 | CX-193-r1 | 23 assistant | `codex/cx-193-answers-in-the-users-words` | `pypsa-gui/backend/harness/prompts/style_guidance.md`, `pypsa-gui/backend/harness/plain_names.py`, `pypsa-gui/backend/tests/test_plain_names.py` | OFFERED |
 | CX-194-r1 | 26 repair of #3601 | `codex/cx-194-list-of-solve-calls` | `pypsa-gui/backend/tests/test_energization_extendable.py` | OFFERED |
 | CX-195-r1 | 58 follow-up of CX-116 | `codex/cx-195-copied-text-one-cell` | `pypsa-gui/frontend/src/utils/clipboardTsv.test.ts`, `pypsa-gui/frontend/src/utils/clipboardTsv.ts` | OFFERED |
+| CX-196-r1 | 30 battery hours | `codex/cx-196-battery-hours-measured` | `pypsa-gui/backend/smoke/battery_hours.py`, `pypsa-gui/backend/tests/test_battery_hours_measure.py`, `.scratch/battery-hours/table.md`, `.scratch/battery-hours/plan.md` | RESERVED_CODEX |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 
@@ -202,7 +203,7 @@ Written by `tools/register.py` on 01 January 2027, 14:05 UTC; don't edit by hand
 | Status | Tasks | Meaning |
 |---|---|---|
 | UNASSIGNED_READY | 0 | nobody has it, can start |
-| RESERVED_CODEX | 46 | given to Codex, not acknowledged yet |
+| RESERVED_CODEX | 47 | given to Codex, not acknowledged yet |
 | ASSIGNED_WAITING | 6 | given to someone, not started |
 | IN_DEVELOPMENT | 10 | being built |
 | UNPUBLISHED_WORK | 0 | being built, code not on GitHub yet |
@@ -213,10 +214,10 @@ Written by `tools/register.py` on 01 January 2027, 14:05 UTC; don't edit by hand
 | AWAITING_CI | 1 | tests are running |
 | AWAITING_MERGE | 1 | approved and planned for the next batch |
 | MERGED | 1 | live on master |
-| BLOCKED | 37 | waits for other work, nobody has started |
+| BLOCKED | 36 | waits for other work, nobody has started |
 | OWNER_DECISION | 0 | waits for the owner |
 
-## RESERVED_CODEX (46)
+## RESERVED_CODEX (47)
 
 | No. | Task | Platform | Who | Change | Waits for | Still to do | Codex | If it is handed on |
 |---|---|---|---|---|---|---|---|---|
@@ -226,6 +227,7 @@ Written by `tools/register.py` on 01 January 2027, 14:05 UTC; don't edit by hand
 | [23](../../.scratch/integrated-tool-2026-12-31/issues/23-assistant-what-page-you-are-on-step-and-page-list.md) | Assistant: what page you are on, step and page list | codex CX-193-r1 | - | - | 04, 14 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-193-r1 (The assistant answers in the user's words, not in the app's inner names) reserved for CODEX-C | - |
 | [24](../../.scratch/integrated-tool-2026-12-31/issues/24-assistant-new-panel-with-all-23-functions-of-today.md) | Assistant: new panel with all 23 functions of today | codex CX-114-r1 | - | - | 23 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-122-r1 (Saving never takes a used name, and Delete all removes only what was shown) reserved for CODEX-C | - |
 | [27](../../.scratch/integrated-tool-2026-12-31/issues/27-remove-the-limits-that-stop-large-sites.md) | Remove the limits that stop large sites | codex CX-027-r1 | - | - | 25 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-027-r1 (seven expansion years and 100 MW: what stops, what works (the one package with real solves)) reserved for CODEX-A | - |
+| [30](../../.scratch/integrated-tool-2026-12-31/issues/30-search-goal-prices-and-least-cost-for-every-site.md) | Search: goal, prices and least cost for every site | codex CX-196-r1 | - | - | 29, 25 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-196-r1 (What changes when the calculation also chooses a battery's hours: measured on every template) reserved for CODEX-D | - |
 | [31](../../.scratch/integrated-tool-2026-12-31/issues/31-the-assistant-sets-the-goal-starts-and-stops-the-run.md) | The assistant sets the goal, starts and stops the run | codex CX-116-r1 | - | - | 81, 23 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-116-r1 (A copied text stays a text) reserved for CODEX-B | - |
 | [33](../../.scratch/integrated-tool-2026-12-31/issues/33-growth-and-the-hardest-year-of-each-stage.md) | Growth and the hardest year of each stage | codex CX-021-r1 | - | - | 25, 30 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-021-r1 (growth between the years, and which years of a stage must be judged) reserved for CODEX-A | - |
 | [34](../../.scratch/integrated-tool-2026-12-31/issues/34-existing-equipment-retire-replace-convert-overhaul.md) | Existing equipment: retire, replace, convert, overhaul | codex CX-022-r1 | - | - | 25 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-148-r1 (keep, overhaul, convert, replace or retire an existing unit: years and cost) reserved for CODEX-D | - |
@@ -336,7 +338,7 @@ Written by `tools/register.py` on 01 January 2027, 14:05 UTC; don't edit by hand
 |---|---|---|---|---|---|---|---|---|
 | [01](../../.scratch/integrated-tool-2026-12-31/issues/01-plan-specs-function-list-and-owner-decisions-on-master.md) | Plan, specs, function list and owner decisions on master | claude | `EycvVWxS` | [#3597](https://github.com/MLHaoChang/pypsa-eur/pull/3597) | - | - | WAIT: finished | nothing to do |
 
-## BLOCKED (37)
+## BLOCKED (36)
 
 | No. | Task | Platform | Who | Change | Waits for | Still to do | Codex | If it is handed on |
 |---|---|---|---|---|---|---|---|---|
@@ -348,7 +350,6 @@ Written by `tools/register.py` on 01 January 2027, 14:05 UTC; don't edit by hand
 | [22](../../.scratch/integrated-tool-2026-12-31/issues/22-space-of-each-unit-shown-and-editable.md) | Space of each unit shown and editable | none | - | - | 19, 06 | everything | WAIT: waits for 19, 06 | free to take when they are live |
 | [28](../../.scratch/integrated-tool-2026-12-31/issues/28-study-chain-for-every-template.md) | Study chain for every template | none | - | - | 25, 29 | everything | WAIT: waits for 25, 29 | free to take when they are live |
 | [29](../../.scratch/integrated-tool-2026-12-31/issues/29-reliability-base.md) | Reliability base | none | - | - | 03, 07, 08 | everything; also holds E4-23 (losses of the site network) | WAIT: waits for 07, 08 and the reliability changes | after #3497 and 07, 08 |
-| [30](../../.scratch/integrated-tool-2026-12-31/issues/30-search-goal-prices-and-least-cost-for-every-site.md) | Search: goal, prices and least cost for every site | none | - | - | 29, 25 | everything | WAIT: waits for 29, 25 | free to take when they are live |
 | [32](../../.scratch/integrated-tool-2026-12-31/issues/32-what-a-stricter-goal-costs-on-request.md) | What a stricter goal costs, on request | none | - | - | 81 | everything | WAIT: waits for 81 | free to take when they are live |
 | [35](../../.scratch/integrated-tool-2026-12-31/issues/35-existing-equipment-on-offer-in-the-search.md) | Existing equipment on offer in the search | none | - | - | 34, 33 | everything | WAIT: waits for 34, 33 | free to take when they are live |
 | [36](../../.scratch/integrated-tool-2026-12-31/issues/36-any-energy-type-needed-or-produced-with-its-own-goal.md) | Any energy type, needed or produced, with its own goal | none | - | - | 25, 30 | everything | WAIT: waits for 25, 30 | free to take when they are live |
