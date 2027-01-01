@@ -851,6 +851,7 @@ def start_margin_loop(
     # rather than a return value because `_restore_closing` returns a bool
     # that four call sites already read (12e shipped-code review, S1).
     _restore_word: list = [None]
+    _final_apply_failed = [False]
 
     def _restore_closing(met: bool, m_star) -> bool:
         """The closing step — the route's job, on EVERY path.
@@ -887,6 +888,7 @@ def start_margin_loop(
                                            private_revision[0]):
                     _restore_word[0] = FINAL_WITHHELD
                     return True
+                base_live_cfg = solver_state["solver_config"]
                 solver_state["solver_config"] = dataclasses.replace(
                     solver_state["solver_config"], reserve_margin=float(m_star))
                 # LC-40 hold (see `dirty_state.hold`).
@@ -895,13 +897,34 @@ def start_margin_loop(
                 status, condition = run_simulation(
                     final_cfg, live_n, shared_lock, _threading.Event(),
                     _queue.SimpleQueue(), state_update=state_update)
+                word = str(condition or status)
+                failed = not restore_is_clean(word)
             except Exception as exc:                          # noqa: BLE001
-                logger.exception(
-                    "margin loop: The final re-solve failed: the network is "
-                    "left on the held margin unsolved and the foreground "
-                    "results do not describe the plan the verdict is about")
-                _restore_word[0] = f"raised: {exc}"
-                return False
+                logger.exception("margin loop: the final re-solve failed")
+                word = f"raised: {exc}"
+                failed = True
+            if failed:
+                # A failed solve can leave the live network partly changed.
+                # Put the prior config back and re-solve it while we still
+                # own the project lock, so both the displayed plan and config
+                # return to the state that preceded this apply.
+                _final_apply_failed[0] = True
+                with PyPSAService.get_solver_state_lock():
+                    solver_state["solver_config"] = base_live_cfg
+                    dirty_state.hold(record, study_ctx)
+                try:
+                    rollback_status, rollback_condition = run_simulation(
+                        base_live_cfg, live_n, shared_lock, _threading.Event(),
+                        _queue.SimpleQueue(), state_update=state_update)
+                    restored = restore_is_clean(
+                        str(rollback_condition or rollback_status))
+                except Exception:                              # noqa: BLE001
+                    logger.exception("margin loop: restoring the prior plan failed")
+                    restored = False
+                _restore_word[0] = (
+                    f"rolled back after {word}" if restored
+                    else f"rollback failed after {word}")
+                return restored
         # The CONDITION, through the shared predicate — see the coupling
         # loop's twin for why the status is the wrong half to read.
         word = str(condition or status)
@@ -926,6 +949,16 @@ def start_margin_loop(
 
     def _verdict_copy(status: str, m_star, rows=None, nearest=None,
                       base_restored: bool = True) -> str:
+        if _final_apply_failed[0]:
+            if base_restored:
+                return (
+                    "The final re-solve failed. The previous solver settings "
+                    "and plan were restored, so the certified margin was not "
+                    "applied.")
+            return (
+                "The final re-solve failed, and the previous plan could not "
+                "be restored. The solver settings were reset to their prior "
+                "values; re-solve before relying on the network.")
         if status == "not_confident" and nearest is not None:
             # Adequacy loops 04 (D3/D4): never met; the study ran on a copy,
             # so the user's own network was never touched.
@@ -1057,6 +1090,11 @@ def start_margin_loop(
             except BaseException:                             # noqa: BLE001
                 logger.exception("margin loop: the restore itself raised")
                 base_restored = False
+            if _final_apply_failed[0]:
+                # The certified iterate remains in history, but the user is
+                # holding the prior plan again; this run cannot claim `met`.
+                status = "failed"
+                m_star = None
             # The private study ends here (its copy's topology, its solving
             # context, its sidecar snapshot), BEFORE the record below tells a
             # poller the study is over.
@@ -1077,6 +1115,8 @@ def start_margin_loop(
                 final_out = next(
                     (out for src, out in zip(src_rows, rows_out)
                      if src is final_src), None)
+                if _final_apply_failed[0]:
+                    final_out = None
                 nearest_src = (res or {}).get("nearest")
                 nearest_out = next(
                     (out for src, out in zip(src_rows, rows_out)
