@@ -1,5 +1,5 @@
 {
- "written": "01 January 2027, 04:39 UTC",
+ "written": "01 January 2027, 04:50 UTC",
  "master": "bab0341b5ee4b11cf852d72d3122dcadedf04776",
  "driver": "Claude coordinates; Codex is an additional team (owner, HYBRID-TEAM-1)",
  "status_meaning": {
@@ -4468,6 +4468,35 @@
    "validation": "each reader refuses over the limit in its own words; each reads a normal .xlsx, and .xls where it does today; optional parts missing; needed parts missing; the three sheets; the guard",
    "reviewers": "Security first, then GK app and the second pass.",
    "offer": "posted"
+  },
+  {
+   "id": "CX-138-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 0,
+   "part": "project fit",
+   "title": "Equipment for 380 kV also fits a 400 kV site, and the other way round",
+   "branch": "codex/cx-138-380-and-400-kv-one-level",
+   "files": [
+    "pypsa-gui/backend/services/library/project_fit.py",
+    "pypsa-gui/backend/tests/test_library_project_fit.py",
+    "doc/release-notes.d/codex-cx-138-380-and-400-kv-one-level.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T04:50Z",
+   "start": "queue",
+   "next": "CODEX-C: check, then ACK or BLOCKED",
+   "team": "CODEX-C",
+   "session": "gridspine-codex-c",
+   "base": "35c90e983a1d355133cde5294716e7d07fb1ed58",
+   "specification": "none; this offer is complete",
+   "acceptance": [
+    "only the pair changes its answer. Show it with a table of all pairs of 10, 20, 33, 66, 110, 132, 150, 220, 230, 275, 380, 400, 420 and 500 kV, before and after."
+   ],
+   "not_allowed": "everything else.",
+   "validation": "380 and 400 fit in both directions; the neighbours above keep their answer; an entry with two voltages still needs both",
+   "reviewers": "GK app, GK A2 (the rule)."
   }
  ],
  "task_counts": {
@@ -9478,7 +9507,7 @@
    "status": "PR_SUBMITTED",
    "platform": "codex",
    "assignment_id": "CX-092-r1",
-   "last_update": "2027-01-01T04:35:04Z",
+   "last_update": "2027-01-01T04:41:50Z",
    "assigned_to": "",
    "branch": "codex/cx-092-stopped-solves-in-studies",
    "sha": "efdb585619b8f6cb07c22e2822b89dda235096b0",
@@ -9582,7 +9611,7 @@
    "status": "PR_SUBMITTED",
    "platform": "codex",
    "assignment_id": "CX-113-r1",
-   "last_update": "2027-01-01T04:28:55Z",
+   "last_update": "2027-01-01T04:40:55Z",
    "assigned_to": "",
    "branch": "codex/cx-113-one-excel-check",
    "sha": "4a182cb3b2509a77dc3f484631a5112892e3db1a",

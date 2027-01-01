@@ -90,7 +90,7 @@ In work: 0. Waiting in the queue: 30.
 
 ## CODEX-C: Codex (`gridspine-codex-c`)
 
-In work: 0. Waiting in the queue: 33.
+In work: 0. Waiting in the queue: 34.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -135,6 +135,7 @@ In work: 0. Waiting in the queue: 33.
 | CX-120-r1 | A script that takes new rules out and shows which ones no test notices | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-122-r1 | Saving never takes a used name, and Delete all removes only what was shown | 24 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-136-r1 | All Excel readers share one check of the file's size | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-138-r1 | Equipment for 380 kV also fits a 400 kV site, and the other way round | - | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
 
 ## CODEX-D: Codex (`gridspine-codex-d`)
 
@@ -2118,3 +2119,16 @@ In work: 0. Waiting in the queue: 11.
 - **Depends on:** nothing
 - **Tests and mutants:** each reader refuses over the limit in its own words; each reads a normal .xlsx, and .xls where it does today; optional parts missing; needed parts missing; the three sheets; the guard
 - **Reviewers outside Codex:** Security first, then GK app and the second pass.
+
+### CX-138-r1: Equipment for 380 kV also fits a 400 kV site, and the other way round
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** none; this offer is complete
+- **Accepted when:**
+  - only the pair changes its answer. Show it with a table of all pairs of 10, 20, 33, 66, 110, 132, 150, 220, 230, 275, 380, 400, 420 and 500 kV, before and after.
+- **Allowed files:** `pypsa-gui/backend/services/library/project_fit.py`, `pypsa-gui/backend/tests/test_library_project_fit.py`, `doc/release-notes.d/codex-cx-138-380-and-400-kv-one-level.md`
+- **Not allowed:** everything else.
+- **Branch and base:** `codex/cx-138-380-and-400-kv-one-level` from `35c90e983a1d355133cde5294716e7d07fb1ed58`
+- **Depends on:** nothing
+- **Tests and mutants:** 380 and 400 fit in both directions; the neighbours above keep their answer; an entry with two voltages still needs both
+- **Reviewers outside Codex:** GK app, GK A2 (the rule).
