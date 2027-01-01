@@ -549,6 +549,7 @@ def test_every_module_on_the_list_exists():
             "rank_campus",
             "size_campus",
             "rate_campus",
+            "harmonic_scan_campus",
             "run_unstated",
             "counted_unbuilt",
         )

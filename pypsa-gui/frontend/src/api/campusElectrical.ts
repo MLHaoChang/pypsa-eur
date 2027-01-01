@@ -685,6 +685,10 @@ export interface MilpResults {
 export interface HarmonicResonance {
   /** `parallel`: a |Z| peak; `series`: a |Z| minimum (a series capacitor in the PCC's network), its value in `z_peak_ohm`. */
   kind: 'parallel' | 'series'
+  /** Only on a campus with switches: the switch position the row was scanned in, `normal` or in words.
+   *  `not scanned` is the one row that stands for positions the scan left out: it has a verdict and a
+   *  note and no figures (`h_r` is null). */
+  position?: string
   case: string
   cap_state: string
   h_r: number
@@ -715,7 +719,10 @@ export interface HarmonicEnvelopePoint {
 export type HarmonicScan =
   | { error: string }
   | { error?: undefined; limit_h: number; limit_source: LimitSource | null; clause: string | null; notes: string[]
-      basis: string[]; label: string; resonance: HarmonicResonance[]; envelope: HarmonicEnvelopePoint[] }
+      basis: string[]; label: string; resonance: HarmonicResonance[]; envelope: HarmonicEnvelopePoint[]
+      /** Over all rows of the run, of which `resonance` holds at most 200: with figures, flagged, not judged,
+       *  and how many rows are not sent. Absent on a state from before the rows were limited. */
+      resonance_counts?: { found: number; inside: number; open: number; more: number } }
 
 export type HarmonicFilterState =
   'chosen' | 'indicative' | 'no filter needed' | 'not evaluated' | 'no passing set' | 'error'

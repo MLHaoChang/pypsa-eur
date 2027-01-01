@@ -323,11 +323,12 @@ def grid_code_since_run(project, profile_id: str) -> dict | None:
     return {"run_profile": used["profile"], "run_profile_title": title, "status": status}
 
 
-def _harmonic_scan(run: Path, profile: str, profile_dirs) -> None:
+def _harmonic_scan(run: Path, profile: str, profile_dirs, should_stop=None) -> None:
     """The harmonic impedance scan of the prepared run in ``run`` (DC-SURFACE-1,
     ``campus_study.harmonic_scan_campus``), its meta in ``HARMONIC_SCAN_META``.
     The scan is screening beside the sizing, so its failure never fails the
-    run: the reason goes to ``HARMONIC_SCAN_ERROR`` and no scan file stays."""
+    run: the reason goes to ``HARMONIC_SCAN_ERROR`` and no scan file stays.
+    A True ``should_stop()`` between two switch positions ends the run (``parallel.Stopped``)."""
     files = (cs.HARMONIC_SCAN_CSV, cs.HARMONIC_ENVELOPE_CSV, cs.HARMONIC_RESONANCE_CSV, HARMONIC_SCAN_META,
              HARMONIC_SCAN_ERROR)
 
@@ -337,8 +338,10 @@ def _harmonic_scan(run: Path, profile: str, profile_dirs) -> None:
 
     clear()
     try:
-        study = cs.harmonic_scan_campus(run, profile, profile_dirs)
+        study = cs.harmonic_scan_campus(run, profile, profile_dirs, should_stop=should_stop)
         limit, cited = hs.clearance_from_profile(cs.load_grid_code(profile, extra_dirs=profile_dirs))
+    except Stopped:
+        raise
     except Exception as exc:  # noqa: BLE001 - a scan failure is shown with the results, never a failed run
         if not isinstance(exc, ContractError):
             logger.exception("campus run: the harmonic scan failed in %s", run)
@@ -835,9 +838,30 @@ def _no_repeat(row: dict) -> dict:
     return row
 
 
+#: How many resonance rows of a scan go to the page; the rest is counted (a campus with switches has
+#: rows for every switch position).
+MAX_RESONANCE_ROWS = 200
+_RESONANCE_FIRST = {"flag": 1, "not evaluated": 2}
+
+
+def _resonance_shown(rows: list) -> dict:
+    """``rows`` for the page, in the file's order: at most ``MAX_RESONANCE_ROWS``, kept in this order of
+    need: the row for positions not scanned, flagged, not judged, clear. ``resonance_counts`` is over all
+    rows (``found`` with figures, ``inside`` flagged, ``open`` not judged, ``more`` left out)."""
+    def rank(i):
+        return 0 if rows[i].get("h_r") is None else _RESONANCE_FIRST.get(rows[i].get("verdict"), 3)
+
+    kept = sorted(sorted(range(len(rows)), key=rank)[:MAX_RESONANCE_ROWS])  # stable, then the file's order again
+    counts = {"found": sum(r.get("h_r") is not None for r in rows),
+              "inside": sum(r.get("verdict") == "flag" for r in rows),
+              "open": sum(r.get("verdict") not in ("flag", "clear") for r in rows),
+              "more": len(rows) - len(kept)}
+    return {"resonance": [rows[i] for i in kept], "resonance_counts": counts}
+
+
 def _harmonic_scan_results(run: Path) -> dict | None:
     """The scan for ``get_state``: ``{error}`` when it could not run, else its
-    meta with the resonance rows and the envelope (h, |Z| max, X min and max);
+    meta with the resonance rows (``_resonance_shown``) and the envelope (h, |Z| max, X min and max);
     None for a run from before the scan was a stage."""
     error = run / HARMONIC_SCAN_ERROR
     if error.is_file():
@@ -848,7 +872,7 @@ def _harmonic_scan_results(run: Path) -> dict | None:
     env = pd.read_csv(run / cs.HARMONIC_ENVELOPE_CSV)
     meta = json.loads(meta.read_text())
     return {**meta, "notes": [_scan_note(n) for n in meta.get("notes") or []],
-            "resonance": [_no_repeat(r) for r in _read_csv(run / cs.HARMONIC_RESONANCE_CSV) or []],
+            **_resonance_shown([_no_repeat(r) for r in _read_csv(run / cs.HARMONIC_RESONANCE_CSV) or []]),
             "envelope": _records(env[["h", "z_max_ohm", "x_min_ohm", "x_max_ohm"]])}
 
 
@@ -1373,7 +1397,7 @@ PURCHASES_ERROR = "purchases_error.json"
 
 #: The parts of a run that can be closed to a campus with switches, by their key in ``_results``, with the name
 #: the user reads.
-CLOSED_PARTS = {"harmonic_scan": "harmonics", "harmonic_filter": "harmonics", "harmonic_emission": "harmonics",
+CLOSED_PARTS = {"harmonic_filter": "harmonic filter", "harmonic_emission": "harmonic emissions",
                 "voltage_stability": "voltage stability", "voltage_control": "voltage control",
                 "dips_restart": "voltage dips and restart", "ssti_screens": "sub-synchronous screens",
                 "planning": "planning criteria", "strength": "grid strength", "load_pf": "other load power factors",
@@ -4132,7 +4156,8 @@ def run(project, settings: dict, *, progress=None, should_stop=None, hour_progre
                 (work / PROFILE_USED_FILE).write_text(json.dumps(
                     {"profile": s["profile"], "sha256": profile_fingerprint(project, s["profile"])}))
                 stage("harmonic_scan")
-                _harmonic_scan(work, s["profile"], profile_dirs)
+                with _aborted_on_stop("harmonic_scan"):
+                    _harmonic_scan(work, s["profile"], profile_dirs, should_stop)
                 _harmonic_filter(work, s["profile"], profile_dirs)  # DC review 08, after this run's scan
                 # The hand-off bundles carry the chosen filter set (DC review 08, PR2b), so they follow it.
                 _psse_bundles(work, project, load_kinds)  # grid-compliance 23 / GC-04e
