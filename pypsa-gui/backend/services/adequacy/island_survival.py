@@ -194,11 +194,17 @@ def survival(n, island, *, solve=None) -> dict:
             "reason": f"the island check could not be set up ({type(exc).__name__})",
         }
     out["solves"] = 1  # from here the solve is attempted, whatever its ending
+    # Task 83: the planned stops of process units, as the plan has them. ``c`` is a copy: nothing to undo.
+    from services.adequacy import planned_stops
+
+    planned_stops.apply(c)
     try:
         with rows.linearised_uc(c, island) as kw:
             status, condition = (solve or _solve)(
                 c,
-                wrap_lp(c, rows.island_extra_functionality(island, check=True)),
+                planned_stops.wrap_lp(
+                    c, wrap_lp(c, rows.island_extra_functionality(island, check=True))
+                ),
                 **kw,
             )
     except rows.IslandRefusal as exc:

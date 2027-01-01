@@ -1655,6 +1655,7 @@ def get_maintenance():
         RamInputError,
         load_windows,
         member_candidates,
+        process_units,
         simulation_note,
         window_dicts,
     )
@@ -1670,13 +1671,16 @@ def get_maintenance():
 
     def read(n):
         with PyPSAService.get_lock():
-            return member_candidates(
-                rbd.template_rbd(n), for_windows=True
-            ), simulation_note(
+            # Task 83: a process unit can have a window too; the product
+            # simulation takes it out.
+            return [
+                *member_candidates(rbd.template_rbd(n), for_windows=True),
+                *({"name": x, "why": None} for x in sorted(process_units(n))),
+            ], simulation_note(
                 windows,
                 n.snapshots,
                 n.snapshot_weightings.generators,
-                {*n.generators.index, *n.links.index},
+                {*n.generators.index, *n.links.index} - process_units(n),
                 stores=bool(len(n.storage_units) or len(n.stores)),
             )
 
@@ -1723,7 +1727,9 @@ def put_maintenance(body: MaintenancePut):
         RamInputError,
         load_groups,
         missing_components,
+        process_units,
         save_windows,
+        without_process_units,
         window_dicts,
         windows_map,
     )
@@ -1747,9 +1753,14 @@ def put_maintenance(body: MaintenancePut):
                     raise RamInputError("mw_no_diagram", rbd.plain_refusal(exc)) from exc
                 try:
                     root, refused = common_cause.diagram_root(model)
-                    missing_components(windows, {c.name for c in rbd.components(root)}, refused)
+                    # Task 83: a window on a process unit is checked by its
+                    # name alone; the diagram does not hold it.
+                    units = process_units(n)
+                    missing_components(
+                        windows, {c.name for c in rbd.components(root)} | units, refused)
                     maintenance.calendar_availability(
-                        model, windows_map(windows), groups, hours=YEAR_H, support={}
+                        model, windows_map(without_process_units(windows, units)),
+                        groups, hours=YEAR_H, support={}
                     )
                 except (maintenance.MaintenanceError, common_cause.CommonCauseError):
                     # Both are ValueErrors with their own kind: pass them on
@@ -2451,8 +2462,10 @@ def get_eh_study():
     # C#14 (and LC-30): the panel reads this report first, so a report saved
     # before a basis change is marked here as `/eh_reference_design` marks it.
     if isinstance(out.get("report"), dict):
+        from services.adequacy import critical_load_gate
         from services.adequacy.eh_report import mark_legacy_report
-        out["report"] = mark_legacy_report(out["report"])
+        out["report"] = critical_load_gate.withheld_report(
+            mark_legacy_report(out["report"]), critical_load_gate.open_project_note())
     # P33b 10b: has the network been edited since this study started? null
     # (Unavailable) while running or for a record without a captured revision.
     out["edited_since_study"] = edited_since(st)
@@ -2658,6 +2671,8 @@ def _ic_campus_digest(source_hash, stale, flags, assets, unresolved=(), summary=
         parts["unresolved"] = [dict(u) for u in unresolved]
     if summary is not None and summary.study_method is not None:
         parts["study_method"] = summary.study_method
+    if summary is not None and summary.not_costed is not None:
+        parts["not_costed"] = summary.not_costed
     tags = [[n, p, i] for n, p, i in (summary.assets if summary is not None else ())
             if (p, i) != (None, None)]
     if summary is not None and summary.preliminary is not None:
@@ -2754,6 +2769,13 @@ def _ic_unresolved(resp: dict) -> list[dict] | None:
     return out
 
 
+def _ic_not_costed(resp: dict) -> int | None:
+    """How many items the study left out of its costs; None when it does not say (an older run or producer) or says
+    something that is no count."""
+    n = resp.get("not_costed")
+    return n if type(n) is int and n >= 0 else None
+
+
 def _ic_cost_tags(assets: list) -> list | str:
     """campus-IC 02: each asset's `(name, provenance, illustrative)` from its
     `meta`, a missing key as None; `provenance` is text (cut), `illustrative`
@@ -2786,9 +2808,12 @@ def _ic_campus_summary(resp: dict, tags: list, unresolved: list):
                           for u in unresolved)
     preliminary = resp.get("preliminary")
     preliminary = preliminary if isinstance(preliminary, bool) else None
-    if method is None and not needs and preliminary is None and all((p, i) == (None, None) for _n, p, i in tags):
+    not_costed = _ic_not_costed(resp)
+    if method is None and not needs and preliminary is None and not_costed is None \
+            and all((p, i) == (None, None) for _n, p, i in tags):
         return None
-    return CampusSummary(study_method=method, assets=tuple(tags), unresolved=tuple(needs), preliminary=preliminary)
+    return CampusSummary(study_method=method, assets=tuple(tags), unresolved=tuple(needs), preliminary=preliminary,
+                         not_costed=not_costed)
 
 
 def _ic_asset_label(a, i: int) -> str:
@@ -2941,7 +2966,7 @@ def _ic_campus_source(finance: dict | None) -> CampusSource:
     from db.models import Project
     from models.finance import FinanceInputs
     from services import campus_electrical_service as ce
-    from services import dirty_state, project_registry, undo_service
+    from services import dirty_state, project_registry
     from services.gridspine_service import CAPACITY_EXPANSION, kind_of
 
     ctx = PyPSAService.get_active_context()
@@ -2968,8 +2993,7 @@ def _ic_campus_source(finance: dict | None) -> CampusSource:
         fin = FinanceInputs.model_validate(finance) if finance is not None else None
     except ValueError:
         fin = None
-    unsaved = dirty_state.is_dirty(ctx) or undo_service.depth() > 0
-    return _ic_campus_from_response(resp, fin, unsaved=unsaved)
+    return _ic_campus_from_response(resp, fin, unsaved=dirty_state.unsaved(ctx))
 
 
 def _ic_read_campus(finance: dict | None) -> CampusSource:
@@ -3613,9 +3637,12 @@ def get_investment_case_export():
     # ("investment_case_investment_case.xlsx") told the user nothing.
     project = PyPSAService.get_active_context().loaded_project
     stem = re.sub(r"[^A-Za-z0-9_-]", "_", project or report.case_id)[:40]
+    from services.solver import cut_origin
+
     # Same helper as the other download routes (test_download_headers forbids interpolating).
     return Response(
-        content=build_workbook(report, project=project, state=get_investment_case()["report"]),
+        content=build_workbook(report, project=project, state=get_investment_case()["report"],
+                               cuts_note=cut_origin.with_meaning(cut_origin.note(PyPSAService.get_active_context()))),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": content_disposition(f"investment_case_{stem}.xlsx")})
 
@@ -4463,6 +4490,13 @@ def _get_results_workbook(n, views: str, all_views: bool, stored: bool, run_id: 
     freshness = (solve_freshness() if study is None
                  else _kept_run_freshness() if kept
                  else {"inputs_changed_since_solve": False, "results_current": True})
+    if study is not None:       # `solve_freshness` speaks of the project's own solve
+        from services.solver import cut_origin
+
+        ctx = PyPSAService.get_active_context()
+        cuts_note = (cut_origin.note_of(n, study["cfg"], getattr(ctx, "storage_dir", None)) if kept
+                     else cut_origin.note(ctx))
+        freshness |= {"frequency_cuts_note": cuts_note} if cuts_note else {}
     if not freshness.get("results_current") and not stored:
         message = (WORKBOOK_RULES_CHANGED_MESSAGE if freshness.get("only_rules_changed")
                    else WORKBOOK_OUT_OF_DATE_MESSAGE if freshness.get("inputs_changed_since_solve")

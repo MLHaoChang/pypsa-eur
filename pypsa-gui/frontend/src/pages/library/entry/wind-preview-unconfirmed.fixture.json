@@ -1,0 +1,96 @@
+{
+  "card": null,
+  "needs": [
+    {
+      "confirmation": "money_year",
+      "reference_year": 2020,
+      "read_as_year": 2025,
+      "read_as_source": "the default it replaces (2025 EUR)",
+      "disclosure": "2020 EUR price data. The sizing reads it as 2025 money, not adjusted for inflation. The investment case converts it if its “Currency year” is set.",
+      "text": "2020 EUR price data. The sizing reads it as 2025 money, not adjusted for inflation. The investment case converts it if its “Currency year” is set. Compared with the default it replaces (2025 EUR). Left unticked, nothing is applied."
+    }
+  ],
+  "missing": [
+    "money_year"
+  ],
+  "notes": [],
+  "rows": [
+    {
+      "field": "overnight_cost",
+      "new": 1146644.89966,
+      "reference": {
+        "parameter": "overnight",
+        "value": 1146644.89966,
+        "unit": "EUR/MW",
+        "currency_year": 2020,
+        "projection_year": 2030,
+        "source": "Danish Energy Agency / Energinet; 20 Onshore turbines!E17",
+        "cell": "E17",
+        "label": "Nominal investment (*total) [MEUR/MW_e]"
+      },
+      "pack": {
+        "key": "onwind.investment.overnight",
+        "value": 1383305.9000000001,
+        "unit": "EUR/MW",
+        "currency_year": 2025,
+        "projection_year": 2030,
+        "source": "Danish Energy Agency, inputs/technology_data_for_el_and_dh.xlsx"
+      },
+      "differs": true
+    },
+    {
+      "field": "lifetime",
+      "new": 30.0,
+      "reference": {
+        "parameter": "lifetime",
+        "value": 30.0,
+        "unit": "years",
+        "currency_year": null,
+        "projection_year": 2030,
+        "source": "Danish Energy Agency / Energinet; 20 Onshore turbines!E10",
+        "cell": "E10",
+        "label": "Technical lifetime [years]"
+      },
+      "pack": {
+        "key": "onwind.investment.lifetime",
+        "value": 30.0,
+        "unit": "years",
+        "currency_year": null,
+        "projection_year": 2030,
+        "source": "Danish Energy Agency, inputs/technology_data_for_el_and_dh.xlsx"
+      },
+      "differs": false
+    },
+    {
+      "field": "fom_cost",
+      "new": 16662.66796409161,
+      "reference": {
+        "parameter": "fom_share",
+        "value": 0.014531672332936186,
+        "unit": "share/year",
+        "currency_year": 2020,
+        "projection_year": 2030,
+        "source": "Danish Energy Agency / Energinet; 20 Onshore turbines!E25",
+        "cell": "E25",
+        "label": "Fixed O&M (*total) [EUR/MW_e/y]"
+      },
+      "pack": {
+        "key": "onwind.investment.fom_share",
+        "value": 0.012166999999999999,
+        "unit": "share/year",
+        "currency_year": null,
+        "projection_year": 2030,
+        "source": "Danish Energy Agency, inputs/technology_data_for_el_and_dh.xlsx"
+      },
+      "differs": true
+    }
+  ],
+  "pack": {
+    "stamp": "generic_defaults@2026-12-25:sha256:897f5c23b77fcb2a4d2e6631a08ac5b8343770f84b5ff72c9cb6a7fad7e4ec74",
+    "version": "2026-12-25",
+    "chosen_by": "latest_generic",
+    "note": null
+  },
+  "licence": "CC-BY-4.0",
+  "attribution": "Danish Energy Agency / Energinet technology catalogues, August 2026; selected cached cells extracted and transformed by GridSpine. No endorsement is implied."
+}

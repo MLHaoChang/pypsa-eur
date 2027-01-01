@@ -1,3 +1,4 @@
+import json
 import logging
 import os
 import threading
@@ -10,6 +11,7 @@ import pypsa
 
 # Installs the PyPSA load-warning filter for the `ic:` reference frames at
 # app start (P2 WP2.2-0), before any loader runs.
+from services import change_log_service
 from services.commercial import settlement_inputs as _ic_settlement_inputs  # noqa: F401
 
 from services.project_context import (
@@ -41,6 +43,71 @@ def _copy_undo_state(src: _UndoState) -> _UndoState:
         out.total_bytes = src.total_bytes
         out.last_push = src.last_push
     return out
+
+
+def _unreadable_network(why: str):
+    from fastapi import HTTPException
+
+    return HTTPException(422, {
+        "error_kind": "import_unreadable",
+        "message": f"The network file cannot be read: {why}. "
+                   "Restore a saved version of the project, or import the network again.",
+    })
+
+
+def _readable_notes(meta, levels: int = 100) -> bool:
+    """Whether ``n.meta`` has at most ``levels`` levels and only whole characters, as every answer needs it."""
+    level = [meta]
+    for _ in range(levels):
+        level = [v for held in level if isinstance(held, (dict, list))
+                 for v in (held.values() if isinstance(held, dict) else held)]
+    if any(isinstance(v, (dict, list)) for v in level):
+        return False
+    try:
+        json.dumps(meta, ensure_ascii=False, default=str).encode()
+    except UnicodeEncodeError:  # half of a character pair
+        return False
+    return True
+
+
+# (path, mtime) pairs whose left-out results were already said: one warning per file, not one per read.
+_RESULTS_LEFT_OUT: set[tuple[str, int]] = set()
+
+
+def _leave_out_unreadable_results(n) -> bool:
+    """422 for a series a run reads that is not numbers. A result series that is not leaves out every result, so
+    the network counts as not solved and no half of a run is shown as a run; True then."""
+    for component in n.components:
+        status = component.defaults["status"]
+        for attr, df in component.dynamic.items():
+            # An attribute PyPSA does not define counts as an input.
+            result = attr in status.index and str(status[attr]).startswith("Output")
+            if not result and not all(dtype.kind in "biuf" for dtype in df.dtypes):
+                raise _unreadable_network("a time series in it holds values that are not numbers")
+    from services.solver.earlier_results import has_unreadable_results, empty_results
+
+    if not has_unreadable_results(n):
+        return False
+    empty_results(n)
+    return True
+
+
+def refuse_unreadable(n, path=None) -> None:
+    """422 when a network read from a file cannot be used: every import asks it, so that what comes in opens again.
+    Results that cannot be read do not refuse it: they are left out, and said once."""
+    if not _readable_notes(n.meta):
+        raise _unreadable_network("the notes saved with the network cannot be read")
+    if not _leave_out_unreadable_results(n):
+        return
+    if path is not None:
+        key = (str(path), os.stat(path).st_mtime_ns)
+        if key in _RESULTS_LEFT_OUT:
+            return
+        _RESULTS_LEFT_OUT.add(key)
+    change_log_service.log(
+        "warn", "Project", "saved results",
+        "The saved results couldn't be read and were left out. Run the solve again.",
+    )
 
 
 class PyPSAService:
@@ -738,6 +805,7 @@ class PyPSAService:
                 # a load / restore re-hydrates it from metadata.json.
                 network_revision=(prev.network_revision
                                   if carry in ("same", "copy") else 0),
+                file_stamp=prev.file_stamp if carry == "same" else None,
                 # Carry the user-uploaded time-series store forward, as a COPY
                 # for the same reason `solver_state` is copied above: the old ctx
                 # must not observe writes made after the swap.
@@ -831,6 +899,7 @@ class PyPSAService:
             # the HTTP or chat seam, so one clustering is +2 — harmless, the
             # sentence ("edited since") stays true.
             network_revision=prev.network_revision + 1,
+            file_stamp=prev.file_stamp,
             # Same project, same uploaded profiles: clustering swaps the network
             # object and nothing repopulates the store afterwards, so NOT carrying
             # this would drop every uploaded profile the moment a network is
@@ -1015,6 +1084,16 @@ class PyPSAService:
         # Within a component the order stays: it is the order of its columns after a load.
         ds[sorted(ds.variables, key=component)].to_netcdf(path)
 
+    @classmethod
+    def read_network_file(cls, path) -> pypsa.Network:
+        """The network of ``path``, for ``reset_network(network=...)``: a file that cannot be read is refused before
+        the swap, so the open project stays as it was."""
+        n = pypsa.Network()
+        n.name = "Untitled Project"
+        with PyPSAService.get_netcdf_io_lock():
+            cls.import_network_from_netcdf(n, path)
+        return n
+
     @staticmethod
     def import_network_from_netcdf(n, path) -> None:
         """The mirror of ``export_network_to_netcdf``: the ONE runtime path
@@ -1034,7 +1113,15 @@ class PyPSAService:
         from services.commercial.settlement_inputs import install_log_filter
 
         install_log_filter()  # the `ic:` reference frames are not buses (P2 WP2.2-0)
-        n.import_from_netcdf(str(path))
+        try:
+            n.import_from_netcdf(str(path))
+        except (ValueError, RecursionError, TypeError) as exc:
+            # The words of PyPSA for notes that are no table, and of Python for a number of too many digits.
+            if not isinstance(exc, (json.JSONDecodeError, RecursionError)) \
+                    and not str(exc).startswith(("Meta must be", "Exceeds the limit")):
+                raise
+            raise _unreadable_network("the notes saved with the network cannot be read") from exc
+        refuse_unreadable(n, path)
         from services.commercial.settlement_inputs import reserved_bus_name
 
         bad = [str(b) for b in n.buses.index if reserved_bus_name(b)]

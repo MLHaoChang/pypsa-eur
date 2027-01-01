@@ -1047,6 +1047,41 @@ def test_assess_proves_both_legs_and_prices_the_mode():
     )
 
 
+@pytest.mark.live_solve
+def test_a_critical_load_below_the_it_load_proves_nothing(monkeypatch):
+    """E6-04: a pass on it is not shown; a miss stays a miss."""
+    from project_templates import eh_templates as t
+    from services.adequacy import critical_load_gate
+
+    spec = _dc("bess").model_copy(update={"critical_share": 0.75})
+    n = t.build_eh_datacenter(
+        load_spec=spec.model_copy(
+            update={"backup": spec.backup.model_copy(update={"mode": "genset"})}
+        )
+    )
+
+    def verdicts():
+        out = dc_backup.assess(
+            n,
+            t.island_config("eh_datacenter"),
+            spec,
+            years=20,
+            prices=dc_backup.pack_prices(t.TEMPLATE_PACK_VERSION),
+            **_run(),
+        )
+        return out["verdict"], out["proofs"]
+
+    verdict, proofs = verdicts()
+    assert verdict == "not_shown"
+    assert all(p["verdict"] == "not_shown" for p in proofs.values())
+    assert "carries less than the IT load" in proofs["bess"]["reason"]
+    assert proofs["bess"]["reason"].endswith(critical_load_gate.NEXT)
+    miss = {"verdict": "fail", "reason": "1 MWh", "strings_in_service": 1}
+    monkeypatch.setattr(dc_backup, "_proof", lambda *a, **k: {**proofs["bess"], **miss})
+    verdict, proofs = verdicts()
+    assert verdict == "fail" and proofs["bess"]["reason"] == "1 MWh"
+
+
 # ── the routes (GK A ruling 1 / GK B F8) ────────────────────────────────
 
 
@@ -1507,9 +1542,12 @@ def test_a_genset_create_copies_the_example_sidecars_byte_for_byte(
     T.BUILDERS["eh_datacenter"](load_spec=spec).export_to_netcdf(
         str(tmp_path / "g6.nc")
     )
-    _same_network(
-        pypsa.Network(str(d / "network.nc")), pypsa.Network(str(tmp_path / "g6.nc"))
-    )
+    made = pypsa.Network(str(d / "network.nc"))
+    built = pypsa.Network(str(tmp_path / "g6.nc"))
+    # Only where the buses stand differs: the create adds the example site
+    # (SITE-EXAMPLE-1).
+    built.buses[["x", "y"]] = made.buses.loc[built.buses.index, ["x", "y"]]
+    _same_network(made, built)
     for f in (
         "island_config.json",
         "adequacy_stress_scenarios.json",

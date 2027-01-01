@@ -431,6 +431,9 @@ def _install_stubs(monkeypatch, stubs: _Stubs) -> None:
     import services.adequacy.sweep as sweep_mod
     import services.solver_service as solver_mod
 
+    # Loaded before the stand-in: it takes ``mc_adequacy`` by name, and would keep it for every later test.
+    import services.adequacy.mc_zonal  # noqa: F401
+
     monkeypatch.setattr(sweep_mod, "_solve_once", stubs.solve_once)
     monkeypatch.setattr(mc_mod, "mc_adequacy", stubs.mc_adequacy)
     monkeypatch.setattr(solver_mod, "run_simulation", stubs.run_simulation)
@@ -886,6 +889,23 @@ def test_validation_failed_ends_the_search_when_the_margin_is_the_cause(
     assert body["iterations"][-1]["lever_value"] > 2.0
     assert "infeasible" in str(body["iterations"][-1]["condition"]).lower()
     assert body["verdict"], body
+
+
+def test_a_first_step_past_the_schemas_bound_still_tries_the_ceiling(
+        client, install_network, monkeypatch):
+    """From 60 MW above the peak the first step asks for 552 %, past the 500 % the
+    schema takes. It used to be refused unsolved: "unreachable", with a plan that
+    meets the target at the fleet's own ceiling of 134 %."""
+    stubs = _Stubs(firm_base=160.0, lole_fn=lambda m: 0.0 if m > 1.3 else 9.0,
+                   fail_above=2.0)
+    _install_stubs(monkeypatch, stubs)
+    _setup(client, install_network, reserve_margin=0.10)
+
+    _start(client, max_solves=6)
+    body = _poll(client)
+
+    assert body["status"] == "met", body
+    assert max(stubs.margins) == pytest.approx(1.34)
 
 
 def test_a_not_confident_iterate_at_the_ceiling_is_refused_without_another_solve(
@@ -1599,7 +1619,7 @@ def test_stop_reaches_the_extra_runs_for_rare_outages(
 ):
     """The draws and the extra runs that `draw_plan` adds both get the flag, so
     Stop does not wait for all of them (Security (15))."""
-    from services.adequacy import margin_loop_runner as runner
+    from services.adequacy import enough_draws as runner
 
     given = []
     real = runner.draw_plan

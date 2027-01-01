@@ -32,3 +32,17 @@ describe('journey mode skips', () => {
     }
   })
 })
+
+describe('short data-centre goal', () => {
+  it('saves and checks the goal once, as the final step and only on the short data-centre path', () => {
+    const source = JOURNEY.match(/if \(mode === 'short' && t\.id === 'eh_datacenter'\) \{([\s\S]*?)\n    \}\n    assert\.equal\(ctx\.problems/)
+    expect(source?.[1]).toBeDefined()
+    expect(source?.[1].match(/await L\.step\(/g)).toHaveLength(1)
+    expect(source?.[1].match(/await L\.saveGoal\(ctx, 'Guided', '2'\)/g)).toHaveLength(1)
+    expect(source?.[1]).toContain("await L.waitForGoal(ctx, '2')")
+    expect(source?.[1]).not.toContain('runStudy')
+  })
+  it('keeps the full decision and its second study behind the existing full-mode gate', () => {
+    expect(JOURNEY).toMatch(/if \(!isShortSkip\(mode, STEP_DECIDE\)\) \{[\s\S]*?await L\.saveGoal\(ctx, 'Guided', '2'\)[\s\S]*?await runStudy\(ctx, t, 'second run'\)/)
+  })
+})

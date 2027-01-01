@@ -65,11 +65,12 @@ def _island(*, units=None, sustained_h=4.0, k=None, scenarios=("planned",), rt=N
     units = {"bess": dict(_BESS), "crit": {"kind": "load", "critical": True}} \
         if units is None else units
     limits = dict(_LIMITS, rocof_hz_per_s=_a(rocof), qss_band_hz=_a(qss))
+    steady = dict(limits, f_min_hz=_a(40.0), f_max_hz=_a(70.0)) if qss >= 1e6 else limits   # slack, so are its ends
     req = {"bridge_s": _a(bridge_s), "sustained_h": _a(sustained_h),
            "rocof_window_ms": _a(500.0), "gfm_margin": _a(margin), "scenarios": list(scenarios),
            # off here, so that each case is sized by its own row; test_island_reserve_rows has theirs
            "island_loss_mw": _a(0.0), "battery_reserve_s": _a(1e-9),
-           "frequency_limits": {"transition": dict(limits), "steady_island": dict(limits)}}
+           "frequency_limits": {"transition": dict(limits), "steady_island": dict(steady)}}
     if blocks is not None:
         req["pickup_blocks"] = _a(list(blocks))
     if k is not None:
@@ -778,7 +779,7 @@ def test_the_qss_export_step_counts_only_late_transfers():
     (counting the early UPS would give 40; the 0⁺ power row gives 10)."""
     n = _hub(pv=10.0, it=6.0, export=True, ups_mw=10.0, gensets=[("g", 0.0)])
     n = _solve(n, _seamless(_units(ups=_ups(walk_in_s=10.0), gensets={"g": _genset()}),
-                            qss=0.5))
+                            qss=0.5), event_rows=False)
     assert _p_nom(n) == pytest.approx(16.0, abs=TOL)
 
 
@@ -930,14 +931,25 @@ def test_qss_on_the_import_step_at_n_plus_1():
     """ΔP⁺ 4 MW, band 0.5 Hz, R 4 %, f0 50. Gensets 2 + 1 MW, N+1:
     ΣK = p/2 + (2 + 1)/2 − 2/2 = p/2 + 0.5 ≥ 8 → p = 15."""
     n = _hub(load=4.0, gensets=[("g1", 2.0), ("g2", 1.0)])
-    n = _solve(n, _seamless(_units(gensets=_qss_gensets()), qss=0.5, k=1))
+    island = _seamless(_units(gensets=_qss_gensets()), qss=0.5, k=1)
+    n = _solve(n, island, event_rows=False)
     assert _p_nom(n) == pytest.approx(15.0, abs=TOL)
+
+
+def test_the_largest_load_step_settles_on_the_battery_alone_while_the_gensets_stand_still():
+    """The same site with its own events: the 4 MW load is a step too, and the gensets that joined after the islanding
+    give nothing in an hour in which they do not run. p/2·0.5 ≥ 4 → 16."""
+    n = _hub(load=4.0, gensets=[("g1", 2.0), ("g2", 1.0)])
+    n = _solve(n, _seamless(_units(gensets=_qss_gensets()), qss=0.5, k=1))
+    assert _p_nom(n) == pytest.approx(16.0, abs=TOL)
 
 
 def test_qss_on_the_export_step():
+    """4 MW of surplus, a quarter of the battery's rating within the band: the gensets stand, and one that joins starts
+    from 0, so it takes none of it (15 MW before that was seen: the second one counted 1 MW / 4)."""
     n = _hub(pv=4.0, export=True, gensets=[("g1", 2.0), ("g2", 1.0)])
     n = _solve(n, _seamless(_units(gensets=_qss_gensets()), qss=0.5, k=1))
-    assert _p_nom(n) == pytest.approx(15.0, abs=TOL)
+    assert _p_nom(n) == pytest.approx(16.0, abs=TOL)
 
 
 def test_qss_under_ups_bridged_takes_the_largest_block():

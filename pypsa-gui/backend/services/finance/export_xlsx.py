@@ -214,8 +214,9 @@ def _freshness(state: dict) -> str:
 
 
 def build_workbook(report: InvestmentCaseReport, *, project: str | None = None,
-                   state: dict | None = None) -> bytes:
-    """The report as .xlsx bytes; `state`, its staleness, is said on the About sheet."""
+                   state: dict | None = None, cuts_note: str | None = None) -> bytes:
+    """The report as .xlsx bytes; `state`, its staleness, and `cuts_note`, the caller's sentence on old frequency
+    cuts, are said on the About sheet."""
     from openpyxl import Workbook
 
     wb = Workbook()
@@ -247,11 +248,18 @@ def build_workbook(report: InvestmentCaseReport, *, project: str | None = None,
         # The terminal value's method (IC S0b plan S6); its terms are on the project sheet.
         ["Terminal value method", (project_payload.get("terminal_value") or {}).get("method")],
     ]
+    if cuts_note:       # the solve's sizes, and so the case, may rest on old frequency cuts
+        rows.append(["Frequency cuts", cuts_note])
     # Campus equipment bought as owner capex (IC G2 plan G-10), one row each.
     for e in project_payload.get("extra_assets") or []:
         rows.append(["Extra asset", f"{e.get('name')}: {e.get('kind')}, {e.get('quantity')} "
                      f"{e.get('basis')}, overnight {e.get('overnight_cost')}, built "
                      f"{e.get('build_year')}, source {e.get('source')} ({e.get('source_hash')})"])
+    # What the campus study left out of its costs, and so out of this case; "not recorded" for an older study.
+    campus = project_payload.get("campus_study")
+    if campus:
+        n = campus.get("not_costed")
+        rows.append(["Campus items without a cost", "not recorded" if n is None else n])
     rows += _money_conversion_rows(project_payload)
     for jur, h in sorted(report.packs.items()):
         rows.append([f"Pack {jur}", h])

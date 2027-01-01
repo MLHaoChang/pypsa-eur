@@ -2,6 +2,7 @@
 // under the card of the reliability study.
 import { openDesignGoal, showResultsTab } from '../../layout/flowNavigation'
 import { useUIStore } from '../../store/uiStore'
+import { openPlace } from './designPlaces'
 import { DESIGN_GOAL_TITLE } from './designGoalWords'
 import { IntegratedGoal } from './IntegratedGoal'
 import { IntegratedRun } from './IntegratedRun'
@@ -23,5 +24,5 @@ export function IntegratedGoalCard() {
 }
 
 export function IntegratedRunCard() {
-  return <IntegratedRun changeGoal={() => openDesignGoal()} seeResult={() => showResultsTab('integrated_design')} />
+  return <IntegratedRun changeGoal={() => openDesignGoal()} seeResult={() => showResultsTab('integrated_design')} openPlace={id => openPlace(id)} />
 }

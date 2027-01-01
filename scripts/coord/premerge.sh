@@ -322,7 +322,8 @@ echo "== reviewer verdicts"
 # Required reviews (owner decision STRUCTURE-1; gate_files.py holds the rules, and
 # gates.py shows the same): a missing or stale OK blocks when the PR's own files need
 # that reviewer. Every file needs GK and SECOND PASS, a screen UX as well, except that a
-# test file or pixi.lock needs only GK (owner decision TEST-REVIEW-1) and a note none.
+# test file or pixi.lock needs only GK (owner decision TEST-REVIEW-1) and a note none,
+# and a change that only adds parts nothing uses needs no SECOND PASS (ONE-READER-1).
 # A reviewer of any of the first four kinds that has posted a verdict must have a current or
 # carried OK, whatever the files. FINANCE is never required, and any later OK of it
 # clears its NOT OK, whatever head it names.
@@ -336,7 +337,10 @@ echo "== reviewer verdicts"
 # A batch PR needs no OK of its own: batch_check.py checks that all its files come
 # from fully reviewed member PRs. A NOT OK on the batch PR still blocks.
 need_rows=
-if [[ $kind != batch ]] && ! need_rows=$(python3 -I "$script_dir/gate_files.py" "${own[@]}"); then
+# ONE-READER-1: the merged tree and base are searched for a user of a new part, and
+# PREMERGE_TREE, the batch a member is checked for. More trees can only ask for more.
+trees=("${merged:-$head}" "$master" ${PREMERGE_TREE:-})
+if [[ $kind != batch ]] && ! need_rows=$(python3 -I "$script_dir/gate_files.py" "${own[@]}" "${trees[@]}"); then
   echo "required reviews: not read"
   fail=1
   reasons+=("required reviews: not read")
@@ -344,6 +348,12 @@ fi
 declare -A need=() # the reviewers this PR must have -> a file that asks for them
 while IFS=$'\t' read -r who file; do [[ -z $who ]] || need[$who]=$file; done <<<"$need_rows"
 gate=${need[GATE]:-}
+if [[ -n ${need[UNREAD]:-} ]]; then
+  echo "SECOND PASS: not needed, new part that nothing uses (ONE-READER-1)"
+  while IFS=$'\t' read -r who file; do
+    [[ $who != UNREAD ]] || echo "    read by one reader: $file"
+  done <<<"$need_rows"
+fi
 waive=${PREMERGE_WAIVE:-}
 [[ $kind != batch ]] || waive=
 declare -A posted=() ok_held=([GK]=0 [UX]=0 ["SECOND PASS"]=0 [SECURITY]=0 [FINANCE]=0)
@@ -509,6 +519,17 @@ if runs=$(command -v gh >/dev/null &&
   bad=$(awk -F'\t' -v drop="$label" 'BEGIN { n = split(drop, l, "\n")
     for (i = 1; i <= n; i++) if (split(l[i], f, " ") == 2) gone[f[2]] = 1 } !($4 in gone)' <<<"$bad")
   echo "$total check run(s) on $head"
+  quick_context=own
+  [[ $kind != batch ]] || quick_context=landing
+  if ! quick=$(python3 -I "$script_dir/ci_required.py" --quick-checks "$quick_context" --head "$head" <<<"$runs"); then
+    quick=unavailable
+    fail=1
+    reasons+=("checks: Quick checks requirements unavailable")
+  elif [[ -n $quick ]]; then
+    printf '  required on this head and not green: %s\n' "$(paste -sd, - <<<"$quick" | sed 's/,/, /g')"
+    fail=1
+    reasons+=("checks: Quick checks requirements not met")
+  fi
   [[ -n $waived ]] && printf '%s' "$waived"
   if grep -qx untested <<<"$label"; then
     echo "  own tests skipped, needs the batch's full test"
@@ -536,7 +557,7 @@ if runs=$(command -v gh >/dev/null &&
     ((running)) && msg+=("$running running")
     ((failed)) && msg+=("$failed failed")
     reasons+=("checks: $(IFS=,; echo "${msg[*]}" | sed 's/,/, /g')")
-  elif ! grep -qx untested <<<"$label"; then
+  elif ! grep -qx untested <<<"$label" && [[ -z $quick ]]; then
     echo "all success or skipped"
   fi
 else

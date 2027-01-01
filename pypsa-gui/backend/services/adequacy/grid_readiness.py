@@ -48,6 +48,7 @@ import re
 import pathlib
 from typing import Any
 
+from services.adequacy import critical_load_gate
 from services.adequacy.lole_verdict import STAGES_UNREADABLE, STUDY_UNREADABLE, read_stages, readable_report
 
 logger = logging.getLogger(__name__)
@@ -2701,7 +2702,23 @@ def _island_rows(inp: _Inputs) -> list[dict]:
                          project_value=value, verdict=verdict,
                          assumed=_sidecar_assumed(inp.island_raw), note=note, section="assets",
                          target=target))
-    return [*rows, fuel] if fuel else rows
+    if fuel:
+        rows.append(fuel)
+    # E6-04: the study read a critical load that is too small, so what it survives proves nothing.
+    if short := critical_load_gate.short_note(inp.dir):
+        # An assumed tank that holds reads "Reached, if ..." under the verdict "unknown": it was judged for the smaller
+        # load too. Read from the study's facts, as `_fuel_row` does: the first checked scenario with a tank answers.
+        tanks = [v["facts"] for sc in scenarios if (v := variants.get(sc)) and v.get("status") == "ok"
+                 and study_rules.fuel_if_assumed(v.get("facts"))]
+        reached_if = not unrun and bool(tanks) and study_rules.assumed_tank_holds(tanks[0])
+        for row in rows:
+            fuel_row = row["id"] == "fuel_on_site"
+            if (row["verdict"] == "pass" and (row["id"].startswith("ride_through:") or fuel_row)
+                    or fuel_row and row["verdict"] == "unknown" and reached_if):
+                row.update(verdict="unknown", project_value="not decided",
+                           note=f"Not decided. {short} Correct it in the Data centre card, "
+                                "then run the island study again.")
+    return rows
 
 
 NO_ISLAND_STUDY = "No island study since the island requirements were saved"
@@ -2733,13 +2750,15 @@ def _fuel_row(inp: _Inputs, variants: list[dict], unrun: str | None, target: dic
         return None
     found = [v["facts"] for v in variants if v.get("status") == "ok"]
     fuels = {(f.get("fuel") or {}).get("status"): f for f in found}
-    verdict, value = "unknown", None
+    verdict, value, assumed_tank = "unknown", None, False
     if unrun:
         note = unrun
     elif short := next(filter(None, (study_rules.fuel_shortfall(v.get("facts")) for v in variants)), None):
         verdict, value, note = "fail", "too small", study_rules.capital(short)
     elif short := next(filter(None, (study_rules.fuel_enlarged(v.get("facts")) for v in variants)), None):
         verdict, value, note = "fail", "too small", study_rules.capital(short)
+    elif said := next(filter(None, map(study_rules.fuel_if_assumed, found)), None):
+        note, assumed_tank = said, True
     elif why := next(filter(None, map(study_rules.fuel_not_held, found)), None):
         note = f"Not checked: {why}"
     elif "row" in fuels:
@@ -2765,7 +2784,7 @@ def _fuel_row(inp: _Inputs, variants: list[dict], unrun: str | None, target: dic
         note = "Not checked: the generators have no fuel tank in the model, so the study could not check it"
     return _row("fuel_on_site", FUEL_ROW_TITLE, limit=f"{hours:g} h of the critical load", unit=None,
                 source="The island requirements' fuel autonomy", project_value=value, verdict=verdict,
-                assumed=req["sources"].get("fuel_autonomy_h", "assumed") == "assumed", note=note,
+                assumed=assumed_tank or req["sources"].get("fuel_autonomy_h", "assumed") == "assumed", note=note,
                 section="assets", target=target)
 
 
@@ -2841,6 +2860,7 @@ def _lole_row(inp: _Inputs) -> dict:
     if inp.study_edited is not False:
         return unknown("Stale: the network was edited since the study, re-run it" if inp.study_edited
                        else "The study's network revision is not known")
+    payload = critical_load_gate.withheld(payload, critical_load_gate.short_note(inp.dir))
     lo, hi = _ends(payload.get("lole_ci"), years)
     if hi == math.inf and not payload.get("goal"):
         lo = hi = None  # only a study that draws until it is decided leaves the top open
@@ -2895,6 +2915,9 @@ def _lole_row(inp: _Inputs) -> dict:
                         f"{', '.join(map(str, p.get('feeders') or []))} could add "
                         + (f"up to {pb:.3g} h/yr the study did not resolve" if pb is not None
                            else "hours the study did not resolve, and its bound was not recorded"))
+    if load_note := critical_load_gate.stored_note(payload):
+        why += (f"; {load_note} Correct it in the Data centre card, "
+                "then run the Energy Hub study again.")
     if payload.get("common_cause_note"):
         # DC chain 72 1b: the certification it reads did not model the
         # project's stored common-cause groups, and this verdict says so.
@@ -3157,13 +3180,15 @@ def _planning_counts(meta: dict, frame, older: bool) -> tuple[str | None, str]:
     with themselves or with its table is unreadable (verdict None). ``older``: judged before every hour was."""
     cases, failures = _count(meta.get("cases")), _count(meta.get("failures"))
     lists = {k: meta.get(k) for k in ("not_converged", "unscreened", "excluded")}
-    # The cases that were not judged, and why while the project does not say whether two links are one connection:
-    # then they are the cases that would have passed.
-    open_, said = _count(meta.get("not_judged", 0)), meta.get("unstated_connections", {})
-    why = said.get("reason", "") if isinstance(said, dict) else None
+    # The cases that were not judged, and why while the project does not say whether two links are one connection, or
+    # the study has a branch in a period the project has not: then they are the cases that would have passed.
+    open_ = _count(meta.get("not_judged", 0))
+    split, years = (said.get("reason", "") if isinstance(said, dict) else None
+                    for said in (meta.get("unstated_connections", {}), meta.get("branch_years", {})))
+    why = " ".join(filter(None, (split, years))) if isinstance(split, str) and isinstance(years, str) else None
     # Written for a connection that is normally open: no case is judged, whatever the links say.
     open_reason = meta.get("not_judged_reason")
-    if (None in (cases, failures, open_) or not isinstance(why, str)
+    if (None in (cases, failures, open_) or why is None
             or not (open_reason is None or (isinstance(open_reason, str) and open_reason.strip()))
             or not all(isinstance(v, list) for v in lists.values())):
         return None, "The run's planning record is unreadable"
@@ -3201,9 +3226,9 @@ def _planning_counts(meta: dict, frame, older: bool) -> tuple[str | None, str]:
     if open_reason:
         words = [f"Not judged: {open_reason}"]
     elif open_:
-        words = [*words, f"{open_} not judged: {why}"] if failures else [f"Not judged: {why}"]
-    elif why and failures:
-        words.append(f"The split of the flow over two links may be the only cause: {why}")
+        words = [*words, f"{open_} not judged: {why}"] if open_ < cases else [f"Not judged: {why}"]
+    elif split and failures:
+        words.append(f"The split of the flow over two links may be the only cause: {split}")
     if nc:
         words.append("The load flow has no solution before any outage, which fails every outage of the hour "
                      f"({', '.join(map(str, lists['not_converged'][:3]))}{', …' if nc > 3 else ''}).")
@@ -3362,12 +3387,20 @@ def _strength_rows(inp: _Inputs) -> list[dict]:
     target = _target("connection", "Bus", (inp.marking("fault_level") or {}).get("entity"), "eh_sk_mva")
     try:
         ce, run = _gc03_run(inp)
-        from gridspine.drivers.campus_study import CAMPUS_YAML, STRENGTH_CSV, STRENGTH_GROUPS_CSV
+        from gridspine.drivers.campus_study import CAMPUS_YAML, STRENGTH_CSV, STRENGTH_GROUPS_CSV, branch_differences
+        from gridspine.schema.contracts import ContractError
+        from gridspine.static.branch_years import no_year
     except ImportError as exc:  # pragma: no cover - build-shape branch
         ce = run = None
         reason = f"The strength screen needs the grid study engine ({exc})"
     else:
         reason = None
+        # a branch counted before it is built only makes the grid look stronger
+        lacking = unreadable = ""
+        try:
+            lacking = no_year(branch_differences(run))
+        except ContractError as exc:
+            unreadable = str(exc)
         error = ce.closed_now(run) or _read_json(run / ce.STRENGTH_ERROR)
         meta = _read_json(run / ce.STRENGTH_META)
         tables = {}
@@ -3384,6 +3417,8 @@ def _strength_rows(inp: _Inputs) -> list[dict]:
                 target = _target("connection", "Link", str(links[0]), "physical_connection")
         elif ce.unstated_not_recorded(run):
             reason = ce.UNSTATED_NOT_RECORDED
+        elif unreadable:
+            reason = unreadable
         else:
             try:
                 # ids and outage names stay text: "001" or "7" reads as written, never as a number
@@ -3423,7 +3458,7 @@ def _strength_rows(inp: _Inputs) -> list[dict]:
             rows.append(unknown(f"No converter is connected at any stage, so there is no {spec['what']} to judge"))
             continue
         kind = "PoC" if spec["where"] == "poc" else "group"
-        extra = []
+        extra = [f"Not judged as passed: {lacking}."] if lacking else []
         if hit["gap"] is not None:
             r, outage = hit["gap"]
             gap_at = _strength_at(spec, r) + (f" (worst outage {outage})" if outage is not None else "")
@@ -3705,7 +3740,13 @@ def readiness_count(summary: dict, after_run_rows: list[dict] | None, *, stale: 
         after = {"state": "stale" if stale else "ready",
                  "pass": sum(r.get("status_with_measures") == "pass" for r in judged), "judged": len(judged),
                  "without_limit": no_limit, "not_checked": len(rows) - len(judged) - no_limit}
+        # a pass that rests on an assumed value is still a pass, and is never counted without saying so (E6-24)
+        if on := sum(r.get("status_with_measures") == "pass" and bool(r.get("on_assumed_with_measures"))
+                     for r in judged):
+            after["pass_on_assumed"] = on
     said = f"{after['pass']} of {after['judged']} pass" if after["judged"] else "none could be judged"
+    if on := after.get("pass_on_assumed"):
+        said += f" ({on} on an assumed value)" if on == 1 else f" ({on} on assumed values)"
     if after["judged"] and after["not_checked"]:
         said += f", {after['not_checked']} not judged"
     late = {"not_run": "grid study not run yet",

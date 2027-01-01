@@ -7,7 +7,6 @@ import { useAuthMode } from './AuthModeProvider'
 import { retryDelayMs, takeBootAnswer } from './bootAnswers'
 import { localAdminUser } from './localMode'
 import { loginWithPassword } from './requests'
-import { USER_SCOPED_ROOTS } from '../utils/queryKeys'
 import { useDesignGoalStore } from '../store/designGoalStore'
 import { clearImprovePrefill } from '../pages/hubDesign/improvePrefill'
 
@@ -17,9 +16,9 @@ function isUnauthorized(error: unknown): boolean {
   return axios.isAxiosError(error) && error.response?.status === 401
 }
 
-/** Drops the cached data of the user who was signed in, so the next user never sees it (SC-07 J5). */
+/** Starts with fresh data after a change of user. */
 export function dropUserScopedQueries(qc: QueryClient): void {
-  USER_SCOPED_ROOTS.forEach(root => qc.removeQueries({ queryKey: [root] }))
+  qc.clear()
   // An Improve card's hand-over to Expert belongs to the user who made it.
   clearImprovePrefill()
   // So does a goal of the integrated design that is typed and not saved.
@@ -30,7 +29,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const { authEnabled, ready: authModeReady, unreachable: healthUnreachable, retry: retryHealth } = useAuthMode()
   const qc = useQueryClient()
   const [user, setUserState] = useState<AuthUser | null>(null)
-  // The id last signed in; undefined before the first answer. A change drops user-scoped queries before any render.
+  // The id last signed in; undefined before the first answer. A change empties the query cache before any render.
   const signedIn = useRef<string | null | undefined>(undefined)
   const setUser = useCallback((next: AuthUser | null) => {
     const id = next?.id ?? null

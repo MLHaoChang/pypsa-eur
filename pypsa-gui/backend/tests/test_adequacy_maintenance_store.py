@@ -622,10 +622,11 @@ def _payload(n, windows=(), groups=()):
         )
 
 
-def test_fmeca_without_windows_is_unchanged(dc_network):
+def test_fmeca_without_windows_is_unchanged(dc_network, monkeypatch):
     from tests import _fmeca_master_pin as pin
     from tests._outage_data_before import with_former_outage_data
 
+    pin.former_gas_line(monkeypatch)
     body = _payload(with_former_outage_data(dc_network))
     assert "maintenance" not in body
     # The same recording as in test_adequacy_ram_inputs: no windows is master.
@@ -1540,10 +1541,9 @@ NOTE_CALLERS = {
     ("services/adequacy/copt_endpoint.py", "mw_note_field"),
     ("services/adequacy/front_words.py", "mw_note_field"),
     ("services/adequacy/eh_review.py", "mw_note_field"),
-    ("services/adequacy/private_study.py", "maintenance_note"),
+    ("services/adequacy/planned_stops.py", "maintenance_note"),
     ("services/adequacy/private_study.py", "mw_note_field"),
     ("services/adequacy/eh_study.py", "mw_note_field"),
-    ("services/adequacy/front_runner.py", "maintenance_note"),
     ("services/adequacy/front_runner.py", "mw_note_field"),
     ("services/study_chain/ram_stage.py", "maintenance_note"),
     ("services/study_chain/ram_stage.py", "mw_note_field"),

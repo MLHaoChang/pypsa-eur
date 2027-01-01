@@ -35,7 +35,7 @@ import { SiteTypeSelect } from '../components/reliabilityGoal/SiteTypeSelect'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { parseDocument } from 'yaml'
 import CampusFileForm from './CampusFileForm'
-import { setInDocument } from './campusFileForm'
+import { setInDocument } from './campusFormData'
 import { num } from './campusNumbers'
 import { LoadPfLines, LoadPfSummary } from './LoadPfChecks'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -59,7 +59,7 @@ import { Btn, Field, PageBody, PageSection, Seg, Tag } from '../components/PageK
 import EmptyState from '../components/EmptyState'
 import { displayedResultsApi, type ShownPart } from '../api/displayedResults'
 import ResultState from '../components/ResultState'
-import { CHECK_LABEL, STATUS_TEXT } from '../components/gridReadiness/gridConnectionWords'
+import { CHECK_LABEL, statusText } from '../components/gridReadiness/gridConnectionWords'
 import { GridConnectionCard } from '../components/gridReadiness/GridConnectionCard'
 import { ConnectionLimits } from '../components/gridReadiness/ConnectionLimits'
 import { SiteConnectionEditor } from './economics/SiteConnectionLink'
@@ -441,8 +441,8 @@ function CampusFileSection({ name, state, onChange }: {
 }
 
 /** The grid connection of the study (section 3): the grid code the PCC is held to,
- *  the connection-agreement power factor, and who owns the PCC switchgear and
- *  moves its taps. The study settings in section 8 read the same draft. */
+ *  the connection-agreement power factor, and who pays the bay of the grid connection
+ *  and moves the taps. The study settings in section 8 read the same draft. */
 function GridConnectionSection({ name, state }: { name: string; state: CampusState }) {
   const { draft, patch } = useCampusDraft(name, state.settings ?? DEFAULT_SETTINGS)
   return (
@@ -454,8 +454,8 @@ function GridConnectionSection({ name, state }: { name: string; state: CampusSta
           <input aria-label="Connection-agreement power factor" className={`${INPUT} w-[90px]`} inputMode="decimal" value={draft.pf}
                  placeholder="code" onChange={e => patch({ pf: e.target.value })} />
         </Field>
-        <Field label="PCC switchgear owned by the grid operator (not costed)" row>
-          <input type="checkbox" aria-label="PCC switchgear owned by the grid operator (not costed)" checked={draft.byOperator}
+        <Field label="Grid operator pays the bay of the grid connection (not costed)" row>
+          <input type="checkbox" aria-label="Grid operator pays the bay of the grid connection (not costed)" checked={draft.byOperator}
                  disabled={!draft.invest} onChange={e => patch({ byOperator: e.target.checked })} />
         </Field>
         <Field label="PCC transformer taps held by the grid operator (at the campus file's position)" row>
@@ -466,7 +466,7 @@ function GridConnectionSection({ name, state }: { name: string; state: CampusSta
       </div>
       {!draft.invest && (
         <p className="text-[11.5px] text-muted mt-2">
-          Who owns the PCC switchgear and moves its taps only matters when the study buys assets from the
+          Who pays the bay of the grid connection and moves the PCC taps only matters when the study buys assets from the
           library; that is set in the study settings.
         </p>
       )}
@@ -1062,9 +1062,16 @@ function HoursNote({ text }: { text: string | null }) {
   return text ? <span className="block text-[11px] text-muted whitespace-nowrap tabular-nums mt-0.5">{text}</span> : null
 }
 
-function StatusTag({ s, detail }: { s: CheckStatus; detail?: string | null }) {
+/** How high this row's rating holds: a condition as `fault_level_assumed` writes it, after the field's name (the
+ *  assumption before it is the same on every row and is shown once below the table). */
+function holdsUpTo(said: string): string {
+  const at = said.indexOf('”. ')
+  return at < 0 ? '' : said.slice(at + 3)
+}
+
+function StatusTag({ s, detail, onAssumed }: { s: CheckStatus; detail?: string | null; onAssumed?: string | null }) {
   // unknown is "no limit" only when the profile sets none; a missing input is "not checked", its detail says which
-  const text = s === 'unknown' && detail === NO_LIMIT_DETAIL ? 'no limit' : STATUS_TEXT[s]
+  const text = s === 'unknown' && detail === NO_LIMIT_DETAIL ? 'no limit' : statusText(s, onAssumed)
   return <Tag tone={STATUS_TONE[s]}>{text}</Tag>
 }
 
@@ -1110,6 +1117,12 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
           {state.stale && state.grid_code_changed && ' '}
           {state.grid_code_changed && GRID_CODE_CHANGED}
         </p>
+      )}
+      {(r.branch_years ?? []).length > 0 && (
+        <div data-testid="campus-branch-years" role="status"
+             className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2">
+          {(r.branch_years ?? []).map(note => <p key={note}>{note}</p>)}
+        </div>
       )}
       {r.not_calculated && (
         <p data-testid="campus-not-calculated" role="status" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2">
@@ -1162,7 +1175,8 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
                 return (
                   <tr key={c.check} data-testid={`compliance-${c.check}`} className="border-t border-border">
                     <td className="py-1 pr-3 whitespace-nowrap align-top">{CHECK_LABEL[c.check] ?? c.check}</td>
-                    <td className="pr-3 align-top"><StatusTag s={passNeedsLimit(now.status_as_is, now.limit, now.limit_min, now.limit_max)} detail={now.detail} />
+                    <td className="pr-3 align-top"><StatusTag s={passNeedsLimit(now.status_as_is, now.limit, now.limit_min, now.limit_max)} detail={now.detail}
+                      onAssumed={now.on_assumed} />
                       <HoursNote text={hoursText(now.hours_judged, now.hours_failing, now.hours_unsolved)} />
                       {/* the Worst and Limit columns are the re-solved ones: the as-is value stands with its own verdict */}
                       {invested && now.value != null && (
@@ -1171,7 +1185,8 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
                       )}</td>
                     <td className="pr-3 align-top">{invested && r.investment_out_of_date
                       ? <span className="whitespace-nowrap"><Tag tone="neutral">out of date</Tag></span>
-                      : <><StatusTag s={passNeedsLimit(c.status_with_measures, limit, limitMin, limitMax)} detail={detail} />
+                      : <><StatusTag s={passNeedsLimit(c.status_with_measures, limit, limitMin, limitMax)} detail={detail}
+                        onAssumed={c.on_assumed_with_measures} />
                         {invested && <HoursNote text={hoursText(w.hours_judged_with_measures, w.hours_failing_with_measures, w.hours_unsolved_with_measures, r.hours?.hours_total)} />}</>}</td>
                     <td data-testid={`compliance-worst-${c.check}`} className="pr-3 whitespace-nowrap align-top tabular-nums">
                       {value == null ? '—' : `${num(value, 3)} ${c.unit ?? ''}`} <span className="block text-muted">{at}</span>
@@ -1340,12 +1355,18 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
                   <td>{f.adequate == null && f.position != null && f.rated_ka != null
                     ? <><Tag tone="neutral">not checked</Tag><span className="block text-[11px] text-muted">{f.detail}</span></>
                     : f.adequate == null ? <Tag tone="neutral">nothing to judge against</Tag>
-                    : <Tag tone={f.adequate ? 'ok' : 'err'}>{f.adequate ? 'within rating' : 'over rating'}</Tag>}</td>
+                    : f.adequate && f.on_assumed ? <><Tag tone="warn">within rating at the assumed level</Tag>
+                      <span className="block text-[11px] text-muted">{holdsUpTo(f.on_assumed)}</span></>
+                    : <Tag tone={f.adequate ? 'ok' : 'err'}>{f.adequate ? 'within rating'
+                      : r.requirement.assumed_fault_rule ? 'over rating at the assumed level' : 'over rating'}</Tag>}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </TableScroll>
+        {r.requirement.assumed_fault_said && (
+          <p data-testid="fault-assumed" className="mt-1 text-[11px] text-muted">{r.requirement.assumed_fault_said}</p>
+        )}
         {r.short_circuit.length > 0 && (
           <p className="text-[11px] text-muted mt-1" data-testid="fault-minima-note">
             {r.short_circuit.every(f => f.ikss_min_end_ka === null)

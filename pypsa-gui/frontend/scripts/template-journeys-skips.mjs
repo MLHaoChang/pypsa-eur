@@ -6,7 +6,7 @@ export const STEP_DECIDE = 'decide: saved goal, second run and Expert-edit parit
 export const STEP_EXTRA_JOURNEYS = 'extra journeys (campus grid, business case)'
 
 export const SHORT_MODE_SKIPS = [
-  { what: STEP_DECIDE, why: 'short mode: the scheduled full run covers it' },
+  { what: STEP_DECIDE, why: 'short mode: only eh_datacenter saves the goal; the second run and Expert-edit parity are full only' },
   { what: STEP_EXTRA_JOURNEYS, why: 'short mode: the scheduled full run covers it, on eh_datacenter only' },
 ]
 

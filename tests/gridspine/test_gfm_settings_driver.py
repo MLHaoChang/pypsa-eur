@@ -22,7 +22,9 @@ def test_the_recommendation_is_written_and_never_runs_e4(tmp_path, monkeypatch):
     out = D.gfm_settings_campus(run, max_sims=200)
     assert json.loads((run / D.GFM_SETTINGS_JSON).read_text()) == json.loads(json.dumps(out))
     assert "BESS1" in out["settings"]
-    assert out["cases"] and all(c["key"].split()[-1] in ("E1", "E2", "E3", "E5") for c in out["cases"])
+    # "2030 h0 seamless E3 BESS1": a unit trip names its source, since every source's trip is a case
+    assert out["cases"] and all(c["key"].split()[3] in ("E1", "E2", "E3", "E5") for c in out["cases"])
+    assert all((c["key"].split()[3] == "E3") == (len(c["key"].split()) == 5) for c in out["cases"])
     assert 0 < out["simulations"] <= 200
     assert out["label"].startswith("heuristic screening")
     assert any(x.startswith("E4") for x in out["excluded"])

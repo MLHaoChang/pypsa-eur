@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The data-centre backup proof now tries an outage window in every investment period (the one with the most critical load and the one with the most load above what is in service) and reports the worst. Before, it tried one window, so a period with fewer gensets could go unproved and read as a pass.

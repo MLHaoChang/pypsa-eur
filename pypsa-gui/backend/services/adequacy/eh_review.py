@@ -146,6 +146,12 @@ def _no_data(cert: dict) -> str:
     return _stored_text(said.get("text"), 2000) if isinstance(said, dict) else ""
 
 
+def _not_counted(cert: dict) -> list[str]:
+    """The certification's sentences on what its hours leave out (``range_text.not_counted``)."""
+    said = cert.get("not_counted")
+    return [x for v in (said[:10] if isinstance(said, list) else []) if (x := _stored_text(v, 1000))]
+
+
 def _one_unit(cert: dict) -> str:
     """What the verdict says of plants whose unit size nobody entered; "" without one."""
     said = cert.get("one_unit")
@@ -276,6 +282,8 @@ def review_report(report: dict, record: dict | None = None,
 
 
 def _review(report: dict, record: dict | None, template: dict | None) -> dict[str, Any]:
+    from services.adequacy import critical_load_gate
+
     sections = report.get("sections") or {}
     completeness = report.get("completeness") or {}
     pipeline = report.get("pipeline") or {}
@@ -304,6 +312,7 @@ def _review(report: dict, record: dict | None, template: dict | None) -> dict[st
                 else cert.get("lole_h_per_year"))
     target = _num(cert.get("target_lole_h"))
     ci = cert.get("lole_ci")
+    load_note = critical_load_gate.stored_note(cert)
     # E4-11: a staged plan is judged on its worst stage, and so are the words
     # below; the average over all years stays in ``mc_lole_h_per_year``.
     read = read_stages(cert)
@@ -372,6 +381,16 @@ def _review(report: dict, record: dict | None, template: dict | None) -> dict[st
                          rerun.with_(add_stages=["dtc_stress", "dtc_planning"]),
                          "size the local capacity that islanded operation "
                          "needs (dtc_stress + dtc_planning)")])
+    elif verdict == "inconclusive" and load_note:
+        # E6-04: the critical load the study read is too small; no draw or
+        # outage figure can turn it into a pass.
+        add("certification_inconclusive", "medium",
+            f"Certification not decided. {load_note}",
+            {**ev, "critical_load_note": load_note},
+            "Not a failure: with this critical load the study can show a miss, "
+            "not a pass. Let the critical bus carry the IT load in the Data "
+            "centre card and run the study again; more simulation draws do not "
+            "settle it.")
     elif verdict == "inconclusive" and isinstance(cert.get("feeder_bound"), dict):
         # GK A F6': the interval may sit under the goal; what withholds the
         # pass is a must-stay-on bus behind one feeder whose own units the
@@ -438,8 +457,8 @@ def _review(report: dict, record: dict | None, template: dict | None) -> dict[st
             add("certification_inconclusive", "medium", title,
                 {**ev, "feeder_bound": fb},
                 why + " second feeder, a lower outage rate on the feeder or "
-                "simulating the bus as its own area (the two-area treatment, "
-                "issue 09) settles it; more simulation draws do not."
+                "simulating the bus as its own area settles it; more simulation "
+                "draws do not."
                 + "".join(f" {x}." for x in fb.get("unbounded") or []))
     elif verdict == "inconclusive" and rare_held:
         # An outage the runs hardly hold: only enough runs, or none within
@@ -847,6 +866,8 @@ def _review(report: dict, record: dict | None, template: dict | None) -> dict[st
         # Why an inconclusive verdict is held (GK A F6'), or None.
         "feeder_bound": (cert.get("feeder_bound")
                          if isinstance(cert.get("feeder_bound"), dict) else None),
+        # Why a pass is withheld for a critical load below the IT load (E6-04).
+        **({"critical_load_note": load_note} if load_note else {}),
         **({"rare_outages_held": rare_held} if rare_held else {}),
         **({"undecided_by_battery": True} if cert.get("undecided_by_battery") is True else {}),
         **({"undecided_by_start": cert["undecided_by_start"]}
@@ -861,6 +882,7 @@ def _review(report: dict, record: dict | None, template: dict | None) -> dict[st
         **({"no_failure_data": no_data} if no_data else {}),
         **({"one_unit": one_unit} if one_unit else {}),
         **({"no_failure_data_holds": True} if data_holds else {}),
+        **({"not_counted": left_out} if (left_out := _not_counted(cert)) else {}),
         "target_lole_h": target,
         "ens_cap_permyriad": pack_ens,
         "achieved_ens_permyriad": achieved,
@@ -900,6 +922,7 @@ def review_latest(store: dict, record: dict | None, *,
     a later solve cleared the store — ``stale`` is then true (a boolean, so
     no client parses the ``source`` prose); ``no_data`` when neither exists.
     """
+    from services.adequacy import critical_load_gate
     from services.adequacy.engine_revision import corrected_fields
     from services.adequacy.ram_inputs import mw_note_field, recorded_maintenance_note
     from services.adequacy.eh_report import (
@@ -916,7 +939,8 @@ def review_latest(store: dict, record: dict | None, *,
     if status == 204 or not isinstance(body, dict):
         body = record_report(record)
         if isinstance(body, dict):
-            body = mark_legacy_report(body)          # LC-30, as the route does
+            body = critical_load_gate.withheld_report(  # LC-30 and E6-04, as the route does
+                mark_legacy_report(body), critical_load_gate.open_project_note())
         source, stale = _STALE_SOURCE, True
     if not isinstance(body, dict):
         return {"status": "no_data", "message": no_data_message}

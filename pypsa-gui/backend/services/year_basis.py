@@ -179,6 +179,24 @@ def read(
 
     A wholesale price is on the network once the commercial configuration was applied to it, as a solve does; ``read``
     refuses a network without it."""
+    hours, scaled = steps(n, commercial)
+    series = []
+    for name, kind, values, interval in _inputs(n):
+        found = [_finding(values[at], kind, interval) for at in hours]
+        series.append(
+            Series(name, kind, *max(found, key=lambda f: _FROM_BEST.index(f[0])))
+        )
+    return YearBasis(
+        min(len(h) for h in hours),
+        scaled,
+        tuple(series),
+        _dated(n, commercial, maintenance_windows),
+    )
+
+
+def steps(n, commercial: Mapping[str, Any] | None) -> tuple[list[np.ndarray], bool]:
+    """Which step each full hour of each period falls in, and whether the weights scale the steps to a year. Everything
+    that ``read`` refuses, without its look at every series."""
     _refuse_missing_prices(n, commercial or {})
     blocks = period_blocks(n.snapshots)
     stores_w = n.snapshot_weightings["stores"].to_numpy(float)
@@ -195,16 +213,7 @@ def read(
     scaled = modelled < HOURS_A_YEAR or not np.allclose(
         weights, step[:, None], rtol=1e-6
     )
-
-    series = []
-    for name, kind, values, interval in _inputs(n):
-        found = [_finding(values[at], kind, interval) for at in hours]
-        series.append(
-            Series(name, kind, *max(found, key=lambda f: _FROM_BEST.index(f[0])))
-        )
-    return YearBasis(
-        modelled, scaled, tuple(series), _dated(n, commercial, maintenance_windows)
-    )
+    return hours, scaled
 
 
 def _inputs(n):

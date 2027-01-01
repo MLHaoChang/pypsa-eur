@@ -253,6 +253,7 @@ def test_goal_fields_prefer_the_nearest_iterate():
         "settle_draws": 1200,
         "settle_reason": None,
         "range_h": None,
+        "feeder_text": None,
     }
     assert goal_fields(None, final)["event_h"] == 0.1
     assert goal_fields(None, None) == {
@@ -260,6 +261,7 @@ def test_goal_fields_prefer_the_nearest_iterate():
         "settle_draws": None,
         "settle_reason": None,
         "range_h": None,
+        "feeder_text": None,
     }
 
 
@@ -332,6 +334,30 @@ _CHECK = "Check their outage data, or plan supply for such an outage."
 def test_an_undecided_study_says_why_and_what_to_do(goal, said):
     goal = dict(goal)
     assert _undecided(draws=goal.pop("draws", 256000), **goal) == said
+
+
+def test_feeders_that_are_only_bounded_are_the_reason_given():
+    """E4-13: more draws settle nothing there, so neither a study nor a loop offers them."""
+    from services.adequacy import lole_verdict as lv
+
+    why = "feeder “a” has no outage data. Its data would settle it."
+    assert _undecided(feeder_text=why) == f"Reliability goal not decided: {why}"
+    goal = {
+        "verdict": "not_confident",
+        "range_h": [5.0, 6.4],
+        "settle_draws": 9000,
+        "limit_draws": 256000,
+        "feeder_text": why,
+    }
+    text = lv.not_confident_copy(
+        {"n_samples": 4000, "lole_hours": 5.6, "lole_ci": [5.0, 6.4], "goal": goal},
+        6.0,
+        "a margin of 5%",
+    )
+    assert (
+        f"Reliability goal not decided for the plan at a margin of 5%: {why} " in text
+    )
+    assert "9,000" not in text
 
 
 def test_an_undecided_study_names_what_else_kept_it_open():

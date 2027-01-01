@@ -65,6 +65,7 @@ import app_paths
 from db.models import Project
 from services import project_registry
 from services.atomic_io import atomic_write_text
+from services.integrated_design.taken import FOLDER as UNDO_FOLDER
 from services.reports import store as report_store
 from services.safe_names import unique_dir_name
 from services.storage_paths import (
@@ -322,9 +323,15 @@ def _is_report_lock(relative: Path) -> bool:
             and report_store.is_lock_artifact(relative.name))
 
 
-def _skip_report_locks(root: Path):
-    """A `copytree` ignore callback: a project's report lock files and closing
-    marker are never copied (study harness 07f). They name a lock, not data,
+def _is_undo_record(name: str) -> bool:
+    """The stored undo of a taken design. Any case: some file systems read them as one name."""
+    return name.casefold() == UNDO_FOLDER
+
+
+def _skip_report_locks(root: Path, *, keep_undo: bool = False):
+    """A `copytree` ignore callback: the stored undo of a taken design, and a
+    project's report lock files and closing
+    marker are never copied (study harness 07f). The last two name a lock, not data,
     and a copied one is a second lock file for the same report. The import
     takes no lock: a legacy tree is outside the registry, so no report writer
     of this app reaches it, and locking it would write into the user's
@@ -332,9 +339,11 @@ def _skip_report_locks(root: Path):
     reports = os.path.normcase(os.path.abspath(root / report_store.REPORTS_DIRNAME))
 
     def ignore(directory: str, names: list[str]) -> set[str]:
-        if os.path.normcase(os.path.abspath(directory)) != reports:
-            return set()
-        return {n for n in names if report_store.is_lock_artifact(n)}
+        # An imported folder is somebody else's: its undo record would put their state back.
+        left = set() if keep_undo else {n for n in names if _is_undo_record(n)}
+        if os.path.normcase(os.path.abspath(directory)) == reports:
+            left |= {n for n in names if report_store.is_lock_artifact(n)}
+        return left
 
     return ignore
 
@@ -343,6 +352,7 @@ def _relative_files(root: Path) -> list[Path]:
     return sorted(
         path.relative_to(root) for path in root.rglob("*")
         if path.is_file() and not _is_report_lock(path.relative_to(root))
+        and not any(map(_is_undo_record, path.relative_to(root).parts))
     )
 
 
@@ -866,7 +876,7 @@ def rebase_row(db: DBSession, row: Project) -> Path:
     with report_store.reports_closed(source):
         try:
             shutil.copytree(source, staged, symlinks=False, ignore_dangling_symlinks=True,
-                            ignore=_skip_report_locks(source))
+                            ignore=_skip_report_locks(source, keep_undo=True))
             _normalise_modes(staged)
             problem = _verify_copy(source, staged)
             if problem is not None:

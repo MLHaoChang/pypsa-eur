@@ -41,6 +41,7 @@ _PROJECT_ID = (
     "campus_set_grid_limit",
     "campus_set_island_config",
     "campus_set_library",
+    "campus_set_switchgear_bays",
     "campus_start_milp",
     "campus_upload_grid_code_document",
     "confirm_unrecorded_series",

@@ -948,6 +948,10 @@ export interface CampusEquipment {
   money: string | null
   /** The needs the campus study could not meet, one line per need and reason. */
   unresolved: Array<{ need: string; reason: string }>
+  /** How many items the campus study left out of its costs; null when the report does not say. */
+  notCosted: number | null
+  /** The study run whose table lists those items. */
+  studyRun: string
   /** What the replacement schedule says about the campus assets' later lives
    *  (campus-IC 04), one sentence per flag. */
   lifeNotes: string[]
@@ -1067,13 +1071,19 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   co2_price_not_applied: v => `The CO2 price is not applied: ${v.replace(/_/g, ' ')}.`,
   load_shed_excluded: v => `The comparison excludes ${v || 'not established'} MWh of shed load.`,
   counterfactual_includes_conversion_load: v => `The comparison includes ${v} MWh of the site's conversion load, using its actual draw.`,
+  counterfactual_includes_losses: v => {
+    const [year, mwh] = v.split(':')
+    return `In ${year} the comparison site also buys ${wholeAmount(Number(mwh))} MWh that is lost between the meter and the load.`
+  },
+  counterfactual_without_line_losses: () => 'The solve counts losses in lines and transformers; the comparison site leaves them out, so the saving is too low.',
   counterfactual_conversion_load_links: v => `The comparison includes conversion load from ${assetLabel(v)}.`,
   counterfactual_removes_non_owner_assets: v => `The comparison removes assets not owned by the investor (${assetLabel(v)}); the baseline is not established.`,
   counterfactual_owner_conversion_links: v => `Conversion load depends on the owner's assets (${assetLabel(v)}); its baseline supply is not established.`,
   counterfactual_reference_purchase_missing: v => `The comparison has no reference purchase for ${assetLabel(v)}.`,
   counterfactual_reference_purchase_unused: v => `The reference purchase for ${assetLabel(v)} is unused in the comparison.`,
   counterfactual_purchase_replaces: v => `The comparison's reference purchase replaces ${assetLabel(v)} instead of counting both.`,
-  counterfactual_not_established: v => `The comparison site is not established: ${v.replace(/_/g, ' ')}.`,
+  counterfactual_not_established: v => `The comparison site is not established: ${v === 'lossy_poc'
+    ? "its connection loses energy in a way the comparison can't follow" : v.replace(/_/g, ' ')}.`,
   counterfactual_bill_not_established: v => `The comparison site's bill is not established${inPeriod(v)}.`,
   counterfactual_commodity_omitted: v => `The comparison omits the commodity line: ${v.replace(/_/g, ' ')}.`,
   bought_energy_not_aged: v => `The case buys energy under contract “${v}” from a plant it does not own, and does not count that plant's ageing. The payment, the bill the energy saves and any export revenue stay at the level of the modelled year.`,
@@ -1108,12 +1118,18 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   generation_not_established: v => `Generation is not established for ${assetLabel(v)}.`,
   monthly_item_months_missing: v => {
     const split = v.lastIndexOf(':')
-    return `The monthly item ${v.slice(0, split)} covers ${v.slice(split + 1)} months; a full-year amount is not established.`
+    return `The monthly item ${v.slice(0, split)} covers ${v.slice(split + 1)} months; a full-year amount is not established. The solve estimates twelve months for monthly charges that apply all year. Turn on "Annualise a partial-year template" to estimate them here too.`
   },
   annualise_monthly_item_not_established: v => `A full-year amount cannot be established for monthly item ${v}.`,
   template_annualised_monthly: v => {
     const split = v.lastIndexOf(':')
-    return `Monthly item ${v.slice(0, split)} is scaled to a full year by a factor of ${v.slice(split + 1)}.`
+    const [item, factors] = [v.slice(0, split), v.slice(split + 1)]
+    if (!factors.includes('=')) return `Monthly item ${item} is scaled to a full year by a factor of ${factors}.`
+    const months = factors.split(',').map(x => {
+      const [month, factor] = x.split('=')
+      return `${new Date(`${month}-15`).toLocaleString('en', { month: 'long' })} counts ${Number(factor) === 0 ? 'less than 0.01' : factor} times`
+    })
+    return `Monthly item ${item} is estimated for a full year from the months covered: ${months.join(', ')}.`
   },
   ledger_conservation_failed: () => 'The cash ledger does not balance.',
   ledger_conservation_not_established: () => 'Whether the cash ledger balances is not established.',
@@ -1455,7 +1471,8 @@ export function campusEquipment(report: InvestmentCaseReportPayload | null | und
   const unresolved = (Array.isArray(study.unresolved) ? study.unresolved : [])
     .filter((u): u is Obj => isObj(u) && typeof u.need === 'string' && typeof u.reason === 'string')
     .map(u => ({ need: u.need as string, reason: u.reason as string }))
-  if (!extras.length && !unresolved.length) return null
+  const notCosted = typeof study.not_costed === 'number' ? study.not_costed : null
+  if (!extras.length && !unresolved.length && !notCosted) return null
   const rows = extras.map(e => ({
     id: String(e.name ?? NOT_ESTABLISHED),
     name: assetLabel(String(e.name ?? NOT_ESTABLISHED), e.display_name), kind: String(e.kind ?? NOT_ESTABLISHED).replace(/_/g, ' '),
@@ -1466,7 +1483,8 @@ export function campusEquipment(report: InvestmentCaseReportPayload | null | und
   }))
   const money = extras.map(e => e.money_year).find((m): m is string => typeof m === 'string') ?? null
   return {
-    rows, money, unresolved, lifeNotes: campusLifeNotes(reportFlags(report as InvestmentCaseReportPayload, 'project')),
+    rows, money, unresolved, notCosted, studyRun: study.study_method === 'milp' ? 'joint optimisation' : 'grid study',
+    lifeNotes: campusLifeNotes(reportFlags(report as InvestmentCaseReportPayload, 'project')),
     preliminary: rows.length > 0 && study.preliminary !== false,
     method: typeof study.study_method === 'string' ? CAMPUS_METHODS[study.study_method] ?? null : null,
     illustrative: rows.filter(r => r.illustrative === true).length,

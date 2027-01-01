@@ -19,20 +19,25 @@ PARTS = {
     "inputs": ("assumed",),
     "curve": ("curve",),
 }
+#: Not of the stored answer: what a run still needs.
+START_CHECK = "start_check"
 
 
 def get_integrated_design(part: str | None = None) -> dict:
+    from routers.integrated_design import check_integrated_design_run as _check
     from routers.integrated_design import get_integrated_design as _h
     from services.chat_tools import _route
     from services.study_chain.chat_scope import active_project
 
     part = "summary" if part is None else part
+    if part == START_CHECK:
+        return {"part": part, **_route(_check, proj=active_project())}
     if not isinstance(part, str) or part not in PARTS:
         raise HTTPException(
             422,
             detail={
                 "error_kind": "invalid_tool_args",
-                "message": f"part must be one of {', '.join(PARTS)}.",
+                "message": f"part must be one of {', '.join((*PARTS, START_CHECK))}.",
             },
         )
     out = _route(_h, proj=active_project())

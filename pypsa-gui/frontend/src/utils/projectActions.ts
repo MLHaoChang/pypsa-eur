@@ -10,9 +10,7 @@ import { authEnabled } from '../auth/config'
 import { lockStateFromAcquire, WRITABLE, type LockInfo, type LockAcquireOutcome } from './lockState'
 import { nk } from './queryKeys'
 import { askLeaveUnsaved, storedResultsQuestion, type StoredResultsQuestion } from '../components/StoredResultsDialog'
-import { flushPendingEdgeDeletes } from './pendingEdgeDeletes'
-import { flushPendingSitesToServer } from '../site3d/sitesStore'
-import { flushPendingMapLayoutToServer } from '../pages/mapLayoutStore'
+import { persistProject } from './saveProject'
 import { capitalised, studyAbortPath, studyLabel } from './studyAbortTable'
 
 // Query keys invalidated by any operation that swaps the underlying PyPSA
@@ -831,61 +829,8 @@ async function trySave(name: string, clearUndo: boolean, previousProject = name)
     return false
   }
   try {
-    // Assert identity when saving what we believe is the ACTIVE project: the
-    // backend refuses (409) if its in-memory network is actually bound to a
-    // different project. Both callers of this helper save `currentProject`, so
-    // name === currentProject here — but derive it defensively rather than
-    // assume. Omit `expect` when saving under a different name (no caller does
-    // today, but keeps the helper honest).
-    const expect = name === useUIStore.getState().currentProject ? name : undefined
-    // Commit any line/link delete still inside its 5 s undo window first —
-    // otherwise the backend network still holds an edge the canvas already
-    // removed, and the file we write disagrees with what the user sees.
-    const drainedDeletes = await flushPendingEdgeDeletes()
-    if (drainedDeletes.flushed || drainedDeletes.failed) {
-      appLog(drainedDeletes.failed ? 'WARN' : 'INFO',
-        `Committed ${drainedDeletes.flushed} pending edge delete(s) before saving '${name}'` +
-        (drainedDeletes.failed ? ` · ${drainedDeletes.failed} failed` : ''))
-    }
-    const res = await projectsApi.save(name, false, clearUndo, expect)
-    appLog('INFO', `Auto-saved '${name}' (${res.ts_columns_saved} ts cols)`)
-    // Flush the diagram layout (node positions + edge waypoints) to
-    // layout.json AFTER the network save — the project directory must
-    // exist on disk before PUT /projects/{name}/layout will accept the
-    // write. Without this flush, a debounced drag (300 ms window) can
-    // be lost when the user immediately closes the tab; with it, the
-    // next load reseeds the saved positions instead of running the
-    // layout algorithm from scratch.
-    // Lazy import keeps the cyclic dep risk at zero.
-    try {
-      const { flushPendingLayoutToServer } = await import('../pages/TopologyCanvas')
-      const r = await flushPendingLayoutToServer(name)
-      if (r.status === 'server') {
-        appLog('INFO', `Layout saved · ${r.nodes} node(s) + ${r.edges} edge(s) → layout.json`)
-      } else if (r.status === 'local') {
-        appLog('WARN', `Layout server write failed — kept ${r.nodes} node(s) + ${r.edges} edge(s) in localStorage`)
-      }
-
-    } catch (e) {
-      appLog('WARN', `Layout flush failed for '${name}': ${String((e as Error)?.message ?? e)}`)
-    }
-    // The 3D site sidecar flushes beside the layout, same reasons, same
-    // debounce: a Save-As re-homes the pending document to the new name.
-    try {
-      const sr = await flushPendingSitesToServer(name, { previousProject })
-      if (sr.status === 'local') appLog('WARN', 'Sites server write failed — kept the site document in localStorage')
-    } catch (e) {
-      appLog('WARN', `Sites flush failed: ${e instanceof Error ? e.message : String(e)}`)
-    }
-    // The map's sidecar (routes + bubbles) flushes beside the layout for the
-    // same reason: a drag inside its debounce window must not be lost when
-    // the tab closes right after an autosave.
-    try {
-      const mr = await flushPendingMapLayoutToServer(name, { previousProject })
-      if (mr.status === 'local') appLog('WARN', 'Map layout server write failed — kept the routes in localStorage')
-    } catch (e) {
-      appLog('WARN', `Map layout flush failed for '${name}': ${e instanceof Error ? e.message : String(e)}`)
-    }
+    const { result } = await persistProject(name, expect => projectsApi.save(name, false, clearUndo, expect), previousProject)
+    appLog('INFO', `Auto-saved '${name}' (${result.ts_columns_saved} ts cols)`)
     // Stamp the saved-time so the Recents row / StatusBar reflect the
     // background save even when the caller (project-switch flow, tab-switch)
     // never explicitly calls markProjectSaved. Zustand's getState() lets us
@@ -907,7 +852,6 @@ async function trySave(name: string, clearUndo: boolean, previousProject = name)
       stopLockHeartbeat()
     }
     const question = storedResultsQuestion(e, name)
-    if (question) useUIStore.getState().noteSaveHeldForResults(name)
     appLog('WARN', `Could not save '${name}': ${question?.message ?? String((e as Error)?.message ?? e)}`)
     return question ?? false
   }
