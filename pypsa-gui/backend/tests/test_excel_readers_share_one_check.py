@@ -56,7 +56,7 @@ def test_reader_refuses_ordinary_workbook_above_a_small_shared_row_limit(
     if isinstance(caught.value, HTTPException):
         assert caught.value.status_code == (422 if reader == "equipment" else 400)
     if reader == "library":
-        assert str(caught.value) == str(layout.ImportLimitError("rows", 3))
+        assert str(caught.value) == str(layout.ImportLimitError("rows", 2))
 
 
 @pytest.mark.parametrize(

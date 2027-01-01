@@ -24,6 +24,7 @@ import posixpath
 import re
 import zipfile
 import zlib
+from collections import deque
 from functools import cache
 from io import BytesIO
 from xml.etree.ElementTree import TreeBuilder
@@ -40,7 +41,7 @@ _SHEET_NAMESPACES = frozenset(
         "http://purl.oclc.org/ooxml/spreadsheetml/main",
     }
 )
-_CELL = re.compile(r"([A-Z]{1,3})([1-9][0-9]{0,6})")
+_CELL = re.compile(r"([A-Z]{1,3})([1-9][0-9]*)")
 _ROW = re.compile(r"[1-9][0-9]*")
 _MAX_XML_DEPTH = 128
 _MAX_XML_NAMES = 32_768
@@ -122,6 +123,8 @@ def _coordinates(ref: str) -> tuple[int, int]:
     match = _CELL.fullmatch(ref)
     if match is None:
         raise L.ImportFormatError("The workbook contains an invalid cell reference.")
+    if len(match[2]) > 7:
+        raise L.ImportLimitError("rows", 10_000_000)
     return int(match[2]), _column(match[1])
 
 
@@ -301,6 +304,8 @@ class _Part:
             self.in_cell = True
             ref = attrs.get("r")
             row, self.col = _coordinates(ref) if ref else (self.row, self.col + 1)
+            if row != self.row:
+                self.invalid_sheet()
             self.cells_seen += 1
             _limit("cells", self.cells_seen)
             if row > self.height or self.col > self.width:
@@ -375,21 +380,34 @@ class _Catalog:
         self.members = members
         self.overrides: dict[str, str] = {}
         self.defaults: set[str] = set()
+        self.targets: set[str] = set()
+        self.declared_worksheets: set[str] = set()
         self.relationships: dict[str, dict[str, tuple[str, str]]] = {}
         self.titles: dict[str, str] = {}
 
     def xml_part(self, name: str) -> str:
-        if not name.lower().endswith(".xml") or name not in self.members:
+        if name not in self.members:
             raise L.ImportFormatError("The workbook refers to an invalid XML part.")
+        self.targets.add(name)
         return name
 
     def content_type(self, name: str, attrs: dict[str, str]) -> None:
         content_type = attrs.get("ContentType", "")
         if name == _PACKAGE_NS + "content-types|Override":
-            part = attrs.get("PartName", "").removeprefix("/")
-            self.overrides.setdefault(part, content_type)
+            raw = attrs.get("PartName", "")
+            if not raw.startswith("/"):
+                raise L.ImportFormatError(
+                    "The workbook contains an invalid content type."
+                )
+            part = raw[1:]
+            if part in self.overrides:
+                raise L.ImportFormatError(
+                    "The workbook contains a duplicate content type."
+                )
+            self.overrides[part] = content_type
             stem = content_type.lower().removesuffix("+xml")
-            if content_type in _WORKBOOK_TYPES or stem.rsplit(".", 1)[-1] in (
+            kind = stem.rsplit(".", 1)[-1]
+            if content_type in _WORKBOOK_TYPES or kind in (
                 "worksheet",
                 "chartsheet",
                 "sharedstrings",
@@ -403,10 +421,9 @@ class _Catalog:
                 "externallink",
             ):
                 self.xml_part(part)
-        elif (
-            name == _PACKAGE_NS + "content-types|Default"
-            and attrs.get("Extension") == "xml"
-        ):
+            if kind == "worksheet":
+                self.declared_worksheets.add(part)
+        elif name == _PACKAGE_NS + "content-types|Default":
             self.defaults.add(content_type)
         elif name.rpartition("|")[2] in {"Override", "Default"} and not name.startswith(
             _PACKAGE_NS + "content-types|"
@@ -441,6 +458,8 @@ class _Catalog:
             target = posixpath.normpath(posixpath.join(parent, target))
         if kind in _XML_REL_TYPES and target:
             self.xml_part(target)
+            if kind == "worksheet":
+                self.declared_worksheets.add(target)
         if identifier := attrs.get("Id"):
             relations = self.relationships.setdefault(rels_name, {})
             if identifier in relations:
@@ -466,10 +485,7 @@ class _Catalog:
                 break
 
     def worksheet_parts(self, workbook: str) -> dict[str, str]:
-        folder, filename = posixpath.split(workbook)
-        relationships = self.relationships.get(
-            posixpath.join(folder, "_rels", filename + ".rels"), {}
-        )
+        relationships = self.relationships.get(_rels_path(workbook), {})
         sheets = {}
         for title, identifier in self.titles.items():
             kind, name = relationships.get(identifier, ("", ""))
@@ -477,6 +493,11 @@ class _Catalog:
             if "chartsheet" not in kind:
                 sheets[title] = name
         return sheets
+
+
+def _rels_path(part: str) -> str:
+    folder, filename = posixpath.split(part)
+    return posixpath.join(folder, "_rels", filename + ".rels")
 
 
 def _zip(source: str | pathlib.Path | bytes) -> zipfile.ZipFile:
@@ -517,30 +538,49 @@ def _check_archive(
     budget = _XmlBudget()
     catalog = _Catalog(files)
     _scan(archive, files["[Content_Types].xml"], budget, element=catalog.content_type)
-    for name, info in files.items():
-        if name.lower().endswith(".rels"):
-            _scan(
-                archive,
-                info,
-                budget,
-                element=lambda tag, attrs: catalog.relationship(name, tag, attrs),
-            )
     workbook = catalog.workbook_part()
+    conventional_parts = (
+        "docProps/core.xml",
+        "docProps/custom.xml",
+        "xl/styles.xml",
+        "xl/theme/theme1.xml",
+    )
+    catalog.targets.update(name for name in conventional_parts if name in files)
     if (
         _scan(archive, files[workbook], budget, element=catalog.add_sheet).kind
         != "workbook"
     ):
         raise L.ImportFormatError("The file is not a readable Excel workbook.")
+
+    def check_relationships(part_name: str) -> None:
+        rels_name = _rels_path(part_name)
+        if rels_name in files:
+            _scan(
+                archive,
+                files[rels_name],
+                budget,
+                element=lambda tag, attrs: catalog.relationship(rels_name, tag, attrs),
+            )
+
+    check_relationships(workbook)
     worksheets = catalog.worksheet_parts(workbook)
-    worksheet_parts = set(worksheets.values())
+    queued = {"", *catalog.targets}
+    queued.discard(workbook)
+    queue = deque(sorted(queued))
+    queued.add(workbook)
+    while queue:
+        part_name = queue.popleft()
+        check_relationships(part_name)
+        newly_queued = catalog.targets - queued
+        queued.update(newly_queued)
+        queue.extend(sorted(newly_queued))
+    worksheet_parts = set(worksheets.values()) | catalog.declared_worksheets
     _limit("sheets", len(worksheet_parts))
 
     cells = sheets = styles = 0
     found = {}
     for name, info in files.items():
-        if name in ("[Content_Types].xml", workbook) or not name.lower().endswith(
-            ".xml"
-        ):
+        if name == workbook or name not in catalog.targets:
             continue
         if recognize and name in worksheet_parts:
             continue
@@ -565,11 +605,12 @@ def _check_archive(
             from openpyxl.worksheet._reader import WorkSheetParser
 
             strings = []
-            for name, content_type in catalog.overrides.items():
-                if content_type.endswith(".sharedStrings+xml"):
-                    with archive.open(files[name]) as stream:
-                        strings = read_string_table(stream)
-                    break
+            if any(cell.get("t") == "s" for cell in part.header_row):
+                for name, content_type in catalog.overrides.items():
+                    if content_type.endswith(".sharedStrings+xml"):
+                        with archive.open(files[name]) as stream:
+                            strings = read_string_table(stream)
+                        break
             _, row = WorkSheetParser(None, strings).parse_row(part.header_row)
             header_values = tuple(cell["value"] for cell in row)
     return found, set(catalog.titles), header_values
