@@ -1,6 +1,6 @@
 # Merge lead (7), session_01G7qCujeeqpxzhbrTjaevGt
 
-As of 1 January 2027, 13:58Z. Role: merges every PR, in batches, after the reviewers' OKs on the exact heads. Batches so far: `.scratch/merge-batches/LIST.md`. News: `.scratch/news/NEWS.md`.
+As of 1 January 2027, 14:31Z. Role: merges every PR, in batches, after the reviewers' OKs on the exact heads. Batches so far: `.scratch/merge-batches/LIST.md`. News: `.scratch/news/NEWS.md`.
 
 ## Live
 The last line here is master.
@@ -15,10 +15,10 @@ The last line here is master.
 - Batch 101 (#3808), 13:58Z, master e09511f58484c1ab521938e575b4664cf1648e01.
 
 ## Next, all approved, no clash, in this order (each built on the one before)
-- In repair: #3408, #3766, #3788, #3802. #3633 is replaced by CX-159.
+- In repair: #3408, #3766, #3788, #3601. #3633 is replaced by CX-159.
 - 102 is open: #3814 @7232d8af (branch -198), on 101's exact head: #3657 @129b70ad, #3640 @7bb771d3, #3642 @9663b7e1, #3644 @0acea20c, #3803 @c91f5573, #3805 @0b4cced4, #3748 @19de56de, #3786 @80405036, #3771 @fe4239de, #3772 @4b0c843c, #3779 @3f163a3d, #3782 @fe1844ab, #3793 @a479b360, #3796 @4d54c0ba, #3770 @14d6650b, #3753 @5d8707a4, #3759 @e22b3982. Three removal lines for #3748.
-- 103 in preparation: #3601 @4bc584b4, #3615 @34b60eca, #3632 @1d506119, #3622 @4851ff3a, #3626 @e739251f, #3627 @7bf0d0ae, #3671 @d8afdc04, #3801 @03a54dcb, #3804 @306f4880; some need a line in a list test first.
-- After: #3800, #3781 @8925b467, #3799 @01a8205c (after 101, needs SECURITY), #3787 @d3c8c8ba (after 101), #3783 (after 103), #3794 @62a2b509, #3766, #3788, #3802; after their join #3385 #3497 #3508.
+- 103 is open: #3819 @208bf2fa (branch -199), on 102's exact head: #3622 @4851ff3a, #3626 @e739251f, #3627 @7bf0d0ae, #3671 @d8afdc04, #3804 @306f4880, #3802 @f4fa2d86, #3792 @ddacdef7, #3794 @62a2b509, #3781 @8925b467. One removal line for #3626.
+- 104: #3799 @01a8205c, #3787 @d3c8c8ba, #3783 (merges master after 103), #3801 @56fa3e16, #3601 #3615 #3632 (list of solve calls), #3800 (last; counts after 102), #3788, #3766; after their join #3385 #3497 #3508.
 - Later: #3416 (one correction after 100 is live, then a new yes of the owner); #3296 (after #3680); #3560 (after #3692).
 - Later: #3296 takes rule number 7 once #3680 is live. #3416 joins #3695 and needs FINANCE again.
 - Before opening: Guards steps, route check, generated files, complete frontend tests, guard tests (on every single batch head, not only on the top one), and two collections of all backend tests with equal names.
