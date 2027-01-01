@@ -30,7 +30,9 @@ def _report_pid(connection):
 def _init_worker(address, barrier, phase):
     connection = socket.create_connection(address, timeout=15)
     connection.settimeout(None)
-    threading.Thread(target=_cleanup_on_disconnect, args=(connection,), daemon=True).start()
+    threading.Thread(
+        target=_cleanup_on_disconnect, args=(connection,), daemon=True
+    ).start()
     if phase == "initializing":
         _report_pid(connection)
         threading.Event().wait(60)
@@ -56,8 +58,12 @@ def _study(address, phase, barrier, completed):
             threading.Event().wait(60)  # both helpers are now waiting for work
 
     parallel.ordered_map(
-        _study_item, range(2), _init_worker, (address, barrier, phase),
-        n_workers=2, progress=keep_pool_open,
+        _study_item,
+        range(2),
+        _init_worker,
+        (address, barrier, phase),
+        n_workers=2,
+        progress=keep_pool_open,
     )
 
 
@@ -70,7 +76,9 @@ def test_both_spawned_helpers_end_when_the_study_is_killed(phase):
         received, completed = ctx.Pipe(duplex=False)
         barrier = ctx.Barrier(2)
         with received, completed:
-            study = ctx.Process(target=_study, args=(listener.getsockname(), phase, barrier, completed))
+            study = ctx.Process(
+                target=_study, args=(listener.getsockname(), phase, barrier, completed)
+            )
             study.start()
             completed.close()
             try:
@@ -89,24 +97,37 @@ def test_both_spawned_helpers_end_when_the_study_is_killed(phase):
                         try:
                             handle = os.pidfd_open(pid)
                         except OSError as error:
-                            if error.errno not in (errno.ENOSYS, errno.EPERM, errno.EACCES):
+                            if error.errno not in (
+                                errno.ENOSYS,
+                                errno.EPERM,
+                                errno.EACCES,
+                            ):
                                 raise
                         else:
                             resources.callback(os.close, handle)
                     workers[handle] = pid
                     exits.register(handle, selectors.EVENT_READ)
-                assert len(set(workers.values())) == 2 and study.pid not in workers.values(), workers
+                assert (
+                    len(set(workers.values())) == 2
+                    and study.pid not in workers.values()
+                ), workers
                 if phase == "waiting":
-                    assert received.poll(max(0, startup_deadline - time.monotonic())), workers
+                    assert received.poll(max(0, startup_deadline - time.monotonic())), (
+                        workers
+                    )
                     assert received.recv_bytes() == b"done"
 
                 assert study.is_alive(), f"study exited before kill: {study.exitcode}"
-                assert not exits.select(timeout=0), f"{phase} workers exited before the kill: {workers}"
+                assert not exits.select(timeout=0), (
+                    f"{phase} workers exited before the kill: {workers}"
+                )
                 deadline = time.monotonic() + 30
                 study.kill()
                 while workers:
                     closed = exits.select(timeout=max(0, deadline - time.monotonic()))
-                    assert closed, f"{phase} workers still alive after 30 s: {list(workers.values())}"
+                    assert closed, (
+                        f"{phase} workers still alive after 30 s: {list(workers.values())}"
+                    )
                     for key, _ in closed:
                         handle = key.fileobj
                         if isinstance(handle, socket.socket):
@@ -141,5 +162,8 @@ def test_repeated_maps_equal_the_serial_results():
         serial = parallel.ordered_map(_add, items, int, (base,), n_workers=1)
         assert serial == [base + item for item in items]
         assert parallel.ordered_map(_add, items, int, (base,), n_workers=2) == serial
-    assert parallel.ordered_map(_add, [0, 1], os.getpid, n_workers=1) == [os.getpid(), os.getpid() + 1]
+    assert parallel.ordered_map(_add, [0, 1], os.getpid, n_workers=1) == [
+        os.getpid(),
+        os.getpid() + 1,
+    ]
     assert parallel.ordered_map(_add, [0], os.getpid, n_workers=2) == [os.getpid()]
