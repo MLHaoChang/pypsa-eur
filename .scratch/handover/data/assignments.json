@@ -855,6 +855,24 @@
    "last_update": "2027-01-01T13:25Z",
    "remaining": "the rest stays with Claude and waits for what the issue names",
    "if_handed_on": "-"
+  },
+  "95": {
+   "status": "RESERVED_CODEX",
+   "platform": "codex",
+   "codex": "RESERVED",
+   "why": "CX-181-r1 (Which yearly limits each way of planning years accepts today, and proof that one stage is one year) reserved for CODEX-D",
+   "last_update": "2027-01-01T13:27Z",
+   "remaining": "the rest stays with Claude and waits for what the issue names",
+   "if_handed_on": "-"
+  },
+  "96": {
+   "status": "RESERVED_CODEX",
+   "platform": "codex",
+   "codex": "RESERVED",
+   "why": "CX-182-r1 (With a look ahead: which hours are exact and which stand for a year, checked by hand) reserved for CODEX-D",
+   "last_update": "2027-01-01T13:27Z",
+   "remaining": "the rest stays with Claude and waits for what the issue names",
+   "if_handed_on": "-"
   }
  },
  "prs": {
@@ -7384,6 +7402,97 @@
    "validation": "a written bundle: every file is described, nothing missing or extra; PV1 is named as left out, the REGFM records as waiting for verification. then one change each: a file deleted, one byte changed, a file added, a pack folder removed, a manifest cut off, another case name, a name \"../x\", a link to the outside, an empty folder. the same folder read twice gives the same answer; no file's content or time is changed. For each rule above, break it once on purpose in your copy and see its test fail. List the breaks and the unusual inputs you tried in the HANDOFF. CX-140 (`case_equipment.py`) reads the equipment inside a case; this one doesn't. If something here is unclear, take the smaller way that invents no figure, and say so in the HANDOFF; don't wait for us.",
    "reviewers": "GK A2, one reading",
    "offer": "posted"
+  },
+  {
+   "id": "CX-180-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 94,
+   "part": "the measurement",
+   "title": "Measure the three ways of planning years on every site in stages",
+   "branch": "codex/cx-180-three-ways-measured",
+   "files": [
+    ".scratch/three-ways/measure.py",
+    ".scratch/three-ways/results.md",
+    ".scratch/three-ways/results.json",
+    "pypsa-gui/backend/tests/test_three_ways_measure_table.py",
+    "doc/release-notes.d/codex-cx-180-three-ways-measured.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T13:27Z",
+   "start": "queue",
+   "next": "CODEX-D: check, then ACK or BLOCKED",
+   "team": "CODEX-D",
+   "session": "gridspine-codex-d",
+   "base": "2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f",
+   "specification": "on `claude/merge-batches-list`: `.scratch/integrated-tool-2026-12-31/solve-years.md` and `issues/94-*.md`; this text wins where code has moved",
+   "acceptance": [
+    "`--all` can be stopped and started again: finished cells are kept.",
+    "Every figure in `results.md` is in `results.json`."
+   ],
+   "not_allowed": "everything else. No product code, no engine figure, no library value, no gate file. A fault a test shows: strict expected failure with the reason, named in the HANDOFF; repair nothing.",
+   "validation": "no solve, under 10 seconds. the table builder from three made-up JSON lines (one refused, one over the limit, one optimal): differences computed only against an optimal `full`; a percent of a `full` size of 0 reads \"new\", not infinity. Plant: \"killed run shown as 0 seconds\"; \"difference against the wrong template\".",
+   "reviewers": "GK A2 (figures), second pass."
+  },
+  {
+   "id": "CX-181-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 95,
+   "part": "proof before the change",
+   "title": "Which yearly limits each way of planning years accepts today, and proof that one stage is one year",
+   "branch": "codex/cx-181-yearly-limits-by-way",
+   "files": [
+    "pypsa-gui/backend/tests/test_yearly_limits_by_way.py",
+    "pypsa-gui/backend/tests/test_one_stage_is_one_year.py",
+    "doc/release-notes.d/codex-cx-181-yearly-limits-by-way.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T13:27Z",
+   "start": "queue",
+   "next": "CODEX-D: check, then ACK or BLOCKED",
+   "team": "CODEX-D",
+   "session": "gridspine-codex-d",
+   "base": "2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f",
+   "specification": "on `claude/merge-batches-list`: `.scratch/integrated-tool-2026-12-31/solve-years.md` and `issues/95-*.md`; this text wins where code has moved",
+   "acceptance": [
+    "Every cell of the table is asserted; no cell reads \"skip\".",
+    "The hand figure is in the docstring with its steps, and the solve meets it."
+   ],
+   "not_allowed": "everything else. No product code, no engine figure, no library value, no gate file. A fault a test shows: strict expected failure with the reason, named in the HANDOFF; repair nothing.",
+   "validation": "as above. Plant, each caught by a named test: \"the refusal also fires for `full`\"; \"the limit of year 2 applied to year 1\"; \"discounting not undone in the comparison\".",
+   "reviewers": "GK A2 (figures), second pass."
+  },
+  {
+   "id": "CX-182-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 96,
+   "part": "proof before the change",
+   "title": "With a look ahead: which hours are exact and which stand for a year, checked by hand",
+   "branch": "codex/cx-182-look-ahead-hours-by-hand",
+   "files": [
+    "pypsa-gui/backend/tests/test_look_ahead_hours_by_hand.py",
+    "doc/release-notes.d/codex-cx-182-look-ahead-hours-by-hand.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T13:27Z",
+   "start": "queue",
+   "next": "CODEX-D: check, then ACK or BLOCKED",
+   "team": "CODEX-D",
+   "session": "gridspine-codex-d",
+   "base": "2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f",
+   "specification": "on `claude/merge-batches-list`: `.scratch/integrated-tool-2026-12-31/solve-years.md` and `issues/96-*.md`; this text wins where code has moved",
+   "acceptance": [
+    "Sums of weights are asserted per later year and per weight kind, not only in total.",
+    "Figure 4 is met within 1e-6 relative."
+   ],
+   "not_allowed": "everything else. No product code, no engine figure, no library value, no gate file. A fault a test shows: strict expected failure with the reason, named in the HANDOFF; repair nothing.",
+   "validation": "the five above and the odd inputs. Plant: \"later years' weights not scaled up\"; \"the current year also sampled\"; \"the last year treated as having a look ahead\".",
+   "reviewers": "GK A2 (figures), second pass."
   }
  ]
 }

@@ -165,7 +165,7 @@ In work: 0. Waiting in the queue: 36.
 
 ## CODEX-D: Codex (`gridspine-codex-d`)
 
-In work: 0. Waiting in the queue: 22.
+In work: 0. Waiting in the queue: 25.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -195,6 +195,9 @@ In work: 0. Waiting in the queue: 22.
 | CX-150-r1 | Planning with real starts: the six corrections before it can land | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-157-r1 | What is the cheapest way for both microgrid templates to meet their goal with failed starts? | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-162-r1 | Hard cases on OpenAI, and the judge of Claude's round | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
+| CX-180-r1 | Measure the three ways of planning years on every site in stages | 94 | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
+| CX-181-r1 | Which yearly limits each way of planning years accepts today, and proof that one stage is one year | 95 | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
+| CX-182-r1 | With a look ahead: which hours are exact and which stand for a year, checked by hand | 96 | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
 
 ## Details
 
@@ -2788,3 +2791,45 @@ In work: 0. Waiting in the queue: 22.
 - **Depends on:** nothing
 - **Tests and mutants:** a written bundle: every file is described, nothing missing or extra; PV1 is named as left out, the REGFM records as waiting for verification. then one change each: a file deleted, one byte changed, a file added, a pack folder removed, a manifest cut off, another case name, a name "../x", a link to the outside, an empty folder. the same folder read twice gives the same answer; no file's content or time is changed. For each rule above, break it once on purpose in your copy and see its test fail. List the breaks and the unusual inputs you tried in the HANDOFF. CX-140 (`case_equipment.py`) reads the equipment inside a case; this one doesn't. If something here is unclear, take the smaller way that invents no figure, and say so in the HANDOFF; don't wait for us.
 - **Reviewers outside Codex:** GK A2, one reading
+
+### CX-180-r1: Measure the three ways of planning years on every site in stages
+
+- **Team:** CODEX-D, session `gridspine-codex-d`
+- **Specification:** on `claude/merge-batches-list`: `.scratch/integrated-tool-2026-12-31/solve-years.md` and `issues/94-*.md`; this text wins where code has moved
+- **Accepted when:**
+  - `--all` can be stopped and started again: finished cells are kept.
+  - Every figure in `results.md` is in `results.json`.
+- **Allowed files:** `.scratch/three-ways/measure.py`, `.scratch/three-ways/results.md`, `.scratch/three-ways/results.json`, `pypsa-gui/backend/tests/test_three_ways_measure_table.py`, `doc/release-notes.d/codex-cx-180-three-ways-measured.md`
+- **Not allowed:** everything else. No product code, no engine figure, no library value, no gate file. A fault a test shows: strict expected failure with the reason, named in the HANDOFF; repair nothing.
+- **Branch and base:** `codex/cx-180-three-ways-measured` from `2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f`
+- **Depends on:** nothing
+- **Tests and mutants:** no solve, under 10 seconds. the table builder from three made-up JSON lines (one refused, one over the limit, one optimal): differences computed only against an optimal `full`; a percent of a `full` size of 0 reads "new", not infinity. Plant: "killed run shown as 0 seconds"; "difference against the wrong template".
+- **Reviewers outside Codex:** GK A2 (figures), second pass.
+
+### CX-181-r1: Which yearly limits each way of planning years accepts today, and proof that one stage is one year
+
+- **Team:** CODEX-D, session `gridspine-codex-d`
+- **Specification:** on `claude/merge-batches-list`: `.scratch/integrated-tool-2026-12-31/solve-years.md` and `issues/95-*.md`; this text wins where code has moved
+- **Accepted when:**
+  - Every cell of the table is asserted; no cell reads "skip".
+  - The hand figure is in the docstring with its steps, and the solve meets it.
+- **Allowed files:** `pypsa-gui/backend/tests/test_yearly_limits_by_way.py`, `pypsa-gui/backend/tests/test_one_stage_is_one_year.py`, `doc/release-notes.d/codex-cx-181-yearly-limits-by-way.md`
+- **Not allowed:** everything else. No product code, no engine figure, no library value, no gate file. A fault a test shows: strict expected failure with the reason, named in the HANDOFF; repair nothing.
+- **Branch and base:** `codex/cx-181-yearly-limits-by-way` from `2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f`
+- **Depends on:** nothing
+- **Tests and mutants:** as above. Plant, each caught by a named test: "the refusal also fires for `full`"; "the limit of year 2 applied to year 1"; "discounting not undone in the comparison".
+- **Reviewers outside Codex:** GK A2 (figures), second pass.
+
+### CX-182-r1: With a look ahead: which hours are exact and which stand for a year, checked by hand
+
+- **Team:** CODEX-D, session `gridspine-codex-d`
+- **Specification:** on `claude/merge-batches-list`: `.scratch/integrated-tool-2026-12-31/solve-years.md` and `issues/96-*.md`; this text wins where code has moved
+- **Accepted when:**
+  - Sums of weights are asserted per later year and per weight kind, not only in total.
+  - Figure 4 is met within 1e-6 relative.
+- **Allowed files:** `pypsa-gui/backend/tests/test_look_ahead_hours_by_hand.py`, `doc/release-notes.d/codex-cx-182-look-ahead-hours-by-hand.md`
+- **Not allowed:** everything else. No product code, no engine figure, no library value, no gate file. A fault a test shows: strict expected failure with the reason, named in the HANDOFF; repair nothing.
+- **Branch and base:** `codex/cx-182-look-ahead-hours-by-hand` from `2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f`
+- **Depends on:** nothing
+- **Tests and mutants:** the five above and the odd inputs. Plant: "later years' weights not scaled up"; "the current year also sampled"; "the last year treated as having a look ahead".
+- **Reviewers outside Codex:** GK A2 (figures), second pass.

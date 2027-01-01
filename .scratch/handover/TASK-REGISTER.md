@@ -1,6 +1,6 @@
 # Task register
 
-Written by `tools/register.py` on 01 January 2027, 13:26 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `2d2dd9cac88a`.
+Written by `tools/register.py` on 01 January 2027, 13:27 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `2d2dd9cac88a`.
 
 **112 tasks**, and 106 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
@@ -176,6 +176,9 @@ Written by `tools/register.py` on 01 January 2027, 13:26 UTC; don't edit by hand
 | CX-178-r1 | 58 comparison in the workbook | `codex/cx-178-compare-sheet` | `pypsa-gui/backend/services/results_workbook/compare_sheet.py`, `pypsa-gui/backend/tests/test_results_workbook_compare_sheet.py`, `doc/release-notes.d/cx-178-compare-sheet.md` | OFFERED |
 | CX-175-r1 | 67 values from a brief | `codex/cx-175-brief-values` | `pypsa-gui/backend/services/brief_values.py`, `pypsa-gui/backend/tests/test_brief_values.py`, `doc/release-notes.d/cx-175-brief-values.md` | OFFERED |
 | CX-179-r1 | 59 what is in the files for the operator | `codex/cx-179-case-contents` | `gridspine/readback/case_contents.py`, `tests/gridspine/test_case_contents.py`, `doc/release-notes.d/cx-179-case-contents.md` | OFFERED |
+| CX-180-r1 | 94 the measurement | `codex/cx-180-three-ways-measured` | `.scratch/three-ways/measure.py`, `.scratch/three-ways/results.md`, `.scratch/three-ways/results.json`, `pypsa-gui/backend/tests/test_three_ways_measure_table.py`, `doc/release-notes.d/codex-cx-180-three-ways-measured.md` | RESERVED_CODEX |
+| CX-181-r1 | 95 proof before the change | `codex/cx-181-yearly-limits-by-way` | `pypsa-gui/backend/tests/test_yearly_limits_by_way.py`, `pypsa-gui/backend/tests/test_one_stage_is_one_year.py`, `doc/release-notes.d/codex-cx-181-yearly-limits-by-way.md` | RESERVED_CODEX |
+| CX-182-r1 | 96 proof before the change | `codex/cx-182-look-ahead-hours-by-hand` | `pypsa-gui/backend/tests/test_look_ahead_hours_by_hand.py`, `doc/release-notes.d/codex-cx-182-look-ahead-hours-by-hand.md` | RESERVED_CODEX |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 
@@ -186,7 +189,7 @@ Written by `tools/register.py` on 01 January 2027, 13:26 UTC; don't edit by hand
 | Status | Tasks | Meaning |
 |---|---|---|
 | UNASSIGNED_READY | 0 | nobody has it, can start |
-| RESERVED_CODEX | 39 | given to Codex, not acknowledged yet |
+| RESERVED_CODEX | 41 | given to Codex, not acknowledged yet |
 | ASSIGNED_WAITING | 6 | given to someone, not started |
 | IN_DEVELOPMENT | 10 | being built |
 | UNPUBLISHED_WORK | 0 | being built, code not on GitHub yet |
@@ -197,10 +200,10 @@ Written by `tools/register.py` on 01 January 2027, 13:26 UTC; don't edit by hand
 | AWAITING_CI | 1 | tests are running |
 | AWAITING_MERGE | 1 | approved and planned for the next batch |
 | MERGED | 1 | live on master |
-| BLOCKED | 44 | waits for other work, nobody has started |
+| BLOCKED | 42 | waits for other work, nobody has started |
 | OWNER_DECISION | 0 | waits for the owner |
 
-## RESERVED_CODEX (39)
+## RESERVED_CODEX (41)
 
 | No. | Task | Platform | Who | Change | Waits for | Still to do | Codex | If it is handed on |
 |---|---|---|---|---|---|---|---|---|
@@ -233,6 +236,8 @@ Written by `tools/register.py` on 01 January 2027, 13:26 UTC; don't edit by hand
 | [88](../../.scratch/integrated-tool-2026-12-31/issues/88-groups-of-loads-with-an-order.md) | Groups of loads, each with its own rule, switched off in order | codex CX-023-r1 | - | - | 10, 25, 29 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-145-r1 (groups of loads, switched off in an order, with a limit for each break) reserved for CODEX-D | - |
 | [90](../../.scratch/integrated-tool-2026-12-31/issues/90-electrolyser-and-synthesis-as-real-machines.md) | Electrolyser and synthesis as real machines | codex CX-024-r1 | - | - | 25, 76 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-149-r1 (an electrolyser with smallest load, standby, part load and stack change) reserved for CODEX-D | - |
 | [91](../../.scratch/integrated-tool-2026-12-31/issues/91-wind-and-solar-with-battery-as-a-lender-reads-it.md) | Wind and solar with battery, as a lender reads it | codex CX-020-r1 | - | - | 25 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-146-r1 (a poor year's yield (P90) and the debt it carries) reserved for CODEX-D | - |
+| [95](../../.scratch/integrated-tool-2026-12-31/issues/95-stage-by-stage-every-yearly-limit-and-goal-works.md) | Stage by stage: every yearly limit and goal works | codex CX-181-r1 | - | - | 93, 03, 25 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-181-r1 (Which yearly limits each way of planning years accepts today, and proof that one stage is one year) reserved for CODEX-D | - |
+| [96](../../.scratch/integrated-tool-2026-12-31/issues/96-with-a-look-ahead-limits-n-1-and-running-without-the-grid.md) | With a look ahead: limits, N-1 and running without the grid | codex CX-182-r1 | - | - | 95 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-182-r1 (With a look ahead: which hours are exact and which stand for a year, checked by hand) reserved for CODEX-D | - |
 | [97](../../.scratch/integrated-tool-2026-12-31/issues/97-the-reliability-loop-and-the-sizing-loop-follow-the-way.md) | The reliability loop and the sizing loop follow the way | codex CX-072-r1 | - | - | 95, 29 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-072-r1 (The sizing loop solves a site in stages, with the cost of every stage) reserved for CODEX-A | - |
 | [101](../../.scratch/integrated-tool-2026-12-31/issues/101-one-check-before-a-run-every-engine-in-the-one-list.md) | One check before a run: every engine in the one list | codex CX-010-r1 | - | - | - | part 1: new files; part 2 after the open PRs in flow_service.py | RESERVED: CX-010-r1 (Engine checks as items of the one list) reserved for CODEX-C | part 1: later candidate for Codex, by OFFER only |
 | [102](../../.scratch/integrated-tool-2026-12-31/issues/102-an-unusual-value-is-confirmed-before-the-run.md) | An unusual value is confirmed before the run | codex CX-011-r1 | - | - | 101 | everything; the owner has decided: one button confirms all | RESERVED: CX-011-r1 (Kinds of findings and the confirmation rule) reserved for CODEX-C | after 101 |
@@ -253,7 +258,7 @@ Written by `tools/register.py` on 01 January 2027, 13:26 UTC; don't edit by hand
 | [09](../../.scratch/integrated-tool-2026-12-31/issues/09-shape-taken-design-and-stored-undo.md) | Shape: taken design and stored undo | claude | `dZnKQeaV` | - | 04 | everything; plan answered by GK A2, second pass and Security (their points are in the notes in work/) | WAIT: same builder as 04; starts on 04 | free to take when 04 is live; read the reviewers' points first |
 | [10](../../.scratch/integrated-tool-2026-12-31/issues/10-shape-need-product-and-goal.md) | Shape: need, product and goal | claude CX-067-r1 | `FysThY9J` | - | 04 | everything; waits for #3607 | WAIT: same builder as 05 | free to take when 04 is live |
 | [84](../../.scratch/integrated-tool-2026-12-31/issues/84-a-missed-product-costs-its-own-price.md) | A missed product costs its own price | claude | `QD9oz9dA` | - | #3295 or #3231, whichever changes `eh_staged_hubs.py` first | everything; after #3295 or #3231, whichever changes eh_staged_hubs.py first | WAIT: same builder as 89 | free to take after its blocker |
-| [94](../../.scratch/integrated-tool-2026-12-31/issues/94-measure-the-three-ways-on-every-site-in-stages.md) | Measure the three ways on every site in stages | claude | `g7cgycg6` | - | 85 | everything; same runs and same table as 85 part 1 | WAIT: with 85's builder | with 85 |
+| [94](../../.scratch/integrated-tool-2026-12-31/issues/94-measure-the-three-ways-on-every-site-in-stages.md) | Measure the three ways on every site in stages | claude CX-180-r1 | `g7cgycg6` | - | 85 | everything; same runs and same table as 85 part 1 | WAIT: with 85's builder | with 85 |
 
 ## IN_DEVELOPMENT (10)
 
@@ -313,7 +318,7 @@ Written by `tools/register.py` on 01 January 2027, 13:26 UTC; don't edit by hand
 |---|---|---|---|---|---|---|---|---|
 | [01](../../.scratch/integrated-tool-2026-12-31/issues/01-plan-specs-function-list-and-owner-decisions-on-master.md) | Plan, specs, function list and owner decisions on master | claude | `EycvVWxS` | [#3597](https://github.com/MLHaoChang/pypsa-eur/pull/3597) | - | - | WAIT: finished | nothing to do |
 
-## BLOCKED (44)
+## BLOCKED (42)
 
 | No. | Task | Platform | Who | Change | Waits for | Still to do | Codex | If it is handed on |
 |---|---|---|---|---|---|---|---|---|
@@ -356,8 +361,6 @@ Written by `tools/register.py` on 01 January 2027, 13:26 UTC; don't edit by hand
 | [74](../../.scratch/integrated-tool-2026-12-31/issues/74-proof-the-whole-job-by-chat-only.md) | Proof: the whole job by chat only | none | - | - | 72, 66 | everything | WAIT: waits for 72, 66 | free to take when they are live |
 | [79](../../.scratch/integrated-tool-2026-12-31/issues/79-the-assistant-in-the-library.md) | The assistant in the library | none | - | - | 24, 78 | everything | WAIT: waits for 24, 78 | free to take when they are live |
 | [81](../../.scratch/integrated-tool-2026-12-31/issues/81-search-grid-checks-strategy-and-one-result-for-every-site.md) | Search: grid checks, strategy and one result for every site | none | - | - | 30, 80 | everything | WAIT: waits for 30, 80 | free to take when they are live |
-| [95](../../.scratch/integrated-tool-2026-12-31/issues/95-stage-by-stage-every-yearly-limit-and-goal-works.md) | Stage by stage: every yearly limit and goal works | none | - | - | 93, 03, 25 | everything | WAIT: waits for 93, 03, 25 | free to take when they are live |
-| [96](../../.scratch/integrated-tool-2026-12-31/issues/96-with-a-look-ahead-limits-n-1-and-running-without-the-grid.md) | With a look ahead: limits, N-1 and running without the grid | none | - | - | 95 | everything | WAIT: waits for 95 | free to take when they are live |
 | [98](../../.scratch/integrated-tool-2026-12-31/issues/98-load-flow-after-a-stage-by-stage-plan.md) | Load flow after a stage-by-stage plan | none | - | - | 26 | everything | WAIT: waits for 26 | free to take when they are live |
 | [99](../../.scratch/integrated-tool-2026-12-31/issues/99-the-integrated-design-plans-in-each-of-the-three-ways.md) | The integrated design plans in each of the three ways | none | - | - | 30, 97 | everything | WAIT: waits for 30, 97 | free to take when they are live |
 | [100](../../.scratch/integrated-tool-2026-12-31/issues/100-the-result-says-how-the-years-were-planned.md) | The result says how the years were planned, and no figure is missing | none | - | - | 93 | everything | WAIT: waits for 93 | free to take when they are live |

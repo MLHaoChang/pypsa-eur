@@ -1,5 +1,5 @@
 {
- "written": "01 January 2027, 13:26 UTC",
+ "written": "01 January 2027, 13:27 UTC",
  "master": "2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f",
  "driver": "Claude coordinates; Codex is an additional team (owner, HYBRID-TEAM-1)",
  "status_meaning": {
@@ -5930,6 +5930,97 @@
    "validation": "a written bundle: every file is described, nothing missing or extra; PV1 is named as left out, the REGFM records as waiting for verification. then one change each: a file deleted, one byte changed, a file added, a pack folder removed, a manifest cut off, another case name, a name \"../x\", a link to the outside, an empty folder. the same folder read twice gives the same answer; no file's content or time is changed. For each rule above, break it once on purpose in your copy and see its test fail. List the breaks and the unusual inputs you tried in the HANDOFF. CX-140 (`case_equipment.py`) reads the equipment inside a case; this one doesn't. If something here is unclear, take the smaller way that invents no figure, and say so in the HANDOFF; don't wait for us.",
    "reviewers": "GK A2, one reading",
    "offer": "posted"
+  },
+  {
+   "id": "CX-180-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 94,
+   "part": "the measurement",
+   "title": "Measure the three ways of planning years on every site in stages",
+   "branch": "codex/cx-180-three-ways-measured",
+   "files": [
+    ".scratch/three-ways/measure.py",
+    ".scratch/three-ways/results.md",
+    ".scratch/three-ways/results.json",
+    "pypsa-gui/backend/tests/test_three_ways_measure_table.py",
+    "doc/release-notes.d/codex-cx-180-three-ways-measured.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T13:27Z",
+   "start": "queue",
+   "next": "CODEX-D: check, then ACK or BLOCKED",
+   "team": "CODEX-D",
+   "session": "gridspine-codex-d",
+   "base": "2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f",
+   "specification": "on `claude/merge-batches-list`: `.scratch/integrated-tool-2026-12-31/solve-years.md` and `issues/94-*.md`; this text wins where code has moved",
+   "acceptance": [
+    "`--all` can be stopped and started again: finished cells are kept.",
+    "Every figure in `results.md` is in `results.json`."
+   ],
+   "not_allowed": "everything else. No product code, no engine figure, no library value, no gate file. A fault a test shows: strict expected failure with the reason, named in the HANDOFF; repair nothing.",
+   "validation": "no solve, under 10 seconds. the table builder from three made-up JSON lines (one refused, one over the limit, one optimal): differences computed only against an optimal `full`; a percent of a `full` size of 0 reads \"new\", not infinity. Plant: \"killed run shown as 0 seconds\"; \"difference against the wrong template\".",
+   "reviewers": "GK A2 (figures), second pass."
+  },
+  {
+   "id": "CX-181-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 95,
+   "part": "proof before the change",
+   "title": "Which yearly limits each way of planning years accepts today, and proof that one stage is one year",
+   "branch": "codex/cx-181-yearly-limits-by-way",
+   "files": [
+    "pypsa-gui/backend/tests/test_yearly_limits_by_way.py",
+    "pypsa-gui/backend/tests/test_one_stage_is_one_year.py",
+    "doc/release-notes.d/codex-cx-181-yearly-limits-by-way.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T13:27Z",
+   "start": "queue",
+   "next": "CODEX-D: check, then ACK or BLOCKED",
+   "team": "CODEX-D",
+   "session": "gridspine-codex-d",
+   "base": "2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f",
+   "specification": "on `claude/merge-batches-list`: `.scratch/integrated-tool-2026-12-31/solve-years.md` and `issues/95-*.md`; this text wins where code has moved",
+   "acceptance": [
+    "Every cell of the table is asserted; no cell reads \"skip\".",
+    "The hand figure is in the docstring with its steps, and the solve meets it."
+   ],
+   "not_allowed": "everything else. No product code, no engine figure, no library value, no gate file. A fault a test shows: strict expected failure with the reason, named in the HANDOFF; repair nothing.",
+   "validation": "as above. Plant, each caught by a named test: \"the refusal also fires for `full`\"; \"the limit of year 2 applied to year 1\"; \"discounting not undone in the comparison\".",
+   "reviewers": "GK A2 (figures), second pass."
+  },
+  {
+   "id": "CX-182-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 96,
+   "part": "proof before the change",
+   "title": "With a look ahead: which hours are exact and which stand for a year, checked by hand",
+   "branch": "codex/cx-182-look-ahead-hours-by-hand",
+   "files": [
+    "pypsa-gui/backend/tests/test_look_ahead_hours_by_hand.py",
+    "doc/release-notes.d/codex-cx-182-look-ahead-hours-by-hand.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T13:27Z",
+   "start": "queue",
+   "next": "CODEX-D: check, then ACK or BLOCKED",
+   "team": "CODEX-D",
+   "session": "gridspine-codex-d",
+   "base": "2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f",
+   "specification": "on `claude/merge-batches-list`: `.scratch/integrated-tool-2026-12-31/solve-years.md` and `issues/96-*.md`; this text wins where code has moved",
+   "acceptance": [
+    "Sums of weights are asserted per later year and per weight kind, not only in total.",
+    "Figure 4 is met within 1e-6 relative."
+   ],
+   "not_allowed": "everything else. No product code, no engine figure, no library value, no gate file. A fault a test shows: strict expected failure with the reason, named in the HANDOFF; repair nothing.",
+   "validation": "the five above and the odd inputs. Plant: \"later years' weights not scaled up\"; \"the current year also sampled\"; \"the last year treated as having a look ahead\".",
+   "reviewers": "GK A2 (figures), second pass."
   }
  ],
  "task_counts": {
@@ -5940,8 +6031,8 @@
   "AWAITING_MERGE": 1,
   "ASSIGNED_WAITING": 6,
   "APPROVED": 1,
-  "RESERVED_CODEX": 39,
-  "BLOCKED": 44,
+  "RESERVED_CODEX": 41,
+  "BLOCKED": 42,
   "PR_SUBMITTED": 3
  },
  "batch": {
@@ -10085,7 +10176,7 @@
    "track": "Years and energy",
    "status": "ASSIGNED_WAITING",
    "platform": "claude",
-   "assignment_id": null,
+   "assignment_id": "CX-180-r1",
    "last_update": "2026-12-31T08:20Z",
    "assigned_to": "session_01G7qCun31ocX4yUg7cgycg6",
    "session_started": true,
@@ -10098,7 +10189,13 @@
     "85"
    ],
    "blocked_by_text": "the harness of task 85's PR 1 (same machine, same table); can be written beside it now",
-   "files_reserved": [],
+   "files_reserved": [
+    ".scratch/three-ways/measure.py",
+    ".scratch/three-ways/results.md",
+    ".scratch/three-ways/results.json",
+    "pypsa-gui/backend/tests/test_three_ways_measure_table.py",
+    "doc/release-notes.d/codex-cx-180-three-ways-measured.md"
+   ],
    "files_named_in_spec": [],
    "done": "",
    "remaining": "everything; same runs and same table as 85 part 1",
@@ -10118,10 +10215,10 @@
    "spec": ".scratch/integrated-tool-2026-12-31/issues/95-stage-by-stage-every-yearly-limit-and-goal-works.md",
    "step": 3,
    "track": "Years and energy",
-   "status": "BLOCKED",
-   "platform": "none",
-   "assignment_id": null,
-   "last_update": "2026-12-31 08:40Z",
+   "status": "RESERVED_CODEX",
+   "platform": "codex",
+   "assignment_id": "CX-181-r1",
+   "last_update": "2027-01-01T13:27Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -10137,18 +10234,22 @@
     "25"
    ],
    "blocked_by_text": "93; wave 1 and wave 2 of `../open-changes.md` in `validation_service.py` (27 open PRs touch it); task 25 slice 3 (one path for one stage and several)",
-   "files_reserved": [],
+   "files_reserved": [
+    "pypsa-gui/backend/tests/test_yearly_limits_by_way.py",
+    "pypsa-gui/backend/tests/test_one_stage_is_one_year.py",
+    "doc/release-notes.d/codex-cx-181-yearly-limits-by-way.md"
+   ],
    "files_named_in_spec": [],
    "done": "",
-   "remaining": "everything",
+   "remaining": "the rest stays with Claude and waits for what the issue names",
    "done_when": "- For each rule: on a site where the stages don't interact (no unit lives into the next stage), stage by stage gives the sizes and cost of all years together. On the long case the difference is explained. - What each rule stores for the report covers every stage, not the last one (the same fault as the reserve margin's report, closed here for the margin too: `validation_service.py:2661`). - Before and after for all templates: none uses stage by stage by default, so no figure moves; proven by the table.",
    "tests": "Per rule: the limit binds in stage 2 only, and the result shows it in stage 2. Mutant: read the first stage's demand for every stage.",
    "reviewers": "GK A2, SP18, Finance for the before and after table",
    "findings": "",
    "owner_decision": "",
-   "codex": "WAIT",
-   "codex_why": "waits for 93, 03, 25",
-   "if_handed_on": "free to take when they are live"
+   "codex": "RESERVED",
+   "codex_why": "CX-181-r1 (Which yearly limits each way of planning years accepts today, and proof that one stage is one year) reserved for CODEX-D",
+   "if_handed_on": "-"
   },
   {
    "id": "96",
@@ -10157,10 +10258,10 @@
    "spec": ".scratch/integrated-tool-2026-12-31/issues/96-with-a-look-ahead-limits-n-1-and-running-without-the-grid.md",
    "step": 3,
    "track": "Years and energy",
-   "status": "BLOCKED",
-   "platform": "none",
-   "assignment_id": null,
-   "last_update": "2026-12-31 08:40Z",
+   "status": "RESERVED_CODEX",
+   "platform": "codex",
+   "assignment_id": "CX-182-r1",
+   "last_update": "2027-01-01T13:27Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -10172,18 +10273,21 @@
     "95"
    ],
    "blocked_by_text": "95; the owner's answer on later years on sample weeks (`../solve-years.md`, second table)",
-   "files_reserved": [],
+   "files_reserved": [
+    "pypsa-gui/backend/tests/test_look_ahead_hours_by_hand.py",
+    "doc/release-notes.d/codex-cx-182-look-ahead-hours-by-hand.md"
+   ],
    "files_named_in_spec": [],
    "done": "",
-   "remaining": "everything",
+   "remaining": "the rest stays with Claude and waits for what the issue names",
    "done_when": "- With sample weeks that cover the whole year, the look ahead gives the result of all years together, for every rule. A test does this on the small site of task 93. - A later year's limit that the sample weeks can't show (an extreme week left out) is caught when that year is decided; the test has such a case and the plan stays feasible or says which limit can't be met in which year. - The matrix of task 93 has no `refuses` left in the look-ahead column except the two cases of `../solve-years.md`'s second table.",
    "tests": "As above; mutant: weight the sample weeks with 1.",
    "reviewers": "GK A2, SP18, GridSpine for N-1 and the island",
    "findings": "",
    "owner_decision": "",
-   "codex": "WAIT",
-   "codex_why": "waits for 95",
-   "if_handed_on": "free to take when they are live"
+   "codex": "RESERVED",
+   "codex_why": "CX-182-r1 (With a look ahead: which hours are exact and which stand for a year, checked by hand) reserved for CODEX-D",
+   "if_handed_on": "-"
   },
   {
    "id": "97",

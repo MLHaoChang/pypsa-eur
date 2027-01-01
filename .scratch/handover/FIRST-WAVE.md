@@ -1,6 +1,6 @@
 # First packages for Codex
 
-Written by `tools/register.py` on 01 January 2027, 13:26 UTC. Codex is an additional team; Claude stays the coordinator, gives out the work and merges (`CODEX-TEAM.md`).
+Written by `tools/register.py` on 01 January 2027, 13:27 UTC. Codex is an additional team; Claude stays the coordinator, gives out the work and merges (`CODEX-TEAM.md`).
 
 **The first two packages are CX-001-r1 (task 105 part 1) and CX-002-r1 (task 106 part 1).** Both are reserved and start with Codex's ACK. The candidates below come later and only by an OFFER; being on this list is no permission. W1, W7 and W8 stay with Claude.
 
@@ -225,8 +225,6 @@ All of it is Claude's. Also: the branches without a pull request in `TASK-REGIST
 - **74** Proof: the whole job by chat only: 72, 66
 - **79** The assistant in the library: 24, 78
 - **81** Search: grid checks, strategy and one result for every site: 30, 80
-- **95** Stage by stage: every yearly limit and goal works: 93, 03, 25
-- **96** With a look ahead: limits, N-1 and running without the grid: 95
 - **98** Load flow after a stage-by-stage plan: 26
 - **99** The integrated design plans in each of the three ways: 30, 97
 - **100** The result says how the years were planned, and no figure is missing: 93
