@@ -288,3 +288,60 @@ def test_formula_coordinates_survive_one_native_open(monkeypatch, tmp_path):
     assert parsed.cell("Example", 2, 1) == 42
     assert parsed.uncached_formula("Example", 2, 2)
     assert opens == [True]
+
+
+def test_full_load_budget_is_opt_in_and_counts_worksheet_rectangles(monkeypatch):
+    data = _workbook()
+    monkeypatch.setattr(xlsx_safe, "_MAX_FULL_LOAD_CELLS", 6, raising=False)
+    xlsx_safe.check_xlsx(data)
+    xlsx_safe.check_xlsx(data, full_load=True)
+    monkeypatch.setattr(xlsx_safe, "_MAX_FULL_LOAD_CELLS", 5)
+    xlsx_safe.check_xlsx(data)
+    with pytest.raises(layout.ImportLimitError, match="full load cells"):
+        xlsx_safe.check_xlsx(data, full_load=True)
+
+
+def test_archive_recognition_delegates_to_zipfile_is_zipfile(monkeypatch):
+    data = _workbook()
+    calls = []
+    real = xlsx_safe.zipfile.is_zipfile
+
+    def record(source):
+        calls.append(source)
+        return real(source)
+
+    monkeypatch.setattr(xlsx_safe.zipfile, "is_zipfile", record)
+    xlsx_safe.check_excel(data)
+    assert len(calls) == 1
+    assert isinstance(calls[0], BytesIO)
+
+
+def test_local_name_normalization_is_namespace_independent():
+    assert xlsx_safe._local_name("urn:example|comment") == "comment"
+    assert xlsx_safe._local_name("comment") == "comment"
+
+
+def test_full_load_budget_counts_ordinary_merged_and_linked_areas(monkeypatch):
+    book = openpyxl.Workbook()
+    sheet = book.active
+    sheet.append(["label", "value"])
+    sheet.append(["Example", 17])
+    sheet.merge_cells("C1:D1")
+    sheet["A2"].hyperlink = "https://example.test/"
+    output = BytesIO()
+    book.save(output)
+    data = output.getvalue()
+
+    monkeypatch.setattr(xlsx_safe, "_MAX_FULL_LOAD_CELLS", 9)
+    xlsx_safe.check_xlsx(data, full_load=True)
+    monkeypatch.setattr(xlsx_safe, "_MAX_FULL_LOAD_CELLS", 8)
+    with pytest.raises(layout.ImportLimitError, match="full load cells"):
+        xlsx_safe.check_xlsx(data, full_load=True)
+
+
+def test_non_zip_legacy_input_is_left_for_its_existing_reader(monkeypatch):
+    checked = []
+    monkeypatch.setattr(xlsx_safe.zipfile, "is_zipfile", lambda source: False)
+    monkeypatch.setattr(xlsx_safe, "check_xlsx", lambda *args, **kwargs: checked.append(args))
+    xlsx_safe.check_excel(b"legacy workbook bytes")
+    assert checked == []
