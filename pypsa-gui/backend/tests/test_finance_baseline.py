@@ -305,7 +305,7 @@ def test_an_island_infeasible_baseline_is_solved_without_the_island_rows():
 
 
 def test_the_comparison_site_leaves_only_the_binary_check_out():
-    """Its check could reach nobody; the method and every solver setting are the plan's."""
+    """A plan with real starts leaves nothing to check; the method and every solver setting are the plan's."""
     from services.solver_service import SolverConfig
 
     n = _fixture()
@@ -320,3 +320,90 @@ def test_the_comparison_site_leaves_only_the_binary_check_out():
     B.solve_baseline(n, cfg, B.plan_baseline(n, OWNED), solve=solve)
     assert seen == [(cfg, False)]
     B.clear_cache()
+
+
+@pytest.mark.parametrize("mode, checked", [("linearised", True), ("binary", False)])
+def test_the_comparison_site_of_a_plan_that_fell_back_is_checked_with_real_starts(mode, checked):
+    from harness import solve_validity as V
+    from services.solver_service import SolverConfig
+
+    n = _fixture()
+    n.meta[V.APPLIED_KEY] = V.applied_record(
+        "highs", {}, {"linearized_unit_commitment": mode == "linearised"}, mode
+    )
+    seen, found = [], {"status": "ok", "flagged": True}
+
+    def solve(conf, *a, state_update, uc_check, **kw):
+        seen.append(uc_check)
+        state_update(last_process_uc_check=found)
+        return "ok", "optimal"
+
+    B.clear_cache()
+    got = B.solve_baseline(n, SolverConfig(), B.plan_baseline(n, OWNED), solve=solve)
+    B.clear_cache()
+    assert seen == [checked]
+    assert got.starts_check == (found if checked else None)
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("method, relaxed", [("relaxed", True), ("auto", False)])
+def test_a_reused_site_says_the_same_about_real_starts_as_a_fresh_one(
+    reset_backend, monkeypatch, tmp_path, method, relaxed
+):
+    """Finance on #3416: the flags, the gap and the NPV, for a plan without real starts and for one with them."""
+    from services.pypsa_service import PyPSAService
+    from services.finance.engine import run_case
+    from services.results import finance_case, starts_flags
+    from services.results.finance_case import baseline_plan
+    from services.solver import real_starts
+
+    n, com = _site(pv_cost=500_000.0)
+    # A product unit that the demand keeps below its minimum load: relaxed it runs "half on".
+    n.add("Carrier", "NH3")
+    n.add("Bus", "nh3", carrier="NH3", unit="t")
+    n.add("Link", "hb", bus0="site", bus1="nh3", p_nom=1.0, efficiency=0.5, committable=True, p_min_pu=0.4,
+          carrier="NH3")
+    n.links["eh_process"] = n.links.index == "hb"
+    n.add("Load", "offtake", bus="nh3", p_set=0.15, carrier="NH3")
+    n.add("Generator", "__lost_NH3", bus="nh3", p_nom=10.0, marginal_cost=2000.0, carrier="NH3")
+    n.generators["process_role"] = ""
+    n.generators.loc["__lost_NH3", "process_role"] = "shortfall"
+    n, cfg = _solve(n, com, process_uc=method)
+    assert real_starts.is_relaxed(n) is relaxed
+    monkeypatch.setattr(PyPSAService.solve_target_context(), "storage_dir", str(tmp_path))
+    plan = baseline_plan(n, cfg)
+    fresh, reused = B.solve_baseline(n, cfg, plan), B.solve_baseline(n, cfg, plan)
+    assert (fresh.solves > 0, reused.solves) == (True, 0)
+    assert (fresh.starts_check is not None) is relaxed
+    assert reused.starts_check == fresh.starts_check
+    assert real_starts.gap_eur(reused.network) == real_starts.gap_eur(fresh.network)
+    a, b = (_case(n, cfg, _fin(annualise=True), baseline=x) for x in (fresh, reused))
+    said = starts_flags.RELAXED if relaxed else starts_flags.PRECISION
+    assert a.flags == b.flags and any(str(f).startswith(said) for f in a.flags)
+    assert run_case(a).metrics == run_case(b).metrics
+
+    # The precision is of all years of the case, and says so where several parties share the site (second pass).
+    asked = []
+    monkeypatch.setattr(finance_case, "_several_parties", lambda _vf: "several")
+    monkeypatch.setattr(starts_flags, "flags", lambda *a, **kw: asked.append((a[2:], kw)) or [])
+    fin = _fin(annualise=True)
+    _case(n, cfg, fin, baseline=fresh)
+    assert asked == [((fin.analysis_years,), {"shared": "several"})]
+
+
+def test_a_site_is_not_used_again_for_a_plan_made_the_other_way(monkeypatch, tmp_path):
+    from services.pypsa_service import PyPSAService
+    from services.solver import real_starts
+    from services.solver_service import SolverConfig
+
+    monkeypatch.setattr(PyPSAService.solve_target_context(), "storage_dir", str(tmp_path))
+    n, ran = _fixture(), []
+
+    def solve(conf, *a, uc_check, **kw):
+        ran.append(uc_check)
+        return "ok", "optimal"
+
+    for relaxed in (True, False, True, False):
+        monkeypatch.setattr(real_starts, "is_relaxed", lambda _n, x=relaxed: x)
+        B.solve_baseline(n, SolverConfig(), B.plan_baseline(n, OWNED), solve=solve)
+    assert ran == [True, False]

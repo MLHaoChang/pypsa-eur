@@ -739,3 +739,60 @@ def test_the_app_solves_a_plant_whose_modules_are_planned_one_by_one(cfg, plant,
     apart = _net(load, unit, plant=_apart(plant), **how)
     assert cost == pytest.approx(_in_the_app(apart, **cfg))
     assert whole.generators_t.p["buy"].sum() == pytest.approx(0.0, abs=1e-6)
+
+
+# ── the gap of a plan solved in stages (GK A on #3416, ask 3) ─────────────────────────────────────
+
+
+def _ramped():
+    unit = {"ramp_limit_up": 0.2, "ramp_limit_down": 0.2}
+    return unit | {"ramp_limit_start_up": 0.6, "ramp_limit_shut_down": 0.6}
+
+
+def test_a_plan_finished_with_the_starts_given_is_at_its_proven_bound(monkeypatch):
+    from services.solver import real_starts
+
+    searched = _searches(monkeypatch)
+    n = _net([12.0, 14.0, 16.0, 14.0], _ramped(), plant="fixed")
+    cost, _ = _solve(n)
+    gap = real_starts.solved_gap(n)
+    # The last solve was linear, of which HiGHS reports a bound of 0: that read as a gap of 100 %.
+    assert not searched and gap.cost == pytest.approx(cost)
+    assert gap.relative == pytest.approx(0.0, abs=1e-6)
+
+
+def test_a_plan_finished_by_the_search_of_the_modules_is_at_its_proven_bound(
+    monkeypatch,
+):
+    from services.solver import real_starts
+
+    searched = _searches(monkeypatch)
+    load, unit, how = _random_case(HARD)
+    n = _net(load, unit, plant="fixed", **how)
+    cost, _ = _solve(n)
+    gap = real_starts.solved_gap(n)
+    assert searched and gap.cost == pytest.approx(cost)
+    assert gap.relative == pytest.approx(0.0, abs=1e-6)
+
+
+@pytest.mark.parametrize("plant", ["fixed", "built"])
+def test_out_of_time_the_gap_is_the_one_to_the_bound_of_the_whole_plant(plant):
+    from services.solver import real_starts
+
+    load, unit, how = _random_case(HARD)
+    best, _ = _solve(_net(load, unit, plant=plant, **how))
+    n = _net(load, unit, plant=plant, **how)
+    with run_deadline.one_run(0.0):
+        cost, _ = _solve(n)
+    gap = real_starts.solved_gap(n)
+    # The plan was solved again with everything given, so the solver's own bound is its cost: that read as a gap of 0.
+    assert best < cost and gap.bound <= best + 1e-6
+    assert gap.relative == pytest.approx(n.meta[module_stages.META_KEY]["gap"])
+
+
+def test_a_later_solve_of_the_model_forgets_the_bound_of_the_stages():
+    n = _net([12.0, 14.0, 16.0, 14.0], _ramped(), plant="fixed")
+    _solve(n)
+    assert module_stages.proven_bound(n.model) is not None
+    n.model.solve(solver_name="highs", output_flag=False)
+    assert module_stages.proven_bound(n.model) is None

@@ -151,7 +151,11 @@ def compute_prices(n, source, from_, to_, *, result_df, price_limit=None):
             lo, hi = range_meta["from"], range_meta["to"]
             data_adjusted = data_adjusted[lo : hi + 1]
             fallback_per_snapshot = fallback_per_snapshot[lo : hi + 1]
+        from harness.solve_validity import FIXED_STARTS_SENTENCE, has_fixed_start_prices
+
         return _ts_payload(df, extra={
+            # Only for the prices of a plan with whole-number choices, so any other answer keeps its bytes.
+            **({"basis": FIXED_STARTS_SENTENCE} if has_fixed_start_prices(n) else {}),
             # Merit-order ("subsidy-removed") version. Same shape as `data`.
             # When the LP-dual ALREADY reflects the merit order at a given
             # cell (no marginal subsidised renewable there), the value

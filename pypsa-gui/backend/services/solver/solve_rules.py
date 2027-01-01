@@ -128,6 +128,13 @@ def _cells_wear(n, cfg) -> bool:
     return reaches(n, cfg)
 
 
+def _real_starts(n, cfg) -> bool:
+    """E1-30: process units are planned with real starts and stops; a plan from before let them run "half on"."""
+    from services.solver.process_uc import may_fall_back
+
+    return may_fall_back(n, cfg)
+
+
 def _electric_by_bus(n, cfg) -> bool:
     """E1-46: a solve left out the load on a bus named DC, LV or low voltage. Whatever the limits: a study
     adds its own, and the hours of unserved energy are counted at the solve."""
@@ -370,6 +377,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "typed_transformer_impedance": (1, _typed_transformer_impedance),
     "line_losses_leave_the_rating": (1, _line_losses_leave_the_rating),
     "margin_counts_reach": (1, _margin_counts_reach),
+    "real_starts": (1, _real_starts),
     "margin_branch_limits": (1, _margin_branch_limits),
     "margin_rings": (1, _margin_rings),
     "margin_battery_control": (1, _margin_battery_control),

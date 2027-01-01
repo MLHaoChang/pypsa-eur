@@ -546,3 +546,48 @@ def _solve_outdated(folder, n, cfg):
         }
         patch.setattr(solve_rules, "RULES", only)
         return compare._solve_outdated(folder, n)
+
+
+def with_a_process_unit():
+    """The site with a grid of 13 MW and a unit of 10 MW that runs at 4 MW or more, or not at all: 1 t/h and a tank."""
+    n = site()
+    n.generators.at["grid", "p_nom"] = 13.0
+    n.add("Bus", "nh3", unit="t")
+    n.add("Link", "hb", bus0="site", bus1="nh3", p_nom=10.0, efficiency=0.5, committable=True, p_min_pu=0.4)  # fmt: skip
+    n.links["eh_process"] = True
+    n.add("Load", "offtake", bus="nh3", p_set=1.0)
+    n.add("Store", "tank", bus="nh3", e_nom=20.0, e_cyclic=True)
+    return n
+
+
+@pytest.mark.live_solve
+def test_real_starts_are_looked_for_without_the_reserves_before_the_plan_goes_without_them(solved):  # fmt: skip
+    """GK A on #3416: with the reserves held no plan with real starts exists here, without them one does. The plan
+    without real starts comes only after both."""
+    from services.solver import real_starts
+
+    n = with_a_process_unit()
+    status, condition, seen, said = solved(n)
+    assert (status, condition) == ("ok", "optimal"), said[-600:]
+    flow = n.links_t.p0["hb"]
+    assert not flow.between(1e-3, 4.0 - 1e-3).any()  # off, or at its minimum load
+    assert not real_starts.is_relaxed(n)
+    assert H.state(n) == H.NOT_HELD
+    assert "can't be run as planned" not in said
+
+
+@pytest.mark.live_solve
+def test_each_further_solve_gets_only_the_time_that_is_left(solved, monkeypatch):
+    """Second pass on #3416: with the reserves held a run makes several solves, so the limit of the first is not theirs."""
+    from services.solver import process_uc, real_starts
+
+    left, given, real = iter((90.0, 60.0, 30.0)), [], real_starts.solve_plan_of
+    monkeypatch.setattr(process_uc, "trial_time_limit", lambda *_a: next(left))
+    monkeypatch.setattr(
+        real_starts,
+        "solve_plan_of",
+        lambda *a, options, **kw: given.append(options["time_limit"]) or real(*a, options=options, **kw),
+    )  # fmt: skip
+    status, condition, *_ = solved(with_a_process_unit())
+    assert (status, condition) == ("ok", "optimal")
+    assert given == [90.0, 60.0]

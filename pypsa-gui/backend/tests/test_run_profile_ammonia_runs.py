@@ -110,6 +110,11 @@ def test_a_never_lever_is_outside_the_envelope(granted, component, name):
     assert float(_ctx().network.c[component].static.at[name, attr]) == before
 
 
+def _plan_without_real_starts():
+    """The plan whose starts and stops are checked; one with real starts leaves nothing to check."""
+    _ctx().solver_state["solver_config"].process_uc = "linearised"
+
+
 def _flag_below(monkeypatch, store, threshold, seen):
     """The binary check as the solve job runs it, flagged while `store`'s
     cap is below `threshold`: the check each solve leaves is its own."""
@@ -139,6 +144,7 @@ def test_a_flagged_check_fails_and_l2_clears_it_on_the_new_solves_check(
     # Acceptance 3: the coupling report not established (the shipped
     # template establishes it; here its payload is unreadable).
     monkeypatch.setattr(chapters, "grid_risk_payload", lambda source: None)
+    _plan_without_real_starts()
     task, path, _ = granted(run={**RUN, "profile": REF})
     script = Script(
         call(
@@ -284,6 +290,7 @@ def test_an_unverified_check_goes_to_the_user_and_l2_changes_nothing(
         return real.unverified_payload(n, "2035: bin solve status warning", 0.0)
 
     monkeypatch.setattr(real, "binary_check", check)
+    _plan_without_real_starts()
     task, path, _ = granted(run={**RUN, "profile": REF})
     script = (
         Script()

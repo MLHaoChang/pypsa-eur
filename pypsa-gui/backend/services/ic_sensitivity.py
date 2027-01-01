@@ -50,6 +50,12 @@ from services.asset_schema.schema import CLASS_ATTR, composite_parts
 from services.finance import sensitivity as S
 from services.finance.case import FinanceRefused
 from services.solver.periodized_costs import Rates
+from services.solver.process_uc import RANKED, REAL_ONLY, is_window_base
+from services.solver.real_starts import (
+    MethodUnknown,
+    not_solved_reason,
+    with_the_plans_method,
+)
 from services.pypsa_service import PyPSAService
 from services.solve_queue import KIND_IC_SENSITIVITY as KIND
 
@@ -369,7 +375,12 @@ def evaluate(
     d, _side = S.split_key(key)
     delta = S.signed_step(key)
     n = n0.copy()
-    cfg = copy.deepcopy(cfg0)
+    try:
+        cfg = copy.deepcopy(
+            with_the_plans_method(n0, cfg0, ranked=is_window_base(n0))
+        )  # a step is compared with the case it varies, and solved to the same precision
+    except MethodUnknown as exc:
+        raise S.StepRefused("plan_method_unknown", str(exc)) from exc
     detail: dict = {}
     if d.key == "ppa_price":
         owner, _ = owner_assets(
@@ -428,9 +439,12 @@ def evaluate(
     if stop_event.is_set():
         raise StepAborted()
     if status not in ("ok", "optimal"):
-        raise S.StepRefused(
-            "not_solved", f"the optimisation found no answer ({condition or status})"
-        )
+        why = "the optimisation found no answer"
+        if getattr(cfg, "process_uc", None) in (REAL_ONLY, RANKED):
+            why += f": {not_solved_reason(condition)}"
+        else:
+            why += f" ({condition or status})"
+        raise S.StepRefused("not_solved", why)
     with PyPSAService.solving_context(side):
         case = R._ic_build_case(
             n,
@@ -455,6 +469,7 @@ def evaluate(
         raise StepAborted()
     from services.finance.engine import run_case
     from services.finance import irr_note
+    from services.results import starts_flags
     from services.finance.packs.base import load_pack
 
     pack = (
@@ -478,6 +493,7 @@ def evaluate(
             else {}
         ),
         "flags": list(result.flags),
+        "precision": starts_flags.reach(result.flags),
         **detail,
     }
 

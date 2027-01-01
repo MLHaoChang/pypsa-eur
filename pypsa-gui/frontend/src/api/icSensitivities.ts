@@ -24,6 +24,8 @@ export interface SensitivityStep {
   irr?: number | null
   /** Beside an IRR that hangs on its early income. */
   irr_note?: string
+  /** How far the solver's precision can move this NPV, in the case's currency; null where not known. */
+  precision?: number | null
   /** The note's two IRRs alone: "4.3 % instead of 10.8 %". */
   irr_note_figures?: string
   /** A failed step's reason, in plain words. */
@@ -39,7 +41,7 @@ export interface SensitivitiesPayload {
   drivers: SensitivityDriver[]
   /** `<driver>:low` / `<driver>:high` → the step. */
   steps: Record<string, SensitivityStep>
-  base: { npv: number | null; irr: number | null; irr_note?: string; currency?: string | null; owner?: string | null }
+  base: { npv: number | null; irr: number | null; irr_note?: string; precision?: number | null; currency?: string | null; owner?: string | null }
   out_of_date: boolean
   stale_reason: string | null
 }

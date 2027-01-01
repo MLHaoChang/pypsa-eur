@@ -26,6 +26,7 @@ from services.adequacy.enough_draws import MAX_LOOP_DRAWS
 from services.adequacy.grid_connection import stored_notes
 from services.adequacy.lole_verdict import STAGES_UNREADABLE, STUDY_UNREADABLE, read_stages, readable_report
 from services.request_text import sendable
+from services.solver.real_starts import left_open, too_close
 
 log = logging.getLogger(__name__)
 
@@ -810,17 +811,24 @@ def _review(report: dict, record: dict | None, template: dict | None) -> dict[st
             and o.get("meets_target") is not False
             and not o.get("exceeds_pack_cap")
             and _num(o.get("cost_at_target_eur")) is not None]
-    if len(opts) >= 2:
+    if len(opts) >= 2 and not any(left_open(o) for o in lev.get("options") or []):
         best = min(opts, key=lambda o: _num(o["cost_at_target_eur"]))
         worst_cost = max(_num(o["cost_at_target_eur"]) for o in opts)
-        add("levers_best_option", "info",
-            f"Cheapest lever option: {best.get('kind')} = "
-            f"{_fmt(best.get('value'), best.get('unit') or '')}",
-            {"kind": best.get("kind"), "value": best.get("value"),
-             "cost_at_target_eur": best.get("cost_at_target_eur"),
-             "spread_eur": worst_cost - _num(best["cost_at_target_eur"])},
-            "Of the compared options meeting the target within the pack's "
-            "limits, this one is cheapest." + _reserves_beside(best, lev))
+        close = [o for o in opts if o is not best and too_close(o, best)]
+        if close:
+            add("levers_undecided", "info", "No lever option is clearly cheapest",
+                {"options": [{"kind": o.get("kind"), "value": o.get("value")} for o in (best, *close)]},
+                "The costs of these options differ by less than the precision of their plans, so the comparison does "
+                "not decide between them.")
+        else:
+            add("levers_best_option", "info",
+                f"Cheapest lever option: {best.get('kind')} = "
+                f"{_fmt(best.get('value'), best.get('unit') or '')}",
+                {"kind": best.get("kind"), "value": best.get("value"),
+                 "cost_at_target_eur": best.get("cost_at_target_eur"),
+                 "spread_eur": worst_cost - _num(best["cost_at_target_eur"])},
+                "Of the compared options meeting the target within the pack's "
+                "limits, this one is cheapest." + _reserves_beside(best, lev))
     for o in lev.get("options") or []:
         if o.get("ineffective"):
             add(f"lever_ineffective_{o.get('kind')}_{o.get('value')}", "low",

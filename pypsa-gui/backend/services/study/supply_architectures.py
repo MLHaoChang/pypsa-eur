@@ -46,6 +46,7 @@ import pandas as pd
 
 from services.adequacy.slack import LOST_SLACK_PREFIX, slack_generator_mask
 from services.solver import renewable_fraction as _RF
+from services.solver.real_starts import reached_gap, too_close
 from services.study import runner as _runner
 from services.study.runner import _opt_value
 
@@ -501,6 +502,7 @@ def row_of(arch: SupplyArchitecture, n) -> dict:
         "groups": list(arch.groups),
         "status": "ok",
         "total_cost_eur_per_year": cost,
+        **({"reached_gap": gap} if (gap := reached_gap(n)) is not None else {}),
         "capex_eur": capex,
         "renewable_fraction": rf,
         "sizes": sizes,
@@ -557,6 +559,22 @@ def best_of(rows: list[dict]) -> str | None:
     if not solved:
         return None
     return ranked(solved)[0]["architecture_id"]
+
+
+def undecided_with(rows: list[dict]) -> list[str]:
+    """The architectures whose cost differs from the cheapest one's by less than the precision of their plans."""
+    best = best_of(rows)
+    priced = [
+        r
+        for r in rows
+        if r["status"] == "ok" and r["total_cost_eur_per_year"] is not None
+    ]
+    first = next((r for r in priced if r["architecture_id"] == best), None)
+    return [
+        r["architecture_id"]
+        for r in priced
+        if r is not first and too_close(r, first, "total_cost_eur_per_year")
+    ]
 
 
 def select(n, architecture_ids: list[str] | None = None) -> list[SupplyArchitecture]:
@@ -622,5 +640,6 @@ def compare(
     return {
         "rows": rows,
         "best_architecture_id": best_of(rows),
+        **({"undecided_with": close} if (close := undecided_with(rows)) else {}),
         "renewable_fraction_basis": "served_energy_genset_and_grid_import_non_renewable",
     }

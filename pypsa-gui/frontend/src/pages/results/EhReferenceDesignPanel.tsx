@@ -46,6 +46,7 @@ import { useChatStore } from '../../store/chatStore'
 import { figureBasis, figureName } from '../../utils/figureWords'
 import { idleElectrolysersNote } from '../../utils/idleElectrolysers'
 import { nk } from '../../utils/queryKeys'
+import { notDecidedNote, studyTimeNote } from '../../utils/realStarts'
 import { blockerMessage } from './McPanel'
 import { downloadCSV, downloadJSON, fmtCurrency, fmtEnergy, fmtMwhNumber, fmtPower } from './shared'
 import { GuideButton, useGuide } from '../../components/GuidedTour'
@@ -939,6 +940,7 @@ export function reportSummaryCsvRows(r: EhReferenceDesignReport): unknown[][] {
     ['mc_lole_h', averageLole(r)], ...verdictCells(r),
     ['cost_at_target_eur', r.cost_at_target_eur],
     ...(r.battery_wear_eur ? [['battery_wear_eur', r.battery_wear_eur] as [string, unknown]] : []),
+    ...(r.process_plan ? [['process_plan', r.process_plan.text] as [string, unknown]] : []),
     ['period_basis', r.period_basis],
     ['solves_consumed', r.pipeline?.solves_consumed],
     ['budget_solves', r.pipeline?.budget_solves],
@@ -1079,6 +1081,7 @@ export function ReadinessSummary({ r }: { r: EhReadiness }) {
         <span className="text-muted"> · Class-B Links {r.class_b.k}
           {r.class_b.unsized ? `, up to ${r.class_b.k + r.class_b.unsized} once the plan is sized` : ''}</span>
       </span>
+      {studyTimeNote(r) && <span className="text-warn" data-testid="eh-readiness-time">{studyTimeNote(r)}</span>}
       {skipped.length > 0 && (
         <ul className="text-warn" data-testid="eh-readiness-skipped">
           {skipped.map(s => (
@@ -1439,8 +1442,8 @@ export function EhReferenceDesignPanel({ showRequest = 0 }: {
   // — a report stored before the rule may still carry one from two.
   const kneeTarget = okFr.length >= MIN_KNEE_POINTS && frPayload?.knee_index != null
     ? okFr[frPayload.knee_index]?.target_permyriad : undefined
-  const kneeNote = okFr.length > 0 && okFr.length < MIN_KNEE_POINTS
-    ? (frPayload?.knee_note
+  const kneeNote = frPayload?.knee_open ? frPayload.knee_note
+    : okFr.length > 0 && okFr.length < MIN_KNEE_POINTS ? (frPayload?.knee_note
       ?? `Knee not established: needs at least ${MIN_KNEE_POINTS} solved points (${okFr.length} solved).`)
     : null
   const meCarriers = report ? multiEnergyCarrierEntries(report) : []
@@ -1793,6 +1796,11 @@ export function EhReferenceDesignPanel({ showRequest = 0 }: {
                           ? `€${(report.battery_wear_eur / 1e6).toFixed(2)}m` : eur(report.battery_wear_eur)} battery wear, not a payment
                       </span>
                     ) : null}
+                    {report.process_plan?.gap != null && report.process_plan.gap > 1e-6 && (
+                      <span className="text-muted" data-testid="eh-report-precision" title={report.process_plan.text}>
+                        , at most {Number((report.process_plan.gap * 100).toPrecision(2))} % above the best plan
+                      </span>
+                    )}
                   </span>
                 )}
                 {report.cost_note && (
@@ -1932,6 +1940,15 @@ export function EhReferenceDesignPanel({ showRequest = 0 }: {
               </div>
 
               <PipelineTable stages={report.pipeline?.stages ?? []} />
+
+              {report.process_plan?.state === 'real_starts' && (
+                <p className={`text-[10px] ${(report.process_plan.gap ?? 1) > 0.02 ? 'text-warn' : 'text-muted'}`} data-testid="eh-report-process-plan">{report.process_plan.text}</p>
+              )}
+              {!report.process_plan && report.tea?.lcoa_eur_per_t != null && (
+                <p className="text-[10px] text-muted" data-testid="eh-report-process-plan">
+                  This report is from an earlier version: it does not say whether its process units were checked against real starts and stops. Run the study again.
+                </p>
+              )}
 
               {(report.notes?.length ?? 0) > 0 && (
                 <ul
@@ -2148,7 +2165,7 @@ export function EhReferenceDesignPanel({ showRequest = 0 }: {
                   </div>
                   {kneeNote && (
                     <p className="text-[10px] text-muted" data-testid="eh-frontier-knee-note">
-                      {kneeNote.startsWith('Knee') ? kneeNote : `Knee not established: ${kneeNote}.`}
+                      {frPayload?.knee_open || kneeNote.startsWith('Knee') ? kneeNote : `Knee not established: ${kneeNote}.`}
                     </p>
                   )}
                   {typeof report.sections?.frontier?.payload?.warning === 'string' && (
@@ -2398,6 +2415,16 @@ export function EhReferenceDesignPanel({ showRequest = 0 }: {
                 {selectedId && (
                   <span className="text-[10px] text-accent" data-testid="eh-redundancy-selected">
                     selected: {selectedId}
+                  </span>
+                )}
+                {(redTable.selection?.undecided_with?.length ?? 0) > 0 && (
+                  <span className="text-[10px] text-warn" data-testid="eh-redundancy-undecided">
+                    {notDecidedNote('The selected option', redTable.selection!.undecided_with!)}
+                  </span>
+                )}
+                {!selectedId && redTable.selection_error && (
+                  <span className="text-[10px] text-warn" data-testid="eh-redundancy-none">
+                    {redTable.selection_error}
                   </span>
                 )}
                 <CsvButton

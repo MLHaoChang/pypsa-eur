@@ -1279,7 +1279,7 @@ export function statedFlags(report: InvestmentCaseReportPayload): ReadonlySet<st
     ...(cf?.basis === 'site_today' ? ['counterfactual_basis:site_today'] : []),
     // A no-load plant's comparison is the counterfactual sentence itself (template-e2e 64).
     ...(cf && isObj(raw) && NO_LOAD_FLAG.has(raw.no_load_basis) ? [NO_LOAD_FLAG.get(raw.no_load_basis)!] : []),
-    ...(cf && cf.notes.length > 0 ? ['baseline_island_rows_relaxed', ...flags.filter(f => f.startsWith('critical_loads_differ:'))] : []),
+    ...(cf && cf.notes.length > 0 ? ['baseline_island_rows_relaxed', ...flags.filter(f => /^(critical_loads_differ|plan_precision_eur|plan_precision_unknown|plan_precision_shared|plan_without_real_starts|site_starts_check|site_plant_below_minimum|site_plant_not_run)(:|$)/.test(f))] : []),
   ])
 }
 

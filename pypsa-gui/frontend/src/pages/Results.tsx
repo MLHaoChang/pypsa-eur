@@ -996,6 +996,12 @@ export default function Results() {
           The saved record of battery wear can't be read, so these results leave the wear out. Solve again to count it.
         </p>
       )}
+      {!discussedRun && decomposition?.process_plan && (
+        <p role="status" data-testid="results-process-plan" className={`shrink-0 border-b border-border px-3 py-1.5 text-[11px] ${
+          decomposition.process_plan.warn ? 'bg-warn/5 text-warn' : 'text-muted'}`}>
+          {decomposition.process_plan.text}
+        </p>
+      )}
       {/* ── Horizon filter (expandable) ──────────────────────────── */}
       {!discussedRun && !onDesign && <div className={`shrink-0 border-b border-border bg-bg ${isFiltered ? 'bg-warn/5' : ''}`}>
         <button

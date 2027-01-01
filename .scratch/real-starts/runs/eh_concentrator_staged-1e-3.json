@@ -1,0 +1,15 @@
+{
+ "template": "eh_concentrator_staged",
+ "mode": "binary",
+ "gap": "1e-3",
+ "what": "plan",
+ "status": [
+  "ok",
+  "optimal"
+ ],
+ "seconds": 1749.7,
+ "cost": 186045748.08621916,
+ "reached_gap": 0.0008507254703584891,
+ "bound": 185887474.22967032,
+ "nodes": 50
+}
