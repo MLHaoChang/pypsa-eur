@@ -177,3 +177,5 @@ GK app, 31 December 15:50Z: ask only for about 20 cards on the screen at a time;
 - **#3670's table, before a page or the assistant shows it** (GK A2, 1 January): the rows campus and short_circuit say "Choose the period when transformers or cables have build years", but the app offers no such choice. Say instead: "This check uses the transformers and cables in service in each year."
 
 - **Owner of the joints since 1 January 2027: CODEX-B** (`ui/contracts.ts`, the index files, `index.css`, `frame/`, `App.tsx`, the switch), in place of the closed foundation session in rule 3. Its note: `.scratch/handover/work/Qz9F9YXk.md`. The undo button needs a small server PR first: `undo/info` says the last step in words.
+
+- **#3705, before a page uses it** (second pass, 1 January): 365 days from mid-month, or two whole years, read "Preview … (8,760 of 8,760 hours)". Say "A full year's length, 15 March to 14 March" or "Two full years" instead of "Preview".
