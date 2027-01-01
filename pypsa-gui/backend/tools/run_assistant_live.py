@@ -172,6 +172,29 @@ def _report_provider_context(profile: llm_config.LLMProfile, provider):
         chat_service._provider_for_profile = original
 
 
+def _bind_qa_profile(profile: llm_config.LLMProfile, session) -> None:
+    """Make the runner's synthetic profile the app's active profile on both wires."""
+    llm_config.save_profiles([profile], profile.id, choosing=True)
+    session.profile_id, session.bound_wire = profile.id, profile.wire
+
+
+def _drain_report_job(timeout: float = 30.0) -> str | None:
+    """Wait only for the current QA session's report job, if one exists."""
+    from routers import report_jobs
+
+    deadline = time.monotonic() + timeout
+    while True:
+        record = report_jobs._state().get("report_job")
+        if not isinstance(record, dict):
+            return None
+        status = record.get("status")
+        if status != "running":
+            return status if isinstance(status, str) else None
+        if time.monotonic() >= deadline:
+            return "running"
+        time.sleep(0.05)
+
+
 def _probe_anthropic_client(profile: llm_config.LLMProfile, key: str):
     """Build the probe client through the app's credential/factory seam.
 
@@ -456,9 +479,8 @@ def play(
             f"template {scenario['template']}: {made.status_code} {made.text[:300]}"
         )
     profile = profile or _live_profile("anthropic", model)
-    if profile.wire == "openai":
-        # qa_support owns this temporary profile store for the synthetic project.
-        llm_config.save_profiles([profile], profile.id, choosing=True)
+    # qa_support owns this temporary profile store for the synthetic project;
+    # reports resolve the active profile independently of the chat session.
     if profile.wire == "anthropic":
         metered = (_CountOnly if count_only else MeteredClient)(
             sdk, ledger, case=scenario["id"]
@@ -467,8 +489,7 @@ def play(
         metered = _MeteredOpenAI(sdk, ledger, scenario["id"])
     provider = _live_provider(profile, metered)
     session = chat_service.ChatSession(model=model)
-    if profile.wire == "openai":
-        session.profile_id, session.bound_wire = profile.id, profile.wire
+    _bind_qa_profile(profile, session)
     binding = PyPSAService.bind_request_context(qa_support.session_context())
     cell = PyPSAService.bind_turn_cell()
     chat_tools.set_acting_user(qa_support.user().id)
@@ -565,6 +586,7 @@ def play(
                 break
         record["tables_after"] = _tables()
     finally:
+        _drain_report_job()
         record["api_usage"] = metered.reported
         chat_tools.set_chat_session(None)
         PyPSAService._turn_cell.reset(cell)
