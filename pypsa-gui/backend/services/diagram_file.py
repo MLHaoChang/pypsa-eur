@@ -365,18 +365,18 @@ _QUANTITIES = dict(
 
 def _number_end(text: str, start: int) -> int:
     end = start
-    while end < len(text) and (text[end].isdecimal() or text[end] in ".,eE+-"):
+    while end < len(text) and (text[end].isdecimal() or text[end] in ".,eE+-−"):
         end += 1
     return end if any(ch.isdigit() for ch in text[start:end]) else start
 
 
 def _space_end(text: str, start: int) -> int:
-    while start < len(text) and text[start] in " 	":
+    while start < len(text) and text[start] in " \t\u00a0\u202f":
         start += 1
     return start
 
 
-_NUMERIC_PREFIX = re.compile(r"(?<![\w.])\d+(?:[.,]\d+)?[ \t\u00a0'’–—-]+$")
+_NUMERIC_PREFIX = re.compile(r"(?<![\w.])\d+(?:[.,]\d+)?[ \t\u00a0\u202f'’–—−-]+$")
 
 
 def _values(
@@ -388,7 +388,7 @@ def _values(
     index = 0
     while index < len(text):
         start = index
-        digits = start + int(text[start] in "+-")
+        digits = start + int(text[start] in "+-−")
         index = _number_end(text, digits)
         if index == digits:
             index = start + 1
@@ -427,7 +427,7 @@ def _values(
         ambiguous = compound or signed_label or bool(_NUMERIC_PREFIX.search(text[:start]))
         try:
             for part in value.replace(" x ", "/").split("/"):
-                Decimal(part.replace(",", "."))
+                Decimal(part.replace(",", ".").replace("−", "-"))
         except InvalidOperation:
             ambiguous = True
         if ambiguous:

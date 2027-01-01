@@ -346,3 +346,13 @@ def test_element_budget_includes_ordinary_geometry(diagram, monkeypatch):
     assert df.read_drawing(diagram("")).pages
     with pytest.raises(df.DiagramFileError, match="^" + df.REFUSAL):
         df.read_drawing(diagram(_vertex("a", "Load") + _vertex("b", "Grid")))
+
+
+@pytest.mark.parametrize(
+    ("label", "value"),
+    [("Transformer<br>25&nbsp;MVA", "25"), ("Load −25 MW", "−25")],
+)
+def test_label_readback_preserves_nonbreaking_space_and_written_sign(label, value):
+    result = _propose(_vertex("x", html.escape(label)))
+    assert [row["value"] for row in result["values"]] == [value]
+    assert result["open"] == []
