@@ -1,0 +1,134 @@
+{
+  "commit": "2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f",
+  "machine": {
+    "architecture": "x86_64",
+    "cores": 5,
+    "memory_mib": 18007,
+    "highspy": "1.16.1",
+    "pypsa": "1.1.2",
+    "linopy": "0.8.0"
+  },
+  "rows": [
+    {
+      "template": "eh_datacenter_staged",
+      "way": "full",
+      "weeks": null,
+      "time_base": "week",
+      "disabled": null,
+      "status": "optimal",
+      "wall_seconds": 19.595,
+      "build_seconds": 3.964,
+      "solve_seconds": 0.992,
+      "peak_mib": 437.0,
+      "total_cost": 630881504.4514813,
+      "sizes_by_year": {
+        "2027": {
+          "Generator/genset_new_2027": 3.3333333333333335,
+          "Generator/genset_new_2030": 0.0,
+          "Generator/genset_new_2035": 0.0,
+          "StorageUnit/bess_smoothing_new": -0.0,
+          "StorageUnit/bess_new_2027": -0.0,
+          "StorageUnit/bess_new_2030": 0.0,
+          "StorageUnit/bess_new_2035": 0.0
+        },
+        "2030": {
+          "Generator/genset_new_2027": 3.3333333333333335,
+          "Generator/genset_new_2030": 0.7542217324878586,
+          "Generator/genset_new_2035": 0.0,
+          "StorageUnit/bess_smoothing_new": -0.0,
+          "StorageUnit/bess_new_2027": -0.0,
+          "StorageUnit/bess_new_2030": -0.0,
+          "StorageUnit/bess_new_2035": 0.0
+        },
+        "2035": {
+          "Generator/genset_new_2027": 3.3333333333333335,
+          "Generator/genset_new_2030": 0.7542217324878586,
+          "Generator/genset_new_2035": 17.043777532910603,
+          "StorageUnit/bess_smoothing_new": -0.0,
+          "StorageUnit/bess_new_2027": -0.0,
+          "StorageUnit/bess_new_2030": -0.0,
+          "StorageUnit/bess_new_2035": -0.0
+        }
+      },
+      "missed_mwh_by_year": {
+        "2027": 0.0,
+        "2030": 0.0,
+        "2035": 0.0
+      },
+      "cost_difference_pct": 0.0,
+      "largest_size_difference": {
+        "year": "2027",
+        "asset": "Generator/genset_new_2027",
+        "percent": 0.0
+      }
+    },
+    {
+      "template": "eh_datacenter_staged",
+      "way": "stage",
+      "weeks": null,
+      "time_base": "week",
+      "disabled": null,
+      "status": "error: island_refused: island constraints run on the plain solve only; myopic foresight mixes representative future snapshots into the period",
+      "wall_seconds": 4.732,
+      "build_seconds": 0.0,
+      "solve_seconds": 0.0,
+      "peak_mib": 346.2,
+      "total_cost": null,
+      "sizes_by_year": null,
+      "missed_mwh_by_year": null,
+      "cost_difference_pct": null,
+      "largest_size_difference": null
+    },
+    {
+      "template": "eh_datacenter_staged",
+      "way": "ahead",
+      "weeks": 4,
+      "time_base": "week",
+      "disabled": null,
+      "status": "error: island_refused: island constraints run on the plain solve only; myopic foresight mixes representative future snapshots into the period",
+      "wall_seconds": 3.333,
+      "build_seconds": 0.0,
+      "solve_seconds": 0.0,
+      "peak_mib": 345.9,
+      "total_cost": null,
+      "sizes_by_year": null,
+      "missed_mwh_by_year": null,
+      "cost_difference_pct": null,
+      "largest_size_difference": null
+    },
+    {
+      "template": "eh_datacenter_staged",
+      "way": "ahead",
+      "weeks": 8,
+      "time_base": "week",
+      "disabled": null,
+      "status": "error: island_refused: island constraints run on the plain solve only; myopic foresight mixes representative future snapshots into the period",
+      "wall_seconds": 3.553,
+      "build_seconds": 0.0,
+      "solve_seconds": 0.0,
+      "peak_mib": 345.7,
+      "total_cost": null,
+      "sizes_by_year": null,
+      "missed_mwh_by_year": null,
+      "cost_difference_pct": null,
+      "largest_size_difference": null
+    },
+    {
+      "template": "eh_datacenter_staged",
+      "way": "ahead",
+      "weeks": 12,
+      "time_base": "week",
+      "disabled": null,
+      "status": "error: island_refused: island constraints run on the plain solve only; myopic foresight mixes representative future snapshots into the period",
+      "wall_seconds": 3.467,
+      "build_seconds": 0.0,
+      "solve_seconds": 0.0,
+      "peak_mib": 346.4,
+      "total_cost": null,
+      "sizes_by_year": null,
+      "missed_mwh_by_year": null,
+      "cost_difference_pct": null,
+      "largest_size_difference": null
+    }
+  ]
+}
