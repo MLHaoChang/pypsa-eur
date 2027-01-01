@@ -1,5 +1,5 @@
 {
- "written": "01 January 2027, 14:23 UTC",
+ "written": "01 January 2027, 14:24 UTC",
  "master": "e09511f58484c1ab521938e575b4664cf1648e01",
  "driver": "Claude coordinates; Codex is an additional team (owner, HYBRID-TEAM-1)",
  "status_meaning": {
@@ -6540,9 +6540,9 @@
     "pypsa-gui/backend/tests/test_scenario_values.py",
     "doc/release-notes.d/codex-cx-197-scenario-values.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T14:22Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T14:23:52Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-A: check, then ACK or BLOCKED",
    "team": "CODEX-A",
    "session": "gridspine-pilot-root",
@@ -6556,7 +6556,8 @@
    ],
    "not_allowed": "everything else, above all `services/scenario_table/**` and `services/asset_schema/**`",
    "validation": "written first; the points above; one deliberate fault each for: base value kept, refused value kept as option, cap counted after building, float drift.",
-   "reviewers": "GK app, second pass."
+   "reviewers": "GK app, second pass.",
+   "offer": "posted"
   },
   {
    "id": "CX-198-r1",
@@ -6572,9 +6573,9 @@
     "pypsa-gui/backend/tests/test_scenario_order.py",
     "doc/release-notes.d/codex-cx-198-scenario-order.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T14:22Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T14:24:01Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-D: check, then ACK or BLOCKED",
    "team": "CODEX-D",
    "session": "gridspine-codex-d",
@@ -6583,7 +6584,8 @@
    "acceptance": [],
    "not_allowed": "everything else, above all `services/solve_queue.py`, `services/run_slots.py`, `services/scenario_runs/**` (CX-127)",
    "validation": "written first; the points above; one deliberate fault each for: sorting by length, priority ignored, unknown time counted as 0, side by side ignoring `at_once`.",
-   "reviewers": "GK app, second pass."
+   "reviewers": "GK app, second pass.",
+   "offer": "posted"
   },
   {
    "id": "CX-199-r1",
@@ -6599,9 +6601,9 @@
     "pypsa-gui/backend/tests/test_compare_matters.py",
     "doc/release-notes.d/codex-cx-199-compare-matters.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T14:22Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T14:23:56Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-A: check, then ACK or BLOCKED",
    "team": "CODEX-A",
    "session": "gridspine-pilot-root",
@@ -6610,7 +6612,8 @@
    "acceptance": [],
    "not_allowed": "everything else, above all `services/compare/many.py` and `__init__.py`",
    "validation": "build the table with `many.table` as in `tests/test_compare_many.py`; the points above; one deliberate fault each for: failed counted as 0, two-value case ranked, swing without the base, precision ignored.",
-   "reviewers": "GK app, finance, second pass."
+   "reviewers": "GK app, finance, second pass.",
+   "offer": "posted"
   }
  ],
  "task_counts": {

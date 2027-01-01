@@ -1,6 +1,6 @@
 # Task register
 
-Written by `tools/register.py` on 01 January 2027, 14:23 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `e09511f58484`.
+Written by `tools/register.py` on 01 January 2027, 14:24 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `e09511f58484`.
 
 **112 tasks**, and 84 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
@@ -195,9 +195,9 @@ Written by `tools/register.py` on 01 January 2027, 14:23 UTC; don't edit by hand
 | CX-196-r1 | 30 battery hours | `codex/cx-196-battery-hours-measured` | `pypsa-gui/backend/smoke/battery_hours.py`, `pypsa-gui/backend/tests/test_battery_hours_measure.py`, `.scratch/battery-hours/table.md`, `.scratch/battery-hours/plan.md` | OFFERED |
 | CX-200-r1 | 110 mock-up | `codex/cx-200-what-if-mockup` | `.scratch/what-if/mockup/index.html`, `.scratch/what-if/mockup/notes.md`, `.scratch/what-if/mockup/shots/**` | OFFERED |
 | CX-201-r1 | 105 limits | `codex/cx-201-scenario-values-have-limits` | `pypsa-gui/backend/services/value_limits.py`, `pypsa-gui/backend/tests/test_value_limits.py` | OFFERED |
-| CX-197-r1 | 105 a list or range to differences | `codex/cx-197-scenario-values` | `pypsa-gui/backend/services/scenario_values.py`, `pypsa-gui/backend/tests/test_scenario_values.py`, `doc/release-notes.d/codex-cx-197-scenario-values.md` | RESERVED_CODEX |
-| CX-198-r1 | 107 order and times of the runs | `codex/cx-198-scenario-order` | `pypsa-gui/backend/services/scenario_order.py`, `pypsa-gui/backend/tests/test_scenario_order.py`, `doc/release-notes.d/codex-cx-198-scenario-order.md` | RESERVED_CODEX |
-| CX-199-r1 | 109 which value matters most | `codex/cx-199-compare-matters` | `pypsa-gui/backend/services/compare/matters.py`, `pypsa-gui/backend/tests/test_compare_matters.py`, `doc/release-notes.d/codex-cx-199-compare-matters.md` | RESERVED_CODEX |
+| CX-197-r1 | 105 a list or range to differences | `codex/cx-197-scenario-values` | `pypsa-gui/backend/services/scenario_values.py`, `pypsa-gui/backend/tests/test_scenario_values.py`, `doc/release-notes.d/codex-cx-197-scenario-values.md` | OFFERED |
+| CX-198-r1 | 107 order and times of the runs | `codex/cx-198-scenario-order` | `pypsa-gui/backend/services/scenario_order.py`, `pypsa-gui/backend/tests/test_scenario_order.py`, `doc/release-notes.d/codex-cx-198-scenario-order.md` | OFFERED |
+| CX-199-r1 | 109 which value matters most | `codex/cx-199-compare-matters` | `pypsa-gui/backend/services/compare/matters.py`, `pypsa-gui/backend/tests/test_compare_matters.py`, `doc/release-notes.d/codex-cx-199-compare-matters.md` | OFFERED |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 
