@@ -293,7 +293,9 @@ class _Part:
                 self.invalid_sheet()
             ref = attrs.get("ref")
             if ref:
-                self.bounds(*_coordinates(ref.rsplit(":", 1)[-1].replace("$", "")))
+                row, col = _coordinates(ref.rsplit(":", 1)[-1].replace("$", ""))
+                # A header read visits at most the first row; keep its width bound.
+                self.bounds(1 if self.header_only else row, col)
         elif qualified == self.prefix + "row":
             if self.depth != 3 or not self.sheet_data:
                 self.invalid_sheet()

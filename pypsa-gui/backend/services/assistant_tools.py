@@ -236,12 +236,12 @@ def inspect_import(file_id: str) -> dict:
     else:
         from gridspine.ingest.xlsx_safe import check_excel
 
-        check_excel(path)
         # Bound decompressed office data before pandas parses the workbook.
         if zipfile.is_zipfile(path):
             with zipfile.ZipFile(path) as archive:
                 if sum(i.file_size for i in archive.infolist()) > 50 * 1024 * 1024:
                     workflow._refuse("import_expansion_too_large", "Workbook expands beyond the 50 MB inspection limit.", 413)
+        check_excel(path)
         with pd.ExcelFile(path) as book:
             sheet_names = book.sheet_names
             sheets = {name: pd.read_excel(book, sheet_name=name, nrows=200) for name in sheet_names[:5]}

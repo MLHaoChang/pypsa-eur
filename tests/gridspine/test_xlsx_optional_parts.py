@@ -44,6 +44,7 @@ def test_header_check_scans_the_first_sheet_once_and_ignores_unread_rows(monkeyp
     first = book.active
     first.title = "First"
     first.append(["label", "value"])
+    first.append(["not part of header", 1])
     second = book.create_sheet("Second")
     second.append(["other", "sample"])
     second.append(["not read", "by header preview"])
