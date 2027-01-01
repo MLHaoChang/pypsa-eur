@@ -170,7 +170,8 @@ def test_each_refusal_maps_to_its_kind_and_pairs_a_result(decision, error_kind):
         "type": "tool_result",
         "tool_use_id": "tu-1",
         "is_error": True,
-        "content": error_kind,
+        # ALT-02: the user's no also says so in words, after the kind.
+        "content": f"{error_kind}\n{harness_confirm.USER_DECLINED}" if decision == "deny" else error_kind,
     }], (
         "a refused tool must still pair a tool_result — Anthropic requires one "
         "per tool_use, and a gap surfaces later as an SDK 400"
