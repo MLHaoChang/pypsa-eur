@@ -74,7 +74,7 @@ export const libraryCompareWords = {
   rowStates: {
     same: 'Same',
     different: 'Different',
-    'not comparable': 'Not comparable',
+    'not comparable': 'Not directly comparable',
     incomplete: 'Incomplete',
   },
   costsLess: (year: number, quantity: string, cheaper: string, other: string, divisor: string) =>
