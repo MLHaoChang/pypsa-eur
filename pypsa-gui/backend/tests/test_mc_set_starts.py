@@ -759,7 +759,7 @@ def test_what_comes_about_in_every_draw_is_not_measured_in_a_pocket_either():
     """Else the sets would seem to be called far more often than they are (second pass (18))."""
     site = _site([_set("a", 10.0, 0.02, 10.0)], np.full(168, 5.0), 0.02)
     feeder = ((("feeder",), 0.05, 30.0),)
-    pocket = PocketSpec("hall", (), np.full(168, 2.0), certain=feeder)
+    pocket = PocketSpec("hall", (("f", 0.05, 10.0),), np.full(168, 2.0), certain=feeder)
     plain = mc.without_certain_outages(replace(site, pockets=(pocket,)))
     assert plain.pockets[0].certain == () and pocket.certain == feeder
 
