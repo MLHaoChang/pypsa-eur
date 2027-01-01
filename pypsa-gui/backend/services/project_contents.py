@@ -301,6 +301,9 @@ NOT_CARRIED: dict[str, str] = {
     "control_settings.json": "inside control_settings/: the sheet of the user's pick, bound to its chosen.json (DC 10a, GK A (50)); a copy picks its own",
     "control_settings.csv": "inside control_settings/: the sheet of the user's pick, bound to its chosen.json (DC 10a, GK A (50)); a copy picks its own",
     # Inside a folder the table carries whole.
+    "record.json": "inside integrated_design_undo/: the one stored undo of a taken design, for this project folder alone (Shapes 09)",
+    "before.json": "inside integrated_design_undo/, as record.json",
+    "before.nc": "inside integrated_design_undo/, as record.json",
     "solve_check.json": "inside gridspine/run/ (GridSpine coherence 01); a bundle import drops the network path it names",
     "comments.json": "inside reports/",
     "context.json": "inside sites/",
