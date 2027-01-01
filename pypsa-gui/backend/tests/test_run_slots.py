@@ -38,6 +38,50 @@ def test_thread_and_administrator_limits():
     assert "core" in capacity(cores=8, threads_per_run=2).reason.lower()
 
 
+def test_candidate_helpers_limit_memory_and_cores():
+    cores = capacity(memory=12, cores=4, helpers_per_run=3)
+    assert cores.starts == 1
+    assert "helpers" in cores.reason and "cores" in cores.reason
+    assert "2.2 GB each" in cores.reason
+    assert capacity(memory=12, cores=4, helpers_per_run=1).starts == 3
+
+    memory = capacity(memory=6, cores=4, helpers_per_run=3)
+    assert memory.starts == 1
+    assert "memory" in memory.reason and "helpers" in memory.reason
+    assert "one at a time" in memory.reason.lower()
+
+    assert capacity(memory=12, helpers_per_run=1).starts == 8
+    assert capacity(memory=12, helpers_per_run=3).starts == 3
+    assert capacity(memory=12, helpers_per_run=3, helper_bytes=GB).starts == 2
+
+
+def test_solver_threads_and_helpers_use_the_same_cores_in_turn():
+    assert capacity(cores=7, threads_per_run=3, helpers_per_run=3).starts == 2
+    assert capacity(cores=9, threads_per_run=4, helpers_per_run=3).starts == 2
+    running = (slots.Running(GB, threads=2, helpers=3),)
+    decision = capacity(cores=7, running=running)
+    assert decision.starts == 3
+    assert "helpers" in decision.reason and "cores" in decision.reason
+
+
+def test_running_helper_growth_counts_resident_bytes_of_all_processes():
+    running = (slots.Running(GB, resident_bytes=1_800_000_000, helpers=3),)
+    decision = slots.run_slots(
+        slots.Readings(7_100_000_000, 32),
+        limit=32,
+        template_peak_bytes=GB,
+        running=running,
+    )
+    assert decision.starts == 2
+    assert "memory" in decision.reason and "helpers" in decision.reason
+
+
+@pytest.mark.parametrize("invalid", [0, -1, 1.5, True])
+def test_invalid_helper_readings_serialize(invalid):
+    assert capacity(helpers_per_run=invalid).starts == 1
+    assert capacity(running=(slots.Running(GB, helpers=invalid),)).starts == 0
+
+
 def test_account_for_running_jobs_only_once():
     # Two running jobs have used 3 GB of their combined 8 GB peak.
     running = (slots.Running(6 * GB, 3 * GB, 4), slots.Running(2 * GB))
