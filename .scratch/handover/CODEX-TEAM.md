@@ -183,6 +183,23 @@ A result belongs to a **tree** (`git rev-parse HEAD^{tree}`). Same tree, same re
 5. **Labels:** the name says what the figure is, with unit and period. A figure from the library also shows its source, its year, the money year, and "assumed" where the value or the range is assumed.
 6. **Status words:** "reached", "saved", "published" only when the data says so, also after a failed or interrupted run.
 
+Added on 1 January 2027, from the six pull requests that came back since the quality proof began (#3753, #3755, #3756, #3757, #3760, #3766):
+
+7. **After every stop, a way on.** Refused, offline, timed out, view only, half done: the page says what did happen on the server and offers a step that can work. "Try again" that can never succeed is a fault (#3753).
+8. **Something else happens meanwhile.** During a slow request: another project is opened, the project is renamed or gets its ID, the user leaves, a second click comes. Nothing typed is lost without a word, nothing lands in the wrong project (#3753, #3756).
+9. **What worked before still works.** Run the existing tests of everything that calls the changed code, not only the new ones, and open an ordinary real file or project with it (#3760 refused ordinary workbooks and broke two existing tests). New tests stand in a folder that the GitHub run reads.
+10. **Ticks, marks and counts are claims too.** "Done", "Yours", "Source", "1 assumed", "2 of 2 periods": check each against the data behind it, also in the nested case (#3756, #3766).
+11. **Programs that change files or stop processes** work on a separate copy and touch only what they started themselves (#3757).
+
+**How to review, so that it isn't a second reading of the builder's own thoughts**
+
+- **Start from the package and the change, before the builder's explanation.** Write down three ways it could fail, then try them. Read the PR text last and compare.
+- **Run it, don't only read it.** At least one case with the real server answer, template or file.
+- **Take three rules out yourself,** chosen by you, and see a test fail. In #3755 the text said no rule survived; nine of fifteen did.
+- **One list, real faults only:** what you did, what happened, what should happen. No remarks on style.
+- **After a correction, try the new code again,** not only the points asked for.
+- **Nothing found?** Say in one line what you tried. The `## Quality proof` is where it goes; no extra report.
+
 ## Working memory (from CODEX-A's retro, 1 January 2027)
 
 - **Start:** the offer and this file first; older lessons only when the offer touches them. Live status goes in your private STATE, evidence in the PR text.
