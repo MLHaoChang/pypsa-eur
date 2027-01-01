@@ -403,8 +403,7 @@ def test_a_project_renamed_during_its_study_gets_the_record(case, study, monkeyp
     assert new["status"] == "done"
 
 
-@pytest.mark.parametrize("site", ["eh_microgrid_staged"], indirect=True)
-def test_one_stage_without_a_floor_leaves_the_whole_step_open(case, study):
+def _retire_assets_before_final_stage(case):
     from services.adequacy.activity import period_blocks
 
     n = case.ctx().network
@@ -413,6 +412,35 @@ def test_one_stage_without_a_floor_leaves_the_whole_step_open(case, study):
         df["build_year"] = df["build_year"].where(df["build_year"] > 0, first)
         df["lifetime"] = (last - 1 - df["build_year"]).clip(lower=1).astype(float)
     case.ctx().network_revision += 1
+    return last
+
+
+@pytest.mark.parametrize("site", ["eh_microgrid_staged"], indirect=True)
+def test_an_island_refusal_names_the_stage_and_unreachable_critical_load(case):
+    last = _retire_assets_before_final_stage(case)
+    r = case.client.put("/api/simulation/solver_config", json={"island_constraints": True})
+    assert r.status_code == 200, r.text
+    case.start("direct")
+    state = _wait(
+        lambda: (
+            case.ctx().solver_state
+            if case.ctx().solver_state.get("status") in ("completed", "failed", "aborted")
+            else None
+        ),
+        "staged island refusal",
+    )
+    assert state["status"] == "failed"
+    assert state["condition"].startswith(f"island_refused: in the island, in {last} ")
+    assert "hospital_load" in state["condition"]
+    assert "build year and lifetime" in state["condition"]
+
+
+@pytest.mark.parametrize("site", ["eh_microgrid_staged"], indirect=True)
+def test_one_stage_without_a_floor_leaves_the_whole_step_open(case, study):
+    last = _retire_assets_before_final_stage(case)
+    # The missing diagram is the subject here, so allow the ordinary dispatch.
+    r = case.client.put("/api/simulation/solver_config", json={"island_constraints": False})
+    assert r.status_code == 200, r.text
     _solve_again(case)
     study()
     row = _row(case)
