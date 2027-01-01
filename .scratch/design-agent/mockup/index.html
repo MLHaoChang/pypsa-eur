@@ -53,7 +53,9 @@ header { display:flex; align-items:center; gap:18px; padding:10px 28px; border-b
 .segment { display:inline-flex; padding:3px; border-radius:8px; background:var(--panel); gap:3px }
 .segment button { min-height:34px; padding:0 13px; background:none; border:1px solid transparent; border-radius:6px }
 .segment button[aria-pressed="true"] { background:var(--bg); border-color:var(--control); font-weight:600 }
-.layout { display:grid; grid-template-columns: 176px minmax(0,1fr) 285px; min-height:calc(100vh - 68px) }
+.layout { display:grid; grid-template-columns: 166px minmax(0,1fr) 350px; min-height:calc(100vh - 68px) }
+:root[data-mode="guided"] .layout { grid-template-columns:minmax(0,1fr) 350px }
+:root[data-mode="guided"] nav { display:none }
 nav { padding:19px 13px; border-right:1px solid var(--line); min-width:0 }
 .nav-top { margin:4px 10px 12px }
 .nav-link { display:flex; align-items:center; gap:9px; text-align:left; width:100%; min-height:44px; border:0; background:none; border-radius:8px; padding:8px 10px }
@@ -67,6 +69,36 @@ aside { border-left:1px solid var(--line); min-width:0 }
   background:radial-gradient(circle,currentColor 1.1px,transparent 1.6px) 0 0 / 5px 5px,var(--chosen-tint) }
 .rail-content { padding:18px 15px; display:grid; gap:16px }
 .rail-content .status { justify-self:start }
+.rail-content form > .primary { width:100% }
+.rail-content .card { gap:9px }
+.rail-content .card p { line-height:1.35 }
+.rail-content .field input { min-height:38px }
+.rail-content .suggestions { display:grid }
+.mark.active { animation:turn 3s linear infinite }
+@keyframes turn { to { transform:rotate(360deg) } }
+@media(prefers-reduced-motion:reduce) { .mark.active { animation:none } }
+.warning { color:var(--warn) }
+input[aria-invalid="true"] { border-color:var(--warn) }
+.site { display:grid; gap:5px }
+.site-image { position:relative; overflow:hidden; border-radius:15px; max-width:800px }
+.site img { display:block; width:100%; height:auto }
+.battery-outline { position:absolute; top:58%; left:52%; width:9%; height:8% }
+.battery-unit { display:block; width:100%; height:100%; transform:skewY(8deg); border:2px solid #166534;
+  outline:1px solid #fff; border-radius:3px; background:#e1ece9; box-shadow:inset -6px -5px #95a6a4 }
+.battery-unit::after { content:""; position:absolute; top:15%; right:43%; bottom:20%; width:23%;
+  border-inline:1px solid #708682 }
+.battery-outline span { position:absolute; left:50%; bottom:calc(100% + 6px); transform:translateX(-50%); white-space:nowrap;
+  padding:2px 7px; background:#f0fdf4; color:#166534; border:1px solid currentColor; border-radius:5px; font-size:13px; font-weight:650 }
+progress { display:block; width:100%; height:13px; accent-color:var(--chosen) }
+.search-chart { width:100%; max-width:700px; color:var(--chosen) }
+.search-chart text { fill:var(--muted); font-size:13px }
+.design-point { fill:currentColor }
+.best-point { fill:var(--bg); stroke:currentColor; stroke-width:3px }
+.scenario-order { margin:0; padding-left:26px }
+.scenario-order li { padding:6px 0; border-bottom:1px solid var(--line) }
+.scenario-order div { display:inline-flex; margin-left:10px }
+.order { min-width:44px; min-height:44px; border:1px solid var(--control); border-radius:8px; background:var(--bg) }
+fieldset { margin:0; padding:7px 10px; border:1px solid var(--line); border-radius:8px }
 .rail-status { border:1px solid var(--line); border-radius:12px; padding:13px; background:var(--quiet); display:grid; gap:9px }
 .rail-status p { overflow-wrap:anywhere }
 .review { padding:0 15px 18px }
@@ -92,12 +124,9 @@ main { min-width:0; padding:29px 32px 40px; display:grid; align-content:start; g
 .suggestion { min-height:42px; border:1px solid var(--control); background:var(--bg); border-radius:8px; padding:6px 11px; text-align:left }
 .suggestion:hover { border-color:var(--chosen); background:var(--chosen-tint) }
 label,legend { font-weight:600 }
-textarea,input:not([type=checkbox]) { width:100%; min-width:0; padding:8px 10px; min-height:43px; border:1px solid var(--control); border-radius:8px; background:var(--bg) }
+textarea,input:not([type=checkbox]):not([type=radio]) { width:100%; min-width:0; padding:8px 10px; min-height:43px; border:1px solid var(--control); border-radius:8px; background:var(--bg) }
 textarea { resize:vertical; min-height:75px }
-.form-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:13px 16px }
 .field { display:grid; gap:5px; align-content:start }
-.wide { grid-column:1/-1 }
-.conversion { display:flex; justify-content:space-between; gap:9px; flex-wrap:wrap; align-items:center; background:var(--chosen-tint); color:var(--chosen); padding:9px 12px; border-radius:8px }
 .timeline { list-style:none; margin:0; padding:0 }
 .timeline li { display:grid; grid-template-columns:22px minmax(0,1fr) auto; gap:10px; align-items:center; border-bottom:1px solid var(--line); padding:10px 0 }
 .timeline li:last-child { border:0 }
@@ -113,6 +142,8 @@ textarea { resize:vertical; min-height:75px }
 .track { position:relative; height:20px; border-radius:5px; background:var(--panel); outline:1px solid var(--line); overflow:hidden }
 .bar { display:block; height:100%; border-radius:5px; background:var(--chosen) }
 .bar.today { background:var(--warn) }
+.bar.goal-met { background:var(--ok) }
+.bar.base-bar { opacity:.55 }
 .marker { position:absolute; top:0; bottom:0; border-inline-start:2px dashed var(--ink) }
 figure figcaption { font-size:13px; color:var(--muted) }
 details summary { min-height:42px; padding:10px 0; cursor:pointer; font-weight:600 }
@@ -125,8 +156,6 @@ td { font-variant-numeric:tabular-nums }
 .stack { display:grid; gap:9px }
 .note-list { margin:0; padding-left:21px }
 .callout { padding:12px 15px; border-radius:8px; background:var(--warn-tint); color:var(--warn) }
-.choice { border-bottom:1px solid var(--line); padding:10px 0; display:grid; gap:6px }
-.choice:last-of-type { border:0 }
 .history { display:grid; grid-template-columns:1fr auto; gap:8px 18px; padding:14px 0; border-bottom:1px solid var(--line) }
 :root[data-mode="expert"] body { font-size:13px; line-height:1.4 }
 :root[data-mode="expert"] main { gap:16px }
@@ -136,16 +165,17 @@ td { font-variant-numeric:tabular-nums }
 :root[data-mode="expert"] .button,:root[data-mode="expert"] .primary { min-height:34px; padding:6px 12px; border-radius:4px }
 :root[data-mode="expert"] .card { padding:13px }
 @media(max-width:1080px) {
-  .layout { grid-template-columns:144px minmax(0,1fr) 220px }
+  .layout { grid-template-columns:144px minmax(0,1fr) 300px }
+  :root[data-mode="guided"] .layout { grid-template-columns:minmax(0,1fr) 300px }
   main { padding:24px }
 }
 @media(max-width:800px) {
-  .layout { grid-template-columns:minmax(0,1fr) }
+  .layout,:root[data-mode="guided"] .layout { grid-template-columns:minmax(0,1fr) }
   nav { border:0; border-bottom:1px solid var(--line); display:flex; flex-wrap:wrap; gap:5px }
   .nav-link { width:auto }
   .nav-top { width:100% }
   aside { border:0; border-top:1px solid var(--line) }
-  .metrics,.form-grid { grid-template-columns:1fr }
+  .metrics { grid-template-columns:1fr }
 }
 </style>
 </head>
@@ -181,36 +211,66 @@ td { font-variant-numeric:tabular-nums }
 <noscript>This clickable example needs JavaScript. It makes no network requests.</noscript>
 <script>
 'use strict';
-const initialGoal = 'Reach 99 % reliability at the lowest investment, don’t touch the diesel sets';
+const initialGoal = 'Reach 8 hours of loss of load a year at the lowest investment, don’t touch the diesel sets';
+const scenarioPrompt = 'Try the battery with 2, 6 and 8 hours';
 const assistantExamples = {
   reliability: initialGoal,
-  cost: 'Find the battery with the lowest investment that still meets my reliability goal.',
-  grid: 'Check whether the load that must stay on can run without the grid.'
+  cost: 'Find the battery with the lowest investment for a goal of 8 hours without supply a year.'
 };
+const spaceLimit = 'Add batteries and move their connection, using up to 20 m² more battery space';
 const initialDraft = {
-  request: initialGoal, reliability: 99, objective: 'Lowest investment',
+  request: initialGoal, reliability: '8 h', objective: 'Lowest investment',
   changes: 'Add batteries and move their connection', protected: 'Keep the diesel sets unchanged',
-  time: 30, money: 420000
+  time: 12, money: 420000
 };
-const initial = { mode:'guided', theme:'light', page:'assistant', task:null, draft:initialDraft, history:[], prompt:'' };
-const taskPages = new Set(['working','paused','question','checked','missed','undecided','deadline','failed','changed','stopped','adopted','kept']);
-const knownPages = new Set(['assistant','goal','site-result','review','history',...taskPages]);
-const reviewStates = [
-  ['assistant','Assistant'], ['goal','Goal'], ['site-result','Result'], ['review','Review'],
-  ['working','Working'], ['paused','Paused'], ['question','Question'], ['checked','Checked design'],
-  ['missed','Goal missed'], ['undecided','Not decided'], ['deadline','Time ran out'],
-  ['failed','Calculation failed'], ['changed','Project changed'], ['stopped','Stopped'], ['history','History']
+const scenarioRows = {
+  2: { hours:15.8, cost:310 }, 4: { hours:9.6, cost:375 },
+  6: { hours:6.4, cost:420 }, 8: { hours:5.1, cost:470 }
+};
+const siteToday = 104;
+const designs = [
+  { name:'Small battery', mid:31, low:27, high:35, cost:210000, year:67000, size:0.5 },
+  { name:'Medium battery', mid:12.4, low:10.1, high:15, cost:290000, year:61000, size:1.5 },
+  { name:'Battery', mid:6.4, low:4.8, high:7.7, cost:380000, year:57000, size:2 },
+  { name:'Larger battery', mid:4.4, low:3.2, high:5.6, cost:420000, year:59000, size:3 },
+  { name:'Battery with two connections', mid:9.8, low:8.6, high:11, cost:400000, year:63000, size:2 },
+  { name:'Largest battery', mid:3.9, low:3, high:4.8, cost:460000, year:65000, size:4 }
 ];
-const stages = ['Check the site as it is','Find the lowest-cost design','Check that same design again','Check the grid'];
+const widerDesign = { name:'Battery with more space', mid:5.2, low:3.4, high:6.3, cost:340000, year:54000, size:2 };
+const stages = ['Checking the site as it is', 'Looking for the lowest investment',
+  'Looking again at the best ones', 'Checking the chosen design'];
+// This accelerated example uses minutes in the model and seconds on screen.
+const beats = [
+  { at:0, stage:0, seen:0 }, { at:15, stage:1, seen:0 },
+  ...designs.map((_, i) => ({ at:16+i, stage:1, seen:i+1 })),
+  { at:81, stage:2, seen:6 }, { at:127, stage:2, seen:6, waiting:true },
+  { at:170, stage:3, seen:6 }, { at:174, stage:3, seen:6, waiting:true },
+  { at:178, stage:3, seen:6 }
+];
+const finishMinutes = beats.at(-1).at;
+const initial = {
+  mode:'guided', theme:'light', page:'assistant', task:null, draft:initialDraft, history:[], prompt:'',
+  project:{baseBatteryHours:4,battery:null}, undo:null, nextId:1, scenario:null
+};
 const finished = {
-  checked: 'Checked design', missed:'Goal not reached', undecided:'Not decided', deadline:'Time ran out',
+  checked:'Checked design', missed:'Goal not reached', undecided:'Not decided', deadline:'Time ran out',
   failed:'Calculation failed', changed:'Project changed', stopped:'Stopped', adopted:'Design used', kept:'Site kept as it is'
 };
-const storageKey = 'gridspine-design-check-mockup-v1';
+const taskPages = new Set(['working','question',...Object.keys(finished)]);
+const reviewStates = [
+  ['assistant','Assistant'], ['goal','Goal'], ['site-result','Result'], ['review','Approval'],
+  ['working','Working'], ['question','Question'], ['checked','Checked design'], ['missed','Goal missed'],
+  ['undecided','Not decided'], ['deadline','Time ran out'], ['failed','Calculation failed'],
+  ['changed','Project changed'], ['stopped','Stopped'], ['history','History']
+];
+const knownPages = new Set([...reviewStates.map(([page]) => page),...taskPages,'scenario-review','scenario-result']);
+const storageKey = 'gridspine-design-check-mockup-v2';
 let state = structuredClone(initial);
 let reviewerOpen = false;
 let changesOpen = false;
 let showUse = false;
+let restored = false;
+let runTimer;
 try {
   const saved = JSON.parse(localStorage.getItem(storageKey));
   if (saved && knownPages.has(saved.page) && ['guided','expert'].includes(saved.mode) && ['light','dark'].includes(saved.theme)) state = saved;
@@ -228,28 +288,38 @@ function escapeText(value) {
 function number(value, max = 2) {
   return Number(value).toLocaleString('en-GB', { maximumFractionDigits:max });
 }
-function hours(reliability) { return 8760 * (100 - Number(reliability)) / 100; }
 function hText(value) { return number(value) + ' h a year'; }
+function euros(value) { return '€' + number(value/1000) + 'k'; }
+function duration(minutes) {
+  const whole = Math.floor(minutes);
+  const hours = Math.floor(whole/60);
+  const out = [hours ? hours+' h' : '', whole%60 ? whole%60+' min' : ''].filter(Boolean);
+  return out.join(' ') || (minutes > 0 ? 'Less than 1 min' : '0 min');
+}
 function badge(copy, kind = '') { return `<span class="status ${kind}">${copy}</span>`; }
 function btn(copy, name, primary = false) {
   return `<button type="button" class="${primary ? 'primary' : 'button'}" data-action="${name}">${copy}</button>`;
 }
 function hero(title, summary, status = '') {
-  return `<div class="hero"><div>${status || badge('Example')}</div><h1 tabindex="-1">${title}</h1><p class="muted">${summary}</p></div>`;
+  return `<div class="hero">${status ? '<div>'+status+'</div>' : ''}<h1 tabindex="-1">${title}</h1><p class="muted">${summary}</p></div>`;
 }
-function titleFromTask(task) {
-  return task ? hText(hours(task.reliability)) + ' without supply at most' : 'Design check';
+function lifecycle(phase) {
+  const task = state.task;
+  if (!task) return;
+  if (!supportsExample(task)) { phase = 'undecided'; task.reason = 'scope'; }
+  task.phase = phase;
+  if (Object.hasOwn(finished, phase) && !task.preview) rememberTask(task);
+  if (taskPages.has(state.page)) show(phase);
+  else render(false);
 }
-function dense() { return state.mode === 'expert'; }
 function show(page, focus = true) {
   state.page = page;
   changesOpen = false;
   showUse = false;
   render(focus);
 }
-function taskPage() { return state.task?.phase || 'review'; }
-function openTask() { show(taskPage()); }
-function taskIsActive() { return state.task && ['working','paused','question'].includes(state.task.phase); }
+function openTask() { show(state.task?.phase || 'review'); }
+function taskIsActive() { return state.task?.phase === 'working'; }
 function fromPage() {
   if (taskIsActive()) return openTask();
   state.draft = structuredClone(initialDraft);
@@ -258,241 +328,344 @@ function fromPage() {
 function scopeWords(value) {
   return String(value ?? '').trim().toLowerCase().replaceAll('’', "'").replace(/\s+/g,' ').replace(/[.!?]$/,'');
 }
-function requestPattern(value) {
-  return scopeWords(value).replace(/^reach \d+(?:[.,]\d+)?\s*% /,'reach % ');
+const goalUnit = /(^|\s)(\d+(?:[.,]\d+)?)\s*(%|hours?\b|hrs?\b|h\b)/i;
+function goalHours(value) {
+  const match = String(value).trim().match(/^(\d+(?:[.,]\d+)?)\s*(%|hours?|hrs?|h)$/i);
+  if (!match) return null;
+  const amount = Number(match[1].replace(',','.'));
+  if (match[2] === '%') return amount <= 100 ? Math.round(8760*(100-amount)*1e6/100)/1e6 : null;
+  return amount <= 8760 ? amount : null;
 }
+function extractGoal(text) {
+  const match = text.match(goalUnit);
+  return match ? match[2] + (match[3] === '%' ? '%' : ' h') : '';
+}
+function requestPattern(value) {
+  return scopeWords(value).replace(goalUnit,'$1[goal]');
+}
+const supportedRequests = [
+  initialGoal, 'Reach 3 hours of loss of load a year', 'Reach 99 % reliability without changing the diesel sets',
+  'Reach 99% reliability', 'Reach 8 h without supply a year', 'Can we reach 8 hours without supply a year?',
+  assistantExamples.cost, 'Find the battery with the lowest investment that still meets my reliability goal.'
+].map(requestPattern);
 function supportsExample(plan) {
-  const request = requestPattern(plan.request);
-  return ['objective','changes','protected'].every(key => scopeWords(plan[key]) === scopeWords(initialDraft[key]))
-    && [initialGoal,assistantExamples.cost].some(example => request === requestPattern(example));
+  const permittedSpace = plan.expansion ? spaceLimit : initialDraft.changes;
+  return scopeWords(plan.objective) === scopeWords(initialDraft.objective)
+    && scopeWords(plan.protected) === scopeWords(initialDraft.protected)
+    && scopeWords(plan.changes) === scopeWords(permittedSpace)
+    && supportedRequests.includes(requestPattern(plan.request));
 }
 function rememberTask(task) {
   const index = state.history.findIndex(item => item.id === task.id);
   if (index < 0) state.history.unshift({...task});
   else state.history[index] = {...task};
 }
-function undecidedScope(task) {
-  task.phase = 'undecided';
-  task.reason = 'scope';
-  delete task.checkedSoFar;
-}
-function setPhase(phase) {
-  const task = state.task;
-  if (supportsExample(task)) task.phase = phase;
-  else undecidedScope(task);
-  if (Object.hasOwn(finished, task.phase)) rememberTask(task);
-  show(task.phase);
+function validation(draft) {
+  const goal = String(draft.reliability).trim();
+  if (!goal) return 'Enter your reliability goal to start.';
+  if (goalHours(goal) == null) return 'Enter 0–8,760 h or 0–100%, with the unit.';
+  if (!Number(draft.time) || Number(draft.time) < 0.01 || Number(draft.time) > 12) return 'Enter a time limit from 0.01 to 12 hours.';
+  if (!Number.isFinite(Number(draft.money)) || Number(draft.money) < 1) return 'Enter an investment limit of at least €1.';
+  return ['request','objective','changes','protected'].some(key => !String(draft[key]).trim()) ? 'Complete each field to start.' : '';
 }
 function start() {
-  if (taskIsActive()) return openTask();
-  if (!canStart(state.draft)) return;
-  state.task = {...state.draft, phase:'working', step:0, area:false, id:Date.now()};
-  setPhase('working');
+  const draft = state.draft;
+  if (validation(draft)) return;
+  if (taskIsActive() && !draft.expansion) return openTask();
+  if (taskIsActive()) {
+    state.task.phase = 'stopped';
+    state.task.reason = 'replaced';
+    if (!state.task.preview) rememberTask(state.task);
+  }
+  state.task = {...draft, phase:'working', step:0, spaceAnswered:!!draft.expansion, id:state.nextId++};
+  if (!supportsExample(state.task)) {
+    state.task.phase = 'undecided';
+    state.task.reason = 'scope';
+    rememberTask(state.task);
+  }
+  openTask();
 }
-function canStart(draft) {
-  return [draft.request,draft.objective,draft.changes,draft.protected].every(value => String(value ?? '').trim())
-    && String(draft.reliability).trim() && Number.isFinite(Number(draft.reliability)) && Number(draft.reliability) > 0 && Number(draft.reliability) <= 100
-    && Number.isFinite(Number(draft.time)) && Number(draft.time) > 0
-    && Number.isFinite(Number(draft.money)) && Number(draft.money) > 0;
+function selectDesign(task, candidates) {
+  const affordable = candidates.filter(design => design.cost <= Number(task.money));
+  const meets = affordable.filter(design => design.high <= goalHours(task.reliability));
+  if (meets.length) return meets.reduce((a,b) => a.cost <= b.cost ? a : b);
+  return affordable.reduce((a,b) => !a || b.high < a.high ? b : a, null);
+}
+function candidatesFor(task) {
+  return task.expansion ? [...designs,widerDesign] : designs;
+}
+function advance() {
+  if (!taskIsActive()) return;
+  const task = state.task;
+  const beat = beats[++task.step];
+  if (beat.at > Number(task.time)*60) return lifecycle('deadline');
+  if (task.step < beats.length-1) {
+    if (['working','question'].includes(state.page)) refreshProgress();
+    save();
+    return;
+  }
+  task.design = selectDesign(task,candidatesFor(task));
+  if (!task.design) { task.reason = 'investment'; return lifecycle('undecided'); }
+  lifecycle(task.design.high <= goalHours(task.reliability) ? 'checked' : 'missed');
 }
 function draftPhase(page) {
   if (state.task && !supportsExample(state.task)) return openTask();
   if (state.page === 'review' && !supportsExample(state.draft)) return;
-  const step = { working:1, paused:1, question:2, deadline:3, failed:1, changed:2, stopped:0 };
-  state.task = {...initialDraft, id:Date.now(), step:step[page] ?? 4, phase:page, area:false};
-  if (page === 'missed') state.task.reliability = 99.95;
-  if (page === 'deadline') state.task.checkedSoFar = 19;
+  if (taskIsActive()) return openTask();
+  const task = {...initialDraft, id:state.nextId++, step:beats.length-1, phase:page, preview:true};
+  if (page === 'missed') task.reliability = '3 h';
+  if (page === 'question' || page === 'working') {
+    task.phase = 'working';
+    task.step = page === 'question' ? 7 : 4;
+  }
+  if (page === 'checked' || page === 'missed') task.design = selectDesign(task,designs);
+  state.task = task;
   show(page);
 }
-function evidenceGraph(checked, goal, alternative = false) {
-  const max = Math.max(120, goal * 1.15, checked || 0);
-  const marker = Number.isFinite(goal) ? `<span class="marker" style="left:${Math.min(100,goal/max*100)}%"></span>` : '';
-  const bar = (label,value,css) => `<div class="graph-row"><div class="graph-label"><span>${label}</span><strong>${hText(value)}</strong></div>
+function graphBar(label,value,max,css,marker = '') {
+  return `<div class="graph-row"><div class="graph-label"><span>${label}</span><strong>${hText(value)}</strong></div>
     <div class="track" aria-hidden="true"><span class="bar ${css}" style="width:${value/max*100}%"></span>${marker}</div></div>`;
+}
+function evidenceGraph(checked, goal) {
+  const max = Math.max(120,goal*1.15);
+  const marker = `<span class="marker" style="left:${goal/max*100}%"></span>`;
   return `<figure class="graph" aria-label="Example hours without supply">
-    ${bar('Site as it is now',104,'today')}
-    ${typeof checked === 'number' ? bar(alternative ? 'Best result checked so far' : 'With this design',checked,'') : ''}
+    ${graphBar('Site as it is now',siteToday,max,'today',marker)}
+    ${checked ? graphBar('With this design',checked.mid,max,checked.high <= goal ? 'goal-met' : '',marker) : ''}
     <figcaption>Goal: at most ${hText(goal)} without supply (dashed line). Example figures.</figcaption>
   </figure>`;
 }
+function sitePicture(battery = false) {
+  return `<figure class="site"><div class="site-image">
+    <img src="data:image/webp;base64,${harbourPicture}" width="800" height="420" alt="Illustrated harbour site with cargo cranes and the power yard">
+    ${battery ? '<div class="battery-outline"><i class="battery-unit" aria-hidden="true"></i><span>New battery</span></div>' : ''}
+    </div><figcaption>Harbour site · Example layout</figcaption></figure>`;
+}
 function assistantPage() {
-  return `${hero('Find a checked design','Tell the assistant what must stay on, and what it may change. You review the plan before any work starts.')}
-  <form class="card answer stack" id="ask">
-    <label for="request">What do you want to achieve?</label>
-    <textarea id="request" name="request" maxlength="500" placeholder="Ask, or say what to change" required>${escapeText(state.prompt)}</textarea>
-    <div class="row"><button class="primary" type="submit">Review what to check</button></div>
-  </form>
-  <section class="stack" aria-labelledby="suggestions"><h2 id="suggestions">Try asking</h2><div class="suggestions">
-    <button type="button" class="suggestion" data-example="reliability">Reach 99 % reliability without changing the diesel sets</button>
-    <button type="button" class="suggestion" data-example="cost">Which battery would cost the least?</button>
-    <button type="button" class="suggestion" data-example="grid">Could this site run without the grid?</button>
-  </div></section>
-  <div class="section">
-    <h2>More ways to start</h2>
-    <p class="muted">Planned: compare scenarios, set up a project from files, check a project, or prepare a report.</p>
-  </div>`;
+  return `${hero('Harbour microgrid','Check a design against the reliability goal or compare battery scenarios.')}${sitePicture(!!state.project.battery)}
+    <div class="row">${btn('Find a design','from-page')}${btn('Compare scenarios','scenario')}${btn('See reliability goal','goal')}${btn('See current result','site-result')}</div>
+    <div><button class="link" type="button" data-action="history">See task history</button></div>`;
 }
 function goalPage() {
   return `${hero('Reliability goal','How long can the load that must stay on go without supply?')}
-    <div class="metrics"><dl><dt>Your goal</dt><dd>87.6 h a year</dd></dl><dl><dt>Share of hours supplied</dt><dd>99 %</dd></dl><dl><dt>Load that must stay on</dt><dd>2 MW</dd></dl></div>
-    <div class="section"><h2>Check how to reach it</h2><p class="muted">The assistant can prepare a check within your limits.</p><div>${btn('Find a design','from-page',true)}</div></div>`;
+    <div class="metrics"><dl><dt>Your goal</dt><dd>8 h a year</dd></dl><dl><dt>Share of hours supplied</dt><dd>99.91%</dd></dl><dl><dt>Load that must stay on</dt><dd>2 MW</dd></dl></div>
+    <div class="row">${btn('Find a design','from-page')}${btn('Compare scenarios','scenario')}</div>`;
 }
 function siteResultPage() {
-  return `${hero('Design result','The example of the site as it is now is over the reliability limit.', badge('Example · Goal not reached','warn'))}
-    ${evidenceGraph(null,87.6)}
-    <div class="metrics"><dl><dt>Without supply</dt><dd>104 h a year</dd></dl><dl><dt>Investment</dt><dd>€0</dd></dl><dl><dt>Grid check</dt><dd>Not decided</dd></dl></div>
-    <div class="section"><h2>Look for a better design</h2><div>${btn('Find a better design','from-page',true)}</div></div>`;
+  const added = state.project.battery;
+  return `${hero('Design result',added ? 'The project now includes the battery you chose.' : 'The example of the site as it is now is over the reliability limit.',
+    added ? badge('Example · Design used','ok') : badge('Example · Goal not reached','warn'))}
+    ${sitePicture(!!added)}${evidenceGraph(added,8)}
+    <div class="row">${btn('Find a better design','from-page')}${btn('Compare scenarios','scenario')}</div>`;
+}
+function askCard() {
+  return `<form class="stack" id="ask">
+    <label for="request">What do you want to achieve?</label>
+    <textarea id="request" name="request" maxlength="500" placeholder="Ask, or say what to change" required>${escapeText(state.prompt)}</textarea>
+    <button class="primary" type="submit">Review what to check</button>
+    ${state.page === 'assistant' ? `<div class="suggestions"><strong>Try asking</strong>
+      <button type="button" class="suggestion" data-example="reliability">Can we reach 8 hours without supply a year?</button>
+      <button type="button" class="suggestion" data-example="cost">Which battery would cost the least for an 8-hour goal?</button>
+    </div>` : ''}
+  </form>`;
 }
 function reviewPage() {
+  return `${hero(state.draft.expansion ? 'Review the wider design check' : 'Review your design check',
+    'The assistant has prepared a plan for you to approve.')}${sitePicture(!!state.project.battery)}`;
+}
+function annualHours(value) {
+  const hours = goalHours(value);
+  return hours == null ? 'Enter hours or percent' : hText(hours);
+}
+function approvalCard() {
   const draft = state.draft;
   const fields = [
-    ['request','What you asked','text','wide'], ['reliability','Reliability goal (%)','number',''],
-    ['objective','What to minimise','text',''], ['changes','What may change','text',''], ['protected','What must stay the same','text',''],
-    ['time','Time limit (minutes)','number',''], ['money','Investment limit (€)','number','']
+    ['request','What you asked','text'], ['reliability','Reliability goal','text'],
+    ['time','Time limit (hours)','number',' min="0.01" max="12" step="any"'],
+    ['money','Investment limit (€)','number',' min="1" step="any"'],
+    ['objective','What to minimise','text'], ['changes','What may change','text'], ['protected','What must stay the same','text']
   ];
-  const constraints = {
-    reliability:' min="0.01" max="100" step="any"',
-    time:' min="1" step="any"',
-    money:' min="1" step="any"'
-  };
-  return `${hero('What I understood','Check what the assistant may do. You can change any line before starting.')}
-    <form class="card stack" id="approval">
-      <div class="form-grid">${fields.map(([key,label,type,width]) => `<div class="field ${width}"><label for="${key}">${label}</label>
-        <input id="${key}" name="${key}" type="${type}"${constraints[key] ?? ''} value="${escapeText(draft[key])}" required></div>`).join('')}
-        <div class="conversion wide"><span>At most without supply</span><strong id="annual-hours" aria-live="polite">${annualHours(draft.reliability)}</strong></div>
-      </div>
-      <h2>What will happen</h2>
-      <p class="muted">Check the site, look for a design, check the same design again, then check the grid. Example: about 20 minutes. The open project stays as it is.</p>
-      <p class="callout" id="scope-note" aria-live="polite"${supportsExample(draft) ? ' hidden' : ''}>This example can only check its battery plan with the diesel sets unchanged. A different request, objective or equipment limit ends as Not decided.</p>
-      <div class="row"><button type="submit" class="primary"${canStart(draft) ? '' : ' disabled'}>Start</button>${btn('Back to assistant','back')}</div>
-    </form>`;
+  const error = validation(draft);
+  const goalError = goalHours(draft.reliability) == null;
+  return `<form class="card stack" id="approval" novalidate>
+    <h2>${draft.expansion ? 'Approve a new space limit' : 'What I understood'}</h2>
+    ${fields.map(([key,label,type,limits = '']) => `<div class="field"><label for="${key}">${label}</label>
+      <input id="${key}" name="${key}" type="${type}"${limits} value="${escapeText(draft[key])}" required${key === 'reliability' ? ` placeholder="8 h or 99%" aria-describedby="annual-hours goal-error" aria-invalid="${goalError}"` : ''}>
+      ${key === 'reliability' ? `<small id="annual-hours" class="muted" aria-live="polite">${annualHours(draft.reliability)}</small>
+      <small id="goal-error" class="warning" aria-live="polite"${goalError ? '' : ' hidden'}>${error}</small>` : ''}</div>`).join('')}
+    <p class="small">About 3 hours in this example, at most 12. You can close this window. If someone changes the project, the check stops.</p>
+    <p class="small">The check leaves your project as it is. Using a design needs a separate confirmation.</p>
+    ${draft.expansion ? '<p class="small">Starting this new check replaces the earlier one with the limits shown here.</p>' : ''}
+    <p class="callout small" id="scope-note" aria-live="polite"${supportsExample(draft) ? ' hidden' : ''}>This plan is outside the battery example. It will end as Not decided.</p>
+    <small class="warning" id="start-error" aria-live="polite"${error ? '' : ' hidden'}>${error}</small>
+    <button type="submit" class="primary"${error ? ' disabled' : ''}>${draft.expansion ? 'Approve and start new check' : 'Start'}</button>
+    ${btn('Back to assistant','back')}
+  </form>`;
 }
-function workingPage(paused) {
+function progressChart(candidates, best) {
+  const x = value => 52+Math.log1p(value)/Math.log1p(siteToday)*504;
+  const y = value => 151-value/500000*128;
+  const points = [{name:'Site as it is now',mid:siteToday,cost:0},...candidates];
+  return `<figure class="stack"><svg class="search-chart" viewBox="0 0 582 202" role="img" aria-labelledby="search-title">
+    <title id="search-title">Example investment and hours without supply</title>
+    <path d="M52 23V151H556" fill="none" stroke="currentColor" opacity=".45"/>
+    ${[0,100000,200000,300000,400000,500000].map(cost => `<text x="44" y="${y(cost)+4}" text-anchor="end">${euros(cost)}</text>`).join('')}
+    ${[0,1,3,10,32,104].map(hours => `<text x="${x(hours)}" y="174" text-anchor="middle">${hours}</text>`).join('')}
+    <text x="304" y="195" text-anchor="middle">Hours without supply a year (log scale)</text>
+    ${points.map(point => `<circle data-design cx="${x(point.mid)}" cy="${y(point.cost)}" r="${best === point ? 7 : 4}" class="${best === point ? 'best-point' : 'design-point'}"><title>${point.name}: ${hText(point.mid)}, ${euros(point.cost)}</title></circle>`).join('')}
+    </svg><figcaption>Investment versus reliability. The ring marks the current candidate for checking. Example estimates.</figcaption></figure>`;
+}
+function workingDetails() {
   const task = state.task;
-  const current = Math.min(task.step, stages.length - 1);
-  const elapsed = [2,8,13,19,20][task.step] ?? 20;
-  return `${hero(paused ? 'Design check paused' : 'Your design is being checked',
-    paused ? 'The check will wait here until you continue or stop.' : 'You can keep working on the project. This check uses a separate copy.',
-    badge(paused ? 'Example · Paused' : 'Example · Working'))}
-    <div class="card"><h2>What it is doing</h2><ol class="timeline">${stages.map((step,i) =>
-      `<li${i === current ? ' aria-current="step"' : ''}><span aria-hidden="true" class="step-dot ${i < current ? 'done' : i === current ? 'now' : ''}">${i < current ? '✓' : ''}</span>
-      <span>${step}</span><span class="small muted">${i < current ? 'Checked' : i === current ? (paused ? 'Paused' : 'Working') : 'Waiting'}</span></li>`).join('')}</ol></div>
-    <div class="metrics"><dl><dt>Time used</dt><dd>${Math.min(elapsed,Number(task.time))} minutes</dd></dl><dl><dt>Time allowed</dt><dd>${number(task.time)} minutes</dd></dl><dl><dt>Investment limit</dt><dd>€${number(task.money,0)}</dd></dl></div>
-    <div class="stack"><h2>What it found so far</h2><p>${task.step ? 'The site as it is now would go without supply for 104 h a year.' : 'It is reading the site and checking the load that must stay on.'} Example figures.</p>
-    ${task.area ? '<p>You approved up to 20 m² of extra battery space.</p>' : ''}
-    <p class="muted small">Close this tab and reopen this example to see the last step. If the GridSpine app restarts, an unfinished check must start again.</p></div>
-    <div class="row">${paused ? btn('Continue','continue',true) : btn('Next step','next',true)}${paused ? '' : btn('Pause','pause')}${btn('Stop','stop')}</div>`;
+  const beat = beats[task.step];
+  const minutes = Math.min(finishMinutes,Number(task.time)*60);
+  const remaining = Math.max(0,minutes-beat.at);
+  const last = beat.waiting ? beat.at-beats[task.step-1].at : 0;
+  const available = candidatesFor(task).slice(0,beat.seen + (task.expansion && beat.stage >= 2 ? 1 : 0));
+  const best = selectDesign(task,available);
+  return `<div class="card" aria-label="Search progress">
+    <div class="row end"><strong>${stages[beat.stage]}</strong><strong>About ${duration(remaining)} left</strong></div>
+    <progress aria-label="Example search progress" value="${Math.min(beat.at,minutes)}" max="${minutes}"></progress>
+    <p class="muted small">${last ? duration(last)+' since the last update' : 'Last update just now'} · Time used ${duration(beat.at)} · Limit ${duration(Number(task.time)*60)}</p>
+    <ol class="timeline">${stages.map((step,i) => `<li${i === beat.stage ? ' aria-current="step"' : ''}><span aria-hidden="true" class="step-dot ${i < beat.stage ? 'done' : i === beat.stage ? 'now' : ''}">${i < beat.stage ? '✓' : ''}</span>
+    <span>${step}</span><span class="small muted">${i < beat.stage ? 'Done' : i === beat.stage ? 'Working' : 'Waiting'}</span></li>`).join('')}</ol>
+    <p class="small muted">Looking at a design takes about 1 minute. The grid check takes about 8 minutes.</p>
+  </div>
+  <section class="section"><h2>What it found so far</h2>
+    ${beat.stage ? progressChart(available,best) : '<p>The assistant is checking the load that must stay on.</p>'}
+    ${available.length ? `<ul class="note-list small">${available.map(design => `<li>${design.name} · ${hText(design.mid)} · ${euros(design.cost)}${design === best ? ' · Current candidate' : ''}</li>`).join('')}</ul>` : ''}
+  </section>`;
 }
-function questionPage() {
-  return `${hero('Can the battery use more space?','The check can stay within the space you gave it. Using more could lower investment, but needs your permission.',badge('Example · Waiting for you','warn'))}
-    <div class="card">
-      <div class="choice"><h2>Keep the current limit</h2><p>The assistant continues with the space already allowed. <strong>Recommended</strong></p></div>
-      <div class="choice"><h2>Allow more space</h2><p>Allow up to 20 m² more for the battery. Time, investment and the diesel sets stay within the same limits.</p></div>
-      <p class="muted">The assistant keeps checking the design it already has. It does not look outside the agreed space while it waits.</p>
-      <div class="row">${btn('Keep the current limit','keep-limit',true)}${btn('Allow 20 m² more','allow-space')}${btn('Stop','stop')}</div>
-    </div>`;
+function workingPage() {
+  return `${hero('Your design is being checked','You can close this window. If someone changes the project, the check stops.',badge('Example · Working'))}
+    <div class="stack" id="work">${workingDetails()}</div><div>${btn('Stop','stop')}</div>`;
 }
-const resultContent = {
-  missed:['The design does not meet the goal','The checked range is above your limit. More battery space would let the check look at other designs.','warn'],
-  undecided:['The result is not decided','A grid voltage limit is missing. The same design must pass that check before it can be used.','warn'],
-  deadline:['Time ran out','Here is the best design checked so far. The search ended before the assistant could confirm it was the lowest-cost design.','warn'],
-  failed:['The calculation failed','The grid calculation did not finish. The site is unchanged and there is no design to use.','bad'],
-  changed:['The project changed','Another editor changed the grid connection during the check. This result no longer describes the open project.','warn'],
-  stopped:['Design check stopped','The assistant stopped. The site has not changed. You can start a new check when you are ready.','warn'],
-  adopted:['Design used in this example','The example applies the shown changes to this project. The existing design page would also offer Undo.','ok'],
-  kept:['Site kept as it is','The checked design stays in the task history. No changes were applied.','']
-};
-function checkedRange(task) {
-  return task.area ? { mid:5.2,low:3.4,high:6.3,cost:340000,year:54000 } : { mid:6.4,low:4.8,high:7.7,cost:380000,year:57000 };
+function questionCard() {
+  return `<div class="card answer"><h2>Can the battery use more space?</h2>
+    <p>Up to 20 m² more could lower investment. The check continues within the limits you approved.</p>
+    ${btn('Review more space','allow-space')}${btn('Keep the current limit','keep-limit')}</div>`;
 }
 function checkedPage() {
   const task = state.task;
-  const data = checkedRange(task);
-  const goal = hours(task.reliability);
-  if (data.high > goal) return otherEnd('missed');
-  return `${hero('Checked design meets the goal','A battery is the lowest-investment design found within the example limits.',badge('Example · Goal reached · Checked','ok'))}
-    ${evidenceGraph(data.mid,goal)}
-    <div class="metrics"><dl><dt>Investment</dt><dd>€${number(data.cost/1000)}k</dd></dl><dl><dt>Yearly cost</dt><dd>€${number(data.year/1000)}k</dd></dl><dl><dt>Grid check</dt><dd>Checked</dd></dl></div>
-    <div class="section">
-      <h2>What changes</h2><p>Add a battery. Keep the diesel sets as they are. The site as it is now has no new investment and costs €80k a year. Example figures.</p>
-      ${task.area ? '<p>This design uses the extra battery space you approved.</p>' : ''}
-      <p>Hours without supply: ${number(data.low)} to ${number(data.high)} a year. Separate check: the reliability study reran the same fixed design with new draws.</p>
-      <p class="muted">The search looked at six designs. The battery carries the load when grid power is lost.</p>
-    </div>
-    <div class="table-wrap"><table><caption>Example checks alongside the site today</caption>
-      <thead><tr><th scope="col">Check</th><th scope="col">Site as it is now</th><th scope="col">With this design</th></tr></thead>
-      <tbody><tr><th scope="row">Reliability</th><td>104 h a year · ${104 > goal ? 'Goal not reached' : 'Goal reached · Checked'}</td><td>${hText(data.high)} at the high end · Goal reached · Checked</td></tr>
-      <tr><th scope="row">Investment limit</th><td>€0 · Within limit</td><td>€${number(data.cost,0)} · Within limit · Checked</td></tr>
-      <tr><th scope="row">Grid</th><td>Not decided</td><td>Passed · Checked</td></tr></tbody>
-    </table></div>
-    ${dense() ? expertResult(data) : ''}
-    ${changesOpen || showUse ? '<div class="card"><h2>Every change</h2><p>Add a 1 MW / 2 MWh battery</p><p>Connect it to the existing load bus. Keep the diesel sets and load as they are.</p></div>' : ''}
-    ${showUse ? '<div class="callout">In the app, this would apply the changes shown above to the open project and offer Undo.</div>' : ''}
-    <div class="row">
-      ${btn(changesOpen ? 'Hide every change' : 'See every change','changes')}
+  const data = task.design;
+  const goal = goalHours(task.reliability);
+  if (!data || data.high > goal) return otherEnd('missed');
+  return `${hero('The harbour stays supplied with one new battery','This is the lowest-investment design in the example that reaches your goal.',badge('Example · Goal reached · Checked','ok'))}
+    <div class="row">${btn(changesOpen ? 'Hide every change' : 'See every change','changes')}
       ${btn(showUse ? 'Confirm use in this example' : 'Use this design',showUse ? 'adopt' : 'use',true)}
-      ${btn('Keep the site as it is','keep')}
-    </div>`;
+      ${btn('Keep the site as it is','keep')}</div>
+    ${changesOpen || showUse ? `<div class="card"><h2>Every change</h2><p>Add a 1 MW / ${data.size} MWh battery. Connect it to the existing load bus. Keep the diesel sets and load as they are.</p>
+      ${showUse ? '<p>Confirm to make these changes in the example project. You can undo them.</p>' : ''}</div>` : ''}
+    ${restored ? '<p role="status">Design undone. The previous project is restored.</p>' : ''}
+    ${sitePicture(true)}
+    ${evidenceGraph(data,goal)}
+    <div class="metrics"><dl><dt>Investment</dt><dd>${euros(data.cost)}</dd></dl><dl><dt>Yearly cost</dt><dd>${euros(data.year)}</dd></dl><dl><dt>Grid check</dt><dd>Passed</dd></dl></div>
+    <details ${state.mode === 'expert' ? 'open' : ''}><summary>Hours without supply: ${number(data.low)}–${number(data.high)} h a year</summary>
+      <p>The reliability study reran the same fixed design with new draws. Its high end was within your goal of ${hText(goal)}. The site today costs €80k a year and its grid check is Not decided.</p>
+      ${state.mode === 'expert' ? expertResult(task) : ''}
+    </details>`;
 }
-function expertResult(data) {
-  return `<details open><summary>Assumptions, checks and designs tried</summary><div class="stack">
-    <p>8760 h planning year. Connection and diesel capacity unchanged. The check reran a fixed set of equipment and compared the upper end of the range with the goal.</p>
-    <div class="table-wrap"><table><caption>Example design results</caption><thead><tr><th>Design</th><th>Investment</th><th>Without supply</th><th>Grid check</th></tr></thead><tbody>
-    <tr><td>Site as it is now</td><td>€0</td><td>104 h a year</td><td>Not decided</td></tr>
-    <tr><td>Battery</td><td>€${number(data.cost/1000)}k</td><td>${number(data.low)} to ${number(data.high)} h a year</td><td>Checked</td></tr>
-    <tr><td>Larger battery</td><td>€420k</td><td>3.2 to 5.6 h a year</td><td>Checked</td></tr>
-    </tbody></table></div>
-    <p class="muted">Three other combinations were above the investment limit or did not improve the check. The example counts those separately and does not present them as checked designs.</p>
-    <h3>What was allowed</h3>
-    <p>${escapeText(state.task.changes)}. ${escapeText(state.task.protected)}. Time allowed: ${number(state.task.time)} minutes. Investment limit: €${number(state.task.money,0)}.</p>
-    </div></details>`;
+function expertResult(task) {
+  return `<div class="table-wrap"><table><caption>Example design search · 8760 h planning year</caption>
+    <thead><tr><th scope="col">Design</th><th scope="col">Investment</th><th scope="col">Without supply (LOLE)</th><th scope="col">Grid check</th></tr></thead>
+    <tbody><tr><th scope="row">Site as it is now</th><td>€0</td><td>${hText(siteToday)}</td><td>Not decided</td></tr>
+    ${candidatesFor(task).map(design => `<tr><th scope="row">${design.name}</th><td>${euros(design.cost)}</td><td>${number(design.low)}–${number(design.high)} h a year</td><td>${design.name === task.design.name ? 'Passed · Checked' : 'Not run'}</td></tr>`).join('')}
+    </tbody></table></div>`;
 }
+const resultContent = {
+  missed:['The design does not meet the goal','The checked range is above your limit.','warn'],
+  undecided:['The result is not decided','A grid voltage limit is missing. The same design must pass that check before it can be used.','warn'],
+  deadline:['Time ran out','The search stopped at your time limit. No design finished all the checks. The site is unchanged.','warn'],
+  failed:['The calculation failed','The grid calculation did not finish. The site is unchanged and there is no design to use.','bad'],
+  changed:['The project changed','Another editor changed the grid connection during the check. The check stopped and its result cannot be used.','warn'],
+  stopped:['Design check stopped','The assistant stopped. The site has not changed.','warn'],
+  adopted:['Design used in this example','The battery was added to the example project.','ok'],
+  kept:['Site kept as it is','The checked design stays in the task history. No changes were applied.','']
+};
 function otherEnd(page) {
   const [title,defaultSummary,tone] = resultContent[page];
   const task = state.task;
-  const summary = page === 'undecided' && task.reason === 'scope'
-    ? 'The approved plan is outside this example. No design was checked or applied. You can keep your limits and leave the site as it is.'
-    : page === 'deadline' && task.checkedSoFar == null
-    ? 'The search stopped at your time limit. No design had finished all the checks. The site is unchanged.'
-    : page === 'undecided' && task.reason === 'investment'
-    ? 'The designs checked so far are above your investment limit. Nothing was applied. You can keep the limit or review a new check with a different limit.'
-    : defaultSummary;
-  const extra = page === 'deadline' && task.checkedSoFar != null ? evidenceGraph(task.checkedSoFar,hours(task.reliability),true) :
-    page === 'missed' ? `<div class="card"><h2>What would help</h2><p>The checked range ends at ${hText(checkedRange(task).high)}; your limit is ${hText(hours(task.reliability))}. Allow more battery space or lengthen the time allowed without supply before starting a new check.</p></div>` : '';
-  return `${hero(title,summary,badge('Example · '+finished[page],tone))}${extra}
-    <div class="row">${btn('Review a new check','new-check',true)}${btn('See task history','history')}</div>`;
+  const reasons = {
+    scope:'The approved plan is outside this example. No design was checked or applied.',
+    investment:'The designs inspected are above your investment limit. No design was applied.',
+    replaced:'The earlier check stopped when you approved a new check.',
+    undo:'Undo changed the open project. The check stopped and its result cannot be used.'
+  };
+  const data = task?.design;
+  return `${hero(title,reasons[task?.reason] || defaultSummary,badge('Example · '+finished[page],tone))}
+    ${page === 'missed' && data ? `<div class="card"><h2>Hours without supply</h2><p>The checked range ends at ${hText(data.high)}. Your limit is ${hText(goalHours(task.reliability))}.</p></div>` : ''}
+    ${page === 'adopted' ? sitePicture(!!state.project.battery) : ''}
+    <div class="row">${page === 'adopted' && state.undo ? btn('Undo','undo',true) : btn('Review a new check','new-check')}
+      ${btn('See task history','history')}${btn('See current result','site-result')}</div>`;
 }
 function historyPage() {
-  const entries = state.history;
-  return `${hero('Design check history','Earlier checks in this example, and who approved them.')}
-    ${entries.length ? entries.map(entry => `<article class="history"><div class="stack"><h2>${escapeText(titleFromTask(entry))}</h2>
-      <p class="muted">Approved by project owner · Model: Claude (example)</p></div>
-      <div>${badge(escapeText(finished[entry.phase] || 'Earlier check'))}</div></article>`).join('') :
-      '<div class="card"><h2>No completed checks yet</h2><p>Completed and stopped checks appear here.</p></div>'}
-    <div>${btn('Review a new check','new-check',true)}</div>`;
+  return `${hero('Design check history','Earlier checks in this example.')}
+    ${state.history.length ? state.history.map(entry => `<article class="history"><div class="stack"><h2>${hText(goalHours(entry.reliability))} without supply at most</h2>
+      <p class="muted">Approved by project owner</p></div><div>${badge(finished[entry.phase])}</div></article>`).join('') : '<p>No completed checks yet.</p>'}
+    <div>${btn('Review a new check','new-check')}</div>`;
+}
+function scenarioApproval() {
+  const { order, mode } = state.scenario;
+  return `<form class="card stack" id="scenario-approval">
+    <h2>Approve three battery scenarios</h2><p>Battery duration in the base case stays at ${state.project.baseBatteryHours} h.</p>
+    <fieldset class="stack"><legend>Run the scenarios</legend>
+    ${[['ordered','In the order shown'],['parallel','Side by side']].map(([value,label]) => `<label><input type="radio" name="scenario-mode" value="${value}"${mode === value ? ' checked' : ''}> ${label}</label>`).join('')}</fieldset>
+    <ol class="scenario-order">${order.map((hours,index) => `<li><strong>${hours} h</strong><div class="row">
+      <button type="button" class="order" aria-label="Move ${hours} h earlier" data-move="${index}" data-direction="-1"${index ? '' : ' disabled'}>↑</button>
+      <button type="button" class="order" aria-label="Move ${hours} h later" data-move="${index}" data-direction="1"${index < order.length-1 ? '' : ' disabled'}>↓</button>
+    </div></li>`).join('')}</ol>
+    <button class="primary" type="submit">Approve and compare</button>${btn('Back to assistant','back')}
+  </form>`;
+}
+function scenarioResult() {
+  const { order, mode } = state.scenario;
+  const baseScenario = state.project.baseBatteryHours;
+  const all = [baseScenario,...order];
+  const label = hours => hours === baseScenario ? `Base case · ${hours} h` : `Scenario · ${hours} h`;
+  const max = Math.max(...all.map(duration => scenarioRows[duration].hours));
+  return `${hero('Compare battery scenarios',`The base case stays at ${baseScenario} hours. `+(mode === 'ordered' ? 'Scenarios ran in this order: '+order.join(', ')+' h.' : 'The three scenarios ran side by side.'),badge('Example figures'))}
+    <figure class="graph" aria-label="Scenario reliability comparison">${all.map(hours => graphBar(label(hours),scenarioRows[hours].hours,max,hours === baseScenario ? 'base-bar' : '')).join('')}
+    <figcaption>Hours without supply a year by battery duration. Lower is better.</figcaption></figure>
+    <div class="table-wrap"><table><caption>Example comparison</caption><thead><tr><th scope="col">Scenario</th><th scope="col">Battery duration</th><th scope="col">Without supply</th><th scope="col">Investment</th></tr></thead><tbody>
+      ${all.map(hours => `<tr><th scope="row">${label(hours)}</th><td>${hours} h</td><td>${hText(scenarioRows[hours].hours)}</td><td>${euros(scenarioRows[hours].cost*1000)}</td></tr>`).join('')}
+    </tbody></table></div><div>${btn('Compare scenarios','scenario')}</div>`;
+}
+function spaceOffered() {
+  return taskIsActive() && state.task.step >= 6 && !state.task.spaceAnswered && state.page !== 'review';
+}
+function panelContent() {
+  if (state.page === 'review') return approvalCard();
+  if (state.page === 'scenario-review') return scenarioApproval();
+  if (state.page === 'assistant') return askCard()+(spaceOffered() ? questionCard() : '');
+  if (spaceOffered()) return questionCard();
+  return '<button type="button" class="link" data-nav="assistant">Ask the assistant</button>';
 }
 function updateRail() {
   const task = state.task;
-  const taskCopy = task && (finished[task.phase] || {working:'Design check working',paused:'Design check paused',question:'Design check needs an answer'}[task.phase]);
-  rail.innerHTML = task ? `<div class="rail-status" aria-live="polite"><strong>${taskCopy}</strong><p class="small muted">${escapeText(titleFromTask(task))}</p>
-    <button type="button" class="link" data-action="open-task">Open design check</button></div>`
-    : `<p class="muted">Start here, from the goal, or from a result. A check only starts after you review it.</p>`;
-  if (state.page !== 'assistant') rail.innerHTML += '<button type="button" class="link" data-nav="assistant">Ask the assistant</button>';
+  const entry = task && !['working','question'].includes(state.page)
+    ? `<div class="rail-status"><strong>${finished[task.phase] || 'Design check working'}</strong>
+        <p class="small muted">${hText(goalHours(task.reliability))} without supply at most</p>
+        <button type="button" class="link" data-action="open-task">Open design check</button></div>` : '';
+  const compare = state.scenario?.approved && state.page !== 'scenario-result' && state.page !== 'scenario-review'
+    ? '<button type="button" class="link" data-nav="scenario-result">Open scenario comparison</button>' : '';
+  const undo = state.undo && state.page !== 'adopted' ? btn('Undo last use','undo') : '';
+  rail.innerHTML = panelContent()+entry+compare+undo;
+}
+function refreshProgress() {
+  document.querySelector('#work').innerHTML = workingDetails();
+  if (spaceOffered() && !rail.querySelector('[data-action="allow-space"]')) updateRail();
 }
 function render(focus) {
-  if (state.task && !supportsExample(state.task)) {
-    undecidedScope(state.task);
-    rememberTask(state.task);
-    if (taskPages.has(state.page)) state.page = 'undecided';
-  }
-  for (const entry of state.history) if (!supportsExample(entry)) undecidedScope(entry);
+  clearInterval(runTimer);
   document.documentElement.dataset.theme = state.theme;
   document.documentElement.dataset.mode = state.mode;
-  document.querySelectorAll('[data-mode],[data-theme]').forEach(button => {
-    if (button instanceof HTMLButtonElement) button.setAttribute('aria-pressed',String(button.dataset.mode === state.mode || button.dataset.theme === state.theme));
+  document.querySelector('.project span').textContent = state.project.battery ? 'Base case · New battery added' : 'Base case · Example figures';
+  document.querySelector('.assistant-head .mark').classList.toggle('active',taskIsActive());
+  document.querySelectorAll('button[data-mode],button[data-theme]').forEach(button => {
+    button.setAttribute('aria-pressed',String(button.dataset.mode === state.mode || button.dataset.theme === state.theme));
   });
-  const sections = { assistant:assistantPage, goal:goalPage, 'site-result':siteResultPage, review:reviewPage, history:historyPage,
-    working:()=>workingPage(false), paused:()=>workingPage(true), question:questionPage, checked:checkedPage };
+  const sections = {assistant:assistantPage, goal:goalPage, 'site-result':siteResultPage, review:reviewPage, history:historyPage,
+    working:workingPage, question:workingPage, checked:checkedPage, 'scenario-review':() => hero('Compare battery scenarios','Review the battery durations and how the scenarios will run.'), 'scenario-result':scenarioResult};
   main.innerHTML = sections[state.page]?.() ?? otherEnd(state.page);
   for (const link of document.querySelectorAll('nav [data-nav]')) {
     const current = link.dataset.nav === state.page || (link.dataset.nav === 'task' && taskPages.has(state.page));
@@ -502,56 +675,89 @@ function render(focus) {
   const toggle = document.querySelector('[data-action="reviewer"]');
   toggle.setAttribute('aria-expanded',String(reviewerOpen));
   reviewer.hidden = !reviewerOpen;
-  reviewer.innerHTML = reviewStates.map(([page,label]) => `<button type="button" class="review-option" data-review="${page}"${page === state.page ? ' aria-current="page"' : ''}>${label}</button>`).join('');
+  reviewer.innerHTML = reviewStates.map(([page,label]) => `<button type="button" class="review-option" data-review="${page}"${page === state.page ? ' aria-current="page"' : ''}>${label}</button>`).join('')
+    + (taskIsActive() ? btn('Next step','next')+btn('Simulate a project change','changed') : '');
   save();
-  if (focus) main.querySelector('h1').focus();
-}
-function next() {
-  const task = state.task;
-  if (!supportsExample(task)) return setPhase('undecided');
-  task.step++;
-  const elapsed = [2,8,13,19,20][task.step] ?? 20;
-  if (elapsed > Number(task.time)) return setPhase('deadline');
-  if (task.step === 2) return setPhase('question');
-  if (task.step < 4) return show('working');
-  const data = checkedRange(task);
-  if (data.cost > Number(task.money)) {
-    task.reason = 'investment';
-    return setPhase('undecided');
+  if (taskIsActive() && !state.task.preview) runTimer = setInterval(advance,1400);
+  if (focus) {
+    const approval = rail.querySelector('form h2');
+    if (approval) { approval.tabIndex = -1; approval.focus(); }
+    else main.querySelector('h1').focus();
   }
-  setPhase(data.high <= hours(task.reliability) ? 'checked' : 'missed');
+}
+function adopt() {
+  const task = state.task;
+  if (!showUse || task?.phase !== 'checked' || !supportsExample(task) || !task.design || task.design.high > goalHours(task.reliability) || task.design.cost > Number(task.money)) return;
+  state.undo = { project:{...state.project}, taskId:task.id };
+  state.project.battery = task.design;
+  restored = false;
+  lifecycle('adopted');
+}
+function undo() {
+  if (!state.undo) return;
+  state.project = state.undo.project;
+  if (state.task?.id === state.undo.taskId) state.task.phase = 'checked';
+  const item = state.history.find(entry => entry.id === state.undo.taskId);
+  if (item) item.phase = 'checked';
+  state.undo = null;
+  restored = true;
+  if (taskIsActive()) {
+    state.task.reason = 'undo';
+    lifecycle('changed');
+    if (state.page !== 'changed') show('changed');
+    return;
+  }
+  show(state.page === 'adopted' ? 'checked' : 'site-result');
 }
 const actions = {
-  'from-page':fromPage,'back':()=>show('assistant'),'open-task':openTask,
+  'from-page':fromPage, 'back':()=>show('assistant'), 'open-task':openTask,
   'reviewer':()=>{ reviewerOpen = !reviewerOpen; render(false); },
-  'next':next,'pause':()=>setPhase('paused'),'continue':()=>setPhase('working'),'stop':()=>setPhase('stopped'),
-  'keep-limit':()=>setPhase('working'),
+  'next':advance, 'stop':()=>{ if (taskIsActive()) lifecycle('stopped'); },
+  'changed':()=>{ if (taskIsActive()) lifecycle('changed'); },
+  'keep-limit':()=>{ state.task.spaceAnswered = true; show('working'); },
   'allow-space':()=>{
-    if (state.task?.phase !== 'question' || !supportsExample(state.task)) return;
-    state.task.area=true;
-    setPhase('working');
+    if (!spaceOffered()) return;
+    const {request,reliability,objective,protected:keep,time,money} = state.task;
+    state.draft = {request,reliability,objective,protected:keep,time,money,changes:spaceLimit,expansion:true};
+    show('review');
   },
-  'changes':()=>{changesOpen=!changesOpen;render(false);document.querySelector('[data-action="changes"]').focus();},
-  'use':()=>{showUse=true;render(false);document.querySelector('[data-action="adopt"]').focus();},
-  'adopt':()=>setPhase('adopted'),'keep':()=>setPhase('kept'),
-  'history':()=>show('history'),
-  'new-check':fromPage
+  'changes':()=>{changesOpen = !changesOpen;render(false);document.querySelector('[data-action="changes"]').focus();},
+  'use':()=>{showUse = true;render(false);document.querySelector('[data-action="adopt"]').focus();},
+  adopt, undo, 'keep':()=>lifecycle('kept'),
+  'history':()=>show('history'), 'goal':()=>show('goal'), 'site-result':()=>show('site-result'), 'new-check':fromPage,
+  'scenario':()=>{
+    state.prompt = scenarioPrompt;
+    show('assistant',false);
+    rail.querySelector('#request').focus();
+  }
 };
 document.addEventListener('click', event => {
   const button = event.target.closest('button');
   if (!button || button.disabled) return;
-  const {nav,action,mode,theme,review,example} = button.dataset;
+  const {nav,action,mode,theme,review,example,move,direction} = button.dataset;
   if (mode || theme) {
     if (mode) state.mode = mode;
     if (theme) state.theme = theme;
     render(false);
     return;
   }
+  if (move != null) {
+    const index = Number(move), to = index+Number(direction);
+    const order = state.scenario.order;
+    [order[index],order[to]] = [order[to],order[index]];
+    render(false);
+    const handle = rail.querySelector(`[data-move="${to}"][data-direction="${direction}"]:not(:disabled)`);
+    (handle || rail.querySelector(`[data-move="${to}"]:not(:disabled)`)).focus();
+    return;
+  }
   if (nav) return nav === 'task' ? openTask() : show(nav);
-  if (review) return taskPages.has(review) ? draftPhase(review) : show(review);
+  if (review) {
+    if (review === 'review') return fromPage();
+    return taskPages.has(review) ? draftPhase(review) : show(review);
+  }
   if (action) return actions[action]?.();
   if (example) {
-    const field = document.querySelector('#request');
+    const field = rail.querySelector('#request');
     state.prompt = field.value = assistantExamples[example];
     save();
     field.focus();
@@ -559,35 +765,43 @@ document.addEventListener('click', event => {
 });
 document.addEventListener('input', event => {
   const form = event.target.form;
-  if (form?.id === 'ask') {
-    state.prompt = event.target.value;
-    save();
-    return;
+  if (form?.id === 'ask') state.prompt = event.target.value;
+  if (form?.id === 'scenario-approval') state.scenario.mode = event.target.value;
+  if (form?.id === 'approval') {
+    state.draft[event.target.name] = event.target.value;
+    const goalError = goalHours(state.draft.reliability) == null;
+    const error = validation(state.draft);
+    document.querySelector('#annual-hours').textContent = annualHours(state.draft.reliability);
+    document.querySelector('#reliability').setAttribute('aria-invalid',String(goalError));
+    document.querySelector('#goal-error').textContent = error;
+    document.querySelector('#goal-error').hidden = !goalError;
+    document.querySelector('#start-error').textContent = error;
+    document.querySelector('#start-error').hidden = !error;
+    document.querySelector('#scope-note').hidden = supportsExample(state.draft);
+    form.querySelector('.primary').disabled = !!error;
   }
-  if (form?.id !== 'approval') return;
-  state.draft[event.target.name] = event.target.value;
-  document.querySelector('#annual-hours').textContent = annualHours(state.draft.reliability);
-  document.querySelector('#scope-note').hidden = supportsExample(state.draft);
-  form.querySelector('.primary').disabled = !canStart(state.draft);
   save();
 });
 document.addEventListener('submit', event => {
   const form = event.target;
-  if (form.id !== 'ask' && form.id !== 'approval') return;
+  if (!['ask','approval','scenario-approval'].includes(form.id)) return;
   event.preventDefault();
   if (form.id === 'approval') return start();
-  if (taskIsActive()) return openTask();
+  if (form.id === 'scenario-approval') {
+    state.scenario.approved = true;
+    return show('scenario-result');
+  }
   const request = form.elements.request.value.trim();
   if (!request) return;
-  const percentage = request.match(/(\d+(?:[.,]\d+)?)\s*%/);
-  const reliability = percentage ? Number(percentage[1].replace(',','.')) : '';
-  state.draft = {...initialDraft, request, reliability};
+  if (scopeWords(request) === scopeWords(scenarioPrompt)) {
+    state.scenario = { order:[2,6,8], mode:'ordered', approved:false };
+    return show('scenario-review');
+  }
+  if (taskIsActive()) return openTask();
+  state.draft = {...initialDraft, request, reliability:extractGoal(request)};
   show('review');
 });
-function annualHours(value) {
-  const reliability = Number(value);
-  return reliability > 0 && reliability <= 100 ? hText(hours(reliability)) : 'Enter a valid percentage';
-}
+const harbourPicture = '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';
 render(false);
 </script>
 </body>
