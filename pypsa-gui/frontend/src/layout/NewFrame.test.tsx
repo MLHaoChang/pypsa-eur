@@ -157,7 +157,7 @@ describe('the app in the new frame', () => {
     expect(screen.getByLabelText<HTMLInputElement>('Latitude').value).toBe('42')
     act(() => useUIStore.getState().setUiMode('guided'))
     expect(screen.getByLabelText<HTMLInputElement>('Latitude').value).toBe('42')
-    fireEvent.click(screen.getByRole('button', { name: 'Back', exact: true }))
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
     expect(screen.queryByRole('heading', { name: 'Where is it?' })).toBeNull()
     expect([panel(), section()]).toEqual(['hubDesign', 'project'])
     expect(put).not.toHaveBeenCalled()
