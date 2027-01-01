@@ -5876,9 +5876,9 @@
     "pypsa-gui/backend/tests/test_brief_values.py",
     "doc/release-notes.d/cx-175-brief-values.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T13:25Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T13:26:31Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -5894,7 +5894,8 @@
    ],
    "not_allowed": "everything else",
    "validation": "the sentence above gives 60 MW, 110 kV and 3 h, each with its line; an empty text; only unknown things; each state once; German and English number writing; a value split over a line end; a no-break space; a very long line within a second; a passage with markup comes back unchanged as text. For each rule above, break it once on purpose in your copy and see its test fail. List the breaks and the unusual inputs you tried in the HANDOFF. CX-032 (`services/found_values.py`) is yours too: use the same names for place and quote where they fit, but don't import it while it isn't live. English words only in `FIELDS`. Connecting it to a page is task 67. If something here is unclear, take the smaller way that invents no figure, and say so in the HANDOFF; don't wait for us.",
-   "reviewers": "GK app, one reading"
+   "reviewers": "GK app, one reading",
+   "offer": "posted"
   },
   {
    "id": "CX-179-r1",
@@ -5910,9 +5911,9 @@
     "tests/gridspine/test_case_contents.py",
     "doc/release-notes.d/cx-179-case-contents.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T13:25Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T13:26:35Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -5927,7 +5928,8 @@
    ],
    "not_allowed": "everything else",
    "validation": "a written bundle: every file is described, nothing missing or extra; PV1 is named as left out, the REGFM records as waiting for verification. then one change each: a file deleted, one byte changed, a file added, a pack folder removed, a manifest cut off, another case name, a name \"../x\", a link to the outside, an empty folder. the same folder read twice gives the same answer; no file's content or time is changed. For each rule above, break it once on purpose in your copy and see its test fail. List the breaks and the unusual inputs you tried in the HANDOFF. CX-140 (`case_equipment.py`) reads the equipment inside a case; this one doesn't. If something here is unclear, take the smaller way that invents no figure, and say so in the HANDOFF; don't wait for us.",
-   "reviewers": "GK A2, one reading"
+   "reviewers": "GK A2, one reading",
+   "offer": "posted"
   }
  ],
  "task_counts": {

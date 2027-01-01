@@ -174,8 +174,8 @@ Written by `tools/register.py` on 01 January 2027, 13:26 UTC; don't edit by hand
 | CX-176-r1 | 68 doubts in a finished design | `codex/cx-176-second-look` | `pypsa-gui/backend/services/integrated_design/second_look.py`, `pypsa-gui/backend/tests/test_integrated_design_second_look.py`, `doc/release-notes.d/cx-176-second-look.md` | OFFERED |
 | CX-177-r1 | 111 scenarios from a request | `codex/cx-177-scenario-ask` | `pypsa-gui/backend/services/scenario_ask.py`, `pypsa-gui/backend/tests/test_scenario_ask.py`, `doc/release-notes.d/cx-177-scenario-ask.md` | OFFERED |
 | CX-178-r1 | 58 comparison in the workbook | `codex/cx-178-compare-sheet` | `pypsa-gui/backend/services/results_workbook/compare_sheet.py`, `pypsa-gui/backend/tests/test_results_workbook_compare_sheet.py`, `doc/release-notes.d/cx-178-compare-sheet.md` | OFFERED |
-| CX-175-r1 | 67 values from a brief | `codex/cx-175-brief-values` | `pypsa-gui/backend/services/brief_values.py`, `pypsa-gui/backend/tests/test_brief_values.py`, `doc/release-notes.d/cx-175-brief-values.md` | RESERVED_CODEX |
-| CX-179-r1 | 59 what is in the files for the operator | `codex/cx-179-case-contents` | `gridspine/readback/case_contents.py`, `tests/gridspine/test_case_contents.py`, `doc/release-notes.d/cx-179-case-contents.md` | RESERVED_CODEX |
+| CX-175-r1 | 67 values from a brief | `codex/cx-175-brief-values` | `pypsa-gui/backend/services/brief_values.py`, `pypsa-gui/backend/tests/test_brief_values.py`, `doc/release-notes.d/cx-175-brief-values.md` | OFFERED |
+| CX-179-r1 | 59 what is in the files for the operator | `codex/cx-179-case-contents` | `gridspine/readback/case_contents.py`, `tests/gridspine/test_case_contents.py`, `doc/release-notes.d/cx-179-case-contents.md` | OFFERED |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 

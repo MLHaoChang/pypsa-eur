@@ -160,8 +160,8 @@ In work: 0. Waiting in the queue: 36.
 | CX-176-r1 | A second look at a finished design: what could overturn the answer | 68 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-177-r1 | From "fuel minus and plus 20 %, with and without the second battery" to scenarios | 111 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-178-r1 | The comparison of many scenarios as a sheet in the workbook | 58 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
-| CX-175-r1 | Read the quantities out of a project brief, each with its sentence | 67 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
-| CX-179-r1 | What is in a set of files for the grid operator, and what is missing | 59 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-175-r1 | Read the quantities out of a project brief, each with its sentence | 67 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-179-r1 | What is in a set of files for the grid operator, and what is missing | 59 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 
 ## CODEX-D: Codex (`gridspine-codex-d`)
 
