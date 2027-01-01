@@ -57,14 +57,12 @@ nav > p { margin:0 9px 10px; color:var(--muted); font-size:13px; font-weight:650
 nav button { display:block; width:100%; min-height:44px; text-align:left; padding:6px 10px; border:0; border-radius:7px; background:transparent }
 nav button[aria-current="page"] { background:var(--selected); font-weight:650 }
 nav button:hover:enabled { background:var(--quiet) }
-nav .nav-text { display:block; padding:10px; color:var(--muted) }
 main { padding:36px clamp(22px,4.3vw,70px) 54px; min-width:0 }
 .content { width:100%; max-width:1000px; margin-inline:auto; display:grid; gap:22px }
 .hero { display:grid; gap:9px }
 .eyebrow { color:var(--muted); font-size:13px; font-weight:650 }
 .muted { color:var(--muted) }
 .stack { display:grid; gap:12px; min-width:0 }
-.rule { border-top:1px solid var(--line); padding-top:17px }
 .button { display:inline-flex; justify-content:center; align-items:center; gap:8px; min-height:44px; padding:8px 13px; border:1px solid var(--edge); border-radius:8px; background:var(--bg) }
 .button:hover:enabled { background:var(--quiet) }
 .button.primary { min-height:52px; border-color:var(--red); background:var(--red); color:var(--on-red); font-weight:650; padding-inline:18px }
@@ -101,6 +99,14 @@ legend { font-weight:600 }
 .radio input { accent-color:var(--blue) }
 .button-group { display:flex; align-items:center; flex-wrap:wrap; gap:8px }
 .table-wrap { overflow:auto }
+.expert-review { display:grid; grid-template-columns:minmax(240px,.8fr) minmax(0,2.2fr); gap:16px }
+.case-matrix { --value-column:94px; --case-column:72px; table-layout:fixed; font-size:13px;
+  min-width:calc(var(--value-column) + var(--case-columns)*var(--case-column)) }
+.case-matrix th,.case-matrix td,.expert-review #scenarios :is(th,td) { padding:6px 4px }
+.case-matrix th { overflow-wrap:anywhere }
+.case-matrix th:first-child { position:sticky; left:0; width:var(--value-column); background:var(--bg) }
+.case-matrix :is(thead th, td):nth-child(2) { position:sticky; left:var(--value-column); width:var(--case-column); background:var(--quiet) }
+.case-matrix td { white-space:nowrap }
 table { width:100%; border-collapse:collapse; font-size:14px }
 caption { text-align:left; font-weight:600; padding-bottom:8px }
 th,td { text-align:left; padding:9px 8px; border-bottom:1px solid var(--line); vertical-align:middle }
@@ -144,12 +150,11 @@ aside { border-left:1px solid var(--line); min-width:0 }
 .figures { display:flex; gap:24px; flex-wrap:wrap; padding-block:14px; border-block:1px solid var(--line) }
 .figures strong { font-size:20px }
 .figures small { display:block }
-.assistant-list { margin:0; padding-left:22px }
-.assistant-list li { padding-block:4px }
 @media(max-width:980px) {
   [data-mode="guided"] .layout:has(aside:not([hidden])) { grid-template-columns:minmax(0,1fr) }
   [data-mode="guided"] aside { grid-column:1 }
   .equipment { grid-template-columns:repeat(auto-fit,minmax(165px,1fr)) }
+  .expert-review { grid-template-columns:minmax(0,1fr) }
   .layout,.layout:has(aside:not([hidden])) { grid-template-columns:145px minmax(0,1fr) }
   aside { grid-column:2; border-left:0; border-top:1px solid var(--line) }
 }
@@ -157,7 +162,7 @@ aside { border-left:1px solid var(--line); min-width:0 }
   main { padding:22px 15px }
   .layout,.layout:has(aside:not([hidden])) { display:block }
   nav { border-right:0; border-bottom:1px solid var(--line); padding:8px }
-  nav button,.nav-text { display:inline-block; width:auto }
+  nav button { display:inline-block; width:auto }
   .value { grid-template-columns:minmax(0,1fr) auto }
   .value .button { grid-column:1/-1; justify-self:start }
   .bar-row { grid-template-columns:minmax(95px,1fr) minmax(0,1fr) 92px }
@@ -200,7 +205,7 @@ const parameters = Object.freeze({
   carbon: {label:'CO₂ price', unit:'€/t', base:100, min:0, max:500, examples:[60,140], group:'Emissions', plural:'CO₂ prices'}
 });
 const keys = Object.keys(parameters);
-const inputGroups = { equipment:['battery','investment','grid'], prices:['gas','electricity','carbon'] };
+const priceInputs = ['gas','electricity','carbon'];
 const equipmentArt = {
   grid:'UklGRtAEAABXRUJQVlA4IMQEAABwKACdASrRAIsAPplGm0olpCIhq3HKeLATCWkA1JSotcR2rnYj1PKhi2icLeFMNWxqluDSbebrCHxHZXee3Emh9VDBqYzNRxE1hKHSU14yY85B7GnbNxvIZQLclxdrsslJP9rG141QDPdOdeS47O0m4KPW0XjE3GLk2l6q8wA2N9YmPbVD8/Pam1bz7HCLhsVCL7zBvhKNWdDARXNTOry25CsgYzPlsxe0th5gQBCDleuINQeAaFqOhyWB0kyROvA7fPoAPYDKddcMuK/VBjFuCguA9y7y1/ps3WhOxOxqUkrtzFkYtd3O1m0vgAuZxADHYSfUchde4RFEpuzlgWCHvXbusU07SmDxkMRzCN+cOs3AduIRGywGncfBYKMdqn0wrouRFEBHiqRFhyHyxmacjNe8E8YTsWWNXWiaN7y2W1TkhNoL7okT+jmGoAD+95m67u5PhDA69PdII1ZMw/O642JUwF+hSRNb5j1G4yuQpwFdFA7WHTw5v4mXsQ8miZpiMiCRBuYpur01Xe8I4yZ8eURXeP7x2AaKf+iI+o8UlaF8P0e7Oo0wadJRL2/e6U/EnzPN5lcCF6XprtWCH6m1MH+fG84m9+EQBjC1zboBELI3EbHZz7ndyVh2IG4u5Kq+cej16qX8srpBsqsE1YP/8bO/aB1mC6Xs6ci7lYBRZu6YFKUYkVrS3qUq2qkqOo3hJhLrZCC3IB44wu/YhfTbZe+Pqmlo2VzBB+nZTf1hFtcA3bgWPj11lcgvdZ0wOpYFm7hQ9m5iaEwawCqBhzMhEbyb62Sqe4UDZdkpumB9kdXZd+GM58SXEV5Dt4Q1Rlq5GIZ8Hg5TFYBaz2vx3KGBJA51frYd6oftYT76STWf5LLn82VN/k5mTfh1W7jE78UMiTTF7qSvT3CKXrAe7L9eUTwke5061Waga/ETZmnn0ir9eGBQnbAb8bzFMC5X+aDVeF6y3A6uw7dxxeQ+NSPDO4Z9Xaoiv730d/X3v3qFdGk7A3yvgVRp1Le4hXofpPNwl8qQ9B76BQmRpiSEK4AElHeiSWHB1yqCyGHXEzwXe2o/shUds+h8m3Y6Bxa489niD4MeSVPFEd+gLmaxZYNATaH5IdS4G1/YzqTYgwi3WsyiWJ8QDG/Qi3vYcFLvWQ59zQZCKKP50Dr4TCHl6klaHW+vjLMi8ou5nA9qcdGFhj7GQvHmNIqDjj/7QyVuxG/zSthbYQU2hHi9MoFimRfa2N2eLxWI70V2GCR/xlko1v8UGxfOwF0puUJMOYrXP2z2ewGMY/mBhM8KyO5vUBDuFIXq1dA1ZBSorJlXNzAqGn2YNh6n5u1zTlPQErXic/iutNTOJP2QQiUEps2F3YDDr48LNYG+yiGZZ9OJv6LpTI8yg3IFOxRy55/mPpFofPmQD9i3RI3EOvu+AJLlsRTuP6kbUHqn4UqG2eeqicdcLIxRkSEWgAtFuoiEMO1Wq4gWxvQ81CCC1qJ1BQrcJ2uT8aFfWmYC4I6Hdv2UxR8wYhFQX/lErbPNRshwOxkNUsgwC//Dz1l0LGoqWqz02L0QmT5Kd/oBvz8giotYifXHIVLjNvytu1TUG8stvgJEV7Ox+GT4Yi59wuBw93RwPuwurtQAAA==',
   battery:'UklGRpwFAABXRUJQVlA4IJAFAADwLwCdASrUAIoAPplEm0klpCKhLPS64LATCWkA0Sp9nNgf+2QqRYeNv/U+H+/2IzmDZLhCbrGS5gj6rxwWD5BO6Qe9k5sQsT/04+hb/77EzXEGR07IpDan/jj//09O/v2VSw8M/nodobCZmgP5nRuZmQXriG30AFaRSMTdXOD71miUiBhc39JNWjiEfZPo+F29CMe1odSnHK2YsLv6aAHMWoKVl4CL5YDR0jnaTrhqHohaJLEWvd4VnKAj2RrJk9PDxRdI7J/oqKe0lWE2y0BsFqwzQAyzP4vLe4CUfIc/ZUy8L7h+mGcMXRq22Bz4Tbhpdq0OUERag5kFBIpx/hIT2kHgrTXwSj2WWZqmkewfOV0fRi+gn7rqzwt1TICOuSUwlwUqJYTB8iIWLNBNhzw6F1ie44MGwhSuKrDyjOe2ls+fXRHoRC3b6BKyV3EAfftjsnyXMlwz7NV4brcGQZezKaSwB9MQRiGK40KqYCyI59COL9gBNM9O9y5WAbdpXvvlS218LhDqAAD+9/V+22LNzUEXR5E/x/X08T60ywx2fv7J5bePfnFBTEryzMmT+JD/fxPd/GEe+lsxtkMohu4rhYbTNKc1uvzdK/rP0toO9R2G3F/uHpB+055jkaHGJfzPS+TtX2uBc9oLOmSDwZOnsPnUUbsj4Yg+/+eFNl4uZJXgZXU4tkZBRHWzpRCFcxMoJlXoZtoIk3iCjKzmPnw9KVAakd8bdEZPFWZiBisjPQ6/13dGXDL6REXiqitI2xctOXYHVacUXoRJ7XBPvDLgkd13IAvqrFyyGmVHi7vruLnCBMeVqSEBZtXndf9I1bdFBDIqKVhii41IxAxnAJe9u1D6Dk3yb5Pj6rvD9PbpbAhmIlDIoYOqOfxGI14N45L0q833fUNVm8Ax4a2pfxj5wAXeUcFGTosPXLzKDpfGEo+tmgpND66tDpx2C3DkouQD/C8gsi82qgeMUdAwmNn6tSUu8/NjVQ6Bwe50V7ik9IrS1Tb39zwwnKRhcyXaja0rnsmRdkvdpSonJWlwKC2Jx+kJ9nNDfoHkzq4paLX7km2oqsfhnfEMPb+Wnn2kiQJFcX7rnTA71AvgNInoLKKZNckLtQS3ZN8IEFoy2S4FNR5vEGJBZ4LEAYEZIr7g1NXJjWShlOX6xbuGhJtplx3VrcVUSN0p3Yz2hTwraYt9EvrYCGYUPjimk0MGYSbpot2MBig5h3wnFTGXtm48CqDP1z7yqjgcq0NcPIQ9IJ2HpE2JKVjjTDt79fDjmOk5KVDrkQed/S0r8Ro2oIYng2vYprm9JFeH1WnVRDSDknT4jsSMSuSmlBOV8vuy6hJY21wQZAkTxJErXWitiSwKNFr0/YXrIBNfKHPmlSdiIugz9pdnr7H7CZOOUL7FuJdjRtoffjdov8BGXTFcsvMDILm0J7NzIHclQkuUI02Rkkh8zO4FJzJbrrr1oGt99RT3EnaRNzzB2iMmC7+OI1d8pB7lE/BKqvl6+jncyUPXrTqnehXXkZuSAFZNBlaicZL3NgcJeE139ZUmojinYzUbg8TCfx9/v8mN2/j7/f22MqivMkLA9w3Dl63A43ghJ/AQItiheF41C2UiQppmHZv417T3v7RZCtV28UbaiJPm1nxmB5wyTxasZCodm0AAERtES7DwLnZHtNcNmwlBbP6E9TdOk7v1PYEUKIEWnplS7+gkMLDYcpJXRghQ5rp83XK0BR3dPNoZbAQSE2vM9HgGnAGPYvWxSBZAbfdY3hLm0BPoKIUW8f89Ma644I0ywaWbFfIfm25iiSA8ikmETQ+QcVYhD2PwSoL8pgAwcNTwoT+NgJuLSDpuJPfKuU/7YkQboSVfVUrUSSZfI8j490Yc8Ag1UQiplMEEEFx55AMRvKAAAA==',
@@ -289,7 +294,7 @@ function inputPage() {
     ${display('Batteries','battery',valueRow('battery')+valueRow('investment'))}
     ${display('Backup engines','backup','<p class="small muted">May be built · 4 MW · From 2027</p>')}
   </div>` : `<section class="stack"><h2>Projection for all prices</h2>
-    <div class="value-list">${inputGroups.prices.map(valueRow).join('')}</div></section>`;
+    <div class="value-list">${priceInputs.map(valueRow).join('')}</div></section>`;
   const next = equipment ? button('Next: Prices and contracts','open-values','primary','data-key="prices"')
     : primary('Review what-if scenarios','review');
   return hero(inputPages[state.inputGroup],equipment ? 'Choose the equipment and capacity the study may use.' :
@@ -298,15 +303,17 @@ function inputPage() {
       ${startButton('Skip and calculate base case','skip','quiet')}</div>`)+
     (state.message && !state.editor ? `<p class="muted" role="status">${state.message}</p>` : '');
 }
-function openInputs(group,key) {
-  state.page = 'inputs';
+function openInputs(group = state.inputGroup) {
   state.inputGroup = group;
+  clearEditor();
+  go('inputs');
+}
+function clearEditor() {
   state.editor = null;
   state.fields = {};
-  if (key) edit(key);
-  else go('inputs');
 }
 function openReview() {
+  clearEditor();
   if (state.examplePending) {
     state.draft = Object.entries(starter).flatMap(([key,values]) => values.map(value => exampleRows({[key]:value})));
     state.examplePending = false;
@@ -425,9 +432,12 @@ function addScenarios(changes) {
   state.examplePending = false;
   state.draft.push(...fresh);
   state.message = fresh.length+' '+(fresh.length === 1 ? 'scenario' : 'scenarios')+' added.';
-  state.editor = null;
-  state.fields = {};
-  go('inputs');
+  if (state.page === 'review') {
+    closeEditor();
+    announce(state.message);
+  } else {
+    openInputs();
+  }
 }
 function orderButtons(row,index,last,context) {
   return `<div class="button-group">
@@ -436,23 +446,30 @@ function orderButtons(row,index,last,context) {
   </div>`;
 }
 function reviewPage() {
-  return hero(whatIfLabel(), 'The base case stays at '+baseText+'. Set the calculation priority below.')+reviewForm(false);
+  const expert = state.mode === 'expert';
+  const picker = expert ? `<details id="value-picker"><summary>+ Value</summary><div class="row">
+    ${keys.map(key => button(parameters[key].label,'edit','',`data-key="${key}"`)).join('')}</div></details>` : '';
+  return hero(whatIfLabel(), 'The base case stays at '+baseText+'. Set the calculation priority below.')+
+    picker+(expert && state.editor ? editor() : '')+reviewForm(false);
 }
 function reviewForm(proposed) {
+  const expert = !proposed && state.mode === 'expert';
+  const editing = expert && Boolean(state.editor);
   const context = proposed ? 'proposal' : 'draft';
   const rows = proposed ? state.proposal.rows : state.draft;
   const schedule = proposed ? state.proposal.schedule : state.schedule;
+  const emphasis = editing ? '' : 'primary';
   const mainAction = proposed ? startButton('Approve and calculate','approve','primary',!rows.length) :
-    rows.length ? startButton('Calculate all','start','primary') :
-    startButton('Calculate base case','skip','primary');
-  return `<div class="table-wrap"><table id="scenarios"><caption>Example cases and estimated times</caption><thead><tr>
+    startButton(rows.length ? 'Calculate all' : 'Calculate base case',rows.length ? 'start' : 'skip',emphasis,editing);
+  const cases = `<div class="table-wrap"><table id="scenarios"><caption>${expert ? 'Scenario tree' : 'Example cases and estimated times'}</caption><thead><tr>
     <th scope="col">Case</th><th scope="col">Time</th><th scope="col">Priority</th></tr></thead>
     <tbody><tr class="base-row"><th scope="row">Base case</th><td>About 4 min</td><td>Fixed · ${baseText}</td></tr>
     ${rows.map((row,index) => `<tr draggable="true" data-index="${index}" data-context="${context}">
       <th scope="row"><span class="handle" aria-hidden="true">⠿</span>${row.name}</th><td>About ${estimates(row)} min</td>
       <td><div class="row">${orderButtons(row,index,rows.length-1,context)}
       ${button('Remove','remove','quiet',`data-context="${context}" data-index="${index}" aria-label="Remove ${row.name}"`)}
-      </div></td></tr>`).join('')}</tbody></table></div>`+
+      </div></td></tr>`).join('')}</tbody></table></div>`;
+  return (expert ? `<div class="expert-review">${cases}${differences(rows,true)}</div>` : cases)+
     `<fieldset><legend>How to calculate</legend>
       <label class="radio"><input type="radio" name="schedule" value="ordered" ${schedule === 'ordered' ? 'checked' : ''}> One after another</label>
       <label class="radio"><input type="radio" name="schedule" value="parallel" ${schedule === 'parallel' ? 'checked' : ''}> Side by side</label>
@@ -460,11 +477,9 @@ function reviewForm(proposed) {
     </fieldset>
     <div class="row">${mainAction}
       ${button(proposed ? 'Back to assistant' : 'Back to values',proposed ? 'discard-proposal' : 'values','quiet')}
-      ${!proposed && rows.length ? startButton('Skip and calculate base case','skip','quiet') : ''}</div>`+
+      ${!proposed && rows.length ? startButton('Skip and calculate base case','skip','quiet',editing) : ''}</div>`+
     (busy() ? '<p class="muted" data-run-notice>Finish or stop the current calculation before starting another.</p>' : '')+
-    (proposed && !rows.length ? '<p class="muted">Add a value in the assistant to approve a scenario.</p>' : '')+
-    (!proposed && state.mode === 'expert' ? `<details><summary>Add values</summary><div class="row">
-      ${keys.map(key => button(parameters[key].label,'add-from-table','',`data-key="${key}"`)).join('')}</div></details>` : '');
+    (proposed && !rows.length ? '<p class="muted">Add a value in the assistant to approve a scenario.</p>' : '');
 }
 function assistantPanel() {
   if (state.page === 'approval') {
@@ -698,16 +713,23 @@ function rank(rows,key) {
     tried:dimensions.map(name => trialsText(rows,name)).join(' · '),single:dimensions.length === 1
   })).sort((a,b)=>b.value-a.value || a.label.localeCompare(b.label));
 }
-function differences(rows) {
+function differences(rows,byCase = false) {
+  const cases = rows.filter(row => row.id !== 'base');
   const varied = keys.filter(key => rows.some(row => Object.hasOwn(row.changes,key)));
-  if (!varied.length) return '<p class="muted">Only the base case is in this calculation.</p>';
-  return `<div class="table-wrap"><table id="differences"><caption>What is different</caption><thead><tr>
-    <th scope="col">Value</th><th scope="col">Base case</th><th scope="col">Values tried</th></tr></thead><tbody>
-    ${varied.map(key => {
+  if (!varied.length && !byCase) return '<p class="muted">Only the base case is in this calculation.</p>';
+  return `<div class="table-wrap" ${byCase ? 'tabindex="0" role="region" aria-label="Scenario values"' : ''}>
+    <table id="differences" ${byCase ? `class="case-matrix" style="--case-columns:${cases.length+1}"` : ''}>
+    <caption>What is different</caption><thead><tr>
+    <th scope="col">Value</th><th scope="col">Base case</th>
+    ${byCase ? cases.map(row => `<th scope="col">${row.name}</th>`).join('') : '<th scope="col">Values tried</th>'}</tr></thead><tbody>
+    ${(varied.length ? varied : keys).map(key => {
       const field = parameters[key];
-      const tried = [...new Set(rows.filter(row => Object.hasOwn(row.changes,key)).map(row => row.changes[key]))].sort((a,b)=>a-b);
-      return `<tr><th scope="row">${field.label}</th><td>${amount(field.base,field.unit)}</td>
-        <td>${tried.map(value => amount(value,field.unit)).join(', ')}</td></tr>`;
+      const fixed = amount(field.base,field.unit);
+      const cells = byCase ? cases.map(row => Object.hasOwn(row.changes,key) ?
+        `<td><strong>${amount(row.changes[key],field.unit)}</strong></td>` : `<td class="muted">${fixed}</td>`).join('') :
+        `<td>${[...new Set(cases.map(row => row.changes[key]).filter(value => value != null))]
+          .sort((a,b)=>a-b).map(value => amount(value,field.unit)).join(', ')}</td>`;
+      return `<tr><th scope="row">${field.label}</th><td>${fixed}</td>${cells}</tr>`;
     }).join('')}</tbody></table></div>`;
 }
 function goal(row) {
@@ -726,7 +748,7 @@ function resultPage() {
     : rank(valid,state.metric);
   const onlyOne = !byCase && results.length === 1 && results[0].single;
   const empty = byCase ? 'No completed cases yet.' : 'The base case and a current completed scenario are needed to rank effects.';
-  return hero('Compare with the base case','Example goal: at most '+annualGoal+' hours without supply a year.')+differences(rows)+
+  return hero('Compare with the base case','Example goal: at most '+annualGoal+' hours without supply a year.')+differences(rows,state.mode === 'expert')+
     `<div class="row">
       <div class="segment" role="group" aria-label="Comparison view">
         <button type="button" data-action="chart" data-chart="cases" aria-pressed="${byCase}">By case</button>
@@ -805,13 +827,20 @@ function edit(key,kind = 'list') {
   render();
   content.querySelector('#edit-values input')?.focus();
 }
+function closeEditor() {
+  const trigger = state.page === 'review' ? '#value-picker summary' : `[data-key="${state.editor}"]`;
+  clearEditor();
+  render();
+  content.querySelector(trigger)?.focus();
+}
 function navigate(page) {
   if (state.page === 'approval') {
     state.proposal = null;
     state.assistant = false;
   }
   if (page === 'review') return openReview();
-  if (Object.hasOwn(inputGroups,page)) return openInputs(page);
+  if (page === 'inputs') return openInputs();
+  if (Object.hasOwn(inputPages,page)) return openInputs(page);
   go(page);
 }
 document.addEventListener('click', event => {
@@ -824,11 +853,10 @@ document.addEventListener('click', event => {
   const {action,key,page,index,direction,context,id,kind,status,chart} = control.dataset;
   const actions = {
     theme:()=>{state.theme = state.theme === 'light' ? 'dark' : 'light'; renderTheme();},
-    go:()=>navigate(page), values:()=>go('inputs'), review:openReview, queue:()=>go('run'),
+    go:()=>navigate(page), values:()=>openInputs(), review:openReview, queue:()=>go('run'),
     'open-values':()=>openInputs(key),
     edit:()=>{state.fields = {}; edit(key);},
     'edit-kind':()=>edit(state.editor,kind),
-    'add-from-table':()=>openInputs(inputGroups.equipment.includes(key) ? 'equipment' : 'prices',key),
     remove:()=>{
       const rows = draftRows(context);
       const [row] = rows.splice(Number(index),1);
@@ -838,7 +866,7 @@ document.addEventListener('click', event => {
         view.querySelector(state.page === 'approval' ? 'h2' : 'h1')).focus();
       announce(row.name+' removed.');
     },
-    'cancel-edit':()=>{const field = state.editor; state.editor = null; state.fields = {}; render(); content.querySelector(`[data-key="${field}"]`).focus();},
+    'cancel-edit':closeEditor,
     move:()=>move(context,Number(index),Number(index)+Number(direction),Number(direction)),
     start:()=>start(state.draft,state.schedule), skip:()=>start([],'ordered'), compare:()=>go('result'),
     advance:()=>finishRows(state.run.rows.filter(row => row.status === 'running' && row.deadline === nextDeadline())),
@@ -1141,8 +1169,23 @@ async function check(browser, theme) {
     await screen('expert-range');
     await click('Add scenarios');
     await reviewInputs();
-    await page.getByText('Add values',{exact:true}).click();
-    await click('Gas price');
+    const matrix = page.getByRole('table',{name:'What is different',exact:true});
+    const matrixCells = name => matrix.getByRole('row').filter({
+      has:page.getByRole('rowheader',{name,exact:true})
+    }).getByRole('cell').allTextContents();
+    assert.deepEqual(await matrix.getByRole('columnheader').allTextContents(),
+      ['Value','Base case',...[2,6,8].map(battery)]);
+    await button('Move '+battery(8)+' earlier').focus();
+    await page.keyboard.press('Enter');
+    assert.deepEqual(await matrixCells('Battery duration'),['4 h','2 h','8 h','6 h']);
+    const picker = page.getByText('+ Value',{exact:true});
+    await picker.focus();
+    await page.keyboard.press('Enter');
+    await button('Gas price').focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await page.locator('h1').innerText(),'Scenarios');
+    assert.ok(await matrix.isVisible());
+    assert.ok(await page.locator('#values').evaluate(field => document.activeElement === field));
     await click('Combine two values');
     await page.getByLabel('Other battery durations (h)').fill('1, 2, 3, 5, 6');
     await page.getByLabel('Other gas prices (€/MWh)').fill('10, 20, 30, 40, 60');
@@ -1153,12 +1196,31 @@ async function check(browser, theme) {
     await page.getByLabel('Other gas prices (€/MWh)').fill('35, 90');
     await has(page.locator('#preview-count'),'4 new scenarios');
     await click('Add scenarios');
-    await reviewInputs();
+    assert.equal(await page.locator('h1').innerText(),'Scenarios');
+    assert.ok(await picker.evaluate(control => document.activeElement === control));
     assert.equal((await labels('#scenarios')).length,8);
+    assert.deepEqual(await matrixCells('Battery duration'),['4 h','2 h','8 h','6 h','2 h','8 h','2 h','8 h']);
+    assert.deepEqual(await matrixCells('Gas price'),['50 €/MWh','50 €/MWh','50 €/MWh','50 €/MWh','35 €/MWh','35 €/MWh','90 €/MWh','90 €/MWh']);
+    assert.ok(await page.getByRole('region',{name:'Scenario values'}).evaluate(region =>
+      region.scrollWidth === region.clientWidth),'the seven-case example fits at 1280 pixels');
+    await screen('expert-scenarios');
     await click('Calculate all');
+    await click('Scenarios');
+    await picker.click();
+    await click('Grid connection capacity');
+    const pendingValue = await page.locator('#values').elementHandle();
+    await pendingValue.fill('48');
+    assert.equal(await button('Calculate all').isEnabled(),false);
     await page.clock.runFor(95000);
+    assert.ok(await pendingValue.evaluate(field => field.isConnected && field.value === '48' && document.activeElement === field));
+    assert.equal(await button('Calculate all').isEnabled(),false,'an open value editor still guards calculation');
+    await click('Cancel');
+    assert.ok(await picker.evaluate(control => document.activeElement === control));
+    assert.equal(await button('Calculate all').isEnabled(),true);
+    await click('Calculate');
     await click('View comparison');
     assert.equal(await page.locator('#comparison').getByText('Complete',{exact:true}).count(),8);
+    assert.deepEqual(await matrixCells('Gas price'),['50 €/MWh','50 €/MWh','50 €/MWh','50 €/MWh','35 €/MWh','35 €/MWh','90 €/MWh','90 €/MWh']);
     await screen('expert-comparison');
     await click('What matters most');
     const impacts = await page.locator('#rank-chart .bar-row').count();
