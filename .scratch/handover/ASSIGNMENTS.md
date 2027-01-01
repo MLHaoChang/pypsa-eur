@@ -1921,7 +1921,7 @@ In work: 0. Waiting in the queue: 21.
 - **Specification:** CODEX-TEAM.md, "Quality proof", point 4
 - **Accepted when:**
   - no value without `readAs` or a question where two readings exist; typing back any `String(number)` gives that number.
-- **Allowed files:** `pypsa-gui/frontend/src/utils/parseEnteredNumber.ts`, `pypsa-gui/frontend/src/utils/parseEnteredNumber.test.ts`, `pypsa-gui/frontend/src/utils/enteredNumbers.json`, `pypsa-gui/frontend/src/utils/numberReaders.guard.test.ts`, `pypsa-gui/frontend/src/texts/parts/number.ts`, `pypsa-gui/frontend/src/texts/parts/table.ts`, `pypsa-gui/frontend/src/ui/table/tableClipboard.ts`, `pypsa-gui/frontend/src/ui/table/useTableEditing.ts`, `pypsa-gui/frontend/src/ui/table/DataTable.edit.test.tsx`, `doc/release-notes.d/codex-cx-121-one-number-reader.md`
+- **Allowed files:** `pypsa-gui/frontend/src/utils/parseEnteredNumber.ts`, `pypsa-gui/frontend/src/utils/parseEnteredNumber.test.ts`, `pypsa-gui/frontend/src/utils/enteredNumbers.json`, `pypsa-gui/frontend/src/utils/numberReaders.guard.test.ts`, `pypsa-gui/frontend/src/texts/parts/number.ts`, `pypsa-gui/frontend/src/texts/parts/table.ts`, `pypsa-gui/frontend/src/ui/table/tableClipboard.ts`, `pypsa-gui/frontend/src/ui/table/useTableEditing.ts`, `pypsa-gui/frontend/src/ui/table/DataTable.edit.test.tsx`, `doc/release-notes.d/codex-cx-121-one-number-reader.md`, `pypsa-gui/frontend/src/ui/table/DataTable.tsx`
 - **Not allowed:** everything else.
 - **Branch and base:** `codex/cx-121-one-number-reader` from `3277ce6d76e49c9610b7ac7ec70d3af7d3312c5c`
 - **Depends on:** nothing

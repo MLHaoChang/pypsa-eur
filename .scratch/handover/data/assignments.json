@@ -5330,7 +5330,8 @@
     "pypsa-gui/frontend/src/ui/table/tableClipboard.ts",
     "pypsa-gui/frontend/src/ui/table/useTableEditing.ts",
     "pypsa-gui/frontend/src/ui/table/DataTable.edit.test.tsx",
-    "doc/release-notes.d/codex-cx-121-one-number-reader.md"
+    "doc/release-notes.d/codex-cx-121-one-number-reader.md",
+    "pypsa-gui/frontend/src/ui/table/DataTable.tsx"
    ],
    "state": "OFFERED",
    "last_update": "2027-01-01T00:42:07Z",
@@ -5349,7 +5350,8 @@
    "offer": "posted",
    "released": {
     "pypsa-gui/frontend/src/utils/parseEnteredNumber.ts": "whole file: the library chain only carries the 20 lines already on master",
-    "pypsa-gui/frontend/src/ui/table/DataTable.edit.test.tsx": "whole file, once batch 99 (#3789 with #3777) is live"
+    "pypsa-gui/frontend/src/ui/table/DataTable.edit.test.tsx": "the four assertions on what onEdit receives (lines 57, 223, 237, 286-292)",
+    "pypsa-gui/frontend/src/ui/table/DataTable.tsx": "the slot that shows the \"read as\" hint under an edited cell"
    }
   },
   {
@@ -6351,7 +6353,14 @@
    "not_allowed": "everything else. Engine numbers, templates' figures and goals stay as they are.",
    "validation": "the five named files on the base and on the joined commit; the tests of the files you change; pinned list and hash tests; Guards. No full suite.",
    "reviewers": "GK A2 (decides point 5), Security with second pass, GK app; then the owner's yes at the exact head.",
-   "offer": "posted"
+   "offer": "posted",
+   "released": {
+    "pypsa-gui/backend/tests/test_catalogue_settings.py": "the entry for mip_gap_chosen",
+    "pypsa-gui/backend/tests/test_energization_extendable.py": "the list of solve calls",
+    "pypsa-gui/backend/tests/test_hourly_assumption_audit.py": "the entry for results/starts_flags.py",
+    "pypsa-gui/backend/tests/test_switched_off_on_off_units.py": "test_process_units_are_planned_as_without_the_unit",
+    "pypsa-gui/backend/tests/test_window_state.py": "the two named tests"
+   }
   },
   {
    "id": "CX-151-r1",
@@ -6551,7 +6560,12 @@
    "not_allowed": "everything else. No template, goal, failure rate or price changes here. CODEX-D edits `test_run_profile_microgrid.py` in its join of #3385 too: put your cases in the new file where you can.",
    "validation": "the new cases, each shown to fail without its line; the run-profile, run-gate and loop tests; pinned list and hash tests; Guards",
    "reviewers": "GK app, GK A2, Security with second pass, UX for the texts",
-   "offer": "posted"
+   "offer": "posted",
+   "released": {
+    "pypsa-gui/backend/services/run_profiles.py": "new functions, and the step list of the Guided reliability stage",
+    "pypsa-gui/backend/harness/run_loops.py": "new functions, and the place where a loop ends without reaching the goal and the next step is chosen",
+    "pypsa-gui/backend/services/run_gates.py": "new functions, and the gate that decides whether the run goes on after the loop"
+   }
   },
   {
    "id": "CX-157-r1",
