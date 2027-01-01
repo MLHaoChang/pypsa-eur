@@ -12,7 +12,7 @@ Open [index.html](index.html) in Chromium. The local example keeps the 4 h batte
 
 ## Browser evidence
 
-The exact base returned 404 for the new entry point. Both themes passed the Chromium workflow at 1280 × 960. [Screenshots](shots/) cover the entry, approval, queue, comparison, Expert and assistant paths. The fixed-base and extra-unapproved-case mutations fail their corresponding assertions.
+The exact base returned 404 for the new entry point. Both themes passed the Chromium workflow at 1280 × 960. [Screenshots](shots/) cover the entry, approval, queue, comparison, Expert and assistant paths. The recovery test checks that completion unlocks calculation from the assistant approval, manual review and values pages while preserving the proposal, order and focus. The fixed-base and extra-unapproved-case mutations fail their corresponding assertions.
 
 With Playwright available to Node and Chromium installed, serve this directory with `python -m http.server 8196 --bind 127.0.0.1` and run:
 
