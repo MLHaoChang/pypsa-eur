@@ -182,12 +182,17 @@ td { font-variant-numeric:tabular-nums }
 <script>
 'use strict';
 const initialGoal = 'Reach 99 % reliability at the lowest investment, don’t touch the diesel sets';
+const assistantExamples = {
+  reliability: initialGoal,
+  cost: 'Find the battery with the lowest investment that still meets my reliability goal.',
+  grid: 'Check whether the load that must stay on can run without the grid.'
+};
 const initialDraft = {
   request: initialGoal, reliability: 99, objective: 'Lowest investment',
   changes: 'Add batteries and move their connection', protected: 'Keep the diesel sets unchanged',
   time: 30, money: 420000
 };
-const initial = { mode:'guided', theme:'light', page:'assistant', task:null, draft:initialDraft, history:[] };
+const initial = { mode:'guided', theme:'light', page:'assistant', task:null, draft:initialDraft, history:[], prompt:'' };
 const taskPages = new Set(['working','paused','question','checked','missed','undecided','deadline','failed','changed','stopped','adopted','kept']);
 const knownPages = new Set(['assistant','goal','site-result','review','history',...taskPages]);
 const reviewStates = [
@@ -244,24 +249,45 @@ function show(page, focus = true) {
 }
 function taskPage() { return state.task?.phase || 'review'; }
 function openTask() { show(taskPage()); }
+function taskIsActive() { return state.task && ['working','paused','question'].includes(state.task.phase); }
 function fromPage() {
-  if (state.task && ['working','paused','question'].includes(state.task.phase)) return openTask();
+  if (taskIsActive()) return openTask();
   state.draft = structuredClone(initialDraft);
   show('review');
 }
+function scopeWords(value) {
+  return String(value ?? '').trim().toLowerCase().replaceAll('’', "'").replace(/\s+/g,' ').replace(/[.!?]$/,'');
+}
+function requestPattern(value) {
+  return scopeWords(value).replace(/^reach \d+(?:[.,]\d+)?\s*% /,'reach % ');
+}
+function supportsExample(plan) {
+  const request = requestPattern(plan.request);
+  return ['objective','changes','protected'].every(key => scopeWords(plan[key]) === scopeWords(initialDraft[key]))
+    && [initialGoal,assistantExamples.cost].some(example => request === requestPattern(example));
+}
+function rememberTask(task) {
+  const index = state.history.findIndex(item => item.id === task.id);
+  if (index < 0) state.history.unshift({...task});
+  else state.history[index] = {...task};
+}
+function undecidedScope(task) {
+  task.phase = 'undecided';
+  task.reason = 'scope';
+  delete task.checkedSoFar;
+}
 function setPhase(phase) {
-  state.task.phase = phase;
-  if (Object.hasOwn(finished, phase)) {
-    const previous = state.history.find(item => item.id === state.task.id);
-    if (previous) previous.phase = phase;
-    else state.history.unshift({...state.task});
-  }
-  show(phase);
+  const task = state.task;
+  if (supportsExample(task)) task.phase = phase;
+  else undecidedScope(task);
+  if (Object.hasOwn(finished, task.phase)) rememberTask(task);
+  show(task.phase);
 }
 function start() {
+  if (taskIsActive()) return openTask();
   if (!canStart(state.draft)) return;
   state.task = {...state.draft, phase:'working', step:0, area:false, id:Date.now()};
-  show('working');
+  setPhase('working');
 }
 function canStart(draft) {
   return [draft.request,draft.objective,draft.changes,draft.protected].every(value => String(value ?? '').trim())
@@ -270,9 +296,12 @@ function canStart(draft) {
     && Number.isFinite(Number(draft.money)) && Number(draft.money) > 0;
 }
 function draftPhase(page) {
-  if (!state.task) state.task = {...initialDraft, id:Date.now(), step:0, phase:'working', area:false};
+  if (state.task && !supportsExample(state.task)) return openTask();
+  if (state.page === 'review' && !supportsExample(state.draft)) return;
   const step = { working:1, paused:1, question:2, deadline:3, failed:1, changed:2, stopped:0 };
-  state.task = {...state.task, step:step[page] ?? 4, phase:page};
+  state.task = {...initialDraft, id:Date.now(), step:step[page] ?? 4, phase:page, area:false};
+  if (page === 'missed') state.task.reliability = 99.95;
+  if (page === 'deadline') state.task.checkedSoFar = 19;
   show(page);
 }
 function evidenceGraph(checked, goal, alternative = false) {
@@ -290,7 +319,7 @@ function assistantPage() {
   return `${hero('Find a checked design','Tell the assistant what must stay on, and what it may change. You review the plan before any work starts.')}
   <form class="card answer stack" id="ask">
     <label for="request">What do you want to achieve?</label>
-    <textarea id="request" name="request" maxlength="500" placeholder="Ask, or say what to change" required></textarea>
+    <textarea id="request" name="request" maxlength="500" placeholder="Ask, or say what to change" required>${escapeText(state.prompt)}</textarea>
     <div class="row"><button class="primary" type="submit">Review what to check</button></div>
   </form>
   <section class="stack" aria-labelledby="suggestions"><h2 id="suggestions">Try asking</h2><div class="suggestions">
@@ -330,10 +359,11 @@ function reviewPage() {
     <form class="card stack" id="approval">
       <div class="form-grid">${fields.map(([key,label,type,width]) => `<div class="field ${width}"><label for="${key}">${label}</label>
         <input id="${key}" name="${key}" type="${type}"${constraints[key] ?? ''} value="${escapeText(draft[key])}" required></div>`).join('')}
-        <div class="conversion wide"><span>At most without supply</span><strong id="annual-hours" aria-live="polite">${hText(hours(draft.reliability))}</strong></div>
+        <div class="conversion wide"><span>At most without supply</span><strong id="annual-hours" aria-live="polite">${annualHours(draft.reliability)}</strong></div>
       </div>
       <h2>What will happen</h2>
       <p class="muted">Check the site, look for a design, check the same design again, then check the grid. Example: about 20 minutes. The open project stays as it is.</p>
+      <p class="callout" id="scope-note" aria-live="polite"${supportsExample(draft) ? ' hidden' : ''}>This example can only check its battery plan with the diesel sets unchanged. A different request, objective or equipment limit ends as Not decided.</p>
       <div class="row"><button type="submit" class="primary"${canStart(draft) ? '' : ' disabled'}>Start</button>${btn('Back to assistant','back')}</div>
     </form>`;
 }
@@ -349,6 +379,7 @@ function workingPage(paused) {
       <span>${step}</span><span class="small muted">${i < current ? 'Checked' : i === current ? (paused ? 'Paused' : 'Working') : 'Waiting'}</span></li>`).join('')}</ol></div>
     <div class="metrics"><dl><dt>Time used</dt><dd>${Math.min(elapsed,Number(task.time))} minutes</dd></dl><dl><dt>Time allowed</dt><dd>${number(task.time)} minutes</dd></dl><dl><dt>Investment limit</dt><dd>€${number(task.money,0)}</dd></dl></div>
     <div class="stack"><h2>What it found so far</h2><p>${task.step ? 'The site as it is now would go without supply for 104 h a year.' : 'It is reading the site and checking the load that must stay on.'} Example figures.</p>
+    ${task.area ? '<p>You approved up to 20 m² of extra battery space.</p>' : ''}
     <p class="muted small">Close this tab and reopen this example to see the last step. If the GridSpine app restarts, an unfinished check must start again.</p></div>
     <div class="row">${paused ? btn('Continue','continue',true) : btn('Next step','next',true)}${paused ? '' : btn('Pause','pause')}${btn('Stop','stop')}</div>`;
 }
@@ -384,9 +415,16 @@ function checkedPage() {
     <div class="metrics"><dl><dt>Investment</dt><dd>€${number(data.cost/1000)}k</dd></dl><dl><dt>Yearly cost</dt><dd>€${number(data.year/1000)}k</dd></dl><dl><dt>Grid check</dt><dd>Checked</dd></dl></div>
     <div class="section">
       <h2>What changes</h2><p>Add a battery. Keep the diesel sets as they are. The site as it is now has no new investment and costs €80k a year. Example figures.</p>
+      ${task.area ? '<p>This design uses the extra battery space you approved.</p>' : ''}
       <p>Hours without supply: ${number(data.low)} to ${number(data.high)} a year. Separate check: the reliability study reran the same fixed design with new draws.</p>
-      <p class="muted">Six designs were checked. The battery carries the load when grid power is lost.</p>
+      <p class="muted">The search looked at six designs. The battery carries the load when grid power is lost.</p>
     </div>
+    <div class="table-wrap"><table><caption>Example checks alongside the site today</caption>
+      <thead><tr><th scope="col">Check</th><th scope="col">Site as it is now</th><th scope="col">With this design</th></tr></thead>
+      <tbody><tr><th scope="row">Reliability</th><td>104 h a year · ${104 > goal ? 'Goal not reached' : 'Goal reached · Checked'}</td><td>${hText(data.high)} at the high end · Goal reached · Checked</td></tr>
+      <tr><th scope="row">Investment limit</th><td>€0 · Within limit</td><td>€${number(data.cost,0)} · Within limit · Checked</td></tr>
+      <tr><th scope="row">Grid</th><td>Not decided</td><td>Passed · Checked</td></tr></tbody>
+    </table></div>
     ${dense() ? expertResult(data) : ''}
     ${changesOpen || showUse ? '<div class="card"><h2>Every change</h2><p>Add a 1 MW / 2 MWh battery</p><p>Connect it to the existing load bus. Keep the diesel sets and load as they are.</p></div>' : ''}
     ${showUse ? '<div class="callout">In the app, this would apply the changes shown above to the open project and offer Undo.</div>' : ''}
@@ -397,7 +435,7 @@ function checkedPage() {
     </div>`;
 }
 function expertResult(data) {
-  return `<details><summary>Assumptions, checks and designs tried</summary><div class="stack">
+  return `<details open><summary>Assumptions, checks and designs tried</summary><div class="stack">
     <p>8760 h planning year. Connection and diesel capacity unchanged. The check reran a fixed set of equipment and compared the upper end of the range with the goal.</p>
     <div class="table-wrap"><table><caption>Example design results</caption><thead><tr><th>Design</th><th>Investment</th><th>Without supply</th><th>Grid check</th></tr></thead><tbody>
     <tr><td>Site as it is now</td><td>€0</td><td>104 h a year</td><td>Not decided</td></tr>
@@ -410,10 +448,17 @@ function expertResult(data) {
     </div></details>`;
 }
 function otherEnd(page) {
-  const [title,summary,tone] = resultContent[page];
+  const [title,defaultSummary,tone] = resultContent[page];
   const task = state.task;
-  const extra = page === 'deadline' ? evidenceGraph(19,hours(task.reliability),true) :
-    page === 'missed' ? '<div class="card"><h2>What would help</h2><p>Allow more battery space or lengthen the time allowed without supply, then start a new check.</p></div>' : '';
+  const summary = page === 'undecided' && task.reason === 'scope'
+    ? 'The approved plan is outside this example. No design was checked or applied. You can keep your limits and leave the site as it is.'
+    : page === 'deadline' && task.checkedSoFar == null
+    ? 'The search stopped at your time limit. No design had finished all the checks. The site is unchanged.'
+    : page === 'undecided' && task.reason === 'investment'
+    ? 'The designs checked so far are above your investment limit. Nothing was applied. You can keep the limit or review a new check with a different limit.'
+    : defaultSummary;
+  const extra = page === 'deadline' && task.checkedSoFar != null ? evidenceGraph(task.checkedSoFar,hours(task.reliability),true) :
+    page === 'missed' ? `<div class="card"><h2>What would help</h2><p>The checked range ends at ${hText(checkedRange(task).high)}; your limit is ${hText(hours(task.reliability))}. Allow more battery space or lengthen the time allowed without supply before starting a new check.</p></div>` : '';
   return `${hero(title,summary,badge('Example · '+finished[page],tone))}${extra}
     <div class="row">${btn('Review a new check','new-check',true)}${btn('See task history','history')}</div>`;
 }
@@ -435,6 +480,12 @@ function updateRail() {
   if (state.page !== 'assistant') rail.innerHTML += '<button type="button" class="link" data-nav="assistant">Ask the assistant</button>';
 }
 function render(focus) {
+  if (state.task && !supportsExample(state.task)) {
+    undecidedScope(state.task);
+    rememberTask(state.task);
+    if (taskPages.has(state.page)) state.page = 'undecided';
+  }
+  for (const entry of state.history) if (!supportsExample(entry)) undecidedScope(entry);
   document.documentElement.dataset.theme = state.theme;
   document.documentElement.dataset.mode = state.mode;
   document.querySelectorAll('[data-mode],[data-theme]').forEach(button => {
@@ -457,25 +508,34 @@ function render(focus) {
 }
 function next() {
   const task = state.task;
+  if (!supportsExample(task)) return setPhase('undecided');
   task.step++;
   const elapsed = [2,8,13,19,20][task.step] ?? 20;
   if (elapsed > Number(task.time)) return setPhase('deadline');
   if (task.step === 2) return setPhase('question');
   if (task.step < 4) return show('working');
   const data = checkedRange(task);
-  if (data.cost > Number(task.money)) return setPhase('undecided');
+  if (data.cost > Number(task.money)) {
+    task.reason = 'investment';
+    return setPhase('undecided');
+  }
   setPhase(data.high <= hours(task.reliability) ? 'checked' : 'missed');
 }
 const actions = {
   'from-page':fromPage,'back':()=>show('assistant'),'open-task':openTask,
   'reviewer':()=>{ reviewerOpen = !reviewerOpen; render(false); },
   'next':next,'pause':()=>setPhase('paused'),'continue':()=>setPhase('working'),'stop':()=>setPhase('stopped'),
-  'keep-limit':()=>setPhase('working'),'allow-space':()=>{state.task.area=true;setPhase('working');},
+  'keep-limit':()=>setPhase('working'),
+  'allow-space':()=>{
+    if (state.task?.phase !== 'question' || !supportsExample(state.task)) return;
+    state.task.area=true;
+    setPhase('working');
+  },
   'changes':()=>{changesOpen=!changesOpen;render(false);document.querySelector('[data-action="changes"]').focus();},
   'use':()=>{showUse=true;render(false);document.querySelector('[data-action="adopt"]').focus();},
   'adopt':()=>setPhase('adopted'),'keep':()=>setPhase('kept'),
   'history':()=>show('history'),
-  'new-check':()=>{state.draft=structuredClone(initialDraft);show('review');}
+  'new-check':fromPage
 };
 document.addEventListener('click', event => {
   const button = event.target.closest('button');
@@ -491,18 +551,23 @@ document.addEventListener('click', event => {
   if (review) return taskPages.has(review) ? draftPhase(review) : show(review);
   if (action) return actions[action]?.();
   if (example) {
-    const examples = {reliability:initialGoal,cost:'Find the battery with the lowest investment that still meets my reliability goal.',grid:'Check whether the load that must stay on can run without the grid.'};
     const field = document.querySelector('#request');
-    field.value = examples[example];
+    state.prompt = field.value = assistantExamples[example];
+    save();
     field.focus();
   }
 });
 document.addEventListener('input', event => {
   const form = event.target.form;
+  if (form?.id === 'ask') {
+    state.prompt = event.target.value;
+    save();
+    return;
+  }
   if (form?.id !== 'approval') return;
   state.draft[event.target.name] = event.target.value;
-  const reliability = Number(state.draft.reliability);
-  document.querySelector('#annual-hours').textContent = reliability > 0 && reliability <= 100 ? hText(hours(reliability)) : 'Enter a valid percentage';
+  document.querySelector('#annual-hours').textContent = annualHours(state.draft.reliability);
+  document.querySelector('#scope-note').hidden = supportsExample(state.draft);
   form.querySelector('.primary').disabled = !canStart(state.draft);
   save();
 });
@@ -511,6 +576,7 @@ document.addEventListener('submit', event => {
   if (form.id !== 'ask' && form.id !== 'approval') return;
   event.preventDefault();
   if (form.id === 'approval') return start();
+  if (taskIsActive()) return openTask();
   const request = form.elements.request.value.trim();
   if (!request) return;
   const percentage = request.match(/(\d+(?:[.,]\d+)?)\s*%/);
@@ -518,6 +584,10 @@ document.addEventListener('submit', event => {
   state.draft = {...initialDraft, request, reliability};
   show('review');
 });
+function annualHours(value) {
+  const reliability = Number(value);
+  return reliability > 0 && reliability <= 100 ? hText(hours(reliability)) : 'Enter a valid percentage';
+}
 render(false);
 </script>
 </body>
