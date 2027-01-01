@@ -158,3 +158,44 @@ def test_island_retry_disables_solver_setting(measure, monkeypatch, tmp_path):
     monkeypatch.setattr(solver_service, "run_simulation", check_solver_config)
     cell = ("eh_datacenter_staged", "stage", None, "week", "island_constraints")
     assert measure.solve(cell)["status"] == "warning: stopped before solve"
+
+
+def test_resume_accepts_a_report_commit_but_rejects_changed_inputs(
+    measure, monkeypatch, tmp_path
+):
+    import subprocess
+
+    def git(*args):
+        subprocess.run(
+            ["git", "-c", "user.name=Test", "-c", "user.email=test@example.com", *args],
+            cwd=tmp_path,
+            check=True,
+            capture_output=True,
+        )
+
+    git("init", "-q")
+    model = tmp_path / "model.txt"
+    model.write_text("first input")
+    git("add", "model.txt")
+    git("commit", "-qm", "Measured input")
+    monkeypatch.setattr(measure, "ROOT", tmp_path)
+    monkeypatch.setattr(measure, "TEMPLATES", ("dc",))
+    monkeypatch.setattr(measure, "WAYS", (("full", None),))
+    monkeypatch.setattr(
+        measure, "limited_cell", lambda cell: measure.empty_row(cell, "unavailable")
+    )
+    path = tmp_path / ".scratch/three-ways/results.json"
+    path.parent.mkdir(parents=True)
+    measure.all_cells(path)
+    saved = path.read_bytes()
+    git("add", ".scratch/three-ways")
+    git("commit", "-qm", "Publish measured rows")
+
+    measure.all_cells(path)
+    assert path.read_bytes() == saved
+
+    model.write_text("different input")
+    git("add", "model.txt")
+    git("commit", "-qm", "Change measured input")
+    with pytest.raises(ValueError, match="different commit"):
+        measure.all_cells(path)

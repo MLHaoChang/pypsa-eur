@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import platform
+import re
 import resource
 import subprocess
 import sys
@@ -420,7 +421,34 @@ def all_cells(path):
         if path.exists()
         else {"commit": source, "machine": machine, "rows": []}
     )
-    if document["commit"] != source or document["machine"] != machine:
+    measured_source = document["commit"]
+    if document["machine"] != machine or (
+        measured_source != source
+        and (
+            not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", measured_source)
+            or subprocess.run(
+                [
+                    "git",
+                    "diff",
+                    "--quiet",
+                    "--no-ext-diff",
+                    measured_source,
+                    source,
+                    "--",
+                    ".",
+                    ":(exclude).scratch/three-ways/measure.py",
+                    ":(exclude).scratch/three-ways/results.json",
+                    ":(exclude).scratch/three-ways/results.md",
+                    ":(exclude)pypsa-gui/backend/tests/test_three_ways_measure_table.py",
+                    ":(exclude)doc/release-notes.d/codex-cx-180-three-ways-measured.md",
+                ],
+                cwd=ROOT,
+                check=False,
+                capture_output=True,
+            ).returncode
+            != 0
+        )
+    ):
         raise ValueError("results were produced with a different commit or machine")
     if any(
         row["status"].startswith("error: island_refused: ") for row in document["rows"]

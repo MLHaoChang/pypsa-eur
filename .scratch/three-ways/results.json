@@ -1663,6 +1663,781 @@
       "missed_mwh_by_year": null,
       "cost_difference_pct": null,
       "largest_size_difference": null
+    },
+    {
+      "template": "eh_datacenter_staged",
+      "way": "ahead",
+      "weeks": 12,
+      "time_base": "week",
+      "disabled": "island_constraints",
+      "status": "optimal",
+      "wall_seconds": 26.524,
+      "build_seconds": 9.988,
+      "solve_seconds": 0.521,
+      "peak_mib": 447.1,
+      "total_cost": 618108926.8974214,
+      "sizes_by_year": {
+        "2027": {
+          "Generator/genset_new_2027": -0.0,
+          "Generator/genset_new_2030": 0.0,
+          "Generator/genset_new_2035": 0.0,
+          "StorageUnit/bess_smoothing_new": -0.0,
+          "StorageUnit/bess_new_2027": -0.0,
+          "StorageUnit/bess_new_2030": 0.0,
+          "StorageUnit/bess_new_2035": 0.0
+        },
+        "2030": {
+          "Generator/genset_new_2027": -0.0,
+          "Generator/genset_new_2030": -0.0,
+          "Generator/genset_new_2035": 0.0,
+          "StorageUnit/bess_smoothing_new": -0.0,
+          "StorageUnit/bess_new_2027": -0.0,
+          "StorageUnit/bess_new_2030": -0.0,
+          "StorageUnit/bess_new_2035": 0.0
+        },
+        "2035": {
+          "Generator/genset_new_2027": -0.0,
+          "Generator/genset_new_2030": -0.0,
+          "Generator/genset_new_2035": -0.0,
+          "StorageUnit/bess_smoothing_new": -0.0,
+          "StorageUnit/bess_new_2027": -0.0,
+          "StorageUnit/bess_new_2030": -0.0,
+          "StorageUnit/bess_new_2035": -0.0
+        }
+      },
+      "missed_mwh_by_year": {
+        "2027": 0.0,
+        "2030": 0.0,
+        "2035": 0.0
+      },
+      "cost_difference_pct": 0.0,
+      "largest_size_difference": {
+        "year": "2027",
+        "asset": "Generator/genset_new_2027",
+        "percent": 0
+      }
+    },
+    {
+      "template": "eh_datacenter_staged",
+      "way": "ahead",
+      "weeks": 4,
+      "time_base": "week",
+      "disabled": "island_constraints",
+      "status": "optimal",
+      "wall_seconds": 26.193,
+      "build_seconds": 9.532,
+      "solve_seconds": 0.527,
+      "peak_mib": 448.4,
+      "total_cost": 618108926.8974214,
+      "sizes_by_year": {
+        "2027": {
+          "Generator/genset_new_2027": -0.0,
+          "Generator/genset_new_2030": 0.0,
+          "Generator/genset_new_2035": 0.0,
+          "StorageUnit/bess_smoothing_new": -0.0,
+          "StorageUnit/bess_new_2027": -0.0,
+          "StorageUnit/bess_new_2030": 0.0,
+          "StorageUnit/bess_new_2035": 0.0
+        },
+        "2030": {
+          "Generator/genset_new_2027": -0.0,
+          "Generator/genset_new_2030": -0.0,
+          "Generator/genset_new_2035": 0.0,
+          "StorageUnit/bess_smoothing_new": -0.0,
+          "StorageUnit/bess_new_2027": -0.0,
+          "StorageUnit/bess_new_2030": -0.0,
+          "StorageUnit/bess_new_2035": 0.0
+        },
+        "2035": {
+          "Generator/genset_new_2027": -0.0,
+          "Generator/genset_new_2030": -0.0,
+          "Generator/genset_new_2035": -0.0,
+          "StorageUnit/bess_smoothing_new": -0.0,
+          "StorageUnit/bess_new_2027": -0.0,
+          "StorageUnit/bess_new_2030": -0.0,
+          "StorageUnit/bess_new_2035": -0.0
+        }
+      },
+      "missed_mwh_by_year": {
+        "2027": 0.0,
+        "2030": 0.0,
+        "2035": 0.0
+      },
+      "cost_difference_pct": 0.0,
+      "largest_size_difference": {
+        "year": "2027",
+        "asset": "Generator/genset_new_2027",
+        "percent": 0
+      }
+    },
+    {
+      "template": "eh_datacenter_staged",
+      "way": "ahead",
+      "weeks": 8,
+      "time_base": "week",
+      "disabled": "island_constraints",
+      "status": "optimal",
+      "wall_seconds": 34.17,
+      "build_seconds": 13.541,
+      "solve_seconds": 0.613,
+      "peak_mib": 448.8,
+      "total_cost": 618108926.8974214,
+      "sizes_by_year": {
+        "2027": {
+          "Generator/genset_new_2027": -0.0,
+          "Generator/genset_new_2030": 0.0,
+          "Generator/genset_new_2035": 0.0,
+          "StorageUnit/bess_smoothing_new": -0.0,
+          "StorageUnit/bess_new_2027": -0.0,
+          "StorageUnit/bess_new_2030": 0.0,
+          "StorageUnit/bess_new_2035": 0.0
+        },
+        "2030": {
+          "Generator/genset_new_2027": -0.0,
+          "Generator/genset_new_2030": -0.0,
+          "Generator/genset_new_2035": 0.0,
+          "StorageUnit/bess_smoothing_new": -0.0,
+          "StorageUnit/bess_new_2027": -0.0,
+          "StorageUnit/bess_new_2030": -0.0,
+          "StorageUnit/bess_new_2035": 0.0
+        },
+        "2035": {
+          "Generator/genset_new_2027": -0.0,
+          "Generator/genset_new_2030": -0.0,
+          "Generator/genset_new_2035": -0.0,
+          "StorageUnit/bess_smoothing_new": -0.0,
+          "StorageUnit/bess_new_2027": -0.0,
+          "StorageUnit/bess_new_2030": -0.0,
+          "StorageUnit/bess_new_2035": -0.0
+        }
+      },
+      "missed_mwh_by_year": {
+        "2027": 0.0,
+        "2030": 0.0,
+        "2035": 0.0
+      },
+      "cost_difference_pct": 0.0,
+      "largest_size_difference": {
+        "year": "2027",
+        "asset": "Generator/genset_new_2027",
+        "percent": 0
+      }
+    },
+    {
+      "template": "eh_datacenter_staged",
+      "way": "full",
+      "weeks": null,
+      "time_base": "week",
+      "disabled": "island_constraints",
+      "status": "optimal",
+      "wall_seconds": 24.503,
+      "build_seconds": 7.347,
+      "solve_seconds": 0.798,
+      "peak_mib": 420.6,
+      "total_cost": 618108926.8974214,
+      "sizes_by_year": {
+        "2027": {
+          "Generator/genset_new_2027": -0.0,
+          "Generator/genset_new_2030": 0.0,
+          "Generator/genset_new_2035": 0.0,
+          "StorageUnit/bess_smoothing_new": -0.0,
+          "StorageUnit/bess_new_2027": -0.0,
+          "StorageUnit/bess_new_2030": 0.0,
+          "StorageUnit/bess_new_2035": 0.0
+        },
+        "2030": {
+          "Generator/genset_new_2027": -0.0,
+          "Generator/genset_new_2030": -0.0,
+          "Generator/genset_new_2035": 0.0,
+          "StorageUnit/bess_smoothing_new": -0.0,
+          "StorageUnit/bess_new_2027": -0.0,
+          "StorageUnit/bess_new_2030": -0.0,
+          "StorageUnit/bess_new_2035": 0.0
+        },
+        "2035": {
+          "Generator/genset_new_2027": -0.0,
+          "Generator/genset_new_2030": -0.0,
+          "Generator/genset_new_2035": -0.0,
+          "StorageUnit/bess_smoothing_new": -0.0,
+          "StorageUnit/bess_new_2027": -0.0,
+          "StorageUnit/bess_new_2030": -0.0,
+          "StorageUnit/bess_new_2035": -0.0
+        }
+      },
+      "missed_mwh_by_year": {
+        "2027": 0.0,
+        "2030": 0.0,
+        "2035": 0.0
+      },
+      "cost_difference_pct": 0.0,
+      "largest_size_difference": {
+        "year": "2027",
+        "asset": "Generator/genset_new_2027",
+        "percent": 0
+      }
+    },
+    {
+      "template": "eh_datacenter_staged",
+      "way": "stage",
+      "weeks": null,
+      "time_base": "week",
+      "disabled": "island_constraints",
+      "status": "optimal",
+      "wall_seconds": 35.917,
+      "build_seconds": 15.391,
+      "solve_seconds": 0.249,
+      "peak_mib": 421.7,
+      "total_cost": 618108926.8974214,
+      "sizes_by_year": {
+        "2027": {
+          "Generator/genset_new_2027": -0.0,
+          "Generator/genset_new_2030": 0.0,
+          "Generator/genset_new_2035": 0.0,
+          "StorageUnit/bess_smoothing_new": -0.0,
+          "StorageUnit/bess_new_2027": -0.0,
+          "StorageUnit/bess_new_2030": 0.0,
+          "StorageUnit/bess_new_2035": 0.0
+        },
+        "2030": {
+          "Generator/genset_new_2027": -0.0,
+          "Generator/genset_new_2030": -0.0,
+          "Generator/genset_new_2035": 0.0,
+          "StorageUnit/bess_smoothing_new": -0.0,
+          "StorageUnit/bess_new_2027": -0.0,
+          "StorageUnit/bess_new_2030": -0.0,
+          "StorageUnit/bess_new_2035": 0.0
+        },
+        "2035": {
+          "Generator/genset_new_2027": -0.0,
+          "Generator/genset_new_2030": -0.0,
+          "Generator/genset_new_2035": -0.0,
+          "StorageUnit/bess_smoothing_new": -0.0,
+          "StorageUnit/bess_new_2027": -0.0,
+          "StorageUnit/bess_new_2030": -0.0,
+          "StorageUnit/bess_new_2035": -0.0
+        }
+      },
+      "missed_mwh_by_year": {
+        "2027": 0.0,
+        "2030": 0.0,
+        "2035": 0.0
+      },
+      "cost_difference_pct": 0.0,
+      "largest_size_difference": {
+        "year": "2027",
+        "asset": "Generator/genset_new_2027",
+        "percent": 0
+      }
+    },
+    {
+      "template": "eh_microgrid_staged",
+      "way": "ahead",
+      "weeks": 12,
+      "time_base": "week",
+      "disabled": "island_constraints",
+      "status": "optimal",
+      "wall_seconds": 37.391,
+      "build_seconds": 15.174,
+      "solve_seconds": 0.617,
+      "peak_mib": 450.4,
+      "total_cost": 46398804.50397,
+      "sizes_by_year": {
+        "2027": {
+          "Generator/diesel_new_2027": -0.0,
+          "Generator/pv_new_2027": 10.0,
+          "Generator/wind_new_2027": 6.0,
+          "Generator/diesel_new_2030": 0.0,
+          "Generator/pv_new_2030": 0.0,
+          "Generator/wind_new_2030": 0.0,
+          "Generator/diesel_new_2035": 0.0,
+          "Generator/pv_new_2035": 0.0,
+          "Generator/wind_new_2035": 0.0,
+          "StorageUnit/bess_new_2027": 10.0,
+          "StorageUnit/bess_new_2030": 0.0,
+          "StorageUnit/bess_new_2035": 0.0
+        },
+        "2030": {
+          "Generator/diesel_new_2027": -0.0,
+          "Generator/pv_new_2027": 10.0,
+          "Generator/wind_new_2027": 6.0,
+          "Generator/diesel_new_2030": -0.0,
+          "Generator/pv_new_2030": 10.0,
+          "Generator/wind_new_2030": -0.0,
+          "Generator/diesel_new_2035": 0.0,
+          "Generator/pv_new_2035": 0.0,
+          "Generator/wind_new_2035": 0.0,
+          "StorageUnit/bess_new_2027": 10.0,
+          "StorageUnit/bess_new_2030": -0.0,
+          "StorageUnit/bess_new_2035": 0.0
+        },
+        "2035": {
+          "Generator/diesel_new_2027": -0.0,
+          "Generator/pv_new_2027": 10.0,
+          "Generator/wind_new_2027": 6.0,
+          "Generator/diesel_new_2030": -0.0,
+          "Generator/pv_new_2030": 10.0,
+          "Generator/wind_new_2030": -0.0,
+          "Generator/diesel_new_2035": -0.0,
+          "Generator/pv_new_2035": 7.634311380644706,
+          "Generator/wind_new_2035": -0.0,
+          "StorageUnit/bess_new_2027": 10.0,
+          "StorageUnit/bess_new_2030": -0.0,
+          "StorageUnit/bess_new_2035": 2.70654409038968
+        }
+      },
+      "missed_mwh_by_year": {
+        "2027": 0.0,
+        "2030": 0.0,
+        "2035": 0.0
+      },
+      "cost_difference_pct": 2.7372054098232916,
+      "largest_size_difference": {
+        "year": "2027",
+        "asset": "Generator/wind_new_2027",
+        "percent": 201.43841370877965
+      }
+    },
+    {
+      "template": "eh_microgrid_staged",
+      "way": "ahead",
+      "weeks": 4,
+      "time_base": "week",
+      "disabled": "island_constraints",
+      "status": "optimal",
+      "wall_seconds": 23.051,
+      "build_seconds": 9.303,
+      "solve_seconds": 0.464,
+      "peak_mib": 450.1,
+      "total_cost": 46398804.50397,
+      "sizes_by_year": {
+        "2027": {
+          "Generator/diesel_new_2027": -0.0,
+          "Generator/pv_new_2027": 10.0,
+          "Generator/wind_new_2027": 6.0,
+          "Generator/diesel_new_2030": 0.0,
+          "Generator/pv_new_2030": 0.0,
+          "Generator/wind_new_2030": 0.0,
+          "Generator/diesel_new_2035": 0.0,
+          "Generator/pv_new_2035": 0.0,
+          "Generator/wind_new_2035": 0.0,
+          "StorageUnit/bess_new_2027": 10.0,
+          "StorageUnit/bess_new_2030": 0.0,
+          "StorageUnit/bess_new_2035": 0.0
+        },
+        "2030": {
+          "Generator/diesel_new_2027": -0.0,
+          "Generator/pv_new_2027": 10.0,
+          "Generator/wind_new_2027": 6.0,
+          "Generator/diesel_new_2030": -0.0,
+          "Generator/pv_new_2030": 10.0,
+          "Generator/wind_new_2030": -0.0,
+          "Generator/diesel_new_2035": 0.0,
+          "Generator/pv_new_2035": 0.0,
+          "Generator/wind_new_2035": 0.0,
+          "StorageUnit/bess_new_2027": 10.0,
+          "StorageUnit/bess_new_2030": -0.0,
+          "StorageUnit/bess_new_2035": 0.0
+        },
+        "2035": {
+          "Generator/diesel_new_2027": -0.0,
+          "Generator/pv_new_2027": 10.0,
+          "Generator/wind_new_2027": 6.0,
+          "Generator/diesel_new_2030": -0.0,
+          "Generator/pv_new_2030": 10.0,
+          "Generator/wind_new_2030": -0.0,
+          "Generator/diesel_new_2035": -0.0,
+          "Generator/pv_new_2035": 7.634311380644706,
+          "Generator/wind_new_2035": -0.0,
+          "StorageUnit/bess_new_2027": 10.0,
+          "StorageUnit/bess_new_2030": -0.0,
+          "StorageUnit/bess_new_2035": 2.70654409038968
+        }
+      },
+      "missed_mwh_by_year": {
+        "2027": 0.0,
+        "2030": 0.0,
+        "2035": 0.0
+      },
+      "cost_difference_pct": 2.7372054098232916,
+      "largest_size_difference": {
+        "year": "2027",
+        "asset": "Generator/wind_new_2027",
+        "percent": 201.43841370877965
+      }
+    },
+    {
+      "template": "eh_microgrid_staged",
+      "way": "ahead",
+      "weeks": 8,
+      "time_base": "week",
+      "disabled": "island_constraints",
+      "status": "optimal",
+      "wall_seconds": 24.67,
+      "build_seconds": 9.491,
+      "solve_seconds": 0.434,
+      "peak_mib": 447.8,
+      "total_cost": 46398804.50397,
+      "sizes_by_year": {
+        "2027": {
+          "Generator/diesel_new_2027": -0.0,
+          "Generator/pv_new_2027": 10.0,
+          "Generator/wind_new_2027": 6.0,
+          "Generator/diesel_new_2030": 0.0,
+          "Generator/pv_new_2030": 0.0,
+          "Generator/wind_new_2030": 0.0,
+          "Generator/diesel_new_2035": 0.0,
+          "Generator/pv_new_2035": 0.0,
+          "Generator/wind_new_2035": 0.0,
+          "StorageUnit/bess_new_2027": 10.0,
+          "StorageUnit/bess_new_2030": 0.0,
+          "StorageUnit/bess_new_2035": 0.0
+        },
+        "2030": {
+          "Generator/diesel_new_2027": -0.0,
+          "Generator/pv_new_2027": 10.0,
+          "Generator/wind_new_2027": 6.0,
+          "Generator/diesel_new_2030": -0.0,
+          "Generator/pv_new_2030": 10.0,
+          "Generator/wind_new_2030": -0.0,
+          "Generator/diesel_new_2035": 0.0,
+          "Generator/pv_new_2035": 0.0,
+          "Generator/wind_new_2035": 0.0,
+          "StorageUnit/bess_new_2027": 10.0,
+          "StorageUnit/bess_new_2030": -0.0,
+          "StorageUnit/bess_new_2035": 0.0
+        },
+        "2035": {
+          "Generator/diesel_new_2027": -0.0,
+          "Generator/pv_new_2027": 10.0,
+          "Generator/wind_new_2027": 6.0,
+          "Generator/diesel_new_2030": -0.0,
+          "Generator/pv_new_2030": 10.0,
+          "Generator/wind_new_2030": -0.0,
+          "Generator/diesel_new_2035": -0.0,
+          "Generator/pv_new_2035": 7.634311380644706,
+          "Generator/wind_new_2035": -0.0,
+          "StorageUnit/bess_new_2027": 10.0,
+          "StorageUnit/bess_new_2030": -0.0,
+          "StorageUnit/bess_new_2035": 2.70654409038968
+        }
+      },
+      "missed_mwh_by_year": {
+        "2027": 0.0,
+        "2030": 0.0,
+        "2035": 0.0
+      },
+      "cost_difference_pct": 2.7372054098232916,
+      "largest_size_difference": {
+        "year": "2027",
+        "asset": "Generator/wind_new_2027",
+        "percent": 201.43841370877965
+      }
+    },
+    {
+      "template": "eh_microgrid_staged",
+      "way": "full",
+      "weeks": null,
+      "time_base": "week",
+      "disabled": "island_constraints",
+      "status": "optimal",
+      "wall_seconds": 13.616,
+      "build_seconds": 4.273,
+      "solve_seconds": 0.306,
+      "peak_mib": 421.7,
+      "total_cost": 45162611.07053,
+      "sizes_by_year": {
+        "2027": {
+          "Generator/diesel_new_2027": -0.0,
+          "Generator/pv_new_2027": 10.0,
+          "Generator/wind_new_2027": 1.9904563344062096,
+          "Generator/diesel_new_2030": 0.0,
+          "Generator/pv_new_2030": 0.0,
+          "Generator/wind_new_2030": 0.0,
+          "Generator/diesel_new_2035": 0.0,
+          "Generator/pv_new_2035": 0.0,
+          "Generator/wind_new_2035": 0.0,
+          "StorageUnit/bess_new_2027": 9.233358366489025,
+          "StorageUnit/bess_new_2030": 0.0,
+          "StorageUnit/bess_new_2035": 0.0
+        },
+        "2030": {
+          "Generator/diesel_new_2027": -0.0,
+          "Generator/pv_new_2027": 10.0,
+          "Generator/wind_new_2027": 1.9904563344062096,
+          "Generator/diesel_new_2030": -0.0,
+          "Generator/pv_new_2030": 10.0,
+          "Generator/wind_new_2030": 1.7287907067648354,
+          "Generator/diesel_new_2035": 0.0,
+          "Generator/pv_new_2035": 0.0,
+          "Generator/wind_new_2035": 0.0,
+          "StorageUnit/bess_new_2027": 9.233358366489025,
+          "StorageUnit/bess_new_2030": 1.6899436905718381,
+          "StorageUnit/bess_new_2035": 0.0
+        },
+        "2035": {
+          "Generator/diesel_new_2027": -0.0,
+          "Generator/pv_new_2027": 10.0,
+          "Generator/wind_new_2027": 1.9904563344062096,
+          "Generator/diesel_new_2030": -0.0,
+          "Generator/pv_new_2030": 10.0,
+          "Generator/wind_new_2030": 1.7287907067648354,
+          "Generator/diesel_new_2035": -0.0,
+          "Generator/pv_new_2035": 8.301451151053096,
+          "Generator/wind_new_2035": 1.2914723181317005,
+          "StorageUnit/bess_new_2027": 9.233358366489025,
+          "StorageUnit/bess_new_2030": 1.6899436905718381,
+          "StorageUnit/bess_new_2035": 2.200033345662823
+        }
+      },
+      "missed_mwh_by_year": {
+        "2027": 0.0,
+        "2030": 0.0,
+        "2035": 0.0
+      },
+      "cost_difference_pct": 0.0,
+      "largest_size_difference": {
+        "year": "2027",
+        "asset": "Generator/diesel_new_2027",
+        "percent": 0
+      }
+    },
+    {
+      "template": "eh_microgrid_staged",
+      "way": "stage",
+      "weeks": null,
+      "time_base": "week",
+      "disabled": "island_constraints",
+      "status": "optimal",
+      "wall_seconds": 20.037,
+      "build_seconds": 8.692,
+      "solve_seconds": 0.3,
+      "peak_mib": 419.3,
+      "total_cost": 45162611.07053,
+      "sizes_by_year": {
+        "2027": {
+          "Generator/diesel_new_2027": -0.0,
+          "Generator/pv_new_2027": 10.0,
+          "Generator/wind_new_2027": 1.9904563344062096,
+          "Generator/diesel_new_2030": 0.0,
+          "Generator/pv_new_2030": 0.0,
+          "Generator/wind_new_2030": 0.0,
+          "Generator/diesel_new_2035": 0.0,
+          "Generator/pv_new_2035": 0.0,
+          "Generator/wind_new_2035": 0.0,
+          "StorageUnit/bess_new_2027": 9.233358366489028,
+          "StorageUnit/bess_new_2030": 0.0,
+          "StorageUnit/bess_new_2035": 0.0
+        },
+        "2030": {
+          "Generator/diesel_new_2027": -0.0,
+          "Generator/pv_new_2027": 10.0,
+          "Generator/wind_new_2027": 1.9904563344062096,
+          "Generator/diesel_new_2030": -0.0,
+          "Generator/pv_new_2030": 10.0,
+          "Generator/wind_new_2030": 1.7287907067648358,
+          "Generator/diesel_new_2035": 0.0,
+          "Generator/pv_new_2035": 0.0,
+          "Generator/wind_new_2035": 0.0,
+          "StorageUnit/bess_new_2027": 9.233358366489028,
+          "StorageUnit/bess_new_2030": 1.689943690571835,
+          "StorageUnit/bess_new_2035": 0.0
+        },
+        "2035": {
+          "Generator/diesel_new_2027": -0.0,
+          "Generator/pv_new_2027": 10.0,
+          "Generator/wind_new_2027": 1.9904563344062096,
+          "Generator/diesel_new_2030": -0.0,
+          "Generator/pv_new_2030": 10.0,
+          "Generator/wind_new_2030": 1.7287907067648358,
+          "Generator/diesel_new_2035": -0.0,
+          "Generator/pv_new_2035": 8.30145115105309,
+          "Generator/wind_new_2035": 1.2914723181317005,
+          "StorageUnit/bess_new_2027": 9.233358366489028,
+          "StorageUnit/bess_new_2030": 1.689943690571835,
+          "StorageUnit/bess_new_2035": 2.2000333456628214
+        }
+      },
+      "missed_mwh_by_year": {
+        "2027": 0.0,
+        "2030": 0.0,
+        "2035": 0.0
+      },
+      "cost_difference_pct": 0.0,
+      "largest_size_difference": {
+        "year": "2030",
+        "asset": "StorageUnit/bess_new_2030",
+        "percent": 1.8394840528080267e-13
+      }
+    },
+    {
+      "template": "eh_datacenter_staged",
+      "way": "ahead",
+      "weeks": 12,
+      "time_base": "year",
+      "disabled": "island_constraints",
+      "status": "unavailable: no shipped native full-year input for this builder",
+      "wall_seconds": null,
+      "build_seconds": null,
+      "solve_seconds": null,
+      "peak_mib": null,
+      "total_cost": null,
+      "sizes_by_year": null,
+      "missed_mwh_by_year": null,
+      "cost_difference_pct": null,
+      "largest_size_difference": null
+    },
+    {
+      "template": "eh_datacenter_staged",
+      "way": "ahead",
+      "weeks": 4,
+      "time_base": "year",
+      "disabled": "island_constraints",
+      "status": "unavailable: no shipped native full-year input for this builder",
+      "wall_seconds": null,
+      "build_seconds": null,
+      "solve_seconds": null,
+      "peak_mib": null,
+      "total_cost": null,
+      "sizes_by_year": null,
+      "missed_mwh_by_year": null,
+      "cost_difference_pct": null,
+      "largest_size_difference": null
+    },
+    {
+      "template": "eh_datacenter_staged",
+      "way": "ahead",
+      "weeks": 8,
+      "time_base": "year",
+      "disabled": "island_constraints",
+      "status": "unavailable: no shipped native full-year input for this builder",
+      "wall_seconds": null,
+      "build_seconds": null,
+      "solve_seconds": null,
+      "peak_mib": null,
+      "total_cost": null,
+      "sizes_by_year": null,
+      "missed_mwh_by_year": null,
+      "cost_difference_pct": null,
+      "largest_size_difference": null
+    },
+    {
+      "template": "eh_datacenter_staged",
+      "way": "full",
+      "weeks": null,
+      "time_base": "year",
+      "disabled": "island_constraints",
+      "status": "unavailable: no shipped native full-year input for this builder",
+      "wall_seconds": null,
+      "build_seconds": null,
+      "solve_seconds": null,
+      "peak_mib": null,
+      "total_cost": null,
+      "sizes_by_year": null,
+      "missed_mwh_by_year": null,
+      "cost_difference_pct": null,
+      "largest_size_difference": null
+    },
+    {
+      "template": "eh_datacenter_staged",
+      "way": "stage",
+      "weeks": null,
+      "time_base": "year",
+      "disabled": "island_constraints",
+      "status": "unavailable: no shipped native full-year input for this builder",
+      "wall_seconds": null,
+      "build_seconds": null,
+      "solve_seconds": null,
+      "peak_mib": null,
+      "total_cost": null,
+      "sizes_by_year": null,
+      "missed_mwh_by_year": null,
+      "cost_difference_pct": null,
+      "largest_size_difference": null
+    },
+    {
+      "template": "eh_microgrid_staged",
+      "way": "ahead",
+      "weeks": 12,
+      "time_base": "year",
+      "disabled": "island_constraints",
+      "status": "unavailable: no shipped native full-year input for this builder",
+      "wall_seconds": null,
+      "build_seconds": null,
+      "solve_seconds": null,
+      "peak_mib": null,
+      "total_cost": null,
+      "sizes_by_year": null,
+      "missed_mwh_by_year": null,
+      "cost_difference_pct": null,
+      "largest_size_difference": null
+    },
+    {
+      "template": "eh_microgrid_staged",
+      "way": "ahead",
+      "weeks": 4,
+      "time_base": "year",
+      "disabled": "island_constraints",
+      "status": "unavailable: no shipped native full-year input for this builder",
+      "wall_seconds": null,
+      "build_seconds": null,
+      "solve_seconds": null,
+      "peak_mib": null,
+      "total_cost": null,
+      "sizes_by_year": null,
+      "missed_mwh_by_year": null,
+      "cost_difference_pct": null,
+      "largest_size_difference": null
+    },
+    {
+      "template": "eh_microgrid_staged",
+      "way": "ahead",
+      "weeks": 8,
+      "time_base": "year",
+      "disabled": "island_constraints",
+      "status": "unavailable: no shipped native full-year input for this builder",
+      "wall_seconds": null,
+      "build_seconds": null,
+      "solve_seconds": null,
+      "peak_mib": null,
+      "total_cost": null,
+      "sizes_by_year": null,
+      "missed_mwh_by_year": null,
+      "cost_difference_pct": null,
+      "largest_size_difference": null
+    },
+    {
+      "template": "eh_microgrid_staged",
+      "way": "full",
+      "weeks": null,
+      "time_base": "year",
+      "disabled": "island_constraints",
+      "status": "unavailable: no shipped native full-year input for this builder",
+      "wall_seconds": null,
+      "build_seconds": null,
+      "solve_seconds": null,
+      "peak_mib": null,
+      "total_cost": null,
+      "sizes_by_year": null,
+      "missed_mwh_by_year": null,
+      "cost_difference_pct": null,
+      "largest_size_difference": null
+    },
+    {
+      "template": "eh_microgrid_staged",
+      "way": "stage",
+      "weeks": null,
+      "time_base": "year",
+      "disabled": "island_constraints",
+      "status": "unavailable: no shipped native full-year input for this builder",
+      "wall_seconds": null,
+      "build_seconds": null,
+      "solve_seconds": null,
+      "peak_mib": null,
+      "total_cost": null,
+      "sizes_by_year": null,
+      "missed_mwh_by_year": null,
+      "cost_difference_pct": null,
+      "largest_size_difference": null
     }
   ]
 }
