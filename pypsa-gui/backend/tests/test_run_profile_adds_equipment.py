@@ -1,0 +1,336 @@
+"""Regression coverage for a failed final margin apply and its rollback."""
+
+import json
+import threading
+from types import SimpleNamespace
+
+import pytest
+
+from harness import continuation, run_loops
+from services import assistant_tasks, run_gates, run_profiles
+
+from tests.test_adequacy_margin_loop import (
+    DRAWS,
+    SEED,
+    _Stubs,
+    _install_stubs,
+    _poll,
+    _setup,
+    _start,
+)
+
+
+def test_rejected_final_margin_apply_reverts_only_its_setting_and_marks_stale(
+    client, install_network, session_ctx, monkeypatch
+):
+    import services.solver_service as solver_mod
+
+    stubs = _Stubs(lole_fn=lambda margin: 0.2)
+    _install_stubs(monkeypatch, stubs)
+    _setup(client, install_network, reserve_margin=0.10)
+    base = client.get("/api/simulation/solver_config").json()
+    ctx = session_ctx(client)
+    network = ctx.network
+    network.meta["test_live_plan"] = "prior"
+    calls = []
+
+    def fail_final(cfg, network, lock, *args, **kwargs):
+        calls.append(cfg.reserve_margin)
+        # The solve changes live dispatch before returning a rejected status.
+        # A concurrent config PUT changes another field during that window.
+        network.meta["test_live_plan"] = "partial final plan"
+        with ctx.solver_state_lock:
+            from dataclasses import replace
+
+            ctx.solver_state["solver_config"] = replace(
+                ctx.solver_state["solver_config"], voll=7777.0
+            )
+        return "error", "validation_failed"
+
+    monkeypatch.setattr(solver_mod, "run_simulation", fail_final)
+    _start(client, draws=DRAWS, seed=SEED, max_solves=2, restore="final")
+    body = _poll(client)
+
+    assert body["status"] == "failed", body
+    assert body["final"] is None, body
+    assert body["nearest"] is None, body
+    assert body["confident"] is False, body
+    assert body["base_restored"] is False, body
+    assert len(calls) == 1
+    assert calls[0] == pytest.approx(
+        max(row["lever_value"] for row in body["iterations"])
+    )
+    assert stubs.restore_cfgs == []
+    current = client.get("/api/simulation/solver_config").json()
+    assert current["reserve_margin"] == pytest.approx(base["reserve_margin"])
+    assert current["voll"] == pytest.approx(7777.0)
+    assert network.meta["test_live_plan"] == "partial final plan"
+    assert body["verdict"] == "The last calculation failed, results are out of date."
+
+
+def test_successful_final_margin_apply_keeps_certified_plan(
+    client, install_network, monkeypatch
+):
+    stubs = _Stubs(lole_fn=lambda margin: 0.2)
+    _install_stubs(monkeypatch, stubs)
+    _setup(client, install_network, reserve_margin=0.10)
+
+    _start(client, draws=DRAWS, seed=SEED, max_solves=2, restore="final")
+    body = _poll(client)
+
+    assert body["status"] == "met", body
+    assert body["base_restored"] is True, body
+    assert len(stubs.restore_cfgs) == 1
+    assert stubs.restore_cfgs[0].reserve_margin == pytest.approx(body["lever_star"])
+    current = client.get("/api/simulation/solver_config").json()
+    assert current["reserve_margin"] == pytest.approx(body["lever_star"])
+
+
+def test_concurrent_margin_change_is_not_overwritten_after_final_failure(
+    client, install_network, session_ctx, monkeypatch
+):
+    import services.solver_service as solver_mod
+
+    stubs = _Stubs(lole_fn=lambda margin: 0.2)
+    _install_stubs(monkeypatch, stubs)
+    _setup(client, install_network, reserve_margin=0.10)
+    ctx = session_ctx(client)
+    network = ctx.network
+    network.meta["test_live_plan"] = "prior"
+    calls = []
+
+    def fail_final_after_user_margin_edit(cfg, live, lock, *args, **kwargs):
+        calls.append(cfg.reserve_margin)
+        live.meta["test_live_plan"] = "partial final plan"
+        with ctx.solver_state_lock:
+            from dataclasses import replace
+
+            ctx.solver_state["solver_config"] = replace(
+                ctx.solver_state["solver_config"], reserve_margin=0.25
+            )
+        return "error", "validation_failed"
+
+    monkeypatch.setattr(solver_mod, "run_simulation", fail_final_after_user_margin_edit)
+    _start(client, draws=DRAWS, seed=SEED, max_solves=2, restore="final")
+    body = _poll(client)
+
+    assert body["status"] == "failed", body
+    assert body["confident"] is False, body
+    assert body["final"] is None, body
+    assert body["base_restored"] is False, body
+    assert len(calls) == 1
+    assert network.meta["test_live_plan"] == "partial final plan"
+    current = client.get("/api/simulation/solver_config").json()
+    assert current["reserve_margin"] == pytest.approx(0.25)
+    assert body["verdict"] == "The last calculation failed, results are out of date."
+
+
+def _task(loop):
+    return {
+        "run": {
+            "stage": "result_gate",
+            "profile": "eh_microgrid@1",
+            "status": "running",
+            "stages": {"result_gate": {"status": "active", "attempts": 1}},
+        },
+        "steps": [
+            {
+                "id": "result_gate.1",
+                "tool": "run_coupling_loop",
+                "engine": "eh.adequacy.lole",
+                "status": "completed",
+                "result": {"loop": loop},
+            }
+        ],
+    }
+
+
+def test_plateau_creates_one_margin_attempt_with_final_restore(tmp_path):
+    task = _task({"guided_plateau": True, "applied": True})
+    path = tmp_path / "task.json"
+    path.write_text(json.dumps(task))
+    gate = {
+        "verdict": "fail",
+        "rules": [
+            {
+                "rule": "eh.adequacy.lole",
+                "severity": "block",
+                "verdict": "fail",
+                "facts": [{}],
+            }
+        ],
+    }
+    assert run_loops.after_failed_result(
+        path, task, gate, run_profiles.resolve("eh_microgrid@1")
+    )
+    step = task["steps"][1]
+    assert step["tool"] == "run_margin_loop"
+    assert step["args"]["restore"] == "final"
+    assert task["run"]["guided_margin_attempted"] is True
+    assert task["steps"][0]["superseded"] is True
+
+
+def test_non_plateau_miss_still_ends_normally(tmp_path):
+    task = _task({"iterations": [{"plateau": False, "ens_mwh": 0.0}]})
+    path = tmp_path / "task.json"
+    path.write_text(json.dumps(task))
+    gate = {
+        "verdict": "fail",
+        "rules": [
+            {
+                "rule": "eh.adequacy.lole",
+                "severity": "block",
+                "verdict": "fail",
+                "facts": [{}],
+            }
+        ],
+    }
+    assert not run_loops.after_failed_result(
+        path, task, gate, run_profiles.resolve("eh_microgrid@1")
+    )
+
+
+def test_margin_result_uses_its_own_range_and_cost_and_undecided_never_passes():
+    task = {
+        "steps": [
+            {
+                "id": "result_gate.2",
+                "engine": "eh.adequacy.lole",
+                "guided_margin": True,
+                "status": "completed",
+                "result": {
+                    "loop": {
+                        "status": "unreachable",
+                        "target_lole_h": 3.0,
+                        "range_h": [1.95, 4.2],
+                        "iterations": [{"cost_eur": 1234.0}],
+                    }
+                },
+            }
+        ]
+    }
+    reading = run_gates._loop_converged(
+        run_gates.Env(task, None, None, None), {"id": "eh.adequacy.lole"}
+    )
+    assert isinstance(reading, run_gates.Looped) and reading.value is False
+    assert "goal is 3.0 h" in reading.record["feeders_share"]
+    assert "€1,234" in reading.record["feeders_share"]
+
+
+def test_only_microgrid_grants_the_margin_fallback_final_restore():
+    margin = {"tool": "run_margin_loop", "restore": "final"}
+    for ref in ("eh_microgrid@1", "eh_microgrid_staged@1"):
+        profile = run_profiles.resolve(ref)
+        assert margin in profile["envelope"]["runs"]
+        assert (
+            run_loops.engine_rules(profile)[0]["engine"]["tool"] == "run_coupling_loop"
+        )
+    assert margin not in run_profiles.resolve("eh_h2_hub@1")["envelope"]["runs"]
+
+
+def test_guided_final_failure_marks_results_out_of_date_and_stops(tmp_path):
+    task = _task(
+        {
+            "status": "failed",
+            "restore": "final",
+            "base_restored": False,
+            "base_restore_status": "validation_failed",
+            "applied": False,
+            "target_lole_h": 3.0,
+        }
+    )
+    step = task["steps"][0]
+    step.update(tool="run_margin_loop", guided_margin=True)
+    task["run"]["guided_margin_attempted"] = True
+    profile = run_profiles.resolve("eh_microgrid@1")
+    reading = run_gates._loop_converged(
+        run_gates.Env(task, None, None, None), {"id": "eh.adequacy.lole"}
+    )
+    assert isinstance(reading, run_gates.NoEvidence)
+    assert reading.value == "guided_margin_out_of_date"
+    assert "goal was not met" in reading.reason
+    assert "results are out of date" in reading.reason
+    assert "failed validation" in reading.reason
+    gate = {
+        "verdict": "fail",
+        "rules": [
+            {
+                "rule": "eh.adequacy.lole",
+                "severity": "block",
+                "verdict": "fail",
+                "facts": [{"value": reading.value}],
+            }
+        ],
+    }
+    assert not run_loops.after_failed_result(
+        tmp_path / "task.json", task, gate, profile
+    )
+    assert task["run"]["stages"]["result_gate"]["reason"] == reading.value
+    assert len(task["steps"]) == 1
+
+
+def test_guided_cannot_keep_a_met_private_result_without_final_calculation():
+    task = _task(
+        {
+            "status": "met",
+            "restore": "final",
+            "base_restored": True,
+            "base_restore_status": "withheld (network edited during the run)",
+            "target_lole_h": 3.0,
+            "applied": True,
+        }
+    )
+    task["steps"][0].update(tool="run_margin_loop", guided_margin=True)
+    reading = run_gates._loop_converged(
+        run_gates.Env(task, None, None, None), {"id": "eh.adequacy.lole"}
+    )
+    assert isinstance(reading, run_gates.NoEvidence)
+    assert reading.value == "guided_margin_not_applied"
+
+
+def test_guided_plateau_evidence_survives_matching_engine_settlement(
+    tmp_path, monkeypatch
+):
+    task = _task({})
+    task["task_id"] = "run"
+    task["run"]["runner"] = {"lease_owner": "owner"}
+    step = task["steps"][0]
+    step.update(status="waiting", attempt_id="attempt", job={"study": "coupling_loop"})
+    task_dir = tmp_path / "assistant_tasks"
+    task_dir.mkdir()
+    path = task_dir / "task.json"
+    path.write_text(json.dumps(task))
+    record = {
+        "status": "unreachable",
+        "target_lole_h": 3.0,
+        "iterations": [
+            {
+                "plateau": True,
+                "ens_mwh": 0,
+                "mc": {"lole_hours": 5.0, "goal": {"verdict": "miss"}},
+            }
+        ],
+    }
+    captured = []
+    monkeypatch.setattr(continuation, "engine_record", lambda *_: ("ended", record))
+    monkeypatch.setattr(run_loops, "engine_applied", lambda *_: True)
+    monkeypatch.setattr(
+        assistant_tasks,
+        "settle_engine",
+        lambda _path, _ticket, loop, _state: captured.append(loop),
+    )
+    ctx = SimpleNamespace(mutation_lock=threading.Lock())
+    ticket = ("run", step["id"], "attempt")
+    assert continuation.settle_engine(path, ticket, instance="old", ctx=ctx) is None
+    assert (
+        continuation.settle_engine(
+            path, ("run", step["id"], "old"), instance="owner", ctx=ctx
+        )
+        is None
+    )
+    assert (
+        continuation.settle_engine(path, ticket, instance="owner", ctx=ctx) == "ended"
+    )
+    assert len(captured) == 1
+    assert captured[0]["guided_plateau"] is True
+    assert "iterations" not in captured[0]

@@ -605,6 +605,8 @@ def settle_engine(task_path, ticket, *, instance, ctx):
             from services.run_gates import LOOP_FIELDS
             applied = run_loops.engine_applied(task_path, ctx, step, record)
             kept = {k: record[k] for k in LOOP_FIELDS if k in record}
+            if applied and run_loops.guided_coupling_plateau(task, step, record):
+                kept["guided_plateau"] = True
             tasks.settle_engine(task_path, ticket, {**kept, "applied": applied}, "ended")
         finally:
             ctx.mutation_lock.release()

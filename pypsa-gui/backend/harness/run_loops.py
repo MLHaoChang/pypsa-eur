@@ -294,19 +294,37 @@ def _step_engine(task, profile, rule, step):
     return engine
 
 
-def _guided_margin_ready(task, rule_id):
-    step = engine_step(task, rule_id)
-    loop = (step or {}).get("result", {}).get("loop") if isinstance(step, dict) else None
-    if not isinstance(loop, dict) or step.get("superseded") or step.get("status") != "completed":
+def guided_coupling_plateau(task, step, loop):
+    """Eligible evidence from the exact coupling attempt while it settles."""
+    from services import run_profiles
+
+    if step.get("tool") != "run_coupling_loop" or loop.get("status") not in {
+        "unreachable", "budget_exhausted", "not_confident"
+    }:
+        return False
+    if not _microgrid_profile(run_profiles.resolve(task["run"]["profile"])):
         return False
     rows = loop.get("iterations")
     if not isinstance(rows, list) or not rows or not isinstance(rows[-1], dict):
         return False
     last = rows[-1]
-    try:
-        return bool(last.get("plateau")) and float(last.get("ens_mwh")) <= 0.0
-    except (TypeError, ValueError):
+    mc = last.get("mc") or {}
+    judged = mc.get("lole_hours")
+    target = loop.get("target_lole_h")
+    return (
+        last.get("plateau") is True and last.get("ens_mwh") == 0
+        and isinstance(judged, (int, float)) and not isinstance(judged, bool)
+        and isinstance(target, (int, float)) and not isinstance(target, bool)
+        and math.isfinite(judged) and math.isfinite(target) and judged > target >= 0
+    )
+
+
+def _guided_margin_ready(task, rule_id):
+    step = engine_step(task, rule_id)
+    if not step or step.get("status") != "completed" or step.get("tool") != "run_coupling_loop":
         return False
+    loop = (step.get("result") or {}).get("loop")
+    return isinstance(loop, dict) and loop.get("applied") is True and loop.get("guided_plateau") is True
 
 
 def after_failed_result(path, task, gate, profile):
@@ -334,6 +352,11 @@ def after_failed_result(path, task, gate, profile):
         # Issue 05 PR C (Q4): the final gate, after an engine loop ran. Never an L2 round (the
         # engine's closing re-solve replaced the solve L2 would triage), never the engine again.
         engines = {rule["id"] for rule in engine_rules(profile)}
+        if any(
+            r["rule"] in engines and r["facts"][0].get("value") == run_gates.GUIDED_MARGIN_OUT_OF_DATE
+            for r in gate["rules"]
+        ):
+            return stop(run_gates.GUIDED_MARGIN_OUT_OF_DATE)
         moved = any(r["rule"] in engines and r["facts"][0].get("value") == "inputs_changed" for r in gate["rules"])
         # Study harness 12c (GK B (47) Q4): a loop the cap cut short ends on the cap, not as unconverged.
         capped = any(r["rule"] in engines and r["facts"][0].get("value") == run_gates.LOOP_BUDGET_SPENT
