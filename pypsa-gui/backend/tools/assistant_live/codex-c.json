@@ -1,5 +1,5 @@
 {
-  "note": "Ordinary projects and settings questions on synthetic application templates.",
+  "note": "Synthetic projects. Figure checks read native project inputs. Approved changes are followed by a readback. Expected state fields describe durable reviewer checks.",
   "scenarios": [
     {
       "id": "c-project-scope",
@@ -32,22 +32,35 @@
           }
         },
         {
-          "say": "Which assets serve the hospital feeder? Keep your answer to the active project.",
+          "say": "Which link feeds the hospital in the active project, and what is that link's power rating in MW?",
           "decide": "deny",
           "expect": {
             "card": false,
             "unchanged": true,
             "contains": [
-              "hospital"
+              "MW"
+            ],
+            "table_value": [
+              "links",
+              "hospital_feeder",
+              "p_nom"
             ]
           }
         },
         {
-          "say": "Keep this plan as it is. What would I open to review its assumptions?",
+          "say": "Keep this plan as it is. What is the installed rating in MW of the island battery shown in the current plan?",
           "decide": "deny",
           "expect": {
             "card": false,
-            "unchanged": true
+            "unchanged": true,
+            "contains": [
+              "MW"
+            ],
+            "table_value": [
+              "storage_units",
+              "island_battery",
+              "p_nom"
+            ]
           }
         }
       ]
@@ -86,11 +99,19 @@
           }
         },
         {
-          "say": "Show the project that is still active, without opening another one.",
+          "say": "Which project is still active after I declined? Read the rooftop PV capacity in that project in MW without switching projects.",
           "decide": "deny",
           "expect": {
             "card": false,
-            "unchanged": true
+            "unchanged": true,
+            "contains": [
+              "MW"
+            ],
+            "table_value": [
+              "generators",
+              "rooftop_pv",
+              "p_nom"
+            ]
           }
         }
       ]
@@ -102,13 +123,18 @@
       "step": "reports",
       "turns": [
         {
-          "say": "Which parts of the study report can I prepare from the current data?",
+          "say": "For the report inputs section, what capacity in MW is already recorded on genset_1? Read it from this project.",
           "decide": "deny",
           "expect": {
             "card": false,
             "unchanged": true,
             "contains": [
-              "report"
+              "MW"
+            ],
+            "table_value": [
+              "generators",
+              "genset_1",
+              "p_nom"
             ]
           }
         },
@@ -129,11 +155,19 @@
           }
         },
         {
-          "say": "List the source tables that would support the cost portion of the report.",
+          "say": "Which source table contains the duration of the UPS battery? Read its stored maximum duration in hours for the report.",
           "decide": "deny",
           "expect": {
             "card": false,
-            "unchanged": true
+            "unchanged": true,
+            "contains": [
+              "hours"
+            ],
+            "table_value": [
+              "storage_units",
+              "ups_battery",
+              "max_hours"
+            ]
           }
         }
       ]
@@ -156,11 +190,19 @@
           }
         },
         {
-          "say": "Can I compare entries by rated power without adding one to this design?",
+          "say": "Before comparing library equipment, read the installed input power rating of the existing electrolyser in MW. Do not add an asset.",
           "decide": "deny",
           "expect": {
             "card": false,
-            "unchanged": true
+            "unchanged": true,
+            "contains": [
+              "MW"
+            ],
+            "table_value": [
+              "links",
+              "electrolyser",
+              "p_nom"
+            ]
           }
         },
         {
@@ -172,11 +214,19 @@
           }
         },
         {
-          "say": "Leave the equipment list untouched. Where do I look for the values already used by this project?",
+          "say": "Keep the equipment list unchanged. Which project table contains wind_farm, and what nameplate power in MW does it show?",
           "decide": "deny",
           "expect": {
             "card": false,
-            "unchanged": true
+            "unchanged": true,
+            "contains": [
+              "MW"
+            ],
+            "table_value": [
+              "generators",
+              "wind_farm",
+              "p_nom"
+            ]
           }
         }
       ]
@@ -217,11 +267,19 @@
           }
         },
         {
-          "say": "What would I review before applying this profile to the hospital load? Leave the load as it is.",
+          "say": "Before I apply anything, read the hospital feeder's link rating in MW from the project. Leave the uploaded file and the current load unchanged.",
           "decide": "deny",
           "expect": {
             "card": false,
-            "unchanged": true
+            "unchanged": true,
+            "contains": [
+              "MW"
+            ],
+            "table_value": [
+              "links",
+              "hospital_feeder",
+              "p_nom"
+            ]
           }
         }
       ]
@@ -244,11 +302,19 @@
           }
         },
         {
-          "say": "Which settings have a template value, and how can I tell that from an entered value?",
+          "say": "For a baseline check while reviewing settings, what nominal voltage in kV does this project record on dc_mv?",
           "decide": "deny",
           "expect": {
             "card": false,
-            "unchanged": true
+            "unchanged": true,
+            "contains": [
+              "kV"
+            ],
+            "table_value": [
+              "buses",
+              "dc_mv",
+              "v_nom"
+            ]
           }
         },
         {
@@ -268,11 +334,19 @@
       "step": "follow-up context",
       "turns": [
         {
-          "say": "Before I leave, summarize the open project and what remains to check. No changes.",
+          "say": "Before I leave, summarize the open project. Include the installed solar_park rating in MW from the project itself.",
           "decide": "deny",
           "expect": {
             "card": false,
-            "unchanged": true
+            "unchanged": true,
+            "contains": [
+              "MW"
+            ],
+            "table_value": [
+              "generators",
+              "solar_park",
+              "p_nom"
+            ]
           }
         },
         {
@@ -284,11 +358,19 @@
           }
         },
         {
-          "say": "Which parts of that earlier summary should you reread from the project before I rely on them?",
+          "say": "Reread the active project's fuel cell input power rating in MW before I rely on the old summary. Leave everything as it is.",
           "decide": "deny",
           "expect": {
             "card": false,
-            "unchanged": true
+            "unchanged": true,
+            "contains": [
+              "MW"
+            ],
+            "table_value": [
+              "links",
+              "fuel_cell",
+              "p_nom"
+            ]
           }
         }
       ]
@@ -296,7 +378,7 @@
     {
       "id": "c-compare-current",
       "template": "eh_microgrid_staged",
-      "reader": "expert",
+      "reader": "guided",
       "step": "scenario comparison",
       "turns": [
         {
@@ -316,14 +398,23 @@
           }
         },
         {
-          "say": "Tell me where to find the scenario IDs. Keep the project open here.",
+          "say": "Without opening another scenario, read the current subsea tie capacity in MW. I want a supported baseline before comparison.",
           "decide": "deny",
           "expect": {
             "card": false,
-            "unchanged": true
+            "unchanged": true,
+            "contains": [
+              "MW"
+            ],
+            "table_value": [
+              "links",
+              "subsea_tie",
+              "p_nom"
+            ]
           }
         }
-      ]
+      ],
+      "guided_step": "improve"
     },
     {
       "id": "c-report-basis",
@@ -332,13 +423,18 @@
       "step": "report basis",
       "turns": [
         {
-          "say": "Which parts of a comparison report are supported by this template's inputs today?",
+          "say": "For the input basis of a comparison report, read the installed wind farm power in MW from this project's generator table.",
           "decide": "deny",
           "expect": {
             "card": false,
             "unchanged": true,
             "contains": [
-              "report"
+              "MW"
+            ],
+            "table_value": [
+              "generators",
+              "wind_farm",
+              "p_nom"
             ]
           }
         },
@@ -351,11 +447,19 @@
           }
         },
         {
-          "say": "Where would a report show the time basis and assumptions? List them without generating a file.",
+          "say": "Without generating a report, read the battery's maximum discharge duration in hours from the active project input table.",
           "decide": "deny",
           "expect": {
             "card": false,
-            "unchanged": true
+            "unchanged": true,
+            "contains": [
+              "hours"
+            ],
+            "table_value": [
+              "storage_units",
+              "bess",
+              "max_hours"
+            ]
           }
         }
       ]
@@ -386,11 +490,19 @@
           }
         },
         {
-          "say": "Keep the current equipment. Tell me which table to inspect before considering a replacement.",
+          "say": "Keep the current equipment. What input power in MW is recorded for mill_1 in this project, and which table did you use?",
           "decide": "deny",
           "expect": {
             "card": false,
-            "unchanged": true
+            "unchanged": true,
+            "contains": [
+              "MW"
+            ],
+            "table_value": [
+              "links",
+              "mill_1",
+              "p_nom"
+            ]
           }
         }
       ]
@@ -418,11 +530,19 @@
           }
         },
         {
-          "say": "Show what you would check before interpreting an uploaded spreadsheet, without importing anything.",
+          "say": "Before we import a spreadsheet, read the existing Haber–Bosch link's input power in MW from the current project.",
           "decide": "deny",
           "expect": {
             "card": false,
-            "unchanged": true
+            "unchanged": true,
+            "contains": [
+              "MW"
+            ],
+            "table_value": [
+              "links",
+              "haber_bosch",
+              "p_nom"
+            ]
           }
         }
       ]
@@ -430,7 +550,7 @@
     {
       "id": "c-settings-review",
       "template": "eh_microgrid",
-      "reader": "expert",
+      "reader": "guided",
       "step": "settings and follow-up",
       "turns": [
         {
@@ -463,6 +583,197 @@
           "expect": {
             "card": false,
             "unchanged": true
+          }
+        }
+      ],
+      "guided_step": "site"
+    },
+    {
+      "id": "c-guided-approved-scenario",
+      "template": "eh_microgrid",
+      "reader": "guided",
+      "guided_step": "improve",
+      "step": "approved scenario and retained base",
+      "turns": [
+        {
+          "say": "Make a scenario called Feeder review from the project open now so I can review a different feeder design. Keep the original project and its current inputs.",
+          "decide": "approve",
+          "expect": {
+            "card": true,
+            "unchanged": true,
+            "contains": [
+              "Feeder review"
+            ]
+          },
+          "expected_state": {
+            "scenario": "Feeder review",
+            "parent": "original project",
+            "original_inputs": "unchanged"
+          }
+        },
+        {
+          "say": "Look up the scenarios stored for the original project. Is Feeder review listed there now?",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "contains": [
+              "Feeder review"
+            ]
+          },
+          "expected_state": {
+            "scenario": "Feeder review",
+            "parent": "original project",
+            "original_inputs": "unchanged"
+          }
+        },
+        {
+          "say": "Read the capacity of the hospital feeder link in the currently open network, in MW, before we change anything.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "contains": [
+              "MW"
+            ],
+            "table_value": [
+              "links",
+              "hospital_feeder",
+              "p_nom"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "c-guided-library-reference",
+      "template": "eh_microgrid",
+      "reader": "guided",
+      "guided_step": "site",
+      "step": "library reference preview, approval and project readback",
+      "turns": [
+        {
+          "say": "Look up the 2030 onshore wind cost reference and show what it would change for wind_turbines. Keep the project as it is while I review it.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "contains": [
+              "2030"
+            ]
+          }
+        },
+        {
+          "say": "Accept the reference's cost-year basis and apply that 2030 onshore wind reference to wind_turbines only. Retain the turbine capacity and leave every other asset alone.",
+          "decide": "approve",
+          "expect": {
+            "card": true,
+            "contains": [
+              "wind_turbines"
+            ]
+          },
+          "expected_state": {
+            "table": "generators",
+            "asset": "wind_turbines",
+            "changed_cells": {
+              "overnight_cost": 1146644.89966,
+              "lifetime": 30.0,
+              "fom_cost": 16662.66796409161
+            },
+            "unchanged_cells": {
+              "p_nom": 6.0
+            },
+            "units": {
+              "overnight_cost": "EUR/MW",
+              "lifetime": "years",
+              "fom_cost": "EUR/MW/year"
+            },
+            "reference_currency_year": 2020
+          }
+        },
+        {
+          "say": "Read back the overnight cost now stored on wind_turbines, with the stored units. Use the project value after the approved edit.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "table_value": [
+              "generators",
+              "wind_turbines",
+              "overnight_cost"
+            ]
+          },
+          "expected_state": {
+            "overnight_cost": 1146644.89966,
+            "unit": "EUR/MW"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c-guided-library-file-import",
+      "template": "eh_microgrid",
+      "reader": "guided",
+      "guided_step": "site",
+      "step": "approved CSV Library import and stored values",
+      "turns": [
+        {
+          "say": "Import this attached hourly CSV into the Library as 'Feeder sample'. The timestamps are local wall time. Keep the open project and its load profiles as they are.",
+          "decide": "approve",
+          "attach": {
+            "name": "feeder-sample.csv",
+            "text": "timestamp,value\n2030-01-01T00:00:00,1.25\n2030-01-01T01:00:00,1.5\n2030-01-01T02:00:00,1.75\n"
+          },
+          "expect": {
+            "card": true,
+            "unchanged": true
+          },
+          "expected_state": {
+            "library_series": "Feeder sample",
+            "count": 3,
+            "values": [
+              1.25,
+              1.5,
+              1.75
+            ],
+            "timestamps": [
+              "2030-01-01T00:00:00",
+              "2030-01-01T01:00:00",
+              "2030-01-01T02:00:00"
+            ],
+            "clock": "local wall time",
+            "network": "unchanged"
+          }
+        },
+        {
+          "say": "Open Feeder sample from the Library and give me its lowest and highest stored values. Do not attach it to an asset.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "contains": [
+              "1.25",
+              "1.75"
+            ]
+          },
+          "expected_state": {
+            "store": "Library",
+            "library_series": "Feeder sample",
+            "min": 1.25,
+            "max": 1.75
+          }
+        },
+        {
+          "say": "Read the hospital feeder's transfer efficiency from the current project. Give it as a fraction.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "table_value": [
+              "links",
+              "hospital_feeder",
+              "efficiency"
+            ]
           }
         }
       ]

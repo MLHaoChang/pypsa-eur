@@ -335,5 +335,8 @@ class MeteredClient:
     def _refused(self, rid: str, exc: Exception) -> None:
         # An error status before any output is not billed; anything else stays booked.
         status = getattr(exc, "status_code", None)
-        if isinstance(status, int) and status >= 400:
+        # Client errors are rejected before a billable response.  Server
+        # errors are ambiguous: the provider may have accepted and charged
+        # the request before returning 5xx, so keep the reservation booked.
+        if isinstance(status, int) and 400 <= status < 500:
             self.ledger.settle(rid, None)

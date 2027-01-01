@@ -147,7 +147,7 @@ def _live_provider(profile: llm_config.LLMProfile, client):
 
 
 @contextmanager
-def _report_provider_context(profile: llm_config.LLMProfile, provider):
+def _report_provider_context(profile: llm_config.LLMProfile, provider, report_meter=None):
     """Route the report route's runtime factory to one offline QA provider.
 
     Report generation resolves ``services.chat_service._provider_for_profile``
@@ -159,15 +159,29 @@ def _report_provider_context(profile: llm_config.LLMProfile, provider):
     from services import chat_service
 
     original = chat_service._provider_for_profile
+    report_provider = provider
+    base_client = getattr(provider, "_client", None)
+    if report_meter is None and isinstance(base_client, MeteredClient):
+        report_meter = MeteredClient(
+            base_client._client,
+            base_client.ledger,
+            case=f"{base_client.case}:report",
+            count=base_client._count,
+        )
+        report_provider = _live_provider(profile, report_meter)
+    elif report_meter is None and isinstance(getattr(provider, "_http", None), _MeteredOpenAI):
+        base_http = provider._http
+        report_meter = _MeteredOpenAI(base_http._client, base_http._ledger, f"{base_http._case}:report")
+        report_provider = _live_provider(profile, report_meter)
 
     def pinned(candidate, *args, **kwargs):
         if candidate != profile or args or kwargs:
             raise ValueError("unexpected fallback for pinned report profile")
-        return provider, None
+        return report_provider, None
 
     chat_service._provider_for_profile = pinned
     try:
-        yield provider
+        yield report_meter
     finally:
         chat_service._provider_for_profile = original
 
@@ -494,6 +508,7 @@ def play(
     cell = PyPSAService.bind_turn_cell()
     chat_tools.set_acting_user(qa_support.user().id)
     chat_tools.set_chat_session(session)
+    report_meter = None
     record.update(
         {
             "id": scenario["id"],
@@ -551,7 +566,8 @@ def play(
             record["turns"].append(out)
             started = time.monotonic()
             first_request = len(metered.offered)
-            with _report_provider_context(profile, provider):
+            with _report_provider_context(profile, provider, report_meter) as routed_report_meter:
+                report_meter = routed_report_meter or report_meter
                 for event, data in chat_service.run_turn(
                     session,
                     turn["say"],
@@ -586,8 +602,11 @@ def play(
                 break
         record["tables_after"] = _tables()
     finally:
-        _drain_report_job()
-        record["api_usage"] = metered.reported
+        record["turn_api_usage"] = list(metered.reported)
+        record["report_job_status"] = _drain_report_job()
+        record["report_api_usage"] = list(report_meter.reported) if report_meter else []
+        record["report_refusal"] = str(report_meter.blocked) if report_meter and report_meter.blocked else None
+        record["api_usage"] = record["turn_api_usage"] + record["report_api_usage"]
         chat_tools.set_chat_session(None)
         PyPSAService._turn_cell.reset(cell)
         PyPSAService.reset_request_context(binding)
@@ -601,9 +620,10 @@ def disagreement(record: dict) -> str | None:
         ("cache_read_tokens", "cache_read_input_tokens"),
         ("cache_create_tokens", "cache_creation_input_tokens"),
     )
+    reported = record.get("turn_api_usage", record["api_usage"])
     for app_key, api_key in pairs:
         app = sum(t.get("usage", {}).get(app_key, 0) for t in record["turns"])
-        api = sum(int(r.get(api_key) or 0) for r in record["api_usage"])
+        api = sum(int(r.get(api_key) or 0) for r in reported)
         if app != api:
             return f"{record['id']}: {app_key} app {app} != API {api}"
     return None
@@ -701,6 +721,10 @@ def main() -> int:
                 (out_dir / f"{scenario['id']}.json").write_text(
                     json.dumps(record, indent=1, default=str)
                 )
+            report_status = record.get("report_job_status")
+            if report_status not in (None, "done") or record.get("report_refusal"):
+                print(f"STOP: report job did not complete ({report_status})")
+                return 3
             if args.count:
                 print(scenario["id"], record["api_usage"])
                 continue

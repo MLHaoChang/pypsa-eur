@@ -328,6 +328,21 @@ def test_report_factory_context_routes_the_pinned_profile_to_the_metered_provide
         assert report_jobs._provider_or_400(persisted_profile) is metered
 
 
+def test_report_context_reuses_metered_report_wrapper_across_turns(tmp_path):
+    from tools import run_assistant_live
+    from tools.live_spend import Ledger, MeteredClient
+    from harness.providers.anthropic import AnthropicProvider
+
+    profile = run_assistant_live._live_profile("anthropic", None)
+    meter = MeteredClient(object(), Ledger(1, tmp_path / "spend.json"), case="turn")
+    provider = AnthropicProvider(meter)
+    with run_assistant_live._report_provider_context(profile, provider) as report_meter:
+        first = report_meter
+    with run_assistant_live._report_provider_context(profile, provider, first) as second:
+        assert second is first
+        assert run_assistant_live._report_provider_context
+
+
 def test_report_factory_context_refuses_unexpected_profile_and_restores_factory():
     from services import chat_service
     from routers import report_jobs
@@ -385,6 +400,21 @@ def test_report_job_drain_waits_for_terminal_status_and_leaves_unknown_blocked(m
 
     monkeypatch.setattr("routers.report_jobs._state", lambda: {"report_job": {"status": "mystery"}})
     assert run_assistant_live._drain_report_job(timeout=1) == "mystery"
+
+
+def test_disagreement_reconciles_turn_usage_separately_from_report_usage():
+    from tools.run_assistant_live import disagreement
+
+    record = {
+        "id": "offline",
+        "turns": [{"usage": {"input_tokens": 2, "output_tokens": 1}}],
+        "turn_api_usage": [{"input_tokens": 2, "output_tokens": 1}],
+        "api_usage": [
+            {"input_tokens": 2, "output_tokens": 1},
+            {"input_tokens": 9, "output_tokens": 4},
+        ],
+    }
+    assert disagreement(record) is None
 
 
 def test_offline_report_start_receives_the_same_metered_provider(monkeypatch, tmp_path):
