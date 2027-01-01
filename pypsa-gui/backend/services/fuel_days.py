@@ -59,6 +59,39 @@ def _positive(value: float, name: str) -> float:
     return number
 
 
+def _steps(value: float | Sequence[float], n: int) -> np.ndarray:
+    """Expand a scalar step width or validate one width per sample."""
+    raw = np.asarray(value, dtype=float)
+    if raw.ndim == 0:
+        number = _positive(float(raw), "step_h")
+        return np.full(n, number)
+    if raw.ndim != 1 or raw.size != n:
+        raise ValueError("step_h must be a positive scalar or one width per fuel_mw step")
+    if not np.isfinite(raw).all() or (raw <= 0).any():
+        raise ValueError("step_h values must be finite and above 0")
+    return raw
+
+
+def _validate_calendar(labels: list[Hashable], widths: np.ndarray) -> None:
+    """Require a complete ordered hourly calendar for a repeating series."""
+    if len(labels) not in (8760, 8784) or not np.all(widths == 1.0):
+        raise ValueError("wraps=True requires a complete hourly calendar (8760 or 8784 steps)")
+    runs: list[tuple[Hashable, int]] = []
+    for label in labels:
+        if runs and runs[-1][0] == label:
+            runs[-1] = (label, runs[-1][1] + 1)
+        else:
+            runs.append((label, 1))
+    expected = [31, 28 + (len(labels) == 8784), 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+    if len(runs) != 12 or [count for _, count in runs] != [days * 24 for days in expected]:
+        raise ValueError("wraps=True requires an ordered complete hourly calendar")
+
+
+def _validate_wrapping_steps(widths: np.ndarray) -> None:
+    if len(widths) not in (8760, 8784) or not np.all(widths == 1.0):
+        raise ValueError("wraps=True requires a complete hourly calendar (8760 or 8784 steps)")
+
+
 def _delivery_time(value: float) -> float:
     number = _positive(value, "fuel_delivery_h")
     if number < 1.0:
@@ -69,23 +102,26 @@ def _delivery_time(value: float) -> float:
 def lasts(
     fuel_mw: Sequence[float],
     tank_mwh: float,
-    step_h: float,
+    step_h: float | Sequence[float],
     months: Sequence[Hashable],
     wraps: bool,
 ) -> LastsResult:
     """Return exact tank-empty times at every step start.
 
-    Each sample is physical fuel MW averaged over a uniform interval ``step_h``.
+    Each sample is physical fuel MW averaged over its interval. ``step_h`` can
+    be a scalar or a matching sequence of interval widths.
     With ``wraps`` the series repeats, representing a full ordered year. Without
     it, a run that reaches the last sample is reported as at least its observed
     horizon (the finite returned duration).
     """
     burn = _burn_array(fuel_mw)
     tank = _positive(tank_mwh, "tank_mwh")
-    step = _positive(step_h, "step_h")
+    widths = _steps(step_h, len(burn))
     labels = list(months)
     if len(labels) != len(burn):
         raise ValueError("months must have one label for each fuel_mw step")
+    if wraps:
+        _validate_calendar(labels, widths)
     if not any(burn):
         empty = {m: None for m in dict.fromkeys(labels)}
         return LastsResult(
@@ -93,45 +129,43 @@ def lasts(
         )
 
     n = len(burn)
-    energy = np.concatenate(([0.0], np.cumsum(burn * step)))
+    energy = np.concatenate(([0.0], np.cumsum(burn * widths)))
     annual_energy = energy[-1]
-
-    durations: list[float | None] = []
-    at_least: list[bool] = []
-    for start in range(n):
-        target = energy[start] + tank
-        end = int(np.searchsorted(energy, target, side="left"))
-        if not wraps:
-            if end <= n:
-                before = energy[end - 1] - energy[start]
-                rate = burn[end - 1]
-                durations.append((end - start - 1) * step + (tank - before) / rate)
-                at_least.append(False)
-            else:
-                durations.append((n - start) * step)
-                at_least.append(True)
-            continue
-
-        tail = annual_energy - energy[start]
-        if tank <= tail:
-            before = energy[end - 1] - energy[start]
-            durations.append((end - start - 1) * step + (tank - before) / burn[end - 1])
-            at_least.append(False)
-            continue
-        remaining = tank - tail
-        full_cycles = int((remaining - 1e-12) // annual_energy)
-        remaining -= full_cycles * annual_energy
-        if remaining <= 1e-12:
-            durations.append(((n - start) + full_cycles * n) * step)
-            at_least.append(False)
-            continue
-        next_end = int(np.searchsorted(energy, remaining, side="left"))
-        before = energy[next_end - 1]
-        durations.append(
-            ((n - start) + full_cycles * n + next_end - 1) * step
-            + (remaining - before) / burn[next_end - 1]
+    elapsed = np.concatenate(([0.0], np.cumsum(widths)))
+    starts = np.arange(n)
+    targets = energy[:-1] + tank
+    ends = np.searchsorted(energy, targets, side="left")
+    durations = np.empty(n, dtype=float)
+    at_least = np.zeros(n, dtype=bool)
+    finite = ends <= n
+    end_idx = ends[finite]
+    start_idx = starts[finite]
+    before = energy[end_idx - 1] - energy[start_idx]
+    durations[finite] = (
+        elapsed[end_idx - 1] - elapsed[start_idx]
+        + (tank - before) / burn[end_idx - 1]
+    )
+    if not wraps:
+        durations[~finite] = elapsed[-1] - elapsed[starts[~finite]]
+        at_least[~finite] = True
+    else:
+        tail_energy = annual_energy - energy[:-1]
+        crosses = tank > tail_energy
+        remaining = tank - tail_energy[crosses]
+        cycles = np.ceil(remaining / annual_energy).astype(int) - 1
+        remainder = remaining - cycles * annual_energy
+        exact_cycle = np.isclose(remainder, 0.0, rtol=0.0, atol=1e-10)
+        remainder[exact_cycle] = annual_energy
+        cycles[exact_cycle] -= 1
+        wrap_ends = np.searchsorted(energy, remainder, side="left")
+        wrap_before = energy[wrap_ends - 1]
+        wrap_elapsed = (
+            (elapsed[-1] - elapsed[starts[crosses]])
+            + cycles * elapsed[-1]
+            + elapsed[wrap_ends - 1]
+            + (remainder - wrap_before) / burn[wrap_ends - 1]
         )
-        at_least.append(False)
+        durations[crosses] = wrap_elapsed
 
     group_min: dict[Hashable, tuple[float, int]] = {}
     for i, (label, duration) in enumerate(zip(labels, durations)):
@@ -155,7 +189,7 @@ def lasts(
         start,
         by_month,
         shortest / 24.0,
-        at_least[start],
+        bool(at_least[start]),
         by_month_at_least,
     )
 
@@ -164,7 +198,7 @@ def outage(
     fuel_mw: Sequence[float],
     tank_mwh: float,
     delivery_h: float,
-    step_h: float,
+    step_h: float | Sequence[float],
     start: int,
     hours: float,
     *,
@@ -174,7 +208,9 @@ def outage(
     burn = _burn_array(fuel_mw)
     tank = _positive(tank_mwh, "tank_mwh")
     delivery = _delivery_time(delivery_h)
-    step = _positive(step_h, "step_h")
+    widths = _steps(step_h, len(burn))
+    if wraps:
+        _validate_wrapping_steps(widths)
     duration = float(hours)
     if not math.isfinite(duration) or duration < 0:
         raise ValueError("hours must be finite and non-negative")
@@ -185,11 +221,14 @@ def outage(
         or start >= len(burn)
     ):
         raise ValueError("start must be a valid fuel_mw step index")
-    if not wraps and duration > (len(burn) - start) * step + 1e-9:
+    available = float(widths[start:].sum())
+    if not wraps and duration > available + 1e-9:
         raise ValueError("outage exceeds series; pass wraps=True for a repeating year")
 
     remaining = tank
     now = 0.0
+    index = start
+    interval_end = float(widths[index])
     served = 0.0
     due: float | None = None
     shortages: list[Shortage] = []
@@ -205,8 +244,7 @@ def outage(
             shortages.append(Shortage(at, length))
 
     while now < duration - 1e-12:
-        index = (start + int(now // step)) % len(burn)
-        edge = min(duration, (int(now // step) + 1) * step)
+        edge = min(duration, interval_end)
         rate = float(burn[index])
         if rate == 0:
             if due is not None and due <= edge + 1e-12:
@@ -216,6 +254,9 @@ def outage(
                 due = None
             else:
                 now = edge
+            if now >= interval_end - 1e-12 and now < duration - 1e-12:
+                index = (index + 1) % len(burn)
+                interval_end += float(widths[index])
             continue
         if due is None:
             due = now + delivery
@@ -248,6 +289,9 @@ def outage(
                 remaining = tank
                 deliveries.append(Delivery(now, tank))
                 due = now + delivery
+        if now >= interval_end - 1e-12 and now < duration - 1e-12:
+            index = (index + 1) % len(burn)
+            interval_end += float(widths[index])
     return OutageResult(
         served,
         sum(item.hours for item in shortages),
