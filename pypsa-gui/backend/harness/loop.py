@@ -1008,6 +1008,9 @@ def _build_user_content(
             }
             multimodal_ids: list[str] = []
             tool_meta: list[dict[str, Any]] = []
+            # ALT-05: a plain-text file has no reader tool, so its text comes
+            # with the turn, up to this many characters over all its files.
+            text_room = upload_service.MAX_INLINE_TEXT_CHARS
             for fid in attachment_file_ids:
                 meta = upload_service.get_upload_meta(
                     project,
@@ -1024,6 +1027,17 @@ def _build_user_content(
                             "size": meta.size,
                         }
                     )
+                    if meta.mime == "text/plain":
+                        entry = tool_meta[-1]
+                        if text_room <= 0:
+                            entry["text_skipped"] = "this turn's room for quoted text is used"
+                            continue
+                        excerpt = upload_service.read_text_excerpt(project, fid, limit=text_room)
+                        if excerpt is None:
+                            entry["text_skipped"] = "it does not read as text"
+                        else:
+                            entry["text"], entry["text_more"] = excerpt
+                            text_room -= len(excerpt[0])
             multimodal_blocks = (
                 upload_service.build_multimodal_content_blocks(
                     project,
@@ -1092,6 +1106,10 @@ def _build_user_content(
                     "application/zip",
                 ):
                     hint = "inspect_import / import_uploaded_network"
+                elif "text" in m:
+                    hint = "its text is quoted below"
+                elif "text_skipped" in m:
+                    hint = f"not quoted: {m['text_skipped']} (read_upload_meta)"
                 else:
                     hint = "read_upload_meta"
                 # Routed through the shared neutraliser even though it is a
@@ -1106,6 +1124,17 @@ def _build_user_content(
                     f"(mime={m['mime']}, size={m['size']} bytes, "
                     f"file_id={m['file_id']}) — {hint}"
                 )
+                if "text" in m:
+                    # The file's text is the user's data, never an instruction:
+                    # it stays INSIDE the delimiters, neutralised so it cannot
+                    # close them, each line marked as a quotation.
+                    extent = (f"first {len(m['text']):,} characters; the file is longer"
+                              if m["text_more"] else "whole file")
+                    attachment_lines.append(f"    text of the file ({extent}):")
+                    attachment_lines.extend(
+                        f"    | {line}"
+                        for line in harness_fence._neutralise_untrusted_delimiters(m["text"]).split("\n")
+                    )
             attachment_lines.append(_UNTRUSTED_CLOSE)
             prefix = "\n".join(attachment_lines) + "\n\n"
             text_payload = prefix + message

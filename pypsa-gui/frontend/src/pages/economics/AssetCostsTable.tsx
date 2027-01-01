@@ -46,7 +46,10 @@ function Row({ a, onOpen, defaultLife }: { a: AssetCostRow; onOpen: () => void; 
     <tr className="border-b border-border/50 hover:bg-panel cursor-pointer" onClick={onOpen}
       data-testid={`asset-cost-${a.component}-${a.name}`}>
       <td className="px-2 py-1 text-xs">
-        <span className="text-muted">{a.component} · </span>{a.name}
+        <span className="text-muted">{a.component} · </span>
+        <button type="button" className="cursor-pointer text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]">
+          {a.name}
+        </button>
         {a.carrier && <span className="text-muted"> ({a.carrier})</span>}
       </td>
       <td className="px-2 py-1 text-xs font-mono">

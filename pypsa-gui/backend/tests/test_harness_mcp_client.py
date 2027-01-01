@@ -23,6 +23,7 @@ from __future__ import annotations
 import json
 import pathlib
 import sys
+import threading
 import time
 
 import httpx
@@ -477,6 +478,22 @@ def test_an_oversized_reply_is_refused(servers, monkeypatch):
     with pytest.raises(HTTPException) as exc:
         mcp_client.dispatcher_for(session, "mcp__fake__t")()
     assert exc.value.detail["error_kind"] == "mcp_protocol_error"
+
+
+def test_stdio_exit_preserves_the_first_failure_for_a_delayed_waiter():
+    connection = object.__new__(mcp_client._StdioConnection)
+    connection._pending_lock = threading.Lock()
+    delayed = [threading.Event(), None, None]
+    connection._pending = {1: delayed}
+
+    connection._fail_all(mcp_client._PROTOCOL)
+    late = [threading.Event(), None, None]
+    connection._pending[2] = late
+    connection._fail_all(mcp_client._UNAVAILABLE)
+
+    assert delayed[2] == {"error_kind": "mcp_protocol_error"}
+    assert late[2] == {"error_kind": "mcp_unavailable"}
+    assert delayed[0].is_set() and late[0].is_set()
 
 
 def test_an_oversized_stdio_line_is_dropped_not_buffered(servers, tmp_path, monkeypatch):

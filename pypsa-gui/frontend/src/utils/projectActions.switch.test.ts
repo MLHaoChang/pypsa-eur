@@ -423,3 +423,16 @@ describe('switchToProject while a study runs on the current project', () => {
     expect(useUIStore.getState().currentProject).toBe('A')
   })
 })
+
+
+it('reports the refusal for this save attempt only when the caller opts in', async () => {
+  useUIStore.setState({ currentProject: 'A' })
+  const refusal = { response: { status: 403, data: { detail: 'A is view only.' } } }
+  const onRefused = vi.fn().mockReturnValue(false)
+  save.mockRejectedValueOnce(refusal)
+  expect(await saveBeforeLeaving('A', false, onRefused)).toBe(false)
+  expect(onRefused).toHaveBeenCalledExactlyOnceWith(refusal)
+  save.mockRejectedValueOnce(refusal)
+  expect(await saveBeforeLeaving('A')).toBe(true)
+  expect(onRefused).toHaveBeenCalledTimes(1)
+})

@@ -179,12 +179,17 @@ def search_shelves(
     user: User = Depends(require_user),
 ):
     org = _target_org(db, user, None, write=False)
-    hits = (
-        shelves.search(_entries(db, org), q.strip(), limit=_PAGE_SIZE)
-        if q.strip()
-        else ()
-    )
-    return {"hits": [asdict(hit) for hit in hits]}
+    query = q.strip()
+    if query:
+        entries = _entries(db, org)
+        matches = shelves.search(entries, query, limit=len(entries))
+    else:
+        matches = ()
+    return {
+        "hits": [asdict(hit) for hit in matches[:_PAGE_SIZE]],
+        "total": len(matches),
+        "left_out": max(0, len(matches) - _PAGE_SIZE),
+    }
 
 
 def _authorised(project_id, db, user):
@@ -257,6 +262,8 @@ def fit_shelves(
     project = _authorised(project_id, db, user)
     org = _target_org(db, user, UUID(project.org_id), write=False)
     site = _project_voltages(project)
+    entries = _entries(db, org)
+    page_entries = _page(entries, page)
     results = {
         entry.id: project_fit.fit(
             entry,
@@ -264,11 +271,14 @@ def fit_shelves(
             country=site.country,
             has_unrated_bus=site.has_unrated_bus,
         )
-        for entry in _page(_entries(db, org), page)
+        for entry in page_entries
     }
     return {
         "fits": {identifier: value[0] for identifier, value in results.items()},
         "why": {identifier: value[1] for identifier, value in results.items()},
+        "total": len(entries),
+        "left_out": max(0, len(entries) - page * _PAGE_SIZE),
+        "names": {entry.id: entry.name for entry in page_entries},
     }
 
 

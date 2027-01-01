@@ -209,7 +209,8 @@ MAX_PAGE_SIZE = 1000
 MAX_PAGE_CHARS = 3000
 
 
-def _paginate(rows: list[dict], offset: int, limit: int | None) -> dict:
+def _paginate(rows: list[dict], offset: int, limit: int | None, *,
+              max_chars: int = MAX_PAGE_CHARS) -> dict:
     """
     Wrap `rows` in the page envelope shared by the list-shaped read tools.
 
@@ -244,7 +245,7 @@ def _paginate(rows: list[dict], offset: int, limit: int | None) -> dict:
         # Always take the first row even if it alone busts the budget:
         # returning an empty page would leave `offset` unable to advance and
         # the agent looping forever on a row it can never get past.
-        if page and used + cost > MAX_PAGE_CHARS:
+        if page and used + cost > max_chars:
             break
         page.append(row)
         used += cost
@@ -295,7 +296,37 @@ def list_components(
         raise HTTPException(400, f"Unknown component_class: {component_class!r}")
     else:
         attr = _GENERIC_CRUD_ATTRS[component_class]
-    return _paginate(_get_component(component_class, attr), offset, limit)
+    rows = _get_component(component_class, attr)
+    out = _paginate(rows, offset, limit)
+    # On the first page only: repeating it would take rows from every later page.
+    if offset == 0 and out["returned"] < len(rows):
+        brief = _whole_class_brief(rows)
+        if brief is not None:
+            # The brief's room comes out of the page's, so the two together
+            # stay under `_truncate_result`'s limit.
+            out = _paginate(rows, offset, limit,
+                            max_chars=MAX_PAGE_CHARS - len(json.dumps(brief, default=str)))
+            out["whole_class_brief"] = brief
+    return out
+
+
+# ALT-06: a generator row is about 1,000 characters, so a page holds three and
+# a seven-generator site takes three calls. A model that read two of them
+# answered "there is no buildable gas engine". A cut page therefore also
+# carries one short line per row of the WHOLE class: what it is, how large it
+# is and, once solved, how large it was built.
+BRIEF_FIELDS = ("carrier", "p_nom", "p_nom_extendable", "p_nom_max", "p_nom_opt",
+                "s_nom", "s_nom_extendable", "s_nom_max", "s_nom_opt",
+                "e_nom", "e_nom_extendable", "e_nom_max", "e_nom_opt", "p_set", "v_nom")
+MAX_BRIEF_CHARS = 1200
+
+
+def _whole_class_brief(rows: list[dict]) -> list[dict] | None:
+    """One short row per component of the class, or None when that does not
+    fit in MAX_BRIEF_CHARS (a wide class keeps its whole page instead)."""
+    brief = [{"name": row.get("name"),
+              **{k: row[k] for k in BRIEF_FIELDS if row.get(k) is not None}} for row in rows]
+    return brief if len(json.dumps(brief, default=str)) <= MAX_BRIEF_CHARS else None
 
 
 # How many islands `diagnose_network` describes in full, and how many buses
@@ -1446,7 +1477,13 @@ def why_this_number(component: str | None = None, name: str | None = None, field
             # No acting user (a harness or smoke run): nothing to read memory as, so a memory-sourced value
             # reads `uncompared` ("not visible to you") rather than the 401 `_route` would raise.
             return _asset_why(component, name, field, None, None)
-        return _route(_asset_why, component, name, field)  # the acting user's own memory read (P4)
+        try:
+            return _route(_asset_why, component, name, field)  # the acting user's own memory read (P4)
+        except HTTPException as exc:
+            answer = _template_source(exc, component, name, field)
+            if answer is None:
+                raise
+            return answer
     if all(v is not None for v in ledger) and all(v is None for v in asset + calc):
         from routers.studies import get_ledger_row_why as _row_why
 
@@ -1456,6 +1493,74 @@ def why_this_number(component: str | None = None, name: str | None = None, field
         "message": "pass component, name and field (an asset field), or project, study_id, "
                    "ledger_key and option_id (a Guided ledger row), or evidence_id and metric (a "
                    "calculation metric), and nothing else"})
+
+
+_MARKER_TEXT_MAX = 300
+
+
+def _marker_text(value) -> str | None:
+    """A text of the template marker, which can come with an imported project."""
+    return value[:_MARKER_TEXT_MAX] if isinstance(value, str) else None
+
+
+def _template_source(exc: HTTPException, component: str, name: str, field: str) -> dict | None:
+    """What the project's template says about a field the provenance graph has
+    no record for (ALT-04), or None when it says nothing: another refusal, a
+    project not made from a template, or a component or field the network does
+    not hold. A ledger row is matched by class, name and field; the template's
+    own provenance line covers every other field. Reads only (COPILOT-1)."""
+    from services.adequacy.lole_verdict import finite
+    from services.asset_schema.schema import CLASS_ATTR
+    from services.template_marker import read_marker
+
+    detail = exc.detail if isinstance(exc.detail, dict) else {}
+    if exc.status_code != 404 or detail.get("error_kind") != "why_target_unknown":
+        return None
+    ctx = PyPSAService.get_active_context()
+    attr = CLASS_ATTR.get(component)
+    static = getattr(ctx.network, attr, None) if attr else None
+    if static is None or name not in static.index or field not in static.columns:
+        return None
+    if not ctx.loaded_project:
+        return None
+    marker = read_marker(_authorized_project(ctx.loaded_project).directory)
+    if marker is None:
+        return None
+    about = {k: _marker_text(marker.get(k)) for k in ("id", "name", "provenance")}
+    ledger = marker.get("ledger")
+    found = next((r for r in (ledger if isinstance(ledger, list) else []) if isinstance(r, dict)
+                  and (r.get("component"), r.get("entity"), r.get("field")) == (component, name, field)), None)
+    row = None
+    edited = "it may have been edited since, which is not recorded"
+    if found is not None:
+        row = {k: _marker_text(found.get(k)) for k in ("label", "unit", "source", "note")}
+        current = static.at[name, field]
+        current = finite(current.item() if hasattr(current, "item") else current)
+        theirs = finite(found.get("value"))
+        row["value"] = theirs if theirs is not None else _marker_text(found.get("value"))
+        dynamic = getattr(ctx.network, f"{attr}_t", None)
+        series = dynamic.get(field) if dynamic is not None else None
+        if series is not None and name in series.columns:
+            # the run reads the series, so an unchanged static value says nothing
+            row["series_in_force"] = True
+            edited = ("a time series is in force for this field, so the run does not use "
+                      "the template's value")
+        elif current is not None and theirs is not None:
+            row["matches_current_value"] = math.isclose(current, theirs, rel_tol=1e-9)
+            edited = ("the value still equals the template's" if row["matches_current_value"]
+                      else f"the value now differs from the template's ({theirs:g}), so it was edited since")
+    return {
+        "outcome": {"state": "template_source", "complete": False, "steps_total": 0},
+        "target": {"component": component, "name": name, "field": field},
+        "template": {"id": about["id"], "name": about["name"]},
+        "provenance": about["provenance"],
+        "ledger_row": row,
+        "message": (f"There is no record of how this value was priced or entered. The project was made from the "
+                    f"template {about['name'] or about['id'] or ''}, whose data is described under `provenance`"
+                    + (" and whose assumptions ledger has a row for this field (`ledger_row`)" if row else "")
+                    + f"; {edited}."),
+        "steps": [],
+    }
 
 
 def geocode_place(query: str) -> list[dict]:

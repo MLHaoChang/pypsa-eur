@@ -63,7 +63,8 @@ describe('the decision tab', () => {
   it('is disabled with the reason when the backend refuses the study routes', async () => {
     availability.mockResolvedValue({ available: false, code: 'decision_studies_unavailable', message: 'off' })
     show()
-    expect((await screen.findByTestId('decision-reason')).textContent).toContain(ERROR_COPY.decision_studies_unavailable.title)
+    await waitFor(() => expect(screen.getByTestId('decision-reason').textContent)
+      .toContain(ERROR_COPY.decision_studies_unavailable.title))
   })
 
   it('needs a project to authorise the study, and says so', () => {
