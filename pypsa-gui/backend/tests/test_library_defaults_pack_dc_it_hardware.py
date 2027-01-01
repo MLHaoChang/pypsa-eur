@@ -27,6 +27,8 @@ BACKEND = pathlib.Path(__file__).resolve().parents[1]
 #: Each reads keys 2026-12-07 already had, so its values are unchanged.
 UNPINNED = {
     "services/library/reference_catalogue.py:pack_for_asset",
+    "services/library/regional_values.py:by_region",
+    "services/library/years.py:over_years",
     "services/compare/intent_inputs.py:statcom_cost",
 }
 

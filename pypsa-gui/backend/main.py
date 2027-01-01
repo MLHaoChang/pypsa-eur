@@ -119,6 +119,7 @@ from routers import (
     io,
     library,
     library_references,
+    library_regions,
     library_shelves,
     local_settings,
     market_prices,
@@ -1514,6 +1515,7 @@ app.include_router(market_prices.router, prefix="/api/market-prices", tags=["mar
 # The shipped (common) cost references: read-only, the same for every org.
 app.include_router(library_references.router, prefix="/api/library/references", tags=["library"])
 app.include_router(library_shelves.router, prefix="/api/library/shelves", tags=["library"])
+app.include_router(library_regions.router, prefix="/api/library/regions", tags=["library"])
 # The Parameter catalogue (expert-catalogue 01a): project-free, the same for every org and caller.
 app.include_router(catalogue.router, prefix="/api/catalogue", tags=["catalogue"])
 app.include_router(network.router, prefix="/api/network", tags=["network"])

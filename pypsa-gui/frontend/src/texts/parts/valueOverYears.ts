@@ -24,6 +24,7 @@ export const yearText = {
   kinds: {
     measured: 'Measured',
     published: 'Published',
+    assumed: 'Assumed',
     between: 'Between published years',
     heldConstant: 'Held constant',
     yours: 'Yours',
