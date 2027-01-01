@@ -135,7 +135,10 @@ def test_values_preserve_original_unit_and_count_contract():
         (b"<mxfile>", "x.drawio"),
         (b"random", "x.drawio"),
         (b"<mxfile><diagram/></mxfile>", "x.txt"),
-        (b"<!DOCTYPE mxfile><mxfile/>", "x.drawio"),
+        (
+            b'<!DOCTYPE mxfile><mxfile><diagram name="Page 1"><mxGraphModel><root/></mxGraphModel></diagram></mxfile>',
+            "x.drawio",
+        ),
     ],
 )
 def test_bad_or_wrong_xml_has_one_fixed_refusal(blob, name):

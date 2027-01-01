@@ -130,87 +130,79 @@ def _xml_document(data: bytes) -> list[tuple[str, str, bytes]]:
     depth = 0
     inside_diagram = False
     root_seen = False
-    try:
-        for event, elem in DET.iterparse(io.BytesIO(data), events=("start", "end")):
-            tag = _local(elem.tag)
-            if event == "start":
-                depth += 1
-                if depth > MAX_XML_DEPTH:
+    for event, elem in DET.iterparse(
+        io.BytesIO(data), events=("start", "end"), forbid_dtd=True
+    ):
+        tag = _local(elem.tag)
+        if event == "start":
+            depth += 1
+            if depth > MAX_XML_DEPTH:
+                raise DiagramFileError(REFUSAL)
+            if not root_seen:
+                root_seen = True
+                if tag != "mxfile":
                     raise DiagramFileError(REFUSAL)
-                if not root_seen:
-                    root_seen = True
-                    if tag != "mxfile":
-                        raise DiagramFileError(REFUSAL)
-                if tag == "diagram":
-                    if depth != 2:
-                        raise DiagramFileError(REFUSAL)
-                    inside_diagram = True
-                if tag == "mxCell":
-                    parts += 1
-                    if parts > MAX_PARTS:
-                        raise DiagramFileError(REFUSAL)
-                continue
-            depth -= 1
             if tag == "diagram":
-                name = _clean(elem.attrib.get("name", ""), MAX_NAME_CHARS)
-                ident = _clean(elem.attrib.get("id", ""), MAX_NAME_CHARS)
-                if len(elem):
-                    if len(elem) != 1 or _local(elem[0].tag) != "mxGraphModel":
-                        raise DiagramFileError(REFUSAL)
-                    raw = DET.tostring(elem[0], encoding="utf-8")
-                else:
-                    raw = (elem.text or "").strip().encode("utf-8")
-                pages.append((name or f"Page {len(pages) + 1}", ident, raw))
-                if len(pages) > MAX_PAGES:
+                if depth != 2:
                     raise DiagramFileError(REFUSAL)
-                inside_diagram = False
-            if elem.text:
-                chars += len(elem.text)
-                if chars > MAX_UNPACKED_BYTES:
+                inside_diagram = True
+            if tag == "mxCell":
+                parts += 1
+                if parts > MAX_PARTS:
                     raise DiagramFileError(REFUSAL)
-            if not inside_diagram:
-                elem.clear()
-    except DiagramFileError:
-        raise
-    except Exception:
-        raise DiagramFileError(REFUSAL) from None
+            continue
+        depth -= 1
+        if tag == "diagram":
+            name = _clean(elem.attrib.get("name", ""), MAX_NAME_CHARS)
+            ident = _clean(elem.attrib.get("id", ""), MAX_NAME_CHARS)
+            if len(elem):
+                if len(elem) != 1 or _local(elem[0].tag) != "mxGraphModel":
+                    raise DiagramFileError(REFUSAL)
+                raw = DET.tostring(elem[0], encoding="utf-8")
+            else:
+                raw = (elem.text or "").strip().encode("utf-8")
+            pages.append((name or f"Page {len(pages) + 1}", ident, raw))
+            if len(pages) > MAX_PAGES:
+                raise DiagramFileError(REFUSAL)
+            inside_diagram = False
+        if elem.text:
+            chars += len(elem.text)
+            if chars > MAX_UNPACKED_BYTES:
+                raise DiagramFileError(REFUSAL)
+        if not inside_diagram:
+            elem.clear()
     if not pages:
         raise DiagramFileError(REFUSAL)
     return pages
 
 
 def _inflate(raw: bytes, total: int) -> tuple[bytes, int]:
-    try:
-        compressed = base64.b64decode(raw, validate=True)
-        inflater = zlib.decompressobj(-15)
-        chunks: list[bytes] = []
-        size = 0
-        pending = compressed
-        while pending:
-            chunk = inflater.decompress(
-                pending, min(65536, MAX_UNPACKED_BYTES - total - size + 1)
-            )
-            chunks.append(chunk)
-            size += len(chunk)
-            if total + size > MAX_UNPACKED_BYTES:
-                raise DiagramFileError(REFUSAL)
-            pending = inflater.unconsumed_tail
-            if not pending:
-                break
-        tail = inflater.flush(min(65536, MAX_UNPACKED_BYTES - total - size + 1))
-        chunks.append(tail)
-        size += len(tail)
-        if total + size > MAX_UNPACKED_BYTES or not inflater.eof:
+    compressed = base64.b64decode(raw, validate=True)
+    inflater = zlib.decompressobj(-15)
+    chunks: list[bytes] = []
+    size = 0
+    pending = compressed
+    while pending:
+        chunk = inflater.decompress(
+            pending, min(65536, MAX_UNPACKED_BYTES - total - size + 1)
+        )
+        chunks.append(chunk)
+        size += len(chunk)
+        if total + size > MAX_UNPACKED_BYTES:
             raise DiagramFileError(REFUSAL)
-        escaped = b"".join(chunks)
-        page_xml = urllib.parse.unquote_to_bytes(escaped.decode("ascii"))
-        if total + len(page_xml) > MAX_UNPACKED_BYTES:
-            raise DiagramFileError(REFUSAL)
-        return page_xml, total + len(page_xml)
-    except DiagramFileError:
-        raise
-    except Exception:
-        raise DiagramFileError(REFUSAL) from None
+        pending = inflater.unconsumed_tail
+        if not pending:
+            break
+    tail = inflater.flush(min(65536, MAX_UNPACKED_BYTES - total - size + 1))
+    chunks.append(tail)
+    size += len(tail)
+    if total + size > MAX_UNPACKED_BYTES or not inflater.eof:
+        raise DiagramFileError(REFUSAL)
+    escaped = b"".join(chunks)
+    page_xml = urllib.parse.unquote_to_bytes(escaped.decode("ascii"))
+    if total + len(page_xml) > MAX_UNPACKED_BYTES:
+        raise DiagramFileError(REFUSAL)
+    return page_xml, total + len(page_xml)
 
 
 def _page(
@@ -228,70 +220,67 @@ def _page(
     lines: list[Line] = []
     parts = 0
     depth = 0
-    try:
-        for event, elem in DET.iterparse(io.BytesIO(data), events=("start", "end")):
-            tag = _local(elem.tag)
-            if event == "start":
-                depth += 1
-                if depth > MAX_XML_DEPTH:
-                    raise DiagramFileError(REFUSAL)
-                if depth == 1 and tag != "mxGraphModel":
-                    raise DiagramFileError(REFUSAL)
-                if depth == 2 and tag != "root":
-                    raise DiagramFileError(REFUSAL)
-                continue
-            depth -= 1
-            if tag != "mxCell":
-                continue
-            parts += 1
-            if prior_parts + parts > MAX_PARTS:
+    for event, elem in DET.iterparse(
+        io.BytesIO(data), events=("start", "end"), forbid_dtd=True
+    ):
+        tag = _local(elem.tag)
+        if event == "start":
+            depth += 1
+            if depth > MAX_XML_DEPTH:
                 raise DiagramFileError(REFUSAL)
-            ident = _clean(elem.attrib.get("id", ""), MAX_NAME_CHARS)
-            if not ident or ident in ("0", "1"):
-                elem.clear()
-                continue
-            label = _label(elem.attrib.get("value", ""))
-            parent = _clean(elem.attrib.get("parent", ""), MAX_NAME_CHARS)
-            geom = next((x for x in elem if _local(x.tag) == "mxGeometry"), None)
-            if elem.attrib.get("edge") == "1":
-                lines.append(
-                    Line(
-                        ident,
-                        _clean(elem.attrib.get("source", ""), MAX_NAME_CHARS),
-                        _clean(elem.attrib.get("target", ""), MAX_NAME_CHARS),
-                        label,
-                        _clean(elem.attrib.get("style", ""), MAX_TEXT_CHARS),
-                    )
-                )
-            elif elem.attrib.get("vertex") == "1":
-                x = _finite(geom.attrib.get("x")) if geom is not None else 0.0
-                y = _finite(geom.attrib.get("y")) if geom is not None else 0.0
-                w = _finite(geom.attrib.get("width")) if geom is not None else 0.0
-                h = _finite(geom.attrib.get("height")) if geom is not None else 0.0
-                valid = (
-                    all(v is not None and abs(v) <= 1_000_000_000 for v in (x, y, w, h))
-                    and w >= 0
-                    and h >= 0
-                )
-                x, y, w, h = (v if v is not None else 0.0 for v in (x, y, w, h))
-                shape = Shape(
+            if depth == 1 and tag != "mxGraphModel":
+                raise DiagramFileError(REFUSAL)
+            if depth == 2 and tag != "root":
+                raise DiagramFileError(REFUSAL)
+            continue
+        depth -= 1
+        if tag != "mxCell":
+            continue
+        parts += 1
+        if prior_parts + parts > MAX_PARTS:
+            raise DiagramFileError(REFUSAL)
+        ident = _clean(elem.attrib.get("id", ""), MAX_NAME_CHARS)
+        if not ident or ident in ("0", "1"):
+            elem.clear()
+            continue
+        label = _label(elem.attrib.get("value", ""))
+        parent = _clean(elem.attrib.get("parent", ""), MAX_NAME_CHARS)
+        geom = next((x for x in elem if _local(x.tag) == "mxGeometry"), None)
+        if elem.attrib.get("edge") == "1":
+            lines.append(
+                Line(
                     ident,
+                    _clean(elem.attrib.get("source", ""), MAX_NAME_CHARS),
+                    _clean(elem.attrib.get("target", ""), MAX_NAME_CHARS),
                     label,
                     _clean(elem.attrib.get("style", ""), MAX_TEXT_CHARS),
-                    x,
-                    y,
-                    w,
-                    h,
-                    "",
-                    parent,
-                    valid,
                 )
-                shapes.append(shape)
-            elem.clear()
-    except DiagramFileError:
-        raise
-    except Exception:
-        raise DiagramFileError(REFUSAL) from None
+            )
+        elif elem.attrib.get("vertex") == "1":
+            x = _finite(geom.attrib.get("x")) if geom is not None else 0.0
+            y = _finite(geom.attrib.get("y")) if geom is not None else 0.0
+            w = _finite(geom.attrib.get("width")) if geom is not None else 0.0
+            h = _finite(geom.attrib.get("height")) if geom is not None else 0.0
+            valid = (
+                all(v is not None and abs(v) <= 1_000_000_000 for v in (x, y, w, h))
+                and w >= 0
+                and h >= 0
+            )
+            x, y, w, h = (v if v is not None else 0.0 for v in (x, y, w, h))
+            shape = Shape(
+                ident,
+                label,
+                _clean(elem.attrib.get("style", ""), MAX_TEXT_CHARS),
+                x,
+                y,
+                w,
+                h,
+                "",
+                parent,
+                valid,
+            )
+            shapes.append(shape)
+        elem.clear()
     by_id = {shape.id: shape for shape in shapes}
     positioned = []
     for shape in shapes:
@@ -382,40 +371,41 @@ def _kind(text: str, style: str) -> tuple[str, str, list[str]]:
     return "unknown", "no recognized text or shape name", []
 
 
-def _values(text: str, ident: str, place: str) -> list[dict[str, str]]:
-    """Read numeric value followed by a known unit without converting it."""
-    units = sorted(
+_UNITS = tuple(
+    sorted(
         ("MVA", "kV", "MW", "MWh", "kW", "kWh", "MVAr", "kvar", "Mvar", "h", "min"),
         key=len,
         reverse=True,
     )
+)
+_QUANTITIES = {
+    "kv": "voltage",
+    "h": "duration",
+    "min": "duration",
+    "mwh": "energy",
+    "kwh": "energy",
+}
+
+
+def _values(text: str, ident: str, place: str) -> list[dict[str, str]]:
+    """Read explicit numeric values with units and retain their original spelling."""
     out: list[dict[str, str]] = []
     i = 0
     while i < len(text) and len(out) < 32:
         start = i
         if text[i] in "+-":
             i += 1
-        digit = False
+        number_start = i
         while i < len(text) and (text[i].isdigit() or text[i] in ".,"):
-            digit = digit or text[i].isdigit()
             i += 1
-        if not digit:
+        if i == number_start:
             i = start + 1
             continue
-        first_end = i
+        value = text[start:i]
         while i < len(text) and text[i] in " \t":
             i += 1
-        count = text[start:first_end].strip()
-        if text[i : i + 1] == "/":
-            i += 1
-            ratio_start = i
-            while i < len(text) and (text[i].isdigit() or text[i] in ".,"):
-                i += 1
-            if i == ratio_start:
-                i = start + 1
-                continue
-            value = f"{count}/{text[ratio_start:i]}"
-        elif text[i : i + 1].lower() == "x":
+        if text[i : i + 1].lower() in {"x", "/"}:
+            separator = text[i].lower()
             i += 1
             while i < len(text) and text[i] in " \t":
                 i += 1
@@ -425,42 +415,32 @@ def _values(text: str, ident: str, place: str) -> list[dict[str, str]]:
             if i == number_start:
                 i = start + 1
                 continue
-            value = f"{count} x {text[number_start:i]}"
-        else:
-            value = count
+            value += (
+                f" {separator} {text[number_start:i]}"
+                if separator == "x"
+                else f"/{text[number_start:i]}"
+            )
         while i < len(text) and text[i] in " \t":
             i += 1
         unit = next(
-            (u for u in units if text[i : i + len(u)].lower() == u.lower()), None
+            (u for u in _UNITS if text[i : i + len(u)].lower() == u.lower()), None
         )
-        if unit is None:
+        if unit is None or (
+            i + len(unit) < len(text) and text[i + len(unit)].isalpha()
+        ):
             i = max(i, start + 1)
             continue
         end = i + len(unit)
-        if end < len(text) and text[end].isalpha():
-            i = end
-            continue
-        quote = _clean(
-            text[max(0, start - 24) : min(len(text), end + 24)], MAX_TEXT_CHARS
-        )
-        lower_unit = unit.lower()
-        quantity = (
-            "voltage"
-            if lower_unit == "kv"
-            else "duration"
-            if lower_unit in {"h", "min"}
-            else "energy"
-            if lower_unit in {"mwh", "kwh"}
-            else "capacity"
-        )
         original_unit = text[i:end]
         out.append(
             {
                 "unit": ident,
-                "quantity": quantity,
+                "quantity": _QUANTITIES.get(unit.lower(), "capacity"),
                 "value": value,
                 "unit_text": original_unit,
-                "quote": quote,
+                "quote": _clean(
+                    text[max(0, start - 24) : min(len(text), end + 24)], MAX_TEXT_CHARS
+                ),
                 "place": place,
             }
         )
@@ -519,7 +499,6 @@ def propose(drawing: Drawing, page: int = 0) -> dict[str, Any]:
             "values": [],
             "open": [],
         }
-        candidates: dict[str, str] = {}
         for shape in selected.shapes:
             place = _place(selected.name, shape, shape.id)
             if not shape.valid_geometry:
@@ -538,7 +517,6 @@ def propose(drawing: Drawing, page: int = 0) -> dict[str, Any]:
             if options:
                 item["candidates"] = options
             result["units"].append(item)
-            candidates[shape.id] = kind
             result["values"].extend(_values(shape.text, shape.id, place))
         line_ids = {line.id for line in selected.lines}
         resolved: dict[str, list[str]] = {}
