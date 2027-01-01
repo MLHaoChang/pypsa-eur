@@ -69,7 +69,8 @@ def running(ctx, owner, family='foreground', terminal='completed', publish=True)
     key = {'foreground': None, 'study': 'fmea_sweep', 'report': 'report_job'}[family]
 
     def work():
-        assert release.wait(10)
+        # The outer worker must stay alive through the sibling join, save wait and cleanup.
+        assert release.wait(4 * THREAD_TIMEOUT_SECONDS), 'Fixture worker was not released'
         with ctx.solver_state_lock:
             record = ctx.solver_state if key is None else ctx.solver_state.get(key)
             if publish and record.get('thread') is worker:
@@ -248,12 +249,13 @@ def test_busy_project_does_not_block_another_completion(client, origin, monkeypa
             saved.set()
         return result
     monkeypatch.setattr(activity_history, 'remember', observed)
-    with running(ctx, owner) as (first, _, _worker):
+    with running(ctx, owner) as (_first, _, first_worker):
         with running(sibling, owner) as (second, release, worker):
             with ctx.solver_state_lock:
                 release.set()
                 worker.join(THREAD_TIMEOUT_SECONDS)
                 assert saved.wait(THREAD_TIMEOUT_SECONDS), 'A busy lifecycle lock blocked the global observer'
+                assert first_worker.is_alive(), 'The busy fixture worker exited before release'
         # The first worker has not published, so its result remains running.
         assert ctx.solver_state['status'] == 'running'
     idle()

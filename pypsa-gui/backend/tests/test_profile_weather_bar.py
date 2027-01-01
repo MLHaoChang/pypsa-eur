@@ -118,7 +118,11 @@ def test_a_bad_saved_choice_is_refused(client, install_network, body):
 def test_only_completed_years_can_be_saved(client, install_network, monkeypatch, now, last):
     from services.profile_gen import horizon
 
-    clock = SimpleNamespace(datetime=SimpleNamespace(now=lambda _tz: now), timezone=dt.timezone)
+    def fixed_now(tz=None):
+        assert tz is dt.UTC, "Weather-year cutoff must use UTC"
+        return now
+
+    clock = SimpleNamespace(datetime=SimpleNamespace(now=fixed_now), timezone=dt.timezone)
     monkeypatch.setattr(horizon, "_dt", clock)
     project = _project(client, install_network)
     url = f"/api/projects/{project}/profiles/weather"
