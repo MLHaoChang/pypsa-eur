@@ -2,7 +2,7 @@ Closes # (if applicable).
 
 ## Changes proposed in this Pull Request
 
-> **Ready for review.** The head holds master 951c152f, #3331 @d4ade06c, #3301 @eea40d94 and #3677 @c38a0868, and lands after #3301 and #3677. No verdict given on an older head stands for it. `prepush.sh` passes. Of the 387 backend test files over the reliability code, the 57 closest ones pass on this code; the others are running, and the result comes as a comment.
+> **Ready for review.** The head holds master 951c152f (with #3301), #3331 and #3677 @c38a0868, and lands after #3677. No verdict given on an older head stands for it. `prepush.sh` passes. Of the 387 backend test files over the reliability code, more than 140 have passed and none failed; the seven closest ones also passed on the last changes. The others are running, and the result comes as a comment.
 
 The outage simulation knows that a generator set has to start before it can help (finding E4-40, a false pass). It builds on #3656 (assumed failure ranges) and #3331 (count of interruptions).
 
@@ -96,6 +96,8 @@ The standing note under every simulation no longer says that all outages are ind
 - **"Why this number" (Security)** works out the shared failures once a read, not once a row.
 - **The worst period (UX):** of several periods that are not decided, the headline showed the one the reason is about (2027, 5.8 h a year in the bad case), although 2035 has 10.0. It now shows the one with the most hours in the bad case. The reason still names its own period.
 - **Words (UX):** "Run the study again" is said only where more draws can settle it. The sentence on the worst starts names the usual hours, the worst ones and what they are measured on.
+
+**After the third round (d306e023),** besides the four points above marked as long repairs, repair time of a case, missing repair time and worst period: three tests the second pass asked for (the measuring runs stay within the memory limit, a miss at the worst chance counts only in the period it is about, a pocket's certain outages are not measured). Each fails without the rule it guards. Not solved: with 400 generators that have to start, measuring them can take hours; Stop works, but nothing says so beforehand.
 
 ## Checklist
 
