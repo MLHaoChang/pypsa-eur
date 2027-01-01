@@ -200,10 +200,11 @@ function Place({ project, scope, anchorSource, exampleCountry, map, fill, result
       {freshness === 'checking' && <p role="status">{t.checkingResult}</p>}
       {freshness === 'unavailable' && <p role="status">{t.resultReadFailed}</p>}
       <AddressSearch disabled={blocked ?? (checking ? t.saving : undefined)} onChoose={choose} />
-      {map?.(valid ? position : null) ?? <p>{t.noMap}</p>}
+      {map?.(valid ? position : null) ?? <><p>{t.mapUnknown}</p><p>{t.noMap}</p></>}
       {readable && !server && <p>{t.noPlace}</p>}
       {source?.kind === 'template' && <p className="text-attention">{t.example}</p>}
       {standing && server?.source !== 'example' && <p className="text-attention">{exampleSentence(standing)}</p>}
+      {!exampleCountry && (source?.kind === 'template' || standing) && <p>{t.countryUnknown}</p>}
       {readable && coordinates.map(k => (
         <Field key={k} {...placeFields[k]} input={{ type: 'number' }}
           value={text(k)} source={draft?.fields[k] === undefined ? source : undefined}

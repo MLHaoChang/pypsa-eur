@@ -12,6 +12,8 @@ export const guidedPlaceText = {
   noResults: 'No place found for that address.',
   searchFailed: 'The address search failed. You can still enter coordinates.',
   noMap: 'Enter coordinates to set the site.',
+  mapUnknown: 'Map: not known yet.',
+  countryUnknown: 'Template country: not known yet.',
   resultOutOfDate: 'Result out of date',
   saving: 'Saving the place…',
   locationChangedDuringSave: 'Another edit changed the coordinates during this save.',
