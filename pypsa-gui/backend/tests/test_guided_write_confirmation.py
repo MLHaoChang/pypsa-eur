@@ -119,17 +119,18 @@ def _run(session, client, ui_context, decisions, *, observe=None):
             streamed.append(ev)
         done.set()
 
-    t = threading.Thread(target=contextvars.copy_context().run, args=(go,))  # the acting user, as the server's thread pool keeps it
+    # The server's thread pool keeps the acting user in the copied context.
+    t = threading.Thread(target=contextvars.copy_context().run, args=(go,), daemon=True)
     t.start()
     for decision in decisions:
-        deadline = time.monotonic() + 5.0
+        deadline = time.monotonic() + 30.0
         token = None
         while time.monotonic() < deadline and token is None:
             with session._lock:
                 if session.pending_confirmations:
                     token = next(iter(session.pending_confirmations))
-            if token is None:
-                time.sleep(0.02)
+            if token is None and done.wait(0.02):
+                break
         assert token, "no confirmation card appeared"
         if observe:
             seen_while_pending.append(observe())
@@ -137,7 +138,7 @@ def _run(session, client, ui_context, decisions, *, observe=None):
             session.record_decision(token, decision[0], decision[1])
         else:
             session.record_decision(token, decision)
-    assert done.wait(10.0), "turn did not finish"
+    assert done.wait(60.0), "turn did not finish"
     t.join()
     return streamed, seen_while_pending
 

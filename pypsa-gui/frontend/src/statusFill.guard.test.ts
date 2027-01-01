@@ -20,12 +20,12 @@ const NO_TEXT = new Set([
   "components/PageKit.tsx:on ? 'bg-success' : 'bg-border-2'}`", // toggle track; its knob is a white disc, not text
   "pages/admin/LiveFetchPage.tsx:on ? 'bg-success' : 'bg-border-2'}`", // Live lookup switch track, same as PageKit's; its label sits beside it in theme text
   // the reliability bar's fill; its words ("Within goal", the title) sit outside it, in theme text
-  "pages/hubDesign/cards/ResultsHeadline.tsx:target == null ? 'bg-accent' : undecided || (pass && belowFloor) ? 'bg-muted' : pass ? 'bg-success' : 'bg-danger'}`",
+  "pages/hubDesign/cards/ResultsHeadline.tsx:target == null ? 'bg-accent' : undecided || (pass && (belowFloor || criticalLoadShort)) ? 'bg-muted' : pass ? 'bg-success' : 'bg-danger'}`",
   'pages/hubDesign/IntegratedRun.tsx:"h-full bg-info"', // the run's progress bar; the count stands below it, in theme text
   "components/UploadProgressToast.tsx:'bg-warn'", // upload progress bar fill, no text on it
-  "layout/AppHeader.tsx:'bg-warn animate-pulse'", // run-status dot; the label beside it carries the words
-  "layout/AppHeader.tsx:'bg-success'", // run-status dot
-  "layout/AppHeader.tsx:'bg-danger'", // run-status dot
+  "layout/RunControls.tsx:'bg-warn animate-pulse'", // run-status dot; the label beside it carries the words
+  "layout/RunControls.tsx:'bg-success'", // run-status dot
+  "layout/RunControls.tsx:'bg-danger'", // run-status dot
   'layout/ProjectTabs.tsx:"inline-block w-1.5 h-1.5 rounded-full bg-warn"', // unsaved dot, aria-hidden
 ])
 

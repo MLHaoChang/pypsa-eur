@@ -207,14 +207,21 @@ def test_create_only_http_race_keeps_the_winning_client_network(
 
     monkeypatch.setattr(project_registry, "create_root", synchronized_create)
     with ThreadPoolExecutor(max_workers=2) as pool:
-        responses = list(pool.map(lambda tab: tab.post(
-            "/api/projects/Concurrent Save", params={"create_only": "true"}
-        ), clients))
+        responses = list(
+            pool.map(
+                lambda tab: tab.post(
+                    "/api/projects/Concurrent Save", params={"create_only": "true"}
+                ),
+                clients,
+            )
+        )
 
     assert sorted(response.status_code for response in responses) == [200, 409]
     project = _project(session_local, "Concurrent Save")
     stored = pypsa.Network(project_registry.project_dir(project) / "network.nc")
-    winner = clients[responses.index(next(r for r in responses if r.status_code == 200))]
+    winner = clients[
+        responses.index(next(r for r in responses if r.status_code == 200))
+    ]
     expected = "Alpha winner" if winner is clients[0] else "Beta winner"
     assert expected in stored.buses.index
     loser = clients[1] if winner is clients[0] else clients[0]
@@ -268,11 +275,17 @@ def test_create_only_loser_keeps_its_network_and_undo(
 
     monkeypatch.setattr(project_registry, "create_root", synchronized_create)
     with ThreadPoolExecutor(max_workers=2) as pool:
-        responses = list(pool.map(lambda tab: tab.post(
-            "/api/projects/Preserved Loser", params={"create_only": "true"}
-        ), clients))
-    loser_index = next(index for index, response in enumerate(responses)
-                       if response.status_code == 409)
+        responses = list(
+            pool.map(
+                lambda tab: tab.post(
+                    "/api/projects/Preserved Loser", params={"create_only": "true"}
+                ),
+                clients,
+            )
+        )
+    loser_index = next(
+        index for index, response in enumerate(responses) if response.status_code == 409
+    )
     assert session_ctx(clients[loser_index]) is contexts[loser_index]
     assert list(contexts[loser_index].network.buses.index) == [f"Draft {loser_index}"]
     assert tuple(contexts[loser_index].undo.stack) == stacks[loser_index]
@@ -323,7 +336,13 @@ def test_create_only_session_pointer_failure_reports_recoverable_project(
     def fail_once(db, session, project):
         calls.append(project.id)
         if len(calls) == 1:
-            raise HTTPException(500, {"error_kind": "pointer_failure", "message": "Simulated session pointer failure"})
+            raise HTTPException(
+                500,
+                {
+                    "error_kind": "pointer_failure",
+                    "message": "Simulated session pointer failure",
+                },
+            )
         return original_set_active_project(db, session, project)
 
     with monkeypatch.context() as simulated:

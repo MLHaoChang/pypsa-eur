@@ -627,6 +627,10 @@ NOT_CARRIED_NOT_READ = frozenset(
         "chat.jsonl",
         "study_solve.nc",
         "study_solve.json",
+        # The stored undo of a taken design: a run reads the network, never this.
+        "before.nc",
+        "before.json",
+        "record.json",
         "investment_sensitivity.json",
         "scenario_bundle_result.json",
         "scenario_bundle_ram.json",

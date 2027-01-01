@@ -9,6 +9,7 @@ the apply. State is injected so this module never imports ``routers.*``.
 from __future__ import annotations
 
 import contextvars as _contextvars
+import json
 import logging
 import math
 import threading as _threading
@@ -91,23 +92,27 @@ def sidecars_changed(project_dir, basis) -> bool | None:
 
 # The EH study's freshness basis (template-e2e 59, GK A A1): the solve
 # sidecars' digests, except the campus file, which a solve reads only for its
-# `campus.f_hz` (`solver.island.campus_f_hz`); its entry is that effective
-# value, so a campus redraft that keeps the frequency leaves the study current.
+# `campus.f_hz` and the steady limits it holds differently from the settings
+# (`solver.island.with_campus`); its entry is those effective
+# values, so a campus redraft that keeps the frequency leaves the study current.
 STUDY_BASIS_UNREADABLE = "unreadable"
 
 
 def study_basis(project_dir) -> dict[str, str]:
     """The inputs an EH study read from ``project_dir``: the sidecars' sha256,
-    with the campus file's entry replaced by ``f_hz=<campus_f_hz>``, or
+    with the campus file's entry replaced by ``f_hz=<campus_f_hz>`` and the
+    steady limits it holds differently from the settings, if any, or
     ``STUDY_BASIS_UNREADABLE`` when that cannot be read. No campus file and a
     file stating 50 Hz are the same input."""
     from services.campus_electrical_service import CAMPUS_FILE, SUBDIR
-    from services.solver.island import campus_f_hz
+    from services.solver.island import campus_f_hz, two_values_in
 
     basis = dict(_digests(project_dir))
     campus = f"{SUBDIR}/{CAMPUS_FILE}"
     try:
         basis[campus] = f"f_hz={float(campus_f_hz(project_dir))}"
+        if two := two_values_in(project_dir):
+            basis[campus] += f" two_values={json.dumps(two, sort_keys=True)}"
     except Exception:  # noqa: BLE001 — any refusal: the input is not known
         basis[campus] = STUDY_BASIS_UNREADABLE
     return basis
