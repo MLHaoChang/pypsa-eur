@@ -8,7 +8,8 @@ import { useMediaQuery } from '../hooks/useMediaQuery'
 import { useOpenProjectIsStudy, useOpenProjectKindPending } from '../hooks/useOpenProjectKind'
 import { useProjectFlow } from '../hooks/useProjectFlow'
 import { GuidedPlace } from '../pages/guided/place/GuidedPlace'
-import { useLookedAtStore } from '../pages/guided/shell/lookedAt'
+import { usePlaceProgress } from '../pages/guided/place/placeProgress'
+import { StepDrafts, StepDraftScope } from '../pages/guided/shell/stepDraft'
 import { STEP_SECTION, useHubDesignStore } from '../pages/hubDesign/hubDesignStore'
 import { useUIStore } from '../store/uiStore'
 import type { StepGroup } from '../ui/contracts'
@@ -21,7 +22,7 @@ const NARROW = '(max-width: 1100px)'
 const groupOf = (stepId: string | null): StepGroup => STEPS.find(s => s.id === stepId)?.group ?? 'site'
 
 /** The step list over today's sections. Goes when the pages of the steps are rebuilt. */
-function useSteps(scope: string | null) {
+function useSteps(project: string | null) {
   const panel = useUIStore(s => s.activeSlidePanel)
   const section = useUIStore(s => s.activeSection)
   const card = useHubDesignStore(s => s.step)
@@ -29,7 +30,7 @@ function useSteps(scope: string | null) {
   const assistant = useUIStore(s => s.assistantDockOpen)
   const readOnly = useUIStore(s => s.readOnly)
   const last = useLastStep(s => s.last)
-  const lookedAtPlace = useLookedAtStore(s => !!scope && !!s.visits[scope]?.place)
+  const placeProgress = usePlaceProgress(project)
   const [menu, setMenu] = useState(false)
   // Only a step's own page marks a step: not the library, the settings or the bare map.
   const step = panel === 'hubDesign' ? stepOfSection(section ?? STEP_SECTION[card], last) : stepOfPanel(panel)
@@ -62,7 +63,7 @@ function useSteps(scope: string | null) {
         }}
         onOpen={open}
         onToggleGroup={group => setClicked({ current, open: { ...byHand, [group]: !isOpen(group) } })}
-        states={lookedAtPlace ? { place: { lookedAt: true, assumed: 0 } } : {}}
+        states={project ? { place: placeProgress } : {}}
         steps={stepsFor('guided')}
       />
     </div>
@@ -99,14 +100,14 @@ export function NewFrame({ header, bands, statusBar, assistant, children }: { he
   // A scenario is a separately opened project in the current app.
   const projectId = useUIStore(s => s.lastProjectId)
   const scope = project ? projectId ?? project : null
-  const { list, folded } = useSteps(scope)
-  const placeOpen = useLastStep(s => !!s.placeOrigin)
+  const { list, folded } = useSteps(project)
+  const placeDraft = useLastStep(s => s.placeOrigin?.draftId)
   const isStudy = useOpenProjectIsStudy()
   const kindPending = useOpenProjectKindPending()
   const hideSidebar = mode === 'guided' && !isStudy
   const showSteps = hideSidebar && !!project && !kindPending
   return (
-    <Frame
+    <StepDrafts><Frame
       assistant={assistant}
       bands={bands}
       fill
@@ -120,10 +121,10 @@ export function NewFrame({ header, bands, statusBar, assistant, children }: { he
     >
       {showSteps && folded && <div className="flex-none border-b border-line px-4 py-2">{list}</div>}
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        {placeOpen && project && scope && !kindPending && !isStudy
-          ? <PlacePage project={project} scope={scope} mode={mode} />
+        {placeDraft !== undefined && project && scope && !kindPending && !isStudy
+          ? <StepDraftScope id={placeDraft}><PlacePage key={placeDraft} project={project} scope={scope} mode={mode} /></StepDraftScope>
           : children}
       </div>
-    </Frame>
+    </Frame></StepDrafts>
   )
 }

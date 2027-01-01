@@ -4,6 +4,7 @@ import { create } from 'zustand'
 import type { FlowSectionId } from '../api/flow'
 import { newFrame } from '../frame/frameSwitch'
 import { STEPS } from '../frame/steps'
+import { useLookedAtStore } from '../pages/guided/shell/lookedAt'
 import { useUIStore, type SlidePanel } from '../store/uiStore'
 import type { Mode } from '../ui/contracts'
 import { openSectionInExpert, openSectionInGuided } from './flowNavigation'
@@ -11,6 +12,7 @@ import { openSectionInExpert, openSectionInGuided } from './flowNavigation'
 interface PlaceOrigin {
   project: string
   projectId: string | null
+  draftId: number
   panel: SlidePanel | null
   section: FlowSectionId | null
 }
@@ -20,12 +22,50 @@ export const useLastStep = create<{ last: string | null; placeOrigin: PlaceOrigi
   last: null, placeOrigin: null,
 }))
 
-// Match both views that the existing mode switch uses for this section.
-useUIStore.subscribe(ui => {
+let nextDraft = 0
+const draftIds = new Map<string, number>()
+const identity = (name: string, id: string | null) => id && id !== name ? `id:${id}` : `name:${name}`
+const draftFor = (name: string, id: string | null) => {
+  const key = identity(name, id)
+  const existing = draftIds.get(key)
+  if (existing !== undefined) return existing
+  const next = ++nextDraft
+  draftIds.set(key, next)
+  return next
+}
+
+useUIStore.subscribe((ui, previous) => {
+  if (!newFrame()) return
   const { placeOrigin } = useLastStep.getState()
-  if (placeOrigin && (ui.currentProject !== placeOrigin.project || ui.lastProjectId !== placeOrigin.projectId
+  const oldName = previous.currentProject
+  const name = ui.currentProject
+  const oldId = previous.lastProjectId
+  const id = ui.lastProjectId
+  if (!name || !oldName) {
+    if (placeOrigin) useLastStep.setState({ placeOrigin: null })
+    return
+  }
+  const rename = ui.projectRename !== previous.projectRename
+    && ui.projectRename?.from === oldName && ui.projectRename.to === name
+  const enriched = name === oldName && (!oldId || oldId === oldName) && id && id !== name
+  if (rename || enriched) {
+    const from = identity(oldName, oldId)
+    const to = identity(name, id)
+    if (from !== to) {
+      const draftId = draftIds.get(from)
+      if (draftId !== undefined) draftIds.set(to, draftId)
+      draftIds.delete(from)
+      useLookedAtStore.getState().move(oldId ?? oldName, id ?? name)
+    }
+  }
+  if (!placeOrigin) return
+  if ((!rename && !enriched && (name !== placeOrigin.project || id !== placeOrigin.projectId))
     || ui.activeSection !== 'project' || (ui.activeSlidePanel !== 'hubDesign' && ui.activeSlidePanel !== 'horizon')
-    || ui.fieldDrawer)) useLastStep.setState({ placeOrigin: null })
+    || ui.fieldDrawer) {
+    useLastStep.setState({ placeOrigin: null })
+  } else if (rename || enriched) {
+    useLastStep.setState({ placeOrigin: { ...placeOrigin, project: name, projectId: id } })
+  }
 })
 
 export function closePlaceStep(): void {
@@ -44,7 +84,8 @@ export function openStep(id: string, mode: Mode): void {
   const ui = useUIStore.getState()
   const placeOrigin = id === 'place' && newFrame() && ui.currentProject
     ? useLastStep.getState().placeOrigin ?? {
-      project: ui.currentProject, projectId: ui.lastProjectId, panel: ui.activeSlidePanel, section: ui.activeSection,
+      project: ui.currentProject, projectId: ui.lastProjectId, draftId: draftFor(ui.currentProject, ui.lastProjectId),
+      panel: ui.activeSlidePanel, section: ui.activeSection,
     } : null
   if (placeOrigin) ui.setFieldDrawer(null)
   else useLastStep.setState({ placeOrigin: null })
