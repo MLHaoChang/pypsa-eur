@@ -15,7 +15,21 @@ describe('FoundValues', () => {
     fireEvent.click(button)
     fireEvent.click(button)
     expect(onApply).toHaveBeenCalledTimes(1)
-    expect(onApply).toHaveBeenCalledWith([{ id: 'new-id', value: '10' }])
+    expect(onApply).toHaveBeenCalledWith([{ id: 'new-id', value: '10', unit: 'MW', currency: null, money_year: null }])
+  })
+
+  it('treats different target property orders as the same conflict group', () => {
+    const onApply = vi.fn()
+    const rows = [
+      { ...found.values[0], id: 'conflict-x', target: { class: 'Generator', field: 'p_nom' }, state: 'conflict' as const, ticked: false, value: '12' },
+      { ...found.values[0], id: 'conflict-y', target: { field: 'p_nom', class: 'Generator' }, state: 'conflict' as const, ticked: false, value: '13' },
+    ]
+    render(<FoundValues found={{ ...found, values: rows }} onApply={onApply} />)
+    const checks = screen.getAllByRole('checkbox', { name: /Choose a value to resolve this conflict/ })
+    fireEvent.click(checks[0])
+    fireEvent.click(checks[1])
+    fireEvent.click(screen.getByRole('button', { name: 'Use 1 values' }))
+    expect(onApply).toHaveBeenCalledWith([{ id: 'conflict-y', value: '13', unit: 'MW', currency: null, money_year: null }])
   })
 
   it('requires an individual choice for conflicts and submits only one conflicting row', () => {
@@ -29,7 +43,7 @@ describe('FoundValues', () => {
     expect(screen.getByRole('button', { name: 'Use 1 values' })).toBeTruthy()
     fireEvent.click(screen.getAllByRole('checkbox', { name: /Use Capacity; Choose a value to resolve this conflict/ })[1])
     fireEvent.click(screen.getByRole('button', { name: 'Use 1 values' }))
-    expect(onApply).toHaveBeenCalledWith([{ id: 'conflict-b', value: '13' }])
+    expect(onApply).toHaveBeenCalledWith([{ id: 'conflict-b', value: '13', unit: 'MW', currency: null, money_year: null }])
   })
 
   it('keeps an explicitly selected typed overwrite counted across filtering', () => {
@@ -44,7 +58,93 @@ describe('FoundValues', () => {
     expect(screen.getByRole('status').textContent).toContain('1 selected values are outside the rows shown')
     expect(screen.getByRole('button', { name: 'Use 1 values' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Use 1 values' }))
-    expect(onApply).toHaveBeenCalledWith([{ id: 'new-id', value: '10' }])
+    expect(onApply).toHaveBeenCalledWith([{ id: 'new-id', value: '10', unit: 'MW', currency: null, money_year: null }])
+  })
+
+  it('counts but never applies values past the 2,000 row cap', () => {
+    const onApply = vi.fn()
+    const start = performance.now()
+    const values = Array.from({ length: 2003 }, (_, i) => ({ ...found.values[0], id: `row-${i}`, label: `Value ${i}` }))
+    render(<FoundValues found={{ ...found, values }} onApply={onApply} />)
+    expect(performance.now() - start).toBeLessThan(2000)
+    expect(screen.getByText(/2,003 values found/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Use 2,000 values' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Use 2,000 values' }))
+    expect(onApply).toHaveBeenCalledTimes(1)
+    expect(onApply.mock.calls[0][0]).toHaveLength(2000)
+    expect(onApply.mock.calls[0][0].some((item: { id: string }) => item.id === 'row-2000')).toBe(false)
+  })
+
+  it('keeps a malformed row visible without crashing and prevents applying a missing id', () => {
+    const malformed = { id: '', label: null, place: null, state: 'odd', value: '<b>plain text</b>' }
+    render(<FoundValues found={{ values: [malformed as never], left_out: [], counts: {} }} onApply={() => {}} />)
+    expect(screen.getByRole('checkbox', { name: /Unnamed value/ })).toBeTruthy()
+    expect(screen.getByText('Location not available')).toBeTruthy()
+    expect((screen.getByRole('checkbox', { name: /Unnamed value/ }) as HTMLInputElement).disabled).toBe(true)
+    expect(screen.getAllByText('<b>plain text</b>')).toHaveLength(2)
+  })
+
+  it('shows left-outs even without matched values, with reason and source location', () => {
+    render(<FoundValues found={{ values: [], left_out: [{ reason: 'unmapped', source: { filename: 'Example.xlsx', sheet: 'Inputs', cell: 'B8', sha256: 'secret-digest' }, item: { label: 'Mystery row' } }], counts: {} }} onApply={() => {}} />)
+    fireEvent.click(screen.getByText('Left out (1)'))
+    expect(screen.getByText('Mystery row')).toBeTruthy()
+    expect(screen.getByText(/No matching project field was found/)).toBeTruthy()
+    expect(screen.getByText(/Example.xlsx, Inputs, B8/)).toBeTruthy()
+    expect(screen.queryByText(/secret-digest/)).toBeNull()
+  })
+
+  it('bounds long labels and quotes and displays invisible characters as signs', () => {
+    const long = { ...found.values[0], label: 'L'.repeat(250), quote: `${'Q'.repeat(590)}\u202e\t` }
+    render(<FoundValues found={{ ...found, values: [long] }} onApply={() => {}} />)
+    expect(screen.getByRole('checkbox', { name: /^Use L{200}/ }).getAttribute('aria-label')?.length).toBeLessThan(240)
+    fireEvent.click(screen.getByRole('button', { name: 'Show all' }))
+    expect(screen.getByText(/⟦U\+202E⟧.*⟦U\+0009⟧/)).toBeTruthy()
+  })
+
+  it('lets a person choose a supplied suggestion with its explicit unit and reason', () => {
+    const onApply = vi.fn()
+    const row = { ...found.values[0], value: null, suggestion: { value: '12', unit: 'kW', reason: 'Use the schedule recommendation' } }
+    render(<FoundValues found={{ ...found, values: [row] }} onApply={onApply} />)
+    expect(screen.getByText(/Use the schedule recommendation/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Use suggestion' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Use 1 values' }))
+    expect(onApply).toHaveBeenCalledWith([{ id: 'new-id', value: '12', unit: 'kW', currency: null, money_year: null }])
+  })
+
+  it('does not invent a suggestion when the row has no suggestion field', () => {
+    const onApply = vi.fn()
+    render(<FoundValues found={found} onApply={onApply} />)
+    expect(screen.queryByRole('button', { name: 'Use suggestion' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Use 1 values' }))
+    expect(onApply).toHaveBeenCalledWith([{ id: 'new-id', value: '10', unit: 'MW', currency: null, money_year: null }])
+  })
+
+  it('allows an own number only within the explicit range and marks it Yours', () => {
+    const onApply = vi.fn()
+    const row = { ...found.values[0], value: null, allowed: { min: 2, max: 20, unit: 'kW' } }
+    render(<FoundValues found={{ ...found, values: [row] }} onApply={onApply} />)
+    fireEvent.change(screen.getByRole('textbox', { name: 'Your value for Capacity' }), { target: { value: '10.5' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Use your value for Capacity' }))
+    expect(screen.getByText('Yours')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Use 1 values' }))
+    expect(onApply).toHaveBeenCalledWith([{ id: 'new-id', value: '10.5', unit: 'kW', currency: null, money_year: null }])
+  })
+
+  it('shows a distinct project unit only when the contract supplies it', () => {
+    const withUnit = { ...found.values[0], now: '5', now_known: true, project_unit: 'kW' }
+    const { unmount } = render(<FoundValues found={{ ...found, values: [withUnit] }} onApply={() => {}} />)
+    expect(screen.getByRole('cell', { name: '5 kW' })).toBeTruthy()
+    unmount()
+    const withoutUnit = { ...found.values[0], now: '5', now_known: true, project_unit: undefined }
+    render(<FoundValues found={{ ...found, values: [withoutUnit] }} onApply={() => {}} />)
+    const cell = screen.getByRole('cell', { name: '5' })
+    expect(cell.textContent).toBe('5 ')
+  })
+
+  it('omits own-number entry when no allowed range is provided', () => {
+    render(<FoundValues found={found} onApply={() => {}} />)
+    expect(screen.queryByRole('textbox', { name: 'Your value for Capacity' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Use your value for Capacity' })).toBeNull()
   })
 
   it('shows file content as text and uses units on both sides', () => {
