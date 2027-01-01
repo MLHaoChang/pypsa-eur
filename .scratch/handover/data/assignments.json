@@ -5351,7 +5351,10 @@
    "released": {
     "pypsa-gui/frontend/src/utils/parseEnteredNumber.ts": "whole file: the library chain only carries the 20 lines already on master",
     "pypsa-gui/frontend/src/ui/table/DataTable.edit.test.tsx": "the four assertions on what onEdit receives (lines 57, 223, 237, 286-292)",
-    "pypsa-gui/frontend/src/ui/table/DataTable.tsx": "the slot that shows the \"read as\" hint under an edited cell"
+    "pypsa-gui/frontend/src/ui/table/DataTable.tsx": "the slot that shows the \"read as\" hint under an edited cell",
+    "pypsa-gui/frontend/src/texts/parts/table.ts": "whole file: #3799 only carries the text of master",
+    "pypsa-gui/frontend/src/ui/table/tableClipboard.ts": "whole file: #3799 only carries the text of master",
+    "pypsa-gui/frontend/src/ui/table/useTableEditing.ts": "whole file: #3799 only carries the text of master"
    }
   },
   {
