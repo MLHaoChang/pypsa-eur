@@ -743,3 +743,19 @@ def test_the_draws_of_a_case(monkeypatch):
         monkeypatch.setattr(R, name, 600)
     _run(hub, _pack(target=20.0), mc_draws=1000)
     assert set(asked) == {(1000, 1000)}
+
+
+@pytest.mark.parametrize(
+    "ranged, carrier, said", [(True, "diesel", True), (True, "wood", False), (False, "diesel", False)]
+)  # fmt: skip
+def test_the_preview_says_where_a_check_can_need_many_years(ranged, carrier, said):
+    """Assumed failure data and generators that have to start: said before the study, since it can take an hour."""
+    from services.adequacy.eh_readiness import eh_readiness
+
+    n = _hub(**({"local0": "diesel_engine"} if ranged else {}))
+    n.generators["carrier"] = ["wood", "wood", "wood"]
+    n.generators.loc["local0", ["carrier", "start_failure_rate"]] = carrier, 0.01
+    if carrier == "wood":
+        n.generators["start_failure_rate"] = float("nan")
+    got = eh_readiness(n, _pack(target=3.0), budget_solves=5)
+    assert got.get("many_years", False) is said

@@ -32,9 +32,13 @@ from services.adequacy.lole_verdict import (
 #: Kinds of units turned alone at most; each costs two certificates. Past it no unit is named.
 MAX_TURNED = 12
 
-#: The most draws of a case, a quarter of a study's (``enough_draws.MAX_LOOP_DRAWS``). The hours of the two ends lie a
-#: factor of 3 to 10 apart, so what four times the draws would add to the precision decides hardly anything here.
-CASE_DRAWS = 64_000
+#: The most draws of a case, as many as a study without assumed data makes (``enough_draws.MAX_LOOP_DRAWS``). A case
+#: stops as soon as its goal is decided; with sets that may fail to start together the good one often needs more than
+#: 64,000, and while it is open no unit can be named as the one that decides.
+CASE_DRAWS = 256_000
+
+#: The same for one plan of a search (``loop_limit``), which judges many plans. Never more than a case's.
+LOOP_DRAWS = 64_000
 
 #: The same for a case that only says which unit decides: the bad case misses the goal and the good one reaches it, so
 #: the verdict is open whatever it finds. A machine that decides shows in few draws, as a goal missed or reached by far;
@@ -501,7 +505,7 @@ def loop_limit(n, frozen, first: int) -> int | None:
     if site_ranges(n, frozen)[0] or any(
         u.joint for side in joint_ends.sides(frozen) for u in side.units
     ):
-        return case_limits(first, [])["limit"]
+        return max(min(LOOP_DRAWS, CASE_DRAWS), first)
     return None
 
 

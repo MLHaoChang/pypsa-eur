@@ -1375,6 +1375,8 @@ export interface EhReadiness {
   estimated_solves: number
   /** Its plans run process units with real starts and stops, which takes long. */
   real_starts?: boolean
+  /** Its reliability check can need many simulated years: assumed failure data, and generators that have to start. */
+  many_years?: boolean
   stages: { stage: string; prediction: string; solves: number; basis: string;
             reason: string | null }[]
   warnings: string[]

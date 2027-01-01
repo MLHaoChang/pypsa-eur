@@ -1050,8 +1050,8 @@ def test_an_outage_no_draw_holds_keeps_the_check_from_saying_reached(
 def test_the_cases_of_the_check_stop_at_the_draws_of_the_studys_cases(
     client, install_network, monkeypatch
 ):
-    """At most 64,000 for the two cases and 4,000 for those that say which unit decides, or once the goal is missed.
-    A site without assumed data keeps the full 256,000."""
+    """At most 256,000 for the two cases, as for a site without assumed data, and 4,000 for those that say which unit
+    decides, or once the goal is missed."""
     from services.adequacy import range_certificate as R
     from services.adequacy import site_shortfall
 
@@ -1064,10 +1064,10 @@ def test_the_cases_of_the_check_stop_at_the_draws_of_the_studys_cases(
     monkeypatch.setattr(site_shortfall, "draw", spy)
     result = _check(client, install_network, _ranged("g1", "g2"), target=100.0)
     assert result["assumed_ranges"]["cause"] == "units"
-    assert asked[:2] == [(64_000, 4_000)] * 2
+    assert asked[:2] == [(256_000, 4_000)] * 2
     assert asked[2:] and set(asked[2:]) == {(4_000, 4_000)}
-    assert (R.CASE_DRAWS, R.SIDE_DRAWS, R.MISS_DRAWS) == (64_000, 4_000, 4_000)
-    assert result["draws"]["max"] == 64_000
+    assert (R.CASE_DRAWS, R.SIDE_DRAWS, R.MISS_DRAWS) == (256_000, 4_000, 4_000)
+    assert result["draws"]["max"] == 256_000
     asked.clear()
     assert _check(client, install_network, _ranged())["draws"]["max"] == 256_000
     assert asked == [(None, None)]

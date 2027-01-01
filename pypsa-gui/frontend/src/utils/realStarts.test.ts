@@ -8,6 +8,11 @@ describe('the time a study with real starts takes', () => {
     expect(studyTimeNote({ estimated_solves: 9 })).toBeNull()
     expect(studyTimeNote(null)).toBeNull()
   })
+
+  it('names the many simulated years of the reliability check, alone or after the plans', () => {
+    expect(studyTimeNote({ many_years: true, estimated_solves: 1 })).toMatch(/^The reliability check .*up to 256,000 years.*about an hour for a plan in stages\.$/)
+    expect(studyTimeNote({ many_years: true, real_starts: true, estimated_solves: 9 })).toMatch(/^This site has process units.*The reliability check/)
+  })
 })
 
 describe('options that are not decided', () => {
