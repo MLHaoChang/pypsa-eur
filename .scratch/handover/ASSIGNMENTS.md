@@ -4,7 +4,7 @@ Written by `tools/assignments.py` from `data/assignments.json`. Don't edit by ha
 
 ## CODEX-A: Codex (`gridspine-pilot-root`)
 
-In work: 1. Waiting in the queue: 25.
+In work: 1. Waiting in the queue: 19.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -13,16 +13,16 @@ In work: 1. Waiting in the queue: 25.
 | CX-003-r1 | The three ways to plan years in one place, with a test of every engine | 93 | IN_DEVELOPMENT | CODEX-A: build, then draft PR and HANDOFF |
 | CX-004-r1 | Measure a run's memory; side by side gives the same figures | 104 | RELEASED | live on master since 2026-12-31T23:58:25Z |
 | CX-012-r1 | What "calculate all" starts, skips and shows once | 107 | RELEASED | moved to CODEX-D as CX-127 |
-| CX-013-r1 | Which stages a scenario can take from its parent | 108 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-013-r1 | Which stages a scenario can take from its parent | 108 | RELEASED | moved to CODEX-D as CX-144 |
 | CX-015-r1 | One design for several futures as one model: prototype and note | 112 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-021-r1 | growth between the years, and which years of a stage must be judged | 33 | RELEASED | live on master since 2027-01-01T05:01:21Z |
-| CX-023-r1 | groups of loads, switched off in an order, with a limit for each break | 88 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
-| CX-020-r1 | a poor year's yield (P90) and the debt it carries | 91 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
-| CX-022-r1 | keep, overhaul, convert, replace or retire an existing unit: years and cost | 34 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-023-r1 | groups of loads, switched off in an order, with a limit for each break | 88 | RELEASED | moved to CODEX-D as CX-145 |
+| CX-020-r1 | a poor year's yield (P90) and the debt it carries | 91 | RELEASED | moved to CODEX-D as CX-146 |
+| CX-022-r1 | keep, overhaul, convert, replace or retire an existing unit: years and cost | 34 | RELEASED | moved to CODEX-D as CX-148 |
 | CX-027-r1 | seven expansion years and 100 MW: what stops, what works (the one package with real solves) | 27 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
-| CX-024-r1 | an electrolyser with smallest load, standby, part load and stack change | 90 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-024-r1 | an electrolyser with smallest load, standby, part load and stack change | 90 | RELEASED | moved to CODEX-D as CX-149 |
 | CX-025-r1 | the site's area as a soft limit in the least-cost calculation | 40 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
-| CX-028-r1 | steam in tonnes per hour, energy and let-down between two pressures | 70 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-028-r1 | steam in tonnes per hour, energy and let-down between two pressures | 70 | RELEASED | moved to CODEX-D as CX-147 |
 | CX-065-r1 | Calculation settings: how the years are planned, which hours, what the run contains | 103 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-067-r1 | Shape: what a site needs and produces, each with its own goal | 10 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-068-r1 | Shape: one record for all results of a design | 12 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
