@@ -26,6 +26,7 @@ from services.adequacy.fmea_sweep_runner import (
 )
 from services.adequacy.ram_inputs import Window
 from services.reports import chapters as C
+from tests._outage_data_before import PUBLISHED, with_former_outage_data
 
 VOLL = 5000.0
 YEARS = {2027: 3, 2030: 5, 2035: 10}
@@ -33,6 +34,13 @@ YEARS = {2027: 3, 2030: 5, 2035: 10}
 
 def _payload(n, **kw):
     return build_fmeca_payload(n, SimpleNamespace(voll=VOLL), sweep_record=None, **kw)
+
+
+def _staged_data_centre():
+    """The template at the failure data that the hours in this file were worked out with."""
+    return with_former_outage_data(
+        T.BUILDERS["eh_datacenter_staged"](), links=PUBLISHED
+    )
 
 
 def _site(peaks, old_until=None):
@@ -79,7 +87,7 @@ def _down(n):
 def test_the_staged_data_centre_by_hand():
     """The template's three stages: the gas units (40 MW) carry 17.0 and 34.1 MW of
     critical load alone, not 51.1."""
-    p = _payload(T.BUILDERS["eh_datacenter_staged"]())
+    p = _payload(_staged_data_centre())
     got = {
         s["stage"]: (
             round(s["critical_peak_mw"], 1),
@@ -381,7 +389,7 @@ def _judge(n, target):
 def test_a_goal_met_only_after_the_engines_arrive_is_missed():
     """GK A2: engines that all arrive in 2035 bring the plan's one diagram to a goal of
     26.3 h a year, while the grid carries the site alone in 2027 and 2030."""
-    n = T.BUILDERS["eh_datacenter_staged"]()
+    n = _staged_data_centre()
     n.generators.loc["genset_new_2035", ["p_nom", "p_nom_opt"]] = 60.0
     n.generators.loc["genset_new_2035", "p_nom_extendable"] = False
     n.generators.loc[[f"genset_{i}" for i in range(1, 5)], "build_year"] = 2035
@@ -396,7 +404,7 @@ def test_a_goal_met_only_after_the_engines_arrive_is_missed():
 
 
 def test_the_delivered_data_centre_is_judged_on_its_last_period():
-    n = T.BUILDERS["eh_datacenter_staged"]()
+    n = _staged_data_centre()
     got = _judge(n, 1 - 30.0 / 8760)
     assert got["meets_target"] is False and got["period"] == 2035
     assert got["lole_hours_per_year"] == pytest.approx(38.1, abs=0.05)

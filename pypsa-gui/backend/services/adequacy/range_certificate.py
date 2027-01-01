@@ -29,6 +29,19 @@ from services.adequacy.lole_verdict import (
 #: Kinds of units turned alone at most; each costs two certificates. Past it no unit is named.
 MAX_TURNED = 12
 
+#: The most draws of a case, a quarter of a study's (``enough_draws.MAX_LOOP_DRAWS``). The hours of the two ends lie a
+#: factor of 3 to 10 apart, so what four times the draws would add to the precision decides hardly anything here.
+CASE_DRAWS = 64_000
+
+#: The same for a case that only says which unit decides: the bad case misses the goal and the good one reaches it, so
+#: the verdict is open whatever it finds. A machine that decides shows in few draws, as a goal missed or reached by far;
+#: with too few of them the text says less, never something else.
+SIDE_DRAWS = 4_000
+
+#: The same once a period misses the goal: the case is settled. Its other periods may stay "not decided" where only many
+#: more draws would tell.
+MISS_DRAWS = 4_000
+
 COMPONENTS = ("generators", "links", "storage_units", "stores")
 
 #: What an undecided case says about its own cause, taken from the case that is not decided.
@@ -46,6 +59,7 @@ _REASONS = (
     "stopped",
     "resolution_floor_h",
     "undecided_by_battery",
+    "store_order",
 )
 
 _CASE_MISSING_TEXT = (
@@ -95,11 +109,14 @@ def network_at(n, ends: dict[tuple[str, str], ranges.End | None]):
         if component == PLANTS:
             continue  # not a network field: ``joint_ends`` sets it on the fleet
         df = getattr(out, component)
+        machine_mw = ranges.machine_mw_of(df.loc[name])
         never = end is None or end.out <= 0.0
         for col, value in (
             ("outage_rate_value", 0.0 if never else end.out),
             ("outage_rate_basis", "FOR"),
             ("mttr_hours", 1.0 if never else end.hours_to_repair),
+            # What a typed rate would lose: that the asset is a park.
+            (ranges.MACHINE_COL, float("nan") if machine_mw is None else machine_mw),
         ):
             if col not in df.columns:
                 df[col] = None if col == "outage_rate_basis" else float("nan")
@@ -137,11 +154,14 @@ _NOT_SHAPE = {
 
 def _shape(x) -> tuple:
     """What a simulation reads of a unit or store but its outages: size, energy, efficiencies, output over time."""
+
+    def plain(v):
+        if isinstance(v, np.ndarray):
+            return v.tobytes()
+        return tuple(map(plain, v)) if isinstance(v, tuple) else v
+
     return tuple(
-        v.tobytes() if isinstance(v, np.ndarray) else v
-        for f in fields(x)
-        if f.name not in _NOT_SHAPE
-        for v in [getattr(x, f.name)]
+        plain(getattr(x, f.name)) for f in fields(x) if f.name not in _NOT_SHAPE
     )
 
 
@@ -169,6 +189,13 @@ def _alike(n, units, sides):
         return component, units[unit], shapes[of, name], buses
 
     return {u: key(u) for u in units}.__getitem__
+
+
+def _machines(sides) -> dict[str, int]:
+    """``{name: machines}`` of the parks in ``sides``."""
+    return {
+        str(u.name): u.machines for side in sides for u in side.units if u.machines > 1
+    }
 
 
 def site_ranges(n, frozen) -> tuple[dict, dict]:
@@ -263,7 +290,8 @@ def check(
         judge=judge,
         failing_helps=dict.fromkeys(units, False),
         alike=alike.__getitem__,
-        turn_all=not _stores_alike(_stores(inputs, areas)),
+        turn_all=getattr(inputs, "stores_differ", False)
+        or not _stores_alike(_stores(inputs, areas)),
         time_left=lambda: not stop_event.is_set() and next(turns, None) is not None,
     )
     good = found.good
@@ -309,6 +337,8 @@ def check(
         if goal
         else None,
         shared=bool(inputs.common_cause),
+        parks=_machines(joint_ends.sides(frozen)),
+        store_order=(at_good or {}).get("store_order"),
     )
     if shown is None:
         return found.result, goal, said
@@ -377,7 +407,7 @@ def certify(st, once, fixed_plan) -> None:
         payload["goal"] = _open(payload["goal"], "some supply has no failure data")
     payload.update(undecided_stages(payload, "inconclusive"))
     if "assumed_ranges" in payload:
-        payload["assumed_ranges"] = _undecided(payload["assumed_ranges"])
+        payload["assumed_ranges"] = undecided(payload["assumed_ranges"])
     st.certified = False
     st.sections["certification"] = ("ok", payload, note)
     st.mark("mc_certify", "run", solves_charged=0, note="verdict inconclusive")
@@ -407,8 +437,8 @@ def _keep_ready(st, payload: dict, note) -> None:
     st.mark("mc_certify", "aborted", note=note)
 
 
-def _undecided(said: dict) -> dict:
-    """``said`` of a pass that missing failure data holds back: both cases, and no verdict of its own."""
+def undecided(said: dict) -> dict:
+    """``said`` of a pass that something else holds back: both cases, and no verdict of its own."""
     return {
         **said,
         "text": None,
@@ -426,7 +456,28 @@ def hold_check(goal: dict | None, said: dict | None, missing: dict | None):
         **undecided_stages(goal, "not_confident"),
     }
     text = range_text.hold_text(missing["names"])
-    return goal, said and _undecided(said), {**missing, "text": text, "holds": True}
+    return goal, said and undecided(said), {**missing, "text": text, "holds": True}
+
+
+def case_limits(first: int, verdicts: list, side: bool = True) -> dict:
+    """``draw_plan``'s ``limit`` and ``miss_limit`` for the next case, after those with ``verdicts``: the bad ends', the
+    good ends', then the cases that say which unit decides. ``first``: the draws of a first look. ``side``: False for a
+    case whose hours are shown."""
+    settled = "pass" in verdicts[:2] and {"fail", "miss"} & set(verdicts[:2])
+    return {
+        "limit": max(SIDE_DRAWS if side and settled else CASE_DRAWS, first),
+        "miss_limit": max(MISS_DRAWS, first),
+    }
+
+
+def loop_limit(n, frozen, first: int) -> int | None:
+    """The most draws of one plan in a search on the site ``frozen``: a case's where it has assumed failure data, None
+    (``MAX_LOOP_DRAWS``) without any. Read under the network's lock."""
+    if site_ranges(n, frozen)[0] or any(
+        u.joint for side in joint_ends.sides(frozen) for u in side.units
+    ):
+        return case_limits(first, [])["limit"]
+    return None
 
 
 def _certify(st, once, fixed_plan) -> None:
@@ -449,9 +500,11 @@ def _certify(st, once, fixed_plan) -> None:
     halted: list = []
     ready: list = []
 
-    def run(ends) -> dict:
+    def run(ends, side=True) -> dict:
         case = copy.copy(st)
         case.sections = {}
+        most = case_limits(st.mc_draws, [p["verdict"] for p, _note in ready], side)
+        case.mc_most_draws, case.mc_miss_limit = most["limit"], most["miss_limit"]
         case.network, case.fixed_plan = network_at(st.network, ends), None
         if any(c == PLANTS for c, _name in ends):
             boundary, plan = fixed_plan(case)
@@ -468,19 +521,26 @@ def _certify(st, once, fixed_plan) -> None:
     try:
         found = ranges.bracket(
             run,
-            {k: r for k, (r, _key) in units.items()},
+            # The feeders first: what hangs on one of them often decides, and the search may end early.
+            {k: units[k][0] for k in sorted(units, key=lambda k: k[0] != "links")},
             judge=lambda payload: payload["verdict"] or "none",
             # Everything this simulation lets fail is supply, a feeder or a store.
             failing_helps=dict.fromkeys(units, False),
             alike=alike.__getitem__,
-            turn_all=not _stores_alike(_stores(hub, areas)),
+            turn_all=getattr(hub, "stores_differ", False)
+            or not _stores_alike(_stores(hub, areas)),
             time_left=lambda: next(turns, None) is not None,
         )
         # The hours shown are those at the average of a plant's joint failures; the ends decide.
         shown = None
         if any(c == PLANTS for c, _name in units):
             shown = run(
-                {k: r.bad or r.good for k, (r, _key) in units.items() if k[0] != PLANTS}
+                {
+                    k: r.bad or r.good
+                    for k, (r, _key) in units.items()
+                    if k[0] != PLANTS
+                },
+                side=False,
             )
     except _NoFigure:
         case, *section = halted[-1]
@@ -495,6 +555,8 @@ def _certify(st, once, fixed_plan) -> None:
     note = payload.pop("_note")
     case = payload
     by_battery = payload.pop("undecided_by_battery", None)
+    if verdict == "inconclusive":
+        payload.pop("store_order", None)
     if verdict == "inconclusive" and found.cause == "draws":
         case = payload if payload["verdict"] == "inconclusive" else good
         if case is payload and by_battery:
@@ -547,6 +609,8 @@ def _certify(st, once, fixed_plan) -> None:
             verdict=verdict,
             # The certificate counts no stored common-cause group; an import's own event is not one of machines.
             shared=False,
+            parks=_machines(joint_ends.sides(frozen)),
+            store_order=good.get("store_order"),
         ),
     )
     if shown is not None:
@@ -619,11 +683,14 @@ def _said(
     average: dict | None = None,
     period=None,
     good_period=None,
+    parks: dict | None = None,
+    store_order: str | None = None,
 ) -> dict:
-    """What a result says of its assumed ranges, beside the verdict."""
+    """What a result says of its assumed ranges, beside the verdict. ``store_order``: how a miss used unlike stores."""
     said = {
         "units": [
             _unit(name, comp, r, key)
+            | ({"machines": parks[name]} if name in (parks or {}) else {})
             for (comp, name), (r, key) in units.items()
             if comp != PLANTS
         ],
@@ -643,8 +710,15 @@ def _said(
             _shown(name) for group in found.deciding for c, name in group if c == PLANTS
         ],
         "every_mix": found.proven,
+        "settles": found.settles,
+        **({"crossed": True} if found.crossed else {}),
+        "matter_too": [name for c, name in found.matter_too if c != PLANTS],
+        "matter_too_plants": [
+            _shown(name) for c, name in found.matter_too if c == PLANTS
+        ],
         **({"period": period} if period else {}),
         **({"good_period": good_period} if good_period != period else {}),
+        **({"store_order": store_order} if store_order and verdict == "fail" else {}),
     }
     return {
         **said,

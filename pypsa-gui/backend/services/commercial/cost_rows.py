@@ -102,8 +102,7 @@ def commercial_cost_terms(n, commercial: dict | None, *, years=None) -> dict:
             block["simultaneous_snapshots"] = rows["simultaneous_snapshots"]
 
     # Peak-demand charges (WP1.5a): €/MW × solved (billed) monthly peak.
-    peaks = n.meta.get(_lp.META_DEMAND)
-    info = n.meta.get(_lp.META_DEMAND_INFO) or {}
+    peaks, info, readable = _lp.demand_record(n)
     wanted: list[str] = []
     wanted_items: list = []
     cfg_parsed = None
@@ -117,12 +116,33 @@ def commercial_cost_terms(n, commercial: dict | None, *, years=None) -> dict:
                            if wanted_items else None)
         except Exception:  # noqa: BLE001
             wanted = []
-    if peaks:
+    if not readable:
+        # Not "no charge" and not "one month": no figure, and the reason (E1-07).
+        block["demand_charge"] = None
+        block["demand_charge_note"] = _lp.DEMAND_RECORD_UNREADABLE
+        flags.append("demand_record_unreadable")
+        # A reader that sums the charge by item finds it unknown, not missing (`engine_adapter.demand_charge_eur`).
+        block.setdefault("by_item", {})["demand_charge"] = None
+    elif peaks:
         for v in peaks.values():
             amount = _lp.demand_amount(v)
             items.append(("demand_charge", v.get("inv_period"), 0.0, amount))
             _by_item(block, "demand_charge", v.get("item"), v.get("inv_period"), amount)
         block["demand_charge"] = weighted("demand_charge")
+        seasonal = _lp.seasonal_items(n, info, cfg_parsed)
+        note = _lp.demand_year_note({**info, "seasonal_items": seasonal})
+        if note:
+            block["demand_charge_note"] = note
+        if info.get("scaled_months"):
+            flags.append("demand_months_scaled")
+            block["demand_months_scaled"] = list(info["scaled_months"])
+        if seasonal:
+            # Their months outside the sample are unknown (E1-07, as in finance):
+            # the totals keep what the LP charged, the item states no figure.
+            block["demand_charge"] = None
+            flags.append("demand_charge_seasonal_not_established")
+        for item_id in seasonal:
+            block.setdefault("by_item", {}).setdefault("demand_charge", {})[item_id] = None
         drift = sorted(info.get("items", [])) != sorted(wanted) or (
             info.get("items_hash") is not None and info.get("items_hash") != wanted_hash)
         if drift and commercial and _lp.demand_only_newly_bound(n, info, wanted_items, cfg_parsed):
@@ -133,6 +153,8 @@ def commercial_cost_terms(n, commercial: dict | None, *, years=None) -> dict:
         elif drift:
             flags.append("config_changed_since_solve" if commercial else
                          "config_cleared_since_solve")
+        elif _lp.demand_year_unscaled(n, info, cfg_parsed):
+            flags.append("demand_recipe_changed")  # solved before E1-07: one month for the year
         if info.get("hash_version") is None:
             # A P1 record keyed peaks by period POSITION: two peaks for one
             # (item, window name, month) mean a split window billed twice,

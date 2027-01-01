@@ -1,10 +1,25 @@
 // SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 // SPDX-License-Identifier: MIT
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Column, DataTableProps } from '../contracts'
 import { DataTable } from './DataTable'
+
+beforeEach(() => {
+  // Keep user-event delays moving while making the scroll debounce drainable.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
+})
+
+afterEach(() => {
+  try {
+    cleanup()
+    // TanStack's scroll reset can outlive unmount. Run it while jsdom is still available.
+    vi.runOnlyPendingTimers()
+  } finally {
+    vi.useRealTimers()
+  }
+})
 
 type Row = { name: string; size: number; locked?: boolean; fault?: string }
 const rows: Row[] = Array.from({ length: 6 }, (_, i) => ({ name: `Example ${i + 1}`, size: i + 10 }))
@@ -268,16 +283,14 @@ it.each(['0x10', '0b10', '0o10'])('refuses pasted nondecimal notation %s', text 
   expect(screen.getByRole('alert').textContent).toContain('Enter a valid number.')
 })
 
-it.each([['-1.25e2', '-1.25e2'], ['+0,125e1', '1.25'], ['−3', '-3']])(
-  'passes numeric text %s as %s', (text, sent) => {
-    const onEdit = vi.fn()
-    render(<DataTable {...defaults} onEdit={onEdit} />)
-    const target = cell('10')
-    focus(target)
-    paste(target, text)
-    expect(onEdit).toHaveBeenCalledExactlyOnceWith([{ rowId: 'Example 1', columnId: 'size', text: sent }])
-  },
-)
+it.each([['-1.25e2', '-1.25e2'], ['+0,125e1', '1.25']])('keeps decimal scientific notation %s', (text, expected) => {
+  const onEdit = vi.fn()
+  render(<DataTable {...defaults} onEdit={onEdit} />)
+  const target = cell('10')
+  focus(target)
+  paste(target, text)
+  expect(onEdit).toHaveBeenCalledExactlyOnceWith([{ rowId: 'Example 1', columnId: 'size', text: expected }])
+})
 
 it('revalidates the visible target before committing a confirmed paste', () => {
   const onEdit = vi.fn()
@@ -293,6 +306,14 @@ it('revalidates the visible target before committing a confirmed paste', () => {
   expect(screen.getByRole('alert').textContent).toMatch(/paste target is no longer available/i)
 })
 
+it('passes a pasted Unicode minus as a standard minus', () => {
+  const onEdit = vi.fn()
+  render(<DataTable {...defaults} onEdit={onEdit} />)
+  const target = cell('10')
+  focus(target)
+  paste(target, '−3')
+  expect(onEdit).toHaveBeenCalledExactlyOnceWith([{ rowId: 'Example 1', columnId: 'size', text: '-3' }])
+})
 
 it('keeps an ambiguous editor open on blur and does not send unchanged numeric values', () => {
   const onEdit = vi.fn()

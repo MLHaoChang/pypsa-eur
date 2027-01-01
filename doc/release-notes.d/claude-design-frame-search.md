@@ -1,0 +1,3 @@
+* Feat(pypsa-gui): The new page frame, still behind a switch that is off, has its own search (commands, steps and pages, projects, values, parts of the site, saved versions), its own list of keyboard shortcuts, and in Settings the choice of light or dark colours and of browser notifications.
+
+* Fix(pypsa-gui): One table holds the keyboard shortcuts, so the list shown by `?` matches what the keys do, with ⌘ on a Mac. It now also names `V`, `C`, `[` and `Ctrl+\`, which had no place in it. The keys also work while a check box or an option has the focus, and Ctrl+K closes the list before it opens the search. Ctrl+S and Ctrl+Z also work with Caps Lock on, and Ctrl+Shift+K, P and J are left to the browser.

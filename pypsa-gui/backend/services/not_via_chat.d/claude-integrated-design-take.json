@@ -4,7 +4,7 @@
    "id": "integrated_design_take",
    "title": "Use an integrated design",
    "disposition": "unbuilt",
-   "reason": "The units of an integrated design cannot be put into the project from chat yet. The button “Use this design” is on its result page.",
+   "reason": "The units of an integrated design cannot be put into the project, or that step undone, from chat yet. The button “Use this design” is on its result page. No page has a button for the stored undo yet.",
    "page": "Integrated design",
    "panel": null,
    "keywords": [
@@ -18,6 +18,10 @@
     [
      "POST",
      "/api/network/integrated-design/take"
+    ],
+    [
+     "POST",
+     "/api/network/integrated-design/undo"
     ]
    ]
   }

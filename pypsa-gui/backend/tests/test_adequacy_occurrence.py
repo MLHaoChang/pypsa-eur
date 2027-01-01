@@ -250,7 +250,7 @@ def test_preflight_DISCLOSES_how_a_profile_plus_outage_unit_is_modelled():
     assert "wind_with_for" in msg, msg
     assert "wind_no_for" not in msg, msg
     assert "gas1" not in msg, msg
-    assert "mixes" in msg and "sampled on the availability series" in msg, msg
+    assert "the reliability runs apply both" in msg, msg
     assert all(i.severity == "warning" for i in issues), issues
     # …and the engines really do carry the series in (the disclosure is true).
     from services.adequacy.copt import fleet_and_residual

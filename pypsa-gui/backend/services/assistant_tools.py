@@ -820,7 +820,8 @@ def preview_project_changes(changes: list[dict]) -> dict:
            "derived_rows": sum(1 for r in rows if r["role"] in ("derived", "follows", "at_solve")),
            "warning_count": validation.get("warnings", 0),
            "validation_issues": validation.get("issues", [])[:3],
-           "note": "No network changes applied. Static parameters can be overridden by existing time series. apply_project_changes requires confirmation and unchanged inputs."}
+           "note": "No network changes applied, and this call shows the user no confirmation card. Static parameters can be overridden by existing time series. apply_project_changes requires confirmation and unchanged inputs.",
+           "next": "If the user asked for this change, call apply_project_changes with this preview_id now, in this turn: that call shows the one confirmation card. Do not ask the user to confirm before you have called it."}
     while len(json.dumps(out, default=str)) > 3800 and out["diff"]:
         out["diff"].pop()
     out["diff_truncated"] = len(out["diff"]) < len(diffs)

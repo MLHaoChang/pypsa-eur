@@ -37,6 +37,8 @@ import {
   type McpTier,
   shortMcpToolName,
 } from '../api/mcpSettings'
+import { newFrame } from '../frame/frameSwitch'
+import { Heading } from '../ui/Heading'
 import { ConfirmDialog } from './ConfirmDialog'
 
 export const MCP_SERVERS_KEY = ['mcpServers'] as const
@@ -326,7 +328,9 @@ export default function McpServerSettings() {
   return (
     <div id="mcp-servers" data-testid="mcp-settings" className="space-y-3">
       <div>
-        <h3 className="text-h3 font-semibold">External tools (MCP servers)</h3>
+        {newFrame()
+          ? <Heading level={2} text="External tools (MCP servers)" />
+          : <h3 className="text-h3 font-semibold">External tools (MCP servers)</h3>}
         <p className="rounded border border-warn/40 bg-warn/5 p-2 text-xs mt-1" data-testid="mcp-warning">
           Add only servers you trust: their tool descriptions and results reach the model, and the assistant
           asks before every tool a server does not mark read-only.

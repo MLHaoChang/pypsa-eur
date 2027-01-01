@@ -756,6 +756,8 @@ export interface SimulationStatus {
   failure?: FailureInfo | null
   /** Whose results are shown after a run that was stopped or failed, in one sentence; null otherwise. */
   last_run_note?: string | null
+  /** Set when the load peak was averaged onto longer time steps. */
+  loads_note?: string | null
   // Dispatch freshness: 'fresh' (results match topology), 'stale' (results
   // exist but columns diverge), 'none' (no/cleared results). A topology edit on
   // a solved network clears it → the UI flags "results invalidated, re-run".
@@ -941,6 +943,8 @@ export interface CompareStudy {
   battery_notes?: string[]
   // True on a pass, false on any other verdict, null when no goal was set.
   certified: boolean | null
+  // Why a pass is not shown (certified false, not a fail): the critical bus carries less than the IT load.
+  critical_load_note?: string | null
   // 'pass', 'fail' or 'inconclusive' (not decided); null when no goal was set.
   verdict?: string | null
   worst_period?: string | null

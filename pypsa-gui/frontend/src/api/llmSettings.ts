@@ -41,6 +41,9 @@ export interface LLMProfileOut {
   output_price_eur: number | null
   /** This price, or one the server has for the model. */
   price_known: boolean
+  /** The server's sentence why no client is built for this profile, or null.
+   *  Absent from older backends. */
+  problem?: string | null
   /**
    * The NAME of the environment variable this profile's key lives in, or
    * `null` when it has no key concept (`auth === 'none'`). Never the value.
@@ -110,6 +113,9 @@ export interface LLMSettingsPayload {
    * `profiles` (empty after a deletion) means that none is chosen. */
   roles?: Partial<Record<ProfileRole, string>>
   presets: PresetOut[]
+  /** Stored entries the server keeps but never uses, each with the server's
+   *  sentence why. Absent from older backends. */
+  not_used?: { id: string; label: string; model: string; reason: string }[]
 }
 
 export type ProfileRole = 'memory_analyzer'

@@ -17,6 +17,17 @@
 profiles:
   eu_rfg_dcc_ce:
     title: "EU RfG (2016/631) and DCC (2016/1388), Continental Europe"
+    notes: >-
+      Who these limits bind. Regulation (EU) 2016/1388 (DCC) Art. 3(1): its
+      connection requirements apply to new transmission-connected demand
+      facilities, new transmission-connected distribution facilities, new
+      distribution systems (closed ones included) and new demand units that
+      provide demand response. A site connected to a distribution grid is not
+      one of these: for it the DCC values here are indicative and the national
+      rule decides. Regulation (EU) 2016/631 (RfG) Art. 3(2)(d): it does not
+      apply to storage devices except pump-storage power-generating modules, so
+      for a battery the national rule decides and the RfG rows are the nearest
+      analogue. Both articles read in the adopted text on 2026-12-31.
     # Steady-state ("unlimited time") voltage bands at the connection point,
     # by nominal voltage. kv_min inclusive, kv_max exclusive, except where
     # kv_max_inclusive says otherwise (DCC: "from 300 kV to 400 kV (including)").
@@ -31,20 +42,20 @@ profiles:
         kv_max: 300.0
         v_min: 0.90
         v_max: 1.118
-        clause: "DCC Annex II (first table) and RfG Art. 16(2)(a) Table 6.1, Continental Europe: 0,90-1,118 pu unlimited"
+        clause: "DCC Annex II (first table) and RfG Art. 16(2)(a) Table 6.1, Continental Europe: 0,90-1,118 pu unlimited; the DCC binds new sites connected to the transmission system (Art. 3(1)); on a distribution grid the value is indicative and the national rule decides; that is the demand side: the RfG binds type D generating modules on any grid (Art. 16(2)(a))"
         source: code
       - kv_min: 300.0
         kv_max: 400.0
         kv_max_inclusive: true
         v_min: 0.90
         v_max: 1.05
-        clause: "DCC Annex II (second table) and RfG Art. 16(2)(a) Table 6.2, Continental Europe: 0,90-1,05 pu unlimited"
+        clause: "DCC Annex II (second table) and RfG Art. 16(2)(a) Table 6.2, Continental Europe: 0,90-1,05 pu unlimited; the DCC binds new sites connected to the transmission system (Art. 3(1)); on a distribution grid the value is indicative and the national rule decides; that is the demand side: the RfG binds type D generating modules on any grid (Art. 16(2)(a))"
         source: code
     # The widest reactive range a TSO may require of a transmission-connected
     # demand facility, as a fraction of the larger of max import / export.
     q_range_demand:
       value: 0.48
-      clause: "DCC Art. 15(1)(a): not wider than 48 percent of the larger of the maximum import or export capacity (0,9 power factor); the relevant TSO specifies the actual range"
+      clause: "DCC Art. 15(1)(a): not wider than 48 percent of the larger of the maximum import or export capacity (0,9 power factor); the relevant TSO specifies the actual range; the DCC binds new sites connected to the transmission system (Art. 3(1)); on a distribution grid the value is indicative and the national rule decides"
       source: code
     # Rapid voltage change at the connection point on connection or trip.
     rvc_limit_pct:
@@ -85,30 +96,32 @@ profiles:
     # What a steady-state study cannot show, reported as "dynamic study needed"
     # and never counted as passed (plan 2026-10-14 e2e demo, section 7.3). The
     # clauses and ranges below were not re-read against the adopted text when
-    # they were added; check them before a decision rests on them.
+    # they were added; check them before a decision rests on them. Read in
+    # the adopted text on 2026-12-31: DCC Art. 3(1) and RfG Art. 3(2)(d) only
+    # (who each regulation binds); the other articles are still unread.
     dynamic_requirements:
       - id: frequency_ranges
         requirement: "Stay connected over the frequency ranges and times"
         value: "49.0-51.0 Hz unlimited; 47.5-48.5 Hz and 48.5-49.0 Hz for TSO-specified times (at least 30 min at 47.5-48.5 Hz); 51.0-51.5 Hz 30 min (Continental Europe)"
-        clause: "DCC Art. 12(1) and Annex I, Table 1 (demand facilities); RfG Art. 13(1)(a) Table 2 (generating modules)"
+        clause: "DCC Art. 12(1) and Annex I, Table 1 (demand facilities); RfG Art. 13(1)(a) Table 2 (generating modules); the DCC binds new sites connected to the transmission system (Art. 3(1)); on a distribution grid the value is indicative and the national rule decides; that is the demand side: the RfG binds generating modules from type A on any grid (Art. 13(1)(a))"
         source: code
         applies_to: facility
       - id: rocof
         requirement: "Withstand a rate of change of frequency"
         value: "TSO-specified"
-        clause: "RfG Art. 13(1)(b): the rate of change of frequency withstand capability is specified by the TSO"
+        clause: "RfG Art. 13(1)(b): the rate of change of frequency withstand capability is specified by the TSO; for PV; the RfG leaves storage out (Art. 3(2)(d), except pump storage), so for the battery the national rule decides and this is the nearest analogue"
         source: code
         applies_to: ibr
       - id: frt
         requirement: "Fault ride-through of the on-site power park modules (BESS, PV)"
         value: "the TSO's voltage-against-time profile, within the RfG's ranges by module type"
-        clause: "RfG Art. 14(3)(a) (type B) and Art. 16(3)(a) (type D): the TSO specifies the voltage-against-time profile within the RfG's bounds"
+        clause: "RfG Art. 14(3)(a) (type B) and Art. 16(3)(a) (type D): the TSO specifies the voltage-against-time profile within the RfG's bounds; for PV; the RfG leaves storage out (Art. 3(2)(d), except pump storage), so for the battery the national rule decides and this is the nearest analogue"
         source: code
         applies_to: ibr
       - id: lfsm_o
         requirement: "Limited frequency sensitive mode, over-frequency"
         value: "droop 2-12 %, threshold 50.2-50.5 Hz (TSO-specified within these)"
-        clause: "RfG Art. 13(2)"
+        clause: "RfG Art. 13(2); for PV; the RfG leaves storage out (Art. 3(2)(d), except pump storage), so for the battery the national rule decides and this is the nearest analogue"
         source: code
         applies_to: ibr
 

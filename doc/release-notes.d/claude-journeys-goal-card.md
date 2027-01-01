@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The nightly template journeys set the reliability goal where it is stored now, in the card "Goal of the integrated design", which they reach through the link from its old places; they failed at that step since the goal moved.

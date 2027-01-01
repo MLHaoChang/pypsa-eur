@@ -9,6 +9,9 @@ Who may be handed a built campus with switches (``schema/switches.refuse_built``
 * a function that takes a net cannot refuse for itself, because a grid's net
   may hold switches: each one a campus path reaches is listed with the
   function that refuses.
+
+The same gate refuses a campus whose transformers and cables have build years
+and that is in no period. The functions that take every period are listed.
 """
 
 import ast
@@ -34,9 +37,24 @@ KNOWS = {
         "allowed_positions",
         "positions_with_one_out",
     },
+    "static/branch_years.py": {
+        "at_period",
+        "differs",
+        "needs_period",
+        "not_there",
+        "one_state",
+        "outside",
+        "per_period",
+        "states",
+    },
+    "static/harmonic_scan.py": {"campus_cases", "campus_scan"},
+    "static/island_flow.py": {"cut_off"},
     "static/switches.py": {
         "at_connection_point",
+        "in_position",
+        "study_positions",
         "rated_currents",
+        "standing",
         "switched_over",
         "with_position",
     },
@@ -46,7 +64,17 @@ KNOWS = {
         "fault_positions",
         "position_fault_levels",
     },
+    # with switches, each level is calculated over every position
+    "static/fault_level_assumed.py": {
+        "annotate_faults",
+        "annotate_ratings",
+        "annotate_short_circuit",
+        "assumed_sk_max",
+        "assumption",
+        "fault_tables",
+    },
     "static/island_sc.py": {"machine_net"},
+    "static/campus_compliance.py": {"supply_of"},
     "static/campus_flow.py": {
         "apply_hour",
         "held_groups",
@@ -91,10 +119,34 @@ UNITS_ONLY = {
 #: They take a campus file, which ``refuse_switches`` checks.
 FILE = {
     "drivers/campus_study.py": {"prepare_campus"},
-    "producers/campus.py": {"check_connections", "unstated_connections"},
+    "producers/campus.py": {
+        "branch_year_differences",
+        "check_connections",
+        "unstated_connections",
+    },
+    # Its switches are not counted; ``campus_study.SWITCH_BAYS`` says so in the ratings.
+    "static/campus_bays.py": {"feeders", "rated_currents"},
+    # The investment hands it the file that it has built through the gate.
+    "static/campus_not_costed.py": {"not_costed"},
 }
-#: The methods with a built campus. The solver builds its campus itself, through the gate.
+#: They take a campus with build years in no period: they put it into the
+#: period of each hour, or read nothing that the years change (``islands`` the
+#: tie, ``campus_cases`` the grid's fault level, ``governor`` the units,
+#: ``plant_ratings`` the plant's own values).
+ALL_PERIODS = {
+    "drivers/campus_study.py": {"campus_rerun", "_planning_hour"},
+    "handoff/test_battery.py": {"plant_ratings"},
+    "static/campus_invest.py": {"_study_hour", "study_from"},
+    "static/frequency.py": {"campus_frequency_study", "e1_every_hour", "propose_cuts"},
+    "static/governor.py": {"frequency_notes", "screen"},
+    "static/island_hours.py": {"island_static_study"},
+    "static/separation.py": {"separations"},
+    "static/ssti_uif.py": {"islands"},
+}
+#: The methods with a built campus. The solver builds its campus itself, through the gate. Those of ``campus_bays``
+#: take a campus file, as in ``FILE``.
 METHODS = {
+    "static/campus_bays.py": {"amps", "count", "lowest_pu", "note", "per_feeder"},
     "static/campus_milp.py": {
         "_constraints",
         "_reactive",
@@ -102,6 +154,8 @@ METHODS = {
         "ts_values",
     },
     "static/campus_taps.py": {"__init__", "at", "settle"},
+    # hands the campus to ``fault_tables``, which knows switches
+    "static/fault_level_assumed.py": {"__init__"},
 }
 
 #: The methods that hand a campus net to a net function: ``_Problem`` builds
@@ -124,9 +178,17 @@ GRID_METHODS = {
     "static/planning_criteria.py:_Handles.of",
     "static/voltage_stability.py:_Probe._set_load",
 }
+#: The outage screen within the machines' reactive limits: ``gridmodel_for`` refuses a closed coupler by name.
+GRID_METHODS |= {
+    f"static/contingency.py:_LimitedModel.{f}" for f in ("__init__", "outcome")
+}
+#: Its own ``solve`` has the name of ``q_limits``'s.
+GRID_METHODS |= {"static/voltage_stability.py:_Probe.v_poc"}
 
 #: The two ways to read a run's campus, both behind the gate.
 RUN = ("load_run_campus", "_run_campus_spec")
+#: In the place of who refuses: the function is in ``KNOWS`` and hands over the net of each position.
+READS = "reads the switches"
 #: ``{function: (the net functions it hands a campus net, who refuses)}``. A
 #: private function names the public ones that call it.
 NETS = {
@@ -136,10 +198,7 @@ NETS = {
     ),
     "drivers/campus_study.py:island_static_campus": ({"with_basis"}, "the run's file"),
     "drivers/campus_study.py:size_campus": ({"with_basis"}, "the run's file"),
-    "drivers/campus_study.py:harmonic_scan_campus": (
-        {"impedance_scan"},
-        "the run's file",
-    ),
+    "static/harmonic_scan.py:campus_scan": ({"impedance_scan"}, READS),
     "drivers/campus_study.py:ssti_screens_campus": (
         {"far_side", "subsync_scan"},
         "the run's file",
@@ -163,6 +222,10 @@ NETS = {
     "drivers/campus_study.py:_planning_hour": (
         {"branch_contingencies", "screen_planning"},
         "itself",
+    ),
+    "drivers/campus_study.py:_with_what_stands": (
+        {"branch_contingencies"},
+        ("_planning_hour", "planning_campus"),
     ),
     "drivers/campus_study.py:_gc03_fault_net": (
         {"genset_machine", "registry_from_net"},
@@ -251,6 +314,10 @@ NETS = {
         {"branch_contingencies", "take_out"},
         "itself",
     ),
+    "static/separation.py:separations": (
+        {"branch_contingencies", "take_out"},
+        "itself",
+    ),
     "static/ssti_uif.py:campus_uif": ({"fault_levels"}, "itself"),
     "static/voltage_control.py:control_case": ({"ppc_units", "share"}, "itself"),
     "static/voltage_control.py:poc_pq_chart": ({"ppc_units", "share"}, "itself"),
@@ -280,10 +347,30 @@ def _functions():
 FUNCTIONS = list(_functions())
 
 
+EVERY = "refuse_built(campus, all_periods=True)"
+
+
+def test_the_functions_that_take_every_period_are_listed():
+    found = {}
+    for module, f in FUNCTIONS:
+        if EVERY in ast.unparse(f):
+            found.setdefault(module, set()).add(f.name)
+    assert found == ALL_PERIODS
+
+
+def test_the_gate_refuses_a_campus_with_build_years_and_no_period():
+    timeless = SimpleNamespace(name="C", branch_years={"T1": (2040, 25)}, period=None)
+    with pytest.raises(ContractError, match="needs the period"):
+        S.refuse_built(timeless)
+    S.refuse_built(timeless, all_periods=True)
+    timeless.period = 2030
+    S.refuse_built(timeless)
+
+
 def _refuses_first(f):
     """``f``'s first statement after its text is ``refuse_built(campus)``."""
     body = f.body[1:] if ast.get_docstring(f) is not None else f.body
-    return ast.unparse(body[0]) == "refuse_built(campus)"
+    return ast.unparse(body[0]) in ("refuse_built(campus)", EVERY)
 
 
 def _listed(module, name):
@@ -424,6 +511,9 @@ def test_who_is_named_as_refusing_does():
     for caller, (_, by) in NETS.items():
         module, name = caller.split(":")
         calls = {f.name: _called(f) for m, f in FUNCTIONS if m == module}
+        if by == READS:
+            assert name in KNOWS[module], caller
+            continue
         if by == "the run's file":
             assert calls[name] & set(RUN), caller
         elif by == "itself":

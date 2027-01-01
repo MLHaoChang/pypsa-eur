@@ -153,7 +153,7 @@ def test_a_microgrid_that_lacks_stored_energy_is_told_so(
     tmp_path,
 ):
     """
-    No setting helps a battery that runs empty, so none is offered, and the answer names it (E3-02). The plan holds
+    No setting helps a battery that runs empty or full, so none is offered, and the answer names it (E3-02). The plan holds
     the battery's rating for 20 s (E3-10), so it lasts that long; these events need longer. The template itself
     holds 60 s since MG-REPAIR-1, so the plan is made with the settings it had before.
     """
@@ -163,7 +163,12 @@ def test_a_microgrid_that_lacks_stored_energy_is_told_so(
     rec = cit.get_settings(row)["recommendation"]
     assert rec["status"] == "not_achievable", rec["notes"]
     short = [c for c in rec["capacity"] if ENERGY_NOT_A_CUT in c["note"]]
-    assert any("runs empty after 20 s" in c["note"] for c in short)
+    # empty after a loss of power, full after a loss of load: the plan's free choice of hours says which comes up
+    assert any(
+        f"runs {how} after 20 s" in c["note"]
+        for c in short
+        for how in ("empty", "full")
+    )
     assert not any(" is empty" in c["note"] for c in short)
     assert all(c["delta"] is None and not c["feasible"] for c in short)
     with pytest.raises(HTTPException) as exc:

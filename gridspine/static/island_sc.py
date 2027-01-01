@@ -40,6 +40,7 @@ from gridspine.schema.switches import refuse_built
 from gridspine.static import fault_heat as FH
 from gridspine.static import series_caps as SC
 from gridspine.static import voltage_factor as VF
+from gridspine.static.branch_years import needs_period
 from gridspine.static.cable_r import fault_basis
 
 #: The phase assumption behind adding converter currents.
@@ -264,6 +265,7 @@ def machine_net(campus, installed, island=False, case="max", gfm_override=None):
     switches."""
     if island:
         refuse_built(campus)
+    needs_period(campus)
 
     # IEC 60909-0: a bypassed series capacitor is neglected
     net = SC.bypass_for_faults(__import__("copy").deepcopy(campus.net))

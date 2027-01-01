@@ -52,6 +52,16 @@ function renderTab() {
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 
 describe('Hand-off › Equipment schedule', () => {
+  it.each([['assumed', 'Assumed'], ['declared', 'Declared'], ['datasheet', 'Datasheet'], ['literature', 'Published source'],
+    ['computed', 'Computed'], ['x', 'Source not known']])('an assumption with the source %s reads %s', async (source, words) => {
+    useUIStore.setState({ currentProject: 'dc-a', uiMode: 'expert' })
+    api.equipmentSchedule.mockResolvedValue({ ...SCHEDULE, assumptions: [{ applies_to: 'switchgear', name: 'bay_rated_current',
+      label: 'Rated current per switchgear bay', value: '2500', unit: 'A at 11 kV', source }] })
+    renderTab()
+    expect((await screen.findByTestId('schedule-assumptions')).textContent)
+      .toBe(`${words}Switchgear: Rated current per switchgear bay: 2500 A at 11 kV`)
+  })
+
   it('renders every row, the chip key, the warning in words and each missing value as a reason', async () => {
     useUIStore.setState({ currentProject: 'dc-a', uiMode: 'expert' })
     api.equipmentSchedule.mockResolvedValue(SCHEDULE)
@@ -161,8 +171,8 @@ describe('Hand-off › Equipment schedule', () => {
 
 describe('the flag word map', () => {
   const FLAGS: EquipmentFlag[] = ['declared_below_chosen', 'beyond_ladder', 'not_evaluated', 'not_rated',
-    'no_library_cable', 'withstand_not_evaluated', 'partly_evaluated', 'not_judged', 'positions_not_calculated',
-    'hours_without_supply']
+    'no_library_cable', 'withstand_not_evaluated', 'partly_evaluated', 'fault_level_assumed', 'not_judged',
+    'positions_not_calculated', 'hours_without_supply']
   it('covers every flag the backend sends, each in words', () => {
     expect(Object.keys(FLAG_WORDS).sort()).toEqual([...FLAGS].sort())
     for (const f of FLAGS) {
