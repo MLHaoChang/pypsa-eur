@@ -121,6 +121,17 @@ describe('run outcomes', () => {
     })
   })
 
+  it('chooses the latest end across multiple queue jobs and the study', () => {
+    queue(job('first', 'running'), job('second', 'running'))
+    feed.study = { status: 'running', started_at: start }
+    const { result, rerender } = renderHook(useRunOutcome)
+
+    queue(job('first', 'completed', { finished_at: start + 30 }), job('second', 'completed'))
+    feed.study = { status: 'done', started_at: start, finished_at: start + 25 }
+    rerender()
+    expect(result.current.outcome).toMatchObject({ key: 'first', end: 'completed' })
+  })
+
   it.each([
     ['calculation ends later', start + 30, start + 20, 'optimise'],
     ['study ends later', start + 20, start + 30, `study:${start}`],

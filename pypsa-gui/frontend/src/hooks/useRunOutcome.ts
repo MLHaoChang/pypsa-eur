@@ -11,6 +11,11 @@ function finishMs(value: unknown): number | null {
   return Number.isFinite(ms) ? ms : null
 }
 
+// Keep the original traversal order if the finishes tie or cannot be compared.
+function supersedes(previous: number | null, next: number | null): boolean {
+  return previous === null || next === null || next >= previous
+}
+
 /**
  * How the last run of the project on screen ended, kept until the user
  * dismisses it, a new run starts or the project changes (run progress slice
@@ -35,7 +40,7 @@ export function useRunOutcome(): { outcome: RunOutcome | null; dismiss: () => vo
   useEffect(() => {
     if (!project) return
     let ended: RunOutcome | null = null
-    let jobFinish: number | null = null
+    let latestFinish: number | null = null
     let running = false
     for (const job of queue?.jobs ?? []) {
       if (job.project_id !== project) continue
@@ -43,9 +48,10 @@ export function useRunOutcome(): { outcome: RunOutcome | null; dismiss: () => vo
       if (!seen.current.has(job.id)) continue
       seen.current.delete(job.id)
       const o = outcomeFromJob(job)
-      if (o) {
+      const finish = finishMs(job.finished_at)
+      if (o && supersedes(latestFinish, finish)) {
         ended = o
-        jobFinish = finishMs(job.finished_at)
+        latestFinish = finish
       }
     }
     const sKey = studyKey(study)
@@ -54,9 +60,7 @@ export function useRunOutcome(): { outcome: RunOutcome | null; dismiss: () => vo
       const o = outcomeFromStudy(study)
       if (o) {
         seen.current.delete(sKey)
-        const studyFinish = finishMs(study?.finished_at)
-        // Preserve study precedence when timestamps are equal or cannot be compared.
-        if (jobFinish === null || studyFinish === null || studyFinish >= jobFinish) ended = o
+        if (supersedes(latestFinish, finishMs(study?.finished_at))) ended = o
       }
     }
     if (running) setOutcome(null)
