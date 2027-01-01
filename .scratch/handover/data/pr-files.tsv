@@ -1,4 +1,10 @@
 pr	file
+#3812	doc/release-notes.d/claude-assistant-live-runner.md
+#3812	pypsa-gui/backend/tests/test_live_spend.py
+#3812	pypsa-gui/backend/tests/test_run_assistant_live.py
+#3812	pypsa-gui/backend/tools/assistant_live_scenarios.json
+#3812	pypsa-gui/backend/tools/live_spend.py
+#3812	pypsa-gui/backend/tools/run_assistant_live.py
 #3811	.scratch/design-agent/mockup/index.html
 #3811	.scratch/design-agent/mockup/notes.md
 #3811	.scratch/design-agent/mockup/shots/expert-dark-assistant.small.png

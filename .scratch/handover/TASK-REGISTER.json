@@ -1,5 +1,5 @@
 {
- "written": "01 January 2027, 13:29 UTC",
+ "written": "01 January 2027, 13:30 UTC",
  "master": "2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f",
  "driver": "Claude coordinates; Codex is an additional team (owner, HYBRID-TEAM-1)",
  "status_meaning": {
@@ -6039,9 +6039,9 @@
     "pypsa-gui/frontend/src/texts/pages/resultEnergy.ts",
     "doc/release-notes.d/codex-cx-186-result-energy.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T13:29Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T13:29:52Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-B: check, then ACK or BLOCKED",
    "team": "CODEX-B",
    "session": "gridspine-codex-b",
@@ -6053,7 +6053,8 @@
    ],
    "not_allowed": "everything else. Delete nothing. The page stays behind the switch that is off; index files, `ui/contracts.ts`, routes and the switch are not yours (connecting comes later). A missing part: stand-in in the TEST, named in the HANDOFF.",
    "validation": "the three formulas; each odd input. Plant: \"share over uses instead of sources\"; \"null shown as 0\"; \"total row summed over mixed units\".",
-   "reviewers": "GK A2 (figures), GK app, UX, second pass."
+   "reviewers": "GK A2 (figures), GK app, UX, second pass.",
+   "offer": "posted"
   },
   {
    "id": "CX-187-r1",
@@ -6071,9 +6072,9 @@
     "pypsa-gui/frontend/src/texts/pages/guidedCo2.ts",
     "doc/release-notes.d/codex-cx-187-guided-limits-co2.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T13:29Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T13:29:56Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-B: check, then ACK or BLOCKED",
    "team": "CODEX-B",
    "session": "gridspine-codex-b",
@@ -6085,7 +6086,8 @@
    ],
    "not_allowed": "everything else. Delete nothing. The page stays behind the switch that is off; index files, `ui/contracts.ts`, routes and the switch are not yours (connecting comes later). A missing part: stand-in in the TEST, named in the HANDOFF.",
    "validation": "each rule; each odd input. Plant: \"range accepted high first\"; \"empty sent as 0\"; \"a preset chip sets goal but not 80\".",
-   "reviewers": "GK A2 (rules and words), GK app, UX, second pass."
+   "reviewers": "GK A2 (rules and words), GK app, UX, second pass.",
+   "offer": "posted"
   },
   {
    "id": "CX-188-r1",
@@ -6101,9 +6103,9 @@
     "pypsa-gui/frontend/src/texts/pages/guidedMoney.ts",
     "doc/release-notes.d/codex-cx-188-guided-money.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T13:29Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T13:30:01Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-B: check, then ACK or BLOCKED",
    "team": "CODEX-B",
    "session": "gridspine-codex-b",
@@ -6115,7 +6117,8 @@
    ],
    "not_allowed": "everything else. Delete nothing. The page stays behind the switch that is off; index files, `ui/contracts.ts`, routes and the switch are not yours (connecting comes later). A missing part: stand-in in the TEST, named in the HANDOFF.",
    "validation": "both formulas with the hand figures and interest 0; each rule; each odd input. Plant: \"interest minus inflation\" (gives 5.00); \"a null limit counted as 0 in the total\"; \"tax of 120 accepted\".",
-   "reviewers": "GK A2 (formulas; Finance questions go there), GK app, UX, second pass."
+   "reviewers": "GK A2 (formulas; Finance questions go there), GK app, UX, second pass.",
+   "offer": "posted"
   }
  ],
  "task_counts": {
@@ -11087,6 +11090,32 @@
   }
  ],
  "pull_requests": [
+  {
+   "id": "#3812",
+   "kind": "open-change",
+   "title": "Bound assistant pilot requests with a fixed team spend limit",
+   "tasks": [],
+   "status": "PR_SUBMITTED",
+   "platform": "codex",
+   "assignment_id": "CX-159-r1",
+   "last_update": "2027-01-01T13:29:43Z",
+   "assigned_to": "",
+   "branch": "codex/cx-159-assistant-any-provider",
+   "sha": "f8e8d8e803fc10c74fe56c73b6b7205ca29726f1",
+   "base": "master",
+   "draft": true,
+   "batch": "",
+   "verdicts": {},
+   "missing": "reviews of this version not read yet",
+   "waits_for": "",
+   "next_step": "see what is missing",
+   "overlap": "",
+   "landing_place": 1000,
+   "files_changed": 6,
+   "codex": "CONTINUE",
+   "codex_why": "Codex's own assignment",
+   "if_handed_on": "continue from its branch, never write it again"
+  },
   {
    "id": "#3811",
    "kind": "open-change",

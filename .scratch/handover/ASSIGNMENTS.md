@@ -93,9 +93,9 @@ In work: 0. Waiting in the queue: 29.
 | CX-121-r1 | One shared reader for typed numbers | - | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-161-r1 | The chat in the browser with a real model | - | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-169-r1 | A clickable mock-up: how the assistant works as an agent, in Guided and in Expert | 114 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
-| CX-186-r1 | Result: what is built in each year, and where the year's energy comes from and goes | 54 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
-| CX-187-r1 | Guided steps 9 and 10: what must never be exceeded, and how clean it must be | 51 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
-| CX-188-r1 | Guided step 11: how much may it cost | 51 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
+| CX-186-r1 | Result: what is built in each year, and where the year's energy comes from and goes | 54 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-187-r1 | Guided steps 9 and 10: what must never be exceeded, and how clean it must be | 51 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-188-r1 | Guided step 11: how much may it cost | 51 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 
 ## CODEX-C: Codex (`gridspine-codex-c`)
 

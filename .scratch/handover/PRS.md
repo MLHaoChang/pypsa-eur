@@ -1,6 +1,6 @@
 # Open pull requests
 
-Written by `tools/register.py` on 01 January 2027, 13:29 UTC; don't edit by hand. 115 open, 17 old drafts. PR_SUBMITTED 85, IN_REVIEW 11, CHANGES_REQUESTED 11, AWAITING_CI 5, APPROVED 3.
+Written by `tools/register.py` on 01 January 2027, 13:30 UTC; don't edit by hand. 116 open, 17 old drafts. PR_SUBMITTED 86, IN_REVIEW 11, CHANGES_REQUESTED 11, AWAITING_CI 5, APPROVED 3.
 
 In the order they are planned to land. **Reviews**: ok = approved on this version; old ok = approved on an earlier one, look again; - = not read. **Missing** is what the merge check asks for. "own tests skipped" means that the batch's full test counts. **Waits for** = must land first. **Who** = builder now (end of the session's id, note in `work/`). Hand-kept: `data/assignments.json`.
 
@@ -121,6 +121,7 @@ In the order they are planned to land. **Reviews**: ok = approved on this versio
 | [#3809](https://github.com/MLHaoChang/pypsa-eur/pull/3809) | Measure one common design across several futures (draft) | `codex/cx-154-one-model-futures` @dcaa936b36 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3810](https://github.com/MLHaoChang/pypsa-eur/pull/3810) | Exercise the assistant in Chromium with an offline model (draft) | `codex/cx-161-assistant-in-browser` @715f474eed | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3811](https://github.com/MLHaoChang/pypsa-eur/pull/3811) | Show the assistant’s design workflow in a clickable mock-up (draft) | `codex/cx-169-agent-mockup` @6aa9f63ccb | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
+| [#3812](https://github.com/MLHaoChang/pypsa-eur/pull/3812) | Bound assistant pilot requests with a fixed team spend limit (draft) | `codex/cx-159-assistant-any-provider` @f8e8d8e803 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 
 ## Old drafts: check, then close
 

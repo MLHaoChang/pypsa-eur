@@ -1,8 +1,8 @@
 # Task register
 
-Written by `tools/register.py` on 01 January 2027, 13:29 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `2d2dd9cac88a`.
+Written by `tools/register.py` on 01 January 2027, 13:30 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `2d2dd9cac88a`.
 
-**112 tasks**, and 106 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
+**112 tasks**, and 107 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
 **Ready does not mean free.** Only UNASSIGNED_READY is free. "Who" is the end of the session's id; its note is `work/<id>.md`. No reservation ends by itself: silence frees nothing.
 
@@ -179,9 +179,9 @@ Written by `tools/register.py` on 01 January 2027, 13:29 UTC; don't edit by hand
 | CX-180-r1 | 94 the measurement | `codex/cx-180-three-ways-measured` | `.scratch/three-ways/measure.py`, `.scratch/three-ways/results.md`, `.scratch/three-ways/results.json`, `pypsa-gui/backend/tests/test_three_ways_measure_table.py`, `doc/release-notes.d/codex-cx-180-three-ways-measured.md` | OFFERED |
 | CX-181-r1 | 95 proof before the change | `codex/cx-181-yearly-limits-by-way` | `pypsa-gui/backend/tests/test_yearly_limits_by_way.py`, `pypsa-gui/backend/tests/test_one_stage_is_one_year.py`, `doc/release-notes.d/codex-cx-181-yearly-limits-by-way.md` | OFFERED |
 | CX-182-r1 | 96 proof before the change | `codex/cx-182-look-ahead-hours-by-hand` | `pypsa-gui/backend/tests/test_look_ahead_hours_by_hand.py`, `doc/release-notes.d/codex-cx-182-look-ahead-hours-by-hand.md` | OFFERED |
-| CX-186-r1 | 54 page part 1: equipment by year and energy of a year | `codex/cx-186-result-energy` | `pypsa-gui/frontend/src/pages/result/energy/**`, `pypsa-gui/frontend/src/texts/pages/resultEnergy.ts`, `doc/release-notes.d/codex-cx-186-result-energy.md` | RESERVED_CODEX |
-| CX-187-r1 | 51 steps 9 and 10 | `codex/cx-187-guided-limits-co2` | `pypsa-gui/frontend/src/pages/guided/limits/**`, `pypsa-gui/frontend/src/pages/guided/co2/**`, `pypsa-gui/frontend/src/texts/pages/guidedLimits.ts`, `pypsa-gui/frontend/src/texts/pages/guidedCo2.ts`, `doc/release-notes.d/codex-cx-187-guided-limits-co2.md` | RESERVED_CODEX |
-| CX-188-r1 | 51 step 11 | `codex/cx-188-guided-money` | `pypsa-gui/frontend/src/pages/guided/money/**`, `pypsa-gui/frontend/src/texts/pages/guidedMoney.ts`, `doc/release-notes.d/codex-cx-188-guided-money.md` | RESERVED_CODEX |
+| CX-186-r1 | 54 page part 1: equipment by year and energy of a year | `codex/cx-186-result-energy` | `pypsa-gui/frontend/src/pages/result/energy/**`, `pypsa-gui/frontend/src/texts/pages/resultEnergy.ts`, `doc/release-notes.d/codex-cx-186-result-energy.md` | OFFERED |
+| CX-187-r1 | 51 steps 9 and 10 | `codex/cx-187-guided-limits-co2` | `pypsa-gui/frontend/src/pages/guided/limits/**`, `pypsa-gui/frontend/src/pages/guided/co2/**`, `pypsa-gui/frontend/src/texts/pages/guidedLimits.ts`, `pypsa-gui/frontend/src/texts/pages/guidedCo2.ts`, `doc/release-notes.d/codex-cx-187-guided-limits-co2.md` | OFFERED |
+| CX-188-r1 | 51 step 11 | `codex/cx-188-guided-money` | `pypsa-gui/frontend/src/pages/guided/money/**`, `pypsa-gui/frontend/src/texts/pages/guidedMoney.ts`, `doc/release-notes.d/codex-cx-188-guided-money.md` | OFFERED |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 

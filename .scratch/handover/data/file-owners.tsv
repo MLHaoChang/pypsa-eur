@@ -2622,6 +2622,7 @@ doc/release-notes.d/battery-relief-form.md	2	#3439	#3439 #3231
 doc/release-notes.d/claude-aa06-s6d-electrical-design.md	2	#3276	#3276 #3243
 doc/release-notes.d/claude-ac-pf-per-stage-readers.md	2	#3615	#3615 #3632
 doc/release-notes.d/claude-ac-pf-unlike-islands.md	2	#3276	#3276 #3243
+doc/release-notes.d/claude-assistant-live-runner.md	2	#3633	#3633 #3812
 doc/release-notes.d/claude-background-runs-chat-model.md	2	#3276	#3276 #3243
 doc/release-notes.d/claude-battery-relief-rule.md	2	#3439	#3439 #3231
 doc/release-notes.d/claude-branch-outages-in-the-range.md	2	#3497	#3497 #3508
@@ -3005,6 +3006,7 @@ pypsa-gui/backend/tests/test_lcoh_time_varying_vom.py	2	#3276	#3276 #3243
 pypsa-gui/backend/tests/test_levelised_cost_years_in_service.py	2	#3276	#3276 #3243
 pypsa-gui/backend/tests/test_lg15_ammonia_process_balance.py	2	#3605	#3605 #3335
 pypsa-gui/backend/tests/test_limits_per_period_hold.py	2	#3276	#3276 #3243
+pypsa-gui/backend/tests/test_live_spend.py	2	#3633	#3633 #3812
 pypsa-gui/backend/tests/test_llm_settings_api.py	2	#3276	#3276 #3243
 pypsa-gui/backend/tests/test_load_without_connection.py	2	#3401	#3401 #3404
 pypsa-gui/backend/tests/test_losses_validity.py	2	#3276	#3276 #3243
@@ -3089,8 +3091,11 @@ pypsa-gui/backend/tests/test_value_flow_reconciliation.py	2	#3560	#3560 #3692
 pypsa-gui/backend/tests/test_viewer_role_chat.py	2	#3439	#3439 #3231
 pypsa-gui/backend/tests/test_whole_numbers.py	2	#3276	#3276 #3243
 pypsa-gui/backend/tests/test_workflows_from_profiles.py	2	#3439	#3439 #3231
+pypsa-gui/backend/tools/assistant_live_scenarios.json	2	#3633	#3633 #3812
 pypsa-gui/backend/tools/generate_workflows.py	2	#3439	#3439 #3231
+pypsa-gui/backend/tools/live_spend.py	2	#3633	#3633 #3812
 pypsa-gui/backend/tools/rule_check.py	2	#3808	#3808 #3757
+pypsa-gui/backend/tools/run_assistant_live.py	2	#3633	#3633 #3812
 pypsa-gui/frontend/package.json	2	#3748	#3748 #3744
 pypsa-gui/frontend/scripts/g2-load-kinds-shots.mjs	2	#3276	#3276 #3243
 pypsa-gui/frontend/scripts/island-not-checked-shots.mjs	2	#3276	#3276 #3243
