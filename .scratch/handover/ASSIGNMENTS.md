@@ -211,7 +211,7 @@ In work: 0. Waiting in the queue: 24.
 | CX-184-r1 | Port with shore power and truck charging: the parts as data, and one day worked out by hand | 69 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-185-r1 | One command takes a template from a new project to a written report, with no paid service | 72 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-194-r1 | The list of all solve calls follows #3601 | 26 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
-| CX-196-r1 | What changes when the calculation also chooses a battery's hours: measured on every template | 30 | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
+| CX-196-r1 | What changes when the calculation also chooses a battery's hours: measured on every template | 30 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 
 ## Details
 

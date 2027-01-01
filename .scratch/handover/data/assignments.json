@@ -7986,9 +7986,9 @@
     ".scratch/battery-hours/table.md",
     ".scratch/battery-hours/plan.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T14:14Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T14:14:57Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-D: check, then ACK or BLOCKED",
    "team": "CODEX-D",
    "session": "gridspine-codex-d",
@@ -7999,7 +7999,8 @@
    ],
    "not_allowed": "everything else. No engine, template or library change.",
    "validation": "a small site by hand where 2 h is right at a high price of energy and 8 h at a low one, with one deliberate fault; point 2 on one template; listtests.sh once",
-   "reviewers": "GK A2 and finance, second pass"
+   "reviewers": "GK A2 and finance, second pass",
+   "offer": "posted"
   }
  ]
 }
