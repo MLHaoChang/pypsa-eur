@@ -10,11 +10,12 @@ import { Heading } from './Heading'
  * the focus inside, closes on Escape and gives the focus back. That code moves
  * here when the last old page has let go of it.
  */
-export function Dialog({ title, open, onClose, children, main, actions }: DialogProps) {
+export function Dialog({ title, open, onClose, children, main, actions, closeBeside = false }: DialogProps) {
   return (
     <Shell
       aria-label={title}
-      dismissOnBackdrop={false} // a click beside it must not lose what was typed
+      data-no-panel-close // a click in it is no click beside the open page
+      dismissOnBackdrop={closeBeside}
       onClose={onClose}
       open={open}
       panelClassName="flex max-h-[90vh] w-full max-w-xl flex-col gap-4 overflow-auto rounded-ui-card border border-line bg-bg p-6 text-ui text-text"

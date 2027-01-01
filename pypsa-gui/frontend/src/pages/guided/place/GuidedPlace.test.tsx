@@ -11,6 +11,7 @@ import { profilesApi } from '../../../api/profiles'
 import { geocodeApi } from '../../../api/geocode'
 import { siteSceneApi, type SiteAnchorDoc } from '../../../api/siteScene'
 import { GuidedPlace, type GuidedPlaceProps } from './GuidedPlace'
+import { useSitesStore } from '../../../site3d/sitesStore'
 import { useUIStore } from '../../../store/uiStore'
 
 vi.mock('../../../api/siteScene', async original => ({
@@ -94,6 +95,43 @@ it('leaves the example provenance and server records alone when proceeding with 
   expect(profilesApi.saveWeather).not.toHaveBeenCalled()
   expect(next).toHaveBeenCalledTimes(1)
   expect(geocodeApi.search).not.toHaveBeenCalled()
+})
+
+it('marks a server example as Template without a frame provider', async () => {
+  vi.mocked(siteSceneApi.getAnchor).mockResolvedValue({
+    ...original, anchor: { ...original.anchor!, source: 'example' },
+  })
+  const next = view({ anchorSource: undefined })
+  await waitFor(() => expect(latitude().value).toBe('41'))
+  expect(screen.getAllByText('Template')).toHaveLength(2)
+  fireEvent.click(screen.getByRole('button', { name: 'Use the defaults and go on' }))
+  expect(siteSceneApi.putAnchor).not.toHaveBeenCalled()
+  expect(next).toHaveBeenCalledTimes(1)
+})
+
+it('refreshes buses and the 3D site when confirmation moves a template layout', async () => {
+  const invalidate = vi.spyOn(QueryClient.prototype, 'invalidateQueries')
+  const loadSites = vi.spyOn(useSitesStore.getState(), 'ensureLoaded').mockResolvedValue(undefined)
+  try {
+    vi.mocked(siteSceneApi.getAnchor).mockResolvedValue({
+      ...original, anchor: { ...original.anchor!, source: 'example' },
+    })
+    vi.mocked(siteSceneApi.putAnchor).mockResolvedValue({
+      ...saved, anchor: original.anchor, site_location: { anchor: 'saved', buses: 'unchanged', ambient: 'unchanged',
+        example: { state: 'done', moved: ['Example bus'], site: 'moved' } },
+    })
+    const next = view()
+    await waitFor(() => expect(latitude().value).toBe('41'))
+    fireEvent.change(latitude(), { target: { value: '41.0' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    await waitFor(() => expect(next).toHaveBeenCalledTimes(1))
+    expect(siteSceneApi.putAnchor).toHaveBeenCalledExactlyOnceWith('Example', original.anchor, 7)
+    expect(invalidate).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ['buses', 'Example'] }))
+    expect(loadSites).toHaveBeenCalledExactlyOnceWith('Example', true)
+  } finally {
+    invalidate.mockRestore()
+    loadSites.mockRestore()
+  }
 })
 
 it('saves the value still being typed before keyboard Next, with no map service', async () => {

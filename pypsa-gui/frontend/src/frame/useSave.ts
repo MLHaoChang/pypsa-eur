@@ -17,6 +17,7 @@ import { downloadProjectBundle, type BundleSaveResult } from '../utils/projectAc
 import { mismatchSentence } from '../utils/projectMismatch'
 import { nk } from '../utils/queryKeys'
 import { persistProject, raiseOtherProject, readSaveRefusal, useSaveActivity, type SaveRefusal } from '../utils/saveProject'
+import { pressed } from './keys'
 
 /** What is known about the open project, from which `saveStateOf` makes one state. */
 export interface SaveFacts {
@@ -30,14 +31,13 @@ export interface SaveFacts {
   refusal: SaveRefusal | null
   /** The autosave's clock runs. */
   autosave: boolean
-  savedAt?: string
 }
 
 /** Never "saved" without the server's word for it: a failed question is a state of its own. */
 export function saveStateOf(f: SaveFacts): SaveState | null {
   if (f.readOnly === 'viewer' || f.readOnly === 'locked-by-user') return { state: 'viewOnly' }
   if (f.saving) return { state: 'saving' }
-  if (f.otherProject) return { state: 'unknown' }
+  if (f.otherProject) return { state: 'unknown', otherProject: true }
   // A refusal is about work that is not saved.
   if (f.refusal && f.unsaved !== false) {
     if (f.refusal.kind === 'interrupted') return { state: 'interrupted', again: f.autosave && f.readOnly === 'writable' }
@@ -49,10 +49,10 @@ export function saveStateOf(f: SaveFacts): SaveState | null {
     }
   }
   if (f.unsaved === undefined) return null
-  if (f.unsaved === null) return { state: 'unknown' }
+  if (f.unsaved === null) return { state: 'unknown', otherProject: false }
   if (f.unsaved) return { state: 'unsaved' }
   // An unnamed network without edits was never saved.
-  return f.project ? { state: 'saved', at: f.savedAt } : null
+  return f.project ? { state: 'saved' } : null
 }
 
 function useSaveState(): SaveState | null {
@@ -61,7 +61,6 @@ function useSaveState(): SaveState | null {
   const held = useUIStore(s => s.saveHeldForResults)
   const otherProject = useUIStore(s => !!project && s.projectMismatch?.tab === project)
   const autosave = useSaveActivity(s => s.autosaves)
-  const savedAt = useUIStore(s => (project ? s.lastSavedByProject[project] : undefined))
   const saving = useSaveActivity(s => s.saving.includes(project))
   const refused = useSaveActivity(s => s.refused)
   const { data, isError, dataUpdatedAt } = useQuery({
@@ -85,7 +84,6 @@ function useSaveState(): SaveState | null {
     saving,
     refusal: refused && refused.project === project ? refused.refusal : null,
     autosave,
-    savedAt,
   })
 }
 
@@ -237,9 +235,7 @@ export function useSave(): UseSave {
   // Global Ctrl+S / Cmd+S shortcut for save
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 's' && !e.shiftKey) {
-        const tag = (e.target as HTMLElement)?.tagName
-        if (tag === 'INPUT' || tag === 'TEXTAREA' || (e.target as HTMLElement)?.isContentEditable) return
+      if (pressed(e, 'save')) {
         e.preventDefault()
         saveNow()
       }

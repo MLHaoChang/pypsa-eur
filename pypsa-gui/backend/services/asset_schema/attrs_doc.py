@@ -19,23 +19,25 @@ import sys
 import textwrap
 from pathlib import Path
 
-from services.adequacy.assumed_ranges import BAD_COLS, CLASS_COL, GOOD_COLS
+from services.adequacy.assumed_ranges import BAD_COLS, CLASS_COL, GOOD_COLS, OWN, REPLACEMENT_COL
 from services.asset_schema.fields import FieldSpec, fields_for, known_components
 from services.asset_schema.schema import composite_parts
 
 _RULES = (
-    "Attributes by class (other PyPSA attributes work; unlisted classes take PyPSA's own). Stored "
-    "units: money per MW, MWh or MVA (not kW); shares and efficiencies as fractions (0.4, not 40). * = "
-    "required. Price assets by overnight cost and lifetime (or parts); omit derived."
+    "Attributes by class (other PyPSA attributes and classes work too). Units: money per MW, MWh or MVA "
+    "(not kW); shares and efficiencies as fractions (0.4, not 40). * = required. Price assets by overnight cost and lifetime (or parts); omit derived columns."
 )
 
 
 #: What stands in for a missing outage rate, the same on every class that has it.
-_SHARED = frozenset({CLASS_COL, *GOOD_COLS, *BAD_COLS})
+_SHARED = frozenset({CLASS_COL, *GOOD_COLS, *BAD_COLS, REPLACEMENT_COL})
 
 
 def _entry(f: FieldSpec) -> str:
     star = "*" if f.required else ""
+    if f.key == CLASS_COL:
+        # The machine classes grow; their keys, cases and sources are one lookup away.
+        return f"{f.key}={OWN}|a key from get_asset_reference view assumed_ranges"
     if f.kind == "enum" and f.options:
         return f"{f.key}{star}={'|'.join(f.options)}"
     if f.kind == "bool":
@@ -123,9 +125,9 @@ def _write() -> None:
 
 # BEGIN GENERATED (python -m services.asset_schema.attrs_doc --write)
 ATTRS_DOC = (
-    "Attributes by class (other PyPSA attributes work; unlisted classes take PyPSA's own). Stored units: "
-    "money per MW, MWh or MVA (not kW); shares and efficiencies as fractions (0.4, not 40). * = required."
-    " Price assets by overnight cost and lifetime (or parts); omit derived.\n"
+    "Attributes by class (other PyPSA attributes and classes work too). Units: money per MW, MWh or MVA "
+    "(not kW); shares and efficiencies as fractions (0.4, not 40). * = required. Price assets by "
+    "overnight cost and lifetime (or parts); omit derived columns.\n"
     "Bus: carrier,control=PQ|PV|Slack,country,unit,mwh_per_t (MWh/t),product_value,lost_production_value "
     "(EUR/unit),temperature_c (°C),pressure_bar (barg),sub_network,x (°E),y (°N),v_nom (kV),v_mag_pu_set "
     "(per unit),v_mag_pu_min (per unit),v_mag_pu_max (per unit).\n"
@@ -187,9 +189,9 @@ ATTRS_DOC = (
     "(MVA),overnight_cost (EUR/MVA),lifetime (years),build_year (year),discount_rate (fraction),fom_cost "
     "(EUR/MVA/yr),v_nom_0 (kV),v_nom_1 (kV),r (pu),x (pu),tap_ratio,phase_shift (°),b (per unit),g (per "
     "unit),type,tap_position,tap_side,s_max_pu (per unit),num_parallel; derived: capital_cost.\n"
-    "Generator, Link, StorageUnit, Store also: "
-    "outage_range=primary_crusher|grinding_mill|flotation_line|stockpile_with_feeders_and_belts|fuel_cell|battery|ammonia_synthesis|own,failures_per_year_good"
-    " (per year),repair_hours_good (h),failures_per_year_bad (per year),repair_hours_bad (h)."
+    "Generator, Link, StorageUnit, Store also: outage_range=own|a key from get_asset_reference view "
+    "assumed_ranges,failures_per_year_good (per year),repair_hours_good (h),failures_per_year_bad (per "
+    "year),repair_hours_bad (h),replacement_hours (h)."
 )
 # END GENERATED
 

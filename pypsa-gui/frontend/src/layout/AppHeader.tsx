@@ -16,8 +16,10 @@ import { evaluateMutation, readOnlyMessage, READ_ONLY_MUTATION_MESSAGE } from '.
 import { useAuthMode } from '../auth/AuthModeProvider'
 import UserMenu from './UserMenu'
 import SettingsButton from './SettingsButton'
+import { NewHeader } from './NewHeader'
 import type { Bus, Generator, Line, Link, Load, StorageUnit } from '../api/types'
 import toast from 'react-hot-toast'
+import { pressed } from '../frame/keys'
 import { useSave } from '../frame/useSave'
 import DecisionRunWatcher from '../pages/decision/DecisionRunWatcher'
 import { componentLabel } from '../utils/componentLabels'
@@ -104,7 +106,8 @@ export function announceUndo(data: { remaining: number; notes?: string[] }) {
   if (data.notes?.length) toast(data.notes.join(' '), { duration: 12_000 })
 }
 
-export default function AppHeader() {
+/** `inNewFrame`: the frame's own header on top, and under it a row with all that has no place in it yet. */
+export default function AppHeader({ inNewFrame = false }: { inNewFrame?: boolean }) {
   const uiMode = useUIStore(s => s.uiMode)
   const {
     projectName, setProjectName,
@@ -353,15 +356,12 @@ export default function AppHeader() {
     undoMut.mutate()
   }, [undoDepth, undoMut, readOnly])
 
-  const { saveNow, saving, justSaved, removesResults } = useSave()
+  const { save, saveNow, saving, justSaved, removesResults } = useSave()
 
   // Global Ctrl+Z / Cmd+Z shortcut
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !e.shiftKey) {
-        // Don't intercept when user is typing in an input/textarea
-        const tag = (e.target as HTMLElement)?.tagName
-        if (tag === 'INPUT' || tag === 'TEXTAREA' || (e.target as HTMLElement)?.isContentEditable) return
+      if (pressed(e, 'undo')) {
         e.preventDefault()
         handleUndo()
       }
@@ -374,8 +374,12 @@ export default function AppHeader() {
   const isStudy = useOpenProjectIsStudy()
   const kindPending = useOpenProjectKindPending()
 
+  // The page has one header landmark: in the new frame this row is not it.
+  const Row = inNewFrame ? 'div' : 'header'
   return (
-    <header data-no-panel-close className="h-11 max-xl:h-auto max-xl:min-h-11 max-xl:flex-wrap max-xl:gap-y-1 max-xl:py-1 flex items-center gap-2 px-3 border-b border-border shrink-0 z-10" style={{ background: 'var(--band-gradient)' }}>
+    <>
+    {inNewFrame && <NewHeader running={busy} save={save} saveNow={saveNow} saving={saving} />}
+    <Row data-no-panel-close className="h-11 max-xl:h-auto max-xl:min-h-11 max-xl:flex-wrap max-xl:gap-y-1 max-xl:py-1 flex items-center gap-2 px-3 border-b border-border shrink-0 z-10" style={{ background: 'var(--band-gradient)' }}>
       {/* S8: when a watched decision-study run ends, open its verdict and toast
           the class. Renders nothing; polls the run status route only. */}
       <DecisionRunWatcher />
@@ -392,6 +396,7 @@ export default function AppHeader() {
           — the only route out was the browser Back button — which is why
           create / import / duplicate had to be duplicated into the sidebar.
           Those live on the projects home now, so the way back is chrome. */}
+      {!inNewFrame && <>
       <button
         onClick={() => navigate('/projects')}
         title="Projects home — every project you can access"
@@ -401,6 +406,7 @@ export default function AppHeader() {
         <span className="hidden sm:inline">Projects</span>
       </button>
       <span aria-hidden="true" className="text-border-3 shrink-0 text-[11px]">/</span>
+      </>}
 
       {/* Project name — click to edit inline */}
       <div className="flex items-center gap-1.5 shrink-0">
@@ -499,14 +505,14 @@ export default function AppHeader() {
           panel/asset, theme/density) was previously keyboard-only (Ctrl/Cmd+K),
           so non-power-users never found it. This visible affordance teaches the
           shortcut via the kbd chip. */}
-      <button
+      {!inNewFrame && <button
         onClick={() => setPaletteMode('all')}
         title={`Command palette — switch projects, open panels, jump to assets (${cmdKey}+K)`}
         className="flex items-center gap-1.5 px-2 py-1.5 rounded text-[11px] font-medium border border-border text-muted hover:text-text hover:bg-border/30 transition-colors shrink-0"
       >
         <Command size={12} />
         <kbd className="text-[9px] font-mono bg-bg-2 border border-border rounded px-1 py-px leading-none">{cmdKey} K</kbd>
-      </button>
+      </button>}
 
       {/* Undo */}
       <button aria-label="Undo"
@@ -529,7 +535,7 @@ export default function AppHeader() {
           When no project exists yet (currentProject is null), the button
           prompts for a name on click instead of being disabled — same path
           Ctrl+S already takes. Only disable for in-flight save / running solve. */}
-      <button aria-label="Save project"
+      {!inNewFrame && <button aria-label="Save project"
         onClick={saveNow}
         disabled={saving || busy || readOnly}
         title={readOnly
@@ -544,7 +550,7 @@ export default function AppHeader() {
           : justSaved
             ? <Check size={12} className="text-success" />
             : <Save size={12} />}
-      </button>
+      </button>}
 
       {/* Guided's one entry to sharing; Expert has it in the Workspace panel. */}
       {uiMode === 'guided' && currentProject && <ShareButton projectId={currentProject} className="shrink-0" />}
@@ -562,7 +568,7 @@ export default function AppHeader() {
           stand to the right of Run, so its right edge never moves. */}
       <div className="flex items-center gap-2 shrink-0">
       {run?.button}
-      <UiModeSwitch />
+      {!inNewFrame && <UiModeSwitch />}
 
       {/* Right panel toggle */}
       <button aria-label={rightPanelOpen ? 'Hide properties panel' : 'Show properties panel'}
@@ -573,14 +579,15 @@ export default function AppHeader() {
         {rightPanelOpen ? <PanelRightClose size={14} /> : <PanelRightOpen size={14} />}
       </button>
 
-      <SettingsButton />
+      {!inNewFrame && <SettingsButton />}
 
       {/* User menu — identity + assign members / back to projects / sign out.
           Auth mode only; the legacy single-user workbench has no account. */}
       {authEnabled && <UserMenu />}
       </div>
       </div>
-    </header>
+    </Row>
+    </>
   )
 }
 

@@ -307,8 +307,8 @@ def test_every_template_has_an_answer_and_the_start_agrees(client, paused, tid):
     r = client.post(url(tid, ""))
     if got["ready"]:
         assert r.status_code == 202, r.text
-        # Rooftop solar, wind and solar have no failure data in the templates.
-        assert {x["input"] for x in got["reasons"]} == {"Failure data"}
+        # Every unit of these templates has failure data, wind and solar too (ASSUMED-RANGE-1).
+        assert got["reasons"] == []
         return
     assert (r.status_code, r.json()["detail"]["error_kind"]) == (422, run.REFUSED)
     assert [r.json()["detail"]["message"]] == [x["why"] for x in stops]

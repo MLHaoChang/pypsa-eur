@@ -203,6 +203,15 @@ describe('Escape handling with the composer always on screen', () => {
     fireEvent.keyDown(document.body, { key: 'Escape' })
     expect(useUIStore.getState().activeSlidePanel).toBeNull()
   })
+
+  it('Ctrl+K closes the list of keys, which would lie over the search', () => {
+    renderApp()
+    fireEvent.keyDown(document.body, { key: '?' })
+    expect(useUIStore.getState()).toMatchObject({ shortcutsOpen: true })
+    fireEvent.keyDown(document.body, { key: 'k', ctrlKey: true })
+    expect(useUIStore.getState()).toMatchObject({ shortcutsOpen: false, paletteMode: 'all' })
+    useUIStore.setState({ paletteMode: null })
+  })
 })
 
 describe('shell landmarks (UX walkthrough issue 07)', () => {

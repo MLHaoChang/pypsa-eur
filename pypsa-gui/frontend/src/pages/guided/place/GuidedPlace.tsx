@@ -6,6 +6,7 @@ import { getProjectFlow, type FlowFreshness } from '../../../api/flow'
 import type { GeocodeHit } from '../../../api/geocode'
 import { sceneErrorCopy, sceneErrorWantsReload, siteSceneApi, type SiteAnchor, type SiteAnchorDoc } from '../../../api/siteScene'
 import { anchorInputErrors, outcomeNote, SITE_ANCHOR_ROOT } from '../../../site3d/SiteAnchorField'
+import { useSitesStore } from '../../../site3d/sitesStore'
 import { useUIStore } from '../../../store/uiStore'
 import { placeFields } from '../../../texts/fields/place'
 import { guidedPlaceText as t } from '../../../texts/pages/guidedPlace'
@@ -29,7 +30,7 @@ type Position = Pick<SiteAnchor, Coordinate>
 interface Draft {
   base: SiteAnchorDoc
   fields: Partial<Record<Coordinate, string>>
-  source: SiteAnchor['source']
+  source: Exclude<SiteAnchor['source'], 'example'>
 }
 
 export interface GuidedPlaceProps {
@@ -85,7 +86,8 @@ function Place({ project, scope, anchorSource, exampleCountry, map, fill, result
   const position = { lat: parse('lat'), lng: parse('lng') }
   const errors = anchorInputErrors(position.lat, position.lng)
   const valid = !errors.lat && !errors.lng
-  const changed = !!draft && (!baseline?.confirmed || coordinates.some(k => position[k] !== baseline[k]))
+  const changed = !!draft && (!baseline?.confirmed || baseline.source === 'example'
+    || coordinates.some(k => position[k] !== baseline[k]))
   const hasEdit = changed || grid.dirty
   const countryWarning = valid && !!exampleCountry && !exampleCountry.contains(position)
     ? t.otherCountry(exampleCountry.name) : undefined
@@ -137,7 +139,10 @@ function Place({ project, scope, anchorSource, exampleCountry, map, fill, result
         // Retire a GET started on the previous revision before publishing the answer.
         await qc.cancelQueries({ queryKey: key, exact: true })
         setFreshness('checking')
-        if (doc.site_location?.buses === 'placed') invalidateNetworkQueries(qc, project)
+        if (doc.site_location?.buses === 'placed' || doc.site_location?.example?.moved?.length) {
+          invalidateNetworkQueries(qc, project)
+        }
+        if (doc.site_location?.example?.site === 'moved') void useSitesStore.getState().ensureLoaded(project, true)
         if (doc.site_location?.timezone === 'stale') {
           await checkFreshness(project)
           setFailure({ message: t.locationChangedDuringSave, reload: true })
@@ -184,7 +189,7 @@ function Place({ project, scope, anchorSource, exampleCountry, map, fill, result
     : failure?.reload ? t.conflictBlocked
       : !readable ? (anchor.isError ? t.readFailed : blocked ?? t.loadingPlace)
         : hasEdit ? blocked : undefined
-  const source = server ? { kind: anchorSource ?? 'source' } : undefined
+  const source = server ? { kind: server.source === 'example' ? 'template' as const : anchorSource ?? 'source' } : undefined
   return (
     <GuidedStep title={t.title} subtitle={t.subtitle} aside={fill}
       onBack={onBack && (() => { if (!inFlight.current) onBack() })} backDisabled={checking ? t.saving : undefined}

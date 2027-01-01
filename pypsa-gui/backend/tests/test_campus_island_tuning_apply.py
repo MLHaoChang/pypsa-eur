@@ -49,6 +49,8 @@ def _recommend(project, *, status="recommended", allow_i_max=False, recommended=
     run = ce.campus_dir(project) / "run"
     run.mkdir(parents=True, exist_ok=True)
     (run / ce.cs.FREQ_EVENTS_CSV).write_text("period,hour,event\n")
+    (run / ce.cs.FREQ_SUMMARY_JSON).write_text("{}")
+    ce._record_plan_rule(run)
     current = {"droop_pct": 4.0, "tau_f_s": 0.1, "i_max_pu": 1.2, "H_equivalent_s": 0.4}
     rec = {"label": "heuristic screening", "status": status, "allow_i_max": allow_i_max,
            "settings": {_uid(project): {"model": "gfm_droop", "current": current,
@@ -402,6 +404,22 @@ def test_a_split_whose_shares_do_not_sum_is_refused(drafted):
     _recommend_for(drafted, ids[:1], {})
     _edit_campus(drafted, lambda units: units[ids[1]].update(pypsa_share=0.5))
     _refused(drafted, "sum to", ids[0], ids[1])
+
+def test_settings_from_a_run_of_an_older_plan_are_neither_applied_nor_recommended(drafted):
+    """The run that they come from read a plan that kept the frequency under another rule (issue 49)."""
+    _recommend(drafted)
+    assert cit.get_settings(drafted)["state"] == "ready"
+    summary = ce.campus_dir(drafted) / "run" / ce.cs.FREQ_SUMMARY_JSON
+    for held in ('{}', '{"plan_rule": "before"}', "not json", None):
+        summary.unlink() if held is None else summary.write_text(held)
+        assert cit.get_settings(drafted)["state"] == "stale"
+        with pytest.raises(HTTPException, match="how the plan keeps the frequency in range") as exc:
+            cit.apply_settings(drafted)
+        assert exc.value.status_code == 409
+        with pytest.raises(HTTPException) as exc:
+            cit.enqueue_settings(drafted)
+        assert exc.value.status_code == 422 and "Run the campus study again first" in exc.value.detail
+
 
 def test_applying_twice_is_refused(drafted):
     _recommend(drafted)

@@ -324,6 +324,37 @@ def test_confirming_the_anchor_reports_the_ambient_updated_with_literal_values(
     assert spec["site_latitude"] == 24.7 and spec["ambient_annual_mean_c"] == 27.0
 
 
+def _unset_the_buses(ctx):
+    """As a project made before example sites: no bus has a place yet."""
+    ctx.network.buses[["x", "y"]] = 0.0
+
+
+def test_one_undo_restores_the_example_buses_and_the_ambient(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    """SITE-EXAMPLE-1: moving the example site with the confirmed location is
+    part of the same undo step as the ambient."""
+    name = _make(
+        client,
+        tmp_path,
+        monkeypatch,
+        "eh_datacenter",
+        "dc_amb_example",
+        {"site_latitude": 52.0},
+    )
+    ctx = session_ctx(client)
+    before = _loads(ctx)
+    places = ctx.network.buses[["x", "y"]].copy()
+    r = _confirm_at(client, name, 24.7, 46.7)
+    out = r.json()["site_location"]
+    assert out["example"]["moved"] and out["ambient"] == "updated"
+    assert not ctx.network.buses[["x", "y"]].equals(places)
+    assert client.post("/api/network/undo").status_code == 200
+    ctx = session_ctx(client)
+    assert ctx.network.buses[["x", "y"]].equals(places)
+    np.testing.assert_allclose(_loads(ctx).to_numpy(), before.to_numpy())
+
+
 def test_one_undo_restores_both_the_buses_and_the_ambient(
     client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
 ):
@@ -338,6 +369,7 @@ def test_one_undo_restores_both_the_buses_and_the_ambient(
         {"site_latitude": 52.0},
     )
     ctx = session_ctx(client)
+    _unset_the_buses(ctx)
     before = _loads(ctx)
     r = _confirm_at(client, name, 24.7, 46.7)
     out = r.json()["site_location"]
@@ -363,6 +395,7 @@ def test_buses_fill_and_the_ambient_is_unchanged_keeps_the_fill_as_one_undo_step
         "dc_amb_same",
         {"site_latitude": 52.0},
     )
+    _unset_the_buses(session_ctx(client))
     r = _confirm_at(client, name, 52.0, 13.4)
     assert r.json()["site_location"]["buses"] == "placed"
     assert r.json()["site_location"]["ambient"] == "unchanged"
@@ -394,6 +427,7 @@ def test_a_failed_rederive_after_the_fill_keeps_the_fill_undoable(
         raise RuntimeError("no")
 
     monkeypatch.setattr(dc_load_update, "update_dc_load", boom)
+    _unset_the_buses(session_ctx(client))
     r = _confirm_at(client, name, 24.7, 46.7)
     assert r.json()["site_location"]["buses"] == "placed"
     assert r.json()["site_location"]["ambient"] == "failed"
