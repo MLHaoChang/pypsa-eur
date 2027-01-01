@@ -84,7 +84,9 @@ export function useRunOutcome(): { outcome: RunOutcome | null; dismiss: () => vo
     // Queue and study can deliver already-finished runs in separate responses.
     const last = lastFinished(started ? null : latest.current, ended)
     latest.current = last
-    setOutcome(running || last?.dismissed ? null : last?.outcome ?? null)
+    if (running) setOutcome(null)
+    // A running item disappearing does not count as observing a completion.
+    else if (ended && last && !last.dismissed) setOutcome(last.outcome)
   }, [queue, study, project])
 
   const dismiss = useCallback(() => {

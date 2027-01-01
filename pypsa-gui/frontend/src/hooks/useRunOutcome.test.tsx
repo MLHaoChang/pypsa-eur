@@ -132,6 +132,39 @@ describe('run outcomes', () => {
     expect(result.current.outcome).toMatchObject({ key: 'first', end: 'completed' })
   })
 
+  it.each([false, true])('keeps the line clear when an active job disappears (queue unavailable: %s)', unavailable => {
+    const first = job('first', 'completed', { finished_at: start + 30 })
+    queue(job('first', 'running'), job('second', 'running'))
+    const { result, rerender } = renderHook(useRunOutcome)
+    queue(first, job('second', 'running'))
+    rerender()
+    expect(result.current.outcome).toBeNull()
+
+    if (unavailable) feed.queue = undefined
+    else queue(first)
+    rerender()
+    expect(result.current.outcome).toBeNull()
+
+    if (unavailable) {
+      queue(first, job('second', 'completed'))
+      rerender()
+      expect(result.current.outcome).toMatchObject({ key: 'first', end: 'completed' })
+    }
+  })
+
+  it('keeps the line clear when a running study disappears without completing', () => {
+    queue(job('optimise', 'running'))
+    feed.study = { status: 'running', started_at: start }
+    const { result, rerender } = renderHook(useRunOutcome)
+    queue(job('optimise', 'completed'))
+    rerender()
+    expect(result.current.outcome).toBeNull()
+
+    feed.study = null
+    rerender()
+    expect(result.current.outcome).toBeNull()
+  })
+
   it.each([
     ['newer calculation arrives first', true, start + 14.875, start + 3.5, 'optimise'],
     ['newer study arrives first', false, start + 3.5, start + 14.875, `study:${start}`],
