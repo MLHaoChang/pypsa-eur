@@ -1,0 +1,13 @@
+{
+  "_about": "Which defaults pack a site's region reads, and the words for where a value comes from (LIBRARY-REGION-1, LIBRARY-FALLBACK-1). Data: add a region here, not in code. `pack_region` null is the European pack, the base every regional pack falls back to. `option` is the name in a list, `label` the name in a sentence.",
+  "regions": {
+    "europe": {"option": "Europe", "label": "Europe", "from": "from Europe", "pack_region": null},
+    "gb": {"option": "United Kingdom", "label": "the United Kingdom", "from": "from the United Kingdom", "pack_region": "uk", "within": "europe"},
+    "us": {"option": "United States", "label": "the US", "from": "from the US", "pack_region": "us_federal"},
+    "ca": {"option": "Canada", "label": "Canada", "from": "from Canada", "pack_region": "ca_federal"}
+  },
+  "used_for_lack": {
+    "europe": "European value, used because the site's region has none",
+    "worldwide": "worldwide value, used because the site's region has none"
+  }
+}

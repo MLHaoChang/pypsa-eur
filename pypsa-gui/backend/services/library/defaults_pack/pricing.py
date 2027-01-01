@@ -36,6 +36,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from services.library.defaults_pack.region import site_region_of, stamp_region
 from services.library.defaults_pack.loader import (
     LegacyPackVersion, load_defaults_pack, typed_successor)
 
@@ -246,7 +247,8 @@ def _stamp(n, component_class: str, name: str, pack, entries: dict, *, money=())
                           currency_year=getattr(src, "currency_year", None),
                           range=rng, illustrative=bool(src.illustrative),
                           currency=info.currency if info is not None and field in money else None,
-                          fallback="eu_fallback" if fell_back else None)
+                          fallback="eu_fallback" if fell_back else None,
+                          region=None if row is None else stamp_region(pack, row.key))
 
 
 def _review(flag) -> bool:
@@ -297,7 +299,8 @@ def price_from_pack(n, component: str, name: str, technology: str, *,
     df = getattr(n, component)
     currency = pack.region_info.currency if pack.region_info is not None else pack.finance.currency
     stamp = {"technology": technology, "pack_id": pack.pack_id, "pack_version": pack.version,
-             "pack_hash": pack.hash, "discount_rate": rate, "currency": currency}
+             "pack_hash": pack.hash, "discount_rate": rate, "currency": currency,
+             "site_region": site_region_of(pack)}
     annual_key = ("annualised_cost_per_mw_yr" if pack.region_info is not None
                   else "annualised_cost_eur_per_mw_yr")
     if technology in COMPOSITE_TECHNOLOGIES:
