@@ -4086,9 +4086,9 @@
     "pypsa-gui/backend/tests/test_assistant_activity.py",
     "doc/release-notes.d/codex-cx-125-false-test-failures.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T03:05Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T03:06:31Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-D: check, then ACK or BLOCKED",
    "team": "CODEX-D",
    "session": "gridspine-codex-d",
@@ -4099,7 +4099,8 @@
    ],
    "not_allowed": "everything else. Product code and `test_preview_needs_apply.py` are read-only.",
    "validation": "in `pypsa-gui/backend`, `python -m pytest -q` on the six files plus `tests/test_preview_needs_apply.py`, three times, once in random order; the local prepush check for the changed files. No full test: the batch runs it.",
-   "reviewers": "GK app, second pass. Both have room now."
+   "reviewers": "GK app, second pass. Both have room now.",
+   "offer": "posted"
   }
  ],
  "task_counts": {

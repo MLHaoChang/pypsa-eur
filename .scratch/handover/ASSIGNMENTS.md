@@ -141,7 +141,7 @@ In work: 0. Waiting in the queue: 1.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
-| CX-125-r1 | Backend tests that fail without a fault in the code | - | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
+| CX-125-r1 | Backend tests that fail without a fault in the code | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 
 ## Details
 
