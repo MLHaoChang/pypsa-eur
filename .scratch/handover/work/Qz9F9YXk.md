@@ -1,46 +1,76 @@
-# Foundation of the new design (tasks 13 slices 1 and 2, task 14)
+# Foundation of the new design: closing note (tasks 13 slices 1 and 2, task 14)
 
-Session: session_01G7qCumSMiqpaxtQz9F9YXk
+Session: session_01G7qCumSMiqpaxtQz9F9YXk, closed on 1 January 2027 (SESSIONS-6). Codex takes the rest on.
+Read on master 951c152ff79c. `F/` is `pypsa-gui/frontend/src/`. Nothing is unpushed.
 
-Stacked in this order, all labelled `lands-in-batch`:
+## Where it stands
 
-- **Task 13 slice 1:** PR 3654, head 402c2ec80. All four OKs; ready for batch, merge lead told.
-- **Task 13 slice 2:** PR 3658, head 3fbfb9402. All four OKs; ready for batch, merge lead told.
-- **Task 14 slice 1a (page frame, behind a switch that is off):** PR 3669, head c920337bf. All four OKs; ready for batch, merge lead told.
-- **Task 14 slice 1b (moves):** PR 3674, head 9d55a3e33. All four OKs; ready for batch, merge lead told.
-- **Task 14 slice 2a (one way to save):** PR 3678, head 63ccec4e8. All four OKs; ready for batch, merge lead told.
-- **Task 14 slice 2b (header, saved state, lock, other project):** PR 3682, head 9073d7c7d. All four OKs; ready for batch, merge lead told.
-- **Task 14 slice 4 (search, shortcuts, colours):** PR 3691, head b94834223. All four OKs; ready for batch, merge lead told.
-- **Search follow-up (review points of 3691):** PR 3693, head 4aba41a63. All four OKs; ready for batch, merge lead told.
-- **Save follow-up (GK app's point on 3678: a restore after an autosave and an undo):** PR 3696, head c3e94a5f8. All four OKs; merge lead told ready.
-- **Search link and Spacing row (the owner's two answers):** PR 3700, head 0585175a8, on 3693. All four OKs; merge lead told ready.
-- **Task 14 slice 3 (undo)** waits for task 09.
-- **Chart and table props:** CX-088 builds them, not this session.
-- **Before the switch goes on:** the search for values should say when it cuts at 8; the search's commands still carry the names of old pages, and Guided offers pages it does not have. Spacing only changes the tables under the diagram in Expert.
+- **On master:** 3654, 3658, 3669, 3674, 3678, 3682, 3691, 3693, 3696, 3700, 3702 (Codex B), 3703. All new work starts from master, not from the old `claude/design-*` branches.
+- **Open, both tests only, reported ready to the merge lead:**
+  - #3745 `claude/test-locks-own-db` @b503d7d7b13845237d38ae7f0b7b6e6994a52a8c: GK app OK on this head, prepush PASS. Missing: the full test of its batch.
+  - #3747 `claude/test-siblings-own-db` @55780699493a2072ccc36fb4c28ea11b687585df: the same.
+- **Needs its owner:** #3709 (Codex B) still has the base `claude/design-table-props`. That branch has landed, so its base should become `master`.
+- **See it:** start the app with `VITE_NEW_FRAME=1` (`F/frame/frameSwitch.ts`). Without it the old frame shows.
 
-## For the teams that build on this until 4 January
+## Who owns the joints now
 
-Everything is pushed; no work is only in this session. No new slice is started.
+`design-build.md` rule 3 gave these to this session: `ui/contracts.ts`, the index files, `index.css`, `frame/`, `App.tsx`, the switch. **The coordinator names one new owner.** Two Codex packages that change them at once will collide. Until then a missing prop is BLOCKED, as before.
 
-- **Table and chart parts:** start from `claude/design-table-props`, PR 3703, head bd4994805. It is 3658 plus 3702 (Codex B) plus the four additions UX asked for, types only. All four OKs; merge lead told ready. Codex B adds `timeZone` to `ChartFrameProps` in 3709, not here. 3702 must land before it.
-- **Pages in the new frame:** start from `claude/design-frame-search-3`, PR 3700, head 0585175a8: the whole frame stack without 3696, 3702 and 3703. 3703 merges into it without conflict (tried); 3696 too.
-- **Where things are:** props in `pypsa-gui/frontend/src/ui/contracts.ts`, parts in `src/ui/`, frame in `src/frame/`. These folders and `src/texts/` and `src/views/` never import from `pages/` or `layout/`; guards test that.
-- **Rules from GK app for the table and chart parts:** in the text of PR 3703.
-- **Landing order:** 3654, 3658, 3669, 3674, 3678, 3682, 3691, 3693, 3700; 3696 any time after 3678; 3702 and then 3703 any time after 3658. The newest frame head merges with master without conflict (31 Dec, 17:00Z).
-- **Watch out:** 3694 (another session) changes `restore_snapshot` like 3696 does. No conflict, but their tests have not run together.
+## Undo slice (task 14 slice 3, `UndoButton` and `NoUndoNote`)
 
-## Left for later
+Neither part exists yet; only their props do (`UndoButtonProps`, `NoUndoNoteProps` in `F/ui/contracts.ts`).
 
-- Undo button, after task 09.
-- Spacing row, clearer line from UX: "How close the rows stand in the tables under the diagram. You see it in Expert."
-- When the switch goes on: take colours and spacing out of the old sidebar.
-- Places on the server that still ask only for unsaved results, and the second pass's extra restore test: listed in the text of PR 3696.
+**The undo of task 09 is not on master and does not give what the button needs.** #3665 (open, @7aa66a9a0e) adds one stored undo for one thing only: a taken design (`POST /api/network/integrated-design/undo`). The everyday undo is `GET /api/network/undo/info` and `POST /api/network/undo` (`services/network_undo.py`). It knows how many steps there are, not what the last one was. So:
 
-## 31 December, test repair (coordinator's 21:55Z order)
+1. **Server first, a small PR.** `undo/info` has to say the last step in words, and whether it can be undone or why not. The entry is pushed by `undo_snapshot_middleware` in `main.py` and by the assistant's tools, so the words must be set at both. An entry without words reads "Last change", never a guess. `undo/info` is asked every 3 seconds: no work in it. It changes a route's answer, so Security reads.
+2. **Then the button**, `F/frame/UndoButton.tsx`, props only; the state behind it in `F/layout/`. Take over from `AppHeader.tsx`, where it stands today:
+   - `invalidateAfterUndo`: what is read again, including the data-centre set-up.
+   - `undoErrorMessage`: after a 409 say nothing more, the server's sentence is already shown.
+   - `announceUndo`: the steps left, and `notes` (settings of units that are gone).
+   - Off while read only, while a calculation runs, and while an undo is under way. The reason is text, never `disabled: true`.
+   - Ctrl+Z comes from `F/frame/keys.ts` (`undo`) and must not fire while typing.
+3. In the new frame, the old undo button in `AppHeader`'s second row goes when the new one is in. In the old frame it stays until switch-over.
+4. Whether the button belongs in the header is a question for UX: the approved header has logo, project, save state, Library, Settings, Assistant and the mode switch. Search was added on the owner's word.
+5. `NoUndoNote` stands beside a control before it is used. First user: taking a design that was too large to store.
 
-- #3745 `claude/test-locks-own-db` @b503d7d7b1: `test_project_locks.py` on its own database file. Second thread, 20 runs: before 8 pass, after 20. Prepush PASS. Waits for GK app, then the merge lead.
-- Five sibling files have the same weakness and need more than one line each; not touched, the coordinator is asked.
+**Limits:** an ordinary save clears the undo steps, an autosave keeps them (`clear_undo: false`). `in_file` says whether the steps left are already in the file. "Steps left" therefore does not mean "unsaved".
 
-- #3745 has GK's OK and is reported ready to the merge lead.
-- Coordinator chose: repair the five siblings too. #3747 `claude/test-siblings-own-db`, prepush PASS, waits for GK app.
-- #3747 has GK's OK, reported ready. Test repair finished; next is the undo slice after task 09, on the coordinator's word.
+## Next frame slices, before the switch can go on
+
+Task 14's slices 1, 2 and 4 are done. Still old, inside the new frame:
+
+- **The second row of `AppHeader`** (`inNewFrame`): all that has no place yet, among it run, gate, status and Abort (`layout/RunControls.tsx`; tasks 52 and 63) and undo.
+- **`Sidebar.tsx` stays mounted but hidden in Guided**, because it holds the autosave and the dialogs for new project, import and export. Move these out before it is deleted. Expert keeps it until task 60's tree.
+- **`ProjectTabs`** still shows. The approved pages have no tab strip; the project pages (43) replace it.
+- **The step list never says "done" or "assumed":** `NewFrame.tsx` passes `states={{}}` and `done: false`, because the server says nothing per step. It needs a source, never a guess in the frontend.
+- **Search:** the search for values does not say when it cuts at 8 (units and commands do). Commands carry old page names ("Open solver settings", "Open snapshots panel", "Open solve queue"). Guided offers pages it does not have.
+- **Settings:** take colours and spacing out of the old sidebar when the switch goes on. UX's words for the spacing row: "How close the rows stand in the tables under the diagram. You see it in Expert."
+- **Not built:** the browser test with two signed-in users that order 14 asks for.
+
+## Joints for the Codex pages
+
+For a page that replaces an old one:
+
+1. **Props** from `F/ui/contracts.ts`, parts from `F/ui/`, frame from `F/frame/`. `ui/`, `frame/`, `texts/` and `views/` never import from `pages/` or `layout/`; guards test it.
+2. **`F/frame/steps.ts` is the one list** of steps and pages. Step list and search read it, the assistant will (task 23). Never a second list.
+   - When a page is rebuilt, its `oldPanel` and `oldSections` go, and `layout/openStep.ts` opens the new page. `openStep` has no way to open a new page yet: the first page package adds it, and the later ones use it.
+   - `layout/NewFrame.tsx` marks the current step from the old panel and section. It needs the same change, or a new page marks no step.
+3. **Width and scrolling:** `NewFrame` gives `Frame` the prop `fill`, because the old pages scroll themselves. A new page wants the frame's own column, so `fill` must depend on the page.
+4. **Sizes** come from `data-size` on the frame, never from a prop.
+5. **Words:** one file for each page, `F/texts/pages/<page>.ts`; for each part, `F/texts/parts/<part>.ts`.
+6. **Old parts:** `F/ui/oldParts.test.ts` counts their users, and a count may only fall. Lower the number in the PR that removes a user.
+7. **Nothing old is deleted by a page package** (`design-build.md` rule 1, which wins over the orders). It names the old file and where each guarantee is proven now. Removal comes at switch-over.
+8. **Tables and charts:** GK app's five rules for builders are in the text of #3703. `timeZone` in `ChartFrameProps` comes with #3709.
+9. **Shared states** (`F/ui/states/`) are on master. The conditions before a page uses them stand in `design-build.md` under #3717. `fromResult.ts` waits for task 12.
+10. **Figures in the drawings are examples.** None goes into code or texts.
+
+## Left on the server
+
+- Places that still ask only whether results are unsaved, and so miss an unsaved undo: `workflow_tools` (about 1196 and 1246), `sweep_card` (170), `run_shipped_engine` (421 and 685), `supply_architecture_runner` (63). Lines were read before #3696 landed. GK app: `unsaved()` is too strict for them, because steps that the autosave already wrote may remain.
+- Second pass: one more restore test with `results_unsaved=200`; clear `results_unsaved` before the save and set it back on failure.
+- #3694 (open, another session) changes `restore_snapshot`, as #3696 did. Whoever lands it runs the restore tests of both together.
+
+## Known limits
+
+- `projectActions.switch.test.ts` sometimes passes its 5 second limit; plain master does too.
+- A new worktree has no `node_modules`, so prepush fails in vitest until it is linked or installed.
