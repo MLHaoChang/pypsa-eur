@@ -1,0 +1,78 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+
+name: Quick checks
+
+# Label changes leave these checks alone. Each push gets its own results even
+# when the separate Test workflow skips this PR for a batch.
+on:
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  app-build:
+    name: "Quick checks: app build"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: pypsa-gui/frontend
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        persist-credentials: false
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+        cache: npm
+        cache-dependency-path: pypsa-gui/frontend/package-lock.json
+    - name: Install the frontend
+      run: npm ci --no-audit --no-fund
+    - name: Build the app
+      run: npm run build
+    - name: Check money formatting
+      run: npx --no-install vitest run src/utils/money.single.test.ts src/utils/money.test.ts
+
+  lists:
+    name: "Quick checks: lists"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        persist-credentials: false
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+        cache: npm
+        cache-dependency-path: pypsa-gui/frontend/package-lock.json
+    - name: Install the frontend for the route scanner
+      working-directory: pypsa-gui/frontend
+      run: npm ci --no-audit --no-fund
+    - name: Setup Pixi
+      uses: prefix-dev/setup-pixi@v0.10.0
+      with:
+        pixi-version: v0.68.1
+        cache: true
+        cache-write: false
+    - name: Check the manifests, defaults and routes
+      run: >-
+        pixi run gui-tests
+        tests/test_tool_error_kind_manifest.py
+        tests/test_profile_endpoint.py::test_one_place_builds_sdk_clients
+        tests/test_library_defaults_pack_dc_it_hardware.py
+        tests/test_route_chat_disposition.py
+        tests/test_not_via_chat.py
+        tests/test_route_length.py
+        tests/test_golden_coverage.py
+        tests/test_chat_tools_endpoint_map.py
+        tests/test_registry_fragments.py

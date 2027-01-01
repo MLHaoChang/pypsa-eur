@@ -26,6 +26,7 @@ def _template(client, tid):
 def _generate_apply(client, name, ctx, generator, technology):
     from services import solve_queue as sq
 
+    before = dt.datetime.now(dt.UTC).year - 1
     res = client.post(
         f"/api/projects/{name}/profiles/generate",
         json={
@@ -34,6 +35,7 @@ def _generate_apply(client, name, ctx, generator, technology):
             "source": "synthetic",
         },
     )
+    after = dt.datetime.now(dt.UTC).year - 1
     assert res.status_code == 202, res.text
     jid = res.json()["id"]
     deadline = time.monotonic() + 60
@@ -49,7 +51,7 @@ def _generate_apply(client, name, ctx, generator, technology):
         if r["job_id"] == jid
     )
     assert record["year_source"] == "default"
-    assert record["weather_year"] == dt.datetime.now(dt.UTC).year - 1
+    assert record["weather_year"] in (before, after)
     with xr.open_dataset(
         Path(ctx.storage_dir) / "profiles_pending" / f"{jid}.nc"
     ) as ds:

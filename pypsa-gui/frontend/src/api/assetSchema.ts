@@ -49,9 +49,38 @@ export interface AssetSchemaGroup {
   fields: AssetFieldSpec[]
 }
 
+/**
+ * What a new unit of the class starts from when nothing is entered, in the stored unit. The backend holds it
+ * (`services/asset_schema/new_unit_defaults.py`, `GET /network/new_unit_defaults`); no view keeps a value of its
+ * own. Read it with `useNewUnitDefaults`.
+ */
+export interface NewUnitDefaults {
+  /** The class's default, whatever the way of adding. */
+  defaults: Record<string, number | boolean | string>
+  /** Palette item of the creation form -> its starting values that are not the class's. */
+  form: Record<string, Record<string, number | boolean>>
+  /** Another way of adding (`quick_add`, `connect`) -> its fallbacks that are not the class's. */
+  ways: Record<string, Record<string, number | boolean>>
+  /**
+   * StorageUnit only: what the backend writes in place of `defaults` when the new unit is a battery, and the
+   * carriers by which a view can tell without the backend's rule (the bus's electricity carriers).
+   */
+  battery?: { carriers: string[]; values: Record<string, number> }
+}
+
 export interface AssetSchema {
   component: string
   groups: AssetSchemaGroup[]
+}
+
+/** The starting value of `key` for a palette item of the creation form: the item's own, else the class's. */
+export function newUnitStart(nu: NewUnitDefaults | undefined, itemId: string | undefined, key: string) {
+  return (itemId ? nu?.form[itemId]?.[key] : undefined) ?? nu?.defaults[key]
+}
+
+/** The fallback of `key` for another way of adding (`quick_add`, `connect`): the way's own, else the class's. */
+export function newUnitFallback(nu: NewUnitDefaults | undefined, way: string, key: string) {
+  return nu?.ways[way]?.[key] ?? nu?.defaults[key]
 }
 
 export interface ProvenanceEntry {
@@ -130,6 +159,8 @@ export const assetSchemaApi = {
   costs: () => client.get<AssetCostsPayload>('/network/asset_costs').then(r => r.data),
   get: (component: string) =>
     client.get<AssetSchema>(`/network/asset_schema/${component}`).then(r => r.data),
+  newUnitDefaults: () =>
+    client.get<Record<string, NewUnitDefaults>>('/network/new_unit_defaults').then(r => r.data),
   /** The same overrides for an asset not yet created, from the bus it will attach to. */
   unitsForBus: (component: string, bus: string) =>
     client.get<{ component: string; bus: string; units: Record<string, string>;

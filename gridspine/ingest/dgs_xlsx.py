@@ -88,25 +88,15 @@ def is_dgs_workbook(path) -> bool:
     a file that cannot be opened safely is not one.
     """
     try:
-        wb = X.open_workbook(Path(path))
+        _, header = X.recognize_workbook(Path(path), header=GENERAL)
     except L.ImportFormatError:
         return False
-    try:
-        if GENERAL not in wb.sheetnames:
-            return False
-        ws = wb[GENERAL]
-        X.declared_within_limits(ws)
-        first = next(ws.iter_rows(min_row=1, max_row=1, values_only=True), ())
-        names = {
-            str(v).split("(")[0].strip()
-            for v in first
-            if isinstance(v, str) and v.strip().endswith(")")
-        }
-        return {"Descr", "Val"} <= names and bool(names & {"ID", "FID"})
-    except Exception:  # noqa: BLE001 - a damaged or over-limit sheet is not DGS
-        return False
-    finally:
-        wb.close()
+    names = {
+        v.split("(")[0].strip()
+        for v in header
+        if isinstance(v, str) and v.strip().endswith(")")
+    }
+    return {"Descr", "Val"} <= names and bool(names & {"ID", "FID"})
 
 
 def _as_text(wb, source: str) -> tuple[str, dict]:

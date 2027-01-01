@@ -1,7 +1,7 @@
 // The front's words and numbers (DC review 01, UX 28).
 import { describe, expect, it } from 'vitest'
 import {
-  applyRefusal, co2Scale, CO2_HIGH, CO2_LOW, frontNotices, frontRows, frontUnits, frontWords,
+  maintenanceNoteWords, applyRefusal, co2Scale, CO2_HIGH, CO2_LOW, frontNotices, frontRows, frontUnits, frontWords,
   costScale, niceTicks, OUT_OF_DATE_TEXT, pickSource, startRefusal,
 } from './frontModel'
 import { degenerateRecord, DEGENERATE_TEXT, record, result, point } from './testFixtures'
@@ -132,5 +132,15 @@ describe('frontModel', () => {
     // The case's currency, in money()'s symbols.
     expect(costScale(frontRows(record()), 'GBP').unit).toBe('million £/yr')
     expect(costScale(frontRows(record()), 'CHF').unit).toBe('million CHF/yr')
+  })
+})
+
+describe('planned stops the plan could not place', () => {
+  const stops = 'Planned stops of process units are not in this plan: its modelled hours stand for the whole year.'
+  it('shows the plan line alone and after the count', () => {
+    expect(maintenanceNoteWords(stops)).toBe(stops)
+    const both = maintenanceNoteWords(`1 maintenance window stored, not modelled here. ${stops}`)
+    expect(both).toContain('ignored the maintenance window saved')
+    expect(both).toContain(stops)
   })
 })

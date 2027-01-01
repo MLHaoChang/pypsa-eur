@@ -1299,6 +1299,7 @@ MG_SKIPPED = {
     "user_code": "the project's user code (extra_functionality)",
     "solver_options": "the project's solver options",
     "solver_config": "the project's solver settings, which cannot be read",
+    "planned_stops": "the planned stops of process units (the check keeps these units in)",
 }
 
 
@@ -1429,7 +1430,7 @@ def _mg_island(path, step, project_dir, frozen, attempt, ctx, instance):
     result is written only while this attempt still holds the run (C3); the
     reservation settles once, on every exit (M7)."""
     from services import dirty_state
-    from services.adequacy import island_survival
+    from services.adequacy import island_survival, planned_stops
     from services.project_context import ProjectContext
     from services.pypsa_service import PyPSAService
     from services.study.findings import copy_network
@@ -1457,12 +1458,13 @@ def _mg_island(path, step, project_dir, frozen, attempt, ctx, instance):
 
         def read_inputs():
             island = island_settings(project_dir)
+            stops = planned_stops.fingerprint_part(ctx.network, project_dir)
             return (
                 dirty_state.revision(ctx),
                 island,
                 settings_digest(island),
                 copy_network(ctx.network),
-                mg_skipped(project_dir),
+                mg_skipped(project_dir) + (["planned_stops"] if stops else []),
                 _mg_options(project_dir),
             )
 

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { X as XIcon } from 'lucide-react'
+import { useConnectDefaults, type ConnectDefaults } from '../hooks/useConnectDefaults'
 
 // The map's connect dialog (plan M4): two bus clicks → a Line or a
 // Transformer between them, the same two mutations the schematic's connect
@@ -36,20 +37,26 @@ interface Props {
 
 const VNOM_TOL_KV = 0.5
 
-export default function MapConnectDialog({
-  source, target, sourceVNom, targetVNom, defaultLengthKm, anchorX, anchorY, onConfirm, onClose,
-}: Props) {
+/** Opens once the starting values are read from the backend; the dialog holds none of its own. */
+export default function MapConnectDialog(props: Props) {
+  const start = useConnectDefaults(props.onClose)
+  return start ? <MapConnectDialogBody {...props} start={start} /> : null
+}
+
+function MapConnectDialogBody({
+  source, target, sourceVNom, targetVNom, defaultLengthKm, anchorX, anchorY, onConfirm, onClose, start,
+}: Props & { start: ConnectDefaults }) {
   const [kind, setKind] = useState<ConnectionKind>('line')
   const [name, setName] = useState('')
   const [carrier, setCarrier] = useState<'AC' | 'DC'>('AC')
-  const [sNom, setSNom] = useState('100')
-  const [reactance, setReactance] = useState('0.1')
-  const [length, setLength] = useState(() => (Number.isFinite(defaultLengthKm) && defaultLengthKm > 0 ? String(Math.round(defaultLengthKm * 1000) / 1000) : '1'))
+  const [sNom, setSNom] = useState(start.line.s_nom)
+  const [reactance, setReactance] = useState(start.line.x)
+  const [length, setLength] = useState(() => (Number.isFinite(defaultLengthKm) && defaultLengthKm > 0 ? String(Math.round(defaultLengthKm * 1000) / 1000) : start.line.length))
   const [trVNom0, setTrVNom0] = useState(sourceVNom > 0 ? String(sourceVNom) : '')
   const [trVNom1, setTrVNom1] = useState(targetVNom > 0 ? String(targetVNom) : '')
-  const [trSNom, setTrSNom] = useState('100')
-  const [trX, setTrX] = useState('0.1')
-  const [trTapRatio, setTrTapRatio] = useState('1.0')
+  const [trSNom, setTrSNom] = useState(start.transformer.s_nom)
+  const [trX, setTrX] = useState(start.transformer.x)
+  const [trTapRatio, setTrTapRatio] = useState(start.transformer.tap_ratio)
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
@@ -73,14 +80,15 @@ export default function MapConnectDialog({
     if (kind === 'line') {
       onConfirm({
         kind: 'line', name: name.trim() || `${source}–${target}`, carrier,
-        s_nom: parseFloat(sNom) || 100, x: parseFloat(reactance) || 0.1,
-        length: parseFloat(length) || (defaultLengthKm > 0 ? defaultLengthKm : 1),
+        s_nom: parseFloat(sNom) || Number(start.line.s_nom), x: parseFloat(reactance) || Number(start.line.x),
+        length: parseFloat(length) || (defaultLengthKm > 0 ? defaultLengthKm : Number(start.line.length)),
       })
     } else {
       onConfirm({
         kind: 'transformer', name: name.trim() || `${source}–${target}`, type: '',
         v_nom_0: v0 || 0, v_nom_1: v1 || 0,
-        s_nom: parseFloat(trSNom) || 100, x: parseFloat(trX) || 0.1, tap_ratio: parseFloat(trTapRatio) || 1.0,
+        s_nom: parseFloat(trSNom) || Number(start.transformer.s_nom), x: parseFloat(trX) || Number(start.transformer.x),
+        tap_ratio: parseFloat(trTapRatio) || Number(start.transformer.tap_ratio),
       })
     }
   }

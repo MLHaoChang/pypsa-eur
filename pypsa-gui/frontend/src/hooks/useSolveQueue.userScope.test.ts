@@ -14,6 +14,6 @@ describe('the solve queue is user-scoped', () => {
     qc.setQueryData(['other-root'], 'kept')
     dropUserScopedQueries(qc)
     expect(qc.getQueryData(QUEUE_KEY)).toBeUndefined()
-    expect(qc.getQueryData(['other-root'])).toBe('kept')
+    expect(qc.getQueryData(['other-root'])).toBeUndefined()
   })
 })

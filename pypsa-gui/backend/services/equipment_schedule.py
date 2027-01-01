@@ -626,6 +626,7 @@ def _switchgear(run: Path, spec: dict, lib: dict, filters=(), reactive=()) -> li
             "governing",
             "flag",
             "skipped_periods",
+            "on_assumed",
             "bays_note",
             "added_id",
         ),
@@ -653,6 +654,9 @@ def _switchgear(run: Path, spec: dict, lib: dict, filters=(), reactive=()) -> li
             r.added_bays
         )  # None: the whole board, or a run from before the count
         rated = _num(r.chosen_ka)
+        # the pass rests on an assumed highest fault level (E6-24)
+        assumed = _text(r.on_assumed)
+        flags = flags_of(r.flag) + (["fault_level_assumed"] if assumed else [])
         said = [_text(r.bays_note)]
         if n is None:  # rated before the one bay rule
             said = [NO_BAYS]
@@ -737,6 +741,7 @@ def _switchgear(run: Path, spec: dict, lib: dict, filters=(), reactive=()) -> li
                     )
                     if rated is not None
                     else "",
+                    assumed or "",
                     *(f"{s[0].upper()}{s[1:]}." for s in said if s),
                 )
                 if s
@@ -744,7 +749,7 @@ def _switchgear(run: Path, spec: dict, lib: dict, filters=(), reactive=()) -> li
             source="computed",
             declared_rating=_num(r.declared_ka),
             declared_unit="kA" if _num(r.declared_ka) is not None else None,
-            flag=_text(r.flag),
+            flag="; ".join(flags) or None,
             library_id=_text(r.chosen_id) if rated is not None else None,
             capex_eur=buy * capex if None not in (buy, capex) else None,
         )

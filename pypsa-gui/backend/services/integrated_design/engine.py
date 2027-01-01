@@ -778,11 +778,14 @@ def read_inputs(n, cfg, folder: pathlib.Path, goal: C.Goal, refused: Callable[[j
             for why in _bad_rates(exc, offered):
                 refused(job.Refused(why, "Failure data", "assets"))
 
+    # Task 83: the plan counts the planned stops of process units, so only the other windows are "not counted yet".
+    units = ram_inputs.process_units(n)
     held_back, stored = [], (
         ("common_causes", ram_inputs.not_modelled_note(folder), "Common causes that the project states are not counted yet", C.EITHER),
-        ("maintenance", ram_inputs.maintenance_note(folder), "Planned maintenance that the project states is not counted yet", C.WORSE),
+        ("maintenance", ram_inputs.maintenance_note(folder, units), "Planned maintenance that the project states is not counted yet", C.WORSE),
     )  # fmt: skip
     held_back += [C.LeftOut(k, text, way) for k, there, text, way in stored if there]
+    held_back += stops_not_in_plan(n, folder)
     if fleet is not None:
         held_back += _several_in_one(fleet)
     if fleet is not None and fleet.undrawn:
@@ -794,6 +797,26 @@ def read_inputs(n, cfg, folder: pathlib.Path, goal: C.Goal, refused: Callable[[j
     no_data = {} if scope is None else _without_data(n, offered, outside, scope)
     held_back += [C.LeftOut(x, why, C.WORSE) for x, why in no_data.items()]
     return _Inputs(found, island, facts, offered, scope, outside, loads, critical, critical_mwh, fleet, tuple(held_back), no_data)  # fmt: skip
+
+
+def stops_not_in_plan(n, folder=None) -> list:
+    """What the plan of ``n`` says it does not hold of the planned stops of process units (``planned_stops.apply``:
+    hours that stand for the year, no dates, a file it could not read), as things a figure is held back by. With
+    one of them no goal reads as reached (``contracts.target_state``); a stop can only make a figure worse."""
+    from services.adequacy import planned_stops
+
+    if folder is not None:
+        # Before any solve nothing has applied the stops to ``n``, and lines of an older solve may still be on it.
+        n = n.copy()
+        planned_stops.carry_from(n, folder)
+        planned_stops.apply(n)
+    return [
+        C.LeftOut(f"planned_stops_{k}", text.rstrip("."), C.WORSE)
+        # A stop rounded up to whole steps is in the plan: a note on the reading, nothing that is missing.
+        for k, text in enumerate(
+            x for x in planned_stops.result_notes(n) if x != planned_stops.WHOLE_STEPS
+        )
+    ]
 
 
 def _short(name: str) -> str:
