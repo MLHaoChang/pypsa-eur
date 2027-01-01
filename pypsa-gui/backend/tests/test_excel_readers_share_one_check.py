@@ -117,4 +117,6 @@ def test_equipment_reports_unavailable_shared_reader_before_native_open(monkeypa
     with pytest.raises(HTTPException) as caught:
         equipment_table._read_xlsx(data.getvalue(), None)
     assert caught.value.status_code == 503
-    assert caught.value.detail["message"] == "Excel import is unavailable in this build."
+    assert (
+        caught.value.detail["message"] == "Excel import is unavailable in this build."
+    )
