@@ -8233,9 +8233,9 @@
     "pypsa-gui/backend/tests/test_denied_card_words.py",
     "pypsa-gui/backend/tests/assurance_acceptance/test_p3_required_guards.py"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T15:05Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T15:06:51Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -8248,7 +8248,8 @@
    ],
    "not_allowed": "everything else",
    "validation": "the one above unchanged, test_denied_card_words.py with a case for the number of cards and for the stop, all of tests/assurance_acceptance, test_chat_confirmation_gate_seam.py, test_lc06_d23_claude_wire_journey.py",
-   "reviewers": "GK app, second pass, Security, each only the changed lines"
+   "reviewers": "GK app, second pass, Security, each only the changed lines",
+   "offer": "posted"
   }
  ]
 }

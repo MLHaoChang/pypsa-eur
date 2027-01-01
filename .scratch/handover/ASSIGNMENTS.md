@@ -176,7 +176,7 @@ In work: 0. Waiting in the queue: 36.
 | CX-191-r1 | Confirm values from a file one by one into your own library, with history and undo | 115 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-193-r1 | The assistant answers in the user's words, not in the app's inner names | 23 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-195-r1 | A copied text stays one cell when it is pasted into a spreadsheet | 58 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
-| CX-204-r1 | A call repeated after a "no" still stops the turn | 37 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-204-r1 | A call repeated after a "no" still stops the turn | 37 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 
 ## CODEX-D: Codex (`gridspine-codex-d`)
 

@@ -200,7 +200,7 @@ Written by `tools/register.py` on 01 January 2027, 15:06 UTC; don't edit by hand
 | CX-199-r1 | 109 which value matters most | `codex/cx-199-compare-matters` | `pypsa-gui/backend/services/compare/matters.py`, `pypsa-gui/backend/tests/test_compare_matters.py`, `doc/release-notes.d/codex-cx-199-compare-matters.md` | OFFERED |
 | CX-202-r1 | 76 second check 1 | `codex/cx-202-library-second-check-1` | `.scratch/library-review-2026-12-31/second-check-1.tsv` | OFFERED |
 | CX-203-r1 | 76 second check 2 | `codex/cx-203-library-second-check-2` | `.scratch/library-review-2026-12-31/second-check-2.tsv` | OFFERED |
-| CX-204-r1 | 37 repair of #3657 | `codex/cx-204-denied-call-still-stops` | `pypsa-gui/backend/harness/guards.py`, `pypsa-gui/backend/harness/confirm.py`, `pypsa-gui/backend/tests/test_denied_card_words.py`, `pypsa-gui/backend/tests/assurance_acceptance/test_p3_required_guards.py` | RESERVED_CODEX |
+| CX-204-r1 | 37 repair of #3657 | `codex/cx-204-denied-call-still-stops` | `pypsa-gui/backend/harness/guards.py`, `pypsa-gui/backend/harness/confirm.py`, `pypsa-gui/backend/tests/test_denied_card_words.py`, `pypsa-gui/backend/tests/assurance_acceptance/test_p3_required_guards.py` | OFFERED |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 
