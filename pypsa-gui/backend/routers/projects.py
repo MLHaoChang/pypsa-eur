@@ -21,6 +21,7 @@ from datetime import datetime, timezone
 from typing import Any, Literal, NamedTuple
 
 from fastapi import APIRouter, Body, Depends, File, HTTPException, Query, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 from sqlalchemy.orm import Session as DBSession
 import local_mode
@@ -1782,7 +1783,7 @@ async def import_bundle(
     from services import bundle_manifest
 
     try:
-        allowed, ignored = PC.screen_members(zf)
+        allowed, ignored = await run_in_threadpool(PC.screen_members, zf)
         # The manifest (project-io 02, GK B I7): a damaged or newer bundle is
         # refused here, before anything is unpacked; no manifest is a warning.
         warnings = bundle_manifest.check(zf) + study_warnings
@@ -2443,6 +2444,10 @@ def create_from_template(
     MUST be registered before `POST /{name}` so FastAPI does not interpret
     `from_template` as a value for the `name` path parameter of save_project.
     """
+    if template_id == "blank":
+        PyPSAService.refuse_if_study_running("create a blank project")
+        return _create_blank_project(name, params, db, user, session)
+
     # ★ Precheck BEFORE any destructive work (Phase 11 review).
     # The guard inside `reset_network` fires too late here: by then this
     # route has already committed the project row and written its files. Worse, the retry the
@@ -2479,6 +2484,109 @@ def create_from_template(
         active_project.set_active_project(db, session, _created_project)
 
     return _finish_created_project(made, db, user, session)
+
+
+def _create_blank_project(
+    name: str | None,
+    params: dict | None,
+    db: DBSession,
+    user: User | None,
+    session: SessionRow | None,
+) -> dict:
+    """Build an empty saved project without resetting the user's open context."""
+    from datetime import UTC
+
+    from services import project_registry
+
+    user = project_registry.require_user(user)
+    if params is not None:
+        raise HTTPException(422, {
+            "error_kind": "template_params_invalid",
+            "message": "Blank projects take no parameters.",
+        })
+    requested = (name or "").strip()
+    if not requested:
+        raise HTTPException(422, {
+            "error_kind": "project_name_required",
+            "message": "Enter a name for the blank project.",
+        })
+
+    exists = {
+        "error_kind": "project_exists",
+        "message": "A project with this name already exists.",
+    }
+    # Reject both taken names and IDs that would shadow the new name.
+    if project_registry.find_project(db, user, requested) is not None:
+        raise HTTPException(409, exists)
+    ctx = PyPSAService.build_context()
+    try:
+        project = project_registry.create_root(db, user, requested)
+    except HTTPException as exc:
+        if exc.status_code == 409:
+            raise HTTPException(409, exists) from exc
+        raise
+
+    owned_dir_stat = None
+    try:
+        dest = project_registry.project_dir(project)
+        dest.mkdir(parents=True)
+        owned_dir_stat = dest.lstat()
+        network = ctx.network
+        network.name = project.name
+        with PyPSAService.get_netcdf_io_lock():
+            _atomic_write_with(
+                dest / "network.nc",
+                lambda path: PyPSAService.export_network_to_netcdf(network, path),
+            )
+        stamp = datetime.now(UTC).isoformat()
+        summary = ImportSummary(
+            buses=0, generators=0, lines=0, links=0, storage_units=0,
+            stores=0, loads=0, transformers=0, snapshots=len(network.snapshots),
+        )
+        _write_meta(dest, {
+            "created_at": stamp,
+            "last_saved": stamp,
+            "bus_count": summary.buses,
+            "snapshot_count": summary.snapshots,
+            "objective": None,
+            "has_results": False,
+            "condition": None,
+            "solve_time": None,
+            "user_ts_count": 0,
+            "network_revision": 0,
+            "parent_project": None,
+            "scenario_description": None,
+            **_real_rate_birth_mark(ctx.solver_state["solver_config"]),
+        })
+        project_registry.bind_context(ctx, project)
+        if session is not None:
+            active_project.set_active_project(db, session, project)
+    except Exception:
+        # Keep the reservation until cleanup and never remove a directory
+        # that existed before or replaced the one this request created.
+        if owned_dir_stat is not None:
+            try:
+                if os.path.samestat(owned_dir_stat, dest.lstat()):
+                    shutil.rmtree(dest)
+            except FileNotFoundError:
+                pass
+            except OSError:
+                logger.exception("Could not remove the failed blank project's directory")
+        try:
+            db.rollback()
+            project_registry.delete_project_row(db, project)
+        except Exception:
+            logger.exception("Could not release the failed blank project reservation")
+        raise
+
+    # Register while the old request context is still active so that
+    # the resident cap cannot evict it as part of creating this project.
+    PyPSAService.register(ctx.registry_key, ctx)
+    PyPSAService.activate_context(ctx)
+    change_log_service.log(
+        "import", "Project", network.name, f"Created blank project '{network.name}'"
+    )
+    return {"imported": network.name, "summary": summary, "solver_config_issues": []}
 
 
 class _Materialised(NamedTuple):
@@ -4674,6 +4782,14 @@ def _moved_since(ctx, mark: tuple[int, list]) -> bool:
     )
 
 
+def _changed_while_opening(name: str) -> HTTPException:
+    return HTTPException(409, {
+        "error_kind": "project_changed_while_opening",
+        "message": f"{name} changed while it was being opened, so it was not "
+                   "opened and the new changes are kept. Try again.",
+    })
+
+
 @router.get("/{name}", response_model=None)
 def load_project(
     name: str,
@@ -4816,12 +4932,16 @@ def load_project(
     fresh_mark = (_saved_network_revision(src), [])
     read_from = nc_path.stat().st_mtime_ns
     with PyPSAService.get_lock():
-        PyPSAService.reset_network()
+        PyPSAService.refuse_if_study_running()
+        n = PyPSAService.read_network_file(nc_path)
+        try:
+            PyPSAService.reset_network(network=n)
+        except HTTPException:  # a study started during the read
+            if displaced is None or displaced is not PyPSAService.get_active_context():
+                raise
+            raise _changed_while_opening(project.name) from None
         undo_service.clear()
         dirty_state.clear()  # memory and disk now agree
-        n = PyPSAService.get_network()
-        with PyPSAService.get_netcdf_io_lock():
-            PyPSAService.import_network_from_netcdf(n, nc_path)
         # Bind identity atomically with the swap — inside the SAME lock that
         # `reset_network()` just set to None. Otherwise a concurrent save could
         # observe the transient unbound state (loaded is None) and wrongly
@@ -4975,11 +5095,7 @@ def load_project(
         ):
             with PyPSAService.get_lock():
                 PyPSAService.reset_network()
-            raise HTTPException(409, {
-                "error_kind": "project_changed_while_opening",
-                "message": f"{project.name} changed while it was being opened, so it was not "
-                           "opened and the new changes are kept. Try again.",
-            })
+            raise _changed_while_opening(project.name)
         # Under the project's own key only, as `_register_created_context` does.
         # After the refusals above: this replaces the project's resident entry.
         PyPSAService.rekey_context(ctx)

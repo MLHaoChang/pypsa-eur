@@ -66,6 +66,7 @@ POST   /api/campus-electrical/{name}/milp/cancel  write path:name
 POST   /api/campus-electrical/{name}/psse/{bundle}/emt/judge  write path:name
 POST   /api/campus-electrical/{name}/psse/{bundle}/emt/results  write path:name
 POST   /api/campus-electrical/{name}/run  write path:name
+PUT    /api/campus-electrical/{name}/switchgear-bays  write path:name
 DELETE /api/changelog/  none the org's change log
 POST   /api/chat/import  write active
 POST   /api/chat/operations/{operation_id}/reconcile  allow controls the caller's own chat session; a confirmed write re-checks the role at execution (restrictions.require_current)
@@ -178,6 +179,7 @@ POST   /api/network/global_constraints  write active
 DELETE /api/network/global_constraints/{name}  write active
 PUT    /api/network/global_constraints/{name}  write active
 POST   /api/network/integrated-design/take  write active
+POST   /api/network/integrated-design/undo  write active
 PATCH  /api/network/investment_period_weightings  write active
 POST   /api/network/investment_periods  write active
 POST   /api/network/lengths/from_geometry  write active

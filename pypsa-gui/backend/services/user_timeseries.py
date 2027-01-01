@@ -1696,6 +1696,15 @@ def _parse_upload(content: bytes, filename: str) -> pd.DataFrame:
     fname = (filename or "").lower()
     try:
         if fname.endswith(".xlsx") or fname.endswith(".xls"):
+            from gridspine.ingest import xlsx_safe
+
+            if fname.endswith(".xlsx") or content.startswith(b"PK"):
+                try:
+                    xlsx_safe.check_xlsx(content)
+                except xlsx_safe.NotXlsxArchiveError as exc:
+                    if content.startswith(b"PK\x03\x04"):
+                        raise exc.__cause__ from None
+                    # Pandas still classifies non-ZIP input, including legacy .xls.
             df = pd.read_excel(io.BytesIO(content), index_col=0)
         else:
             df = pd.read_csv(io.BytesIO(content), index_col=0, parse_dates=False)

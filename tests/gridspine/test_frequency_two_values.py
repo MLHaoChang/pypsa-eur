@@ -120,7 +120,10 @@ def test_the_run_names_the_limit_in_its_rows_and_its_summary(tmp_path):
     # every hour of the plan is counted: those left open say why
     left = {(p, h): why for p, h, why in out["not_judged_hours"]}
     failing = {tuple(h) for h in out["failing_hours"]}
-    assert hours <= set(left) and set(left.values()) == {ROCOF_TEXT}
+    # every hour fails the trip of the battery (E3) on another limit, and an hour that fails is not left open
+    assert hours and failing == {(2030, 0), (2030, 1), (2030, 2)} and left == {}
+    trips = events[(events["event"] == "E3") & events["i_max_pu"].isna()]
+    assert set(trips["unit"]) == {"BESS1"} and trips["ok"].map(F.failed).all()
     assert out["hours_judged"] == out["hours_total"] - len(set(left) - failing)
     with pytest.raises(ContractError, match="settings and the campus file differ"):
         D.gfm_settings_campus(run)

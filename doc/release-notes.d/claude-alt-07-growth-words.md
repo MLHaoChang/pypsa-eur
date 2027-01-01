@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The parameter search finds the load growth setting when asked for "demand growth rate", "growth rate", "load growth rate" or "annual demand growth". Before, the assistant could answer that there is no such setting.

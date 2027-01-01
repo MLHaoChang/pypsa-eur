@@ -236,6 +236,12 @@ export function co2Scale(rows: FrontRow[]): Co2Scale {
  *  sentence (counts only); a sentence not in the map shows nothing, never the raw string. */
 export function maintenanceNoteWords(note: string | null | undefined): string | null {
   if (!note) return null
+  // Task 83: what the plan says of a stop it could not place follows the count, or stands alone.
+  const at = note.search(/Planned stops of process units are not in this plan|The saved planned stops cannot be read/)
+  if (at >= 0) {
+    const counted = maintenanceNoteWords(note.slice(0, at).replace(/\. $/, ''))
+    return [counted, note.slice(at)].filter(Boolean).join(' ')
+  }
   const m = /^(\d+) maintenance windows? stored, not modelled here$/.exec(note)
   if (m) {
     const n = Number(m[1])

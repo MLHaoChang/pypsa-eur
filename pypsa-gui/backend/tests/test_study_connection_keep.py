@@ -233,9 +233,9 @@ def _two_link_network():
     return n
 
 
-def test_two_links_on_one_connection_share_the_cap_evenly():
-    """Under accept the summed cap is split evenly: 60 MW over two Links is
-    30 MW each, so only the 20 MW Link is written (pinned)."""
+def test_two_links_on_one_connection_share_the_cap_by_their_size():
+    """Under accept the summed cap is shared in proportion to each Link's size:
+    60 MW over a 30 MW and a 20 MW Link is 36 and 24."""
     n = _two_link_network()
     pack = RUN.apply_pack_overrides(
         default_weak_flexible_pack(), {"import_p_nom_mw": 60.0}
@@ -244,24 +244,22 @@ def test_two_links_on_one_connection_share_the_cap_evenly():
     row = next(r for r in rows if r["kind"] == "connection_limit")
     assert (row["before_mw"], row["after_mw"]) == (50.0, 60.0)
     assert [(w["link"], w["before"], w["after"]) for w in row["writes"]] == [
-        ("feeder_b", 20.0, 30.0)
+        ("feeder_a", 30.0, 36.0),
+        ("feeder_b", 20.0, 24.0),
     ]
     assert "2 connections" in row["text"] and not _RAW.search(row["text"])
 
 
-def test_an_equal_sum_with_a_different_split_is_still_listed():
+def test_the_networks_own_sum_keeps_every_link_rating():
     n = _two_link_network()
     pack = RUN.apply_pack_overrides(
         default_weak_flexible_pack(), {"import_p_nom_mw": 50.0}
     )
-    row = next(r for r in A.planned_changes(n, pack) if r["kind"] == "connection_limit")
-    assert (row["before_mw"], row["after_mw"]) == (50.0, 50.0)
-    assert row["text"] == (
-        "The study would share your 50 MW grid connection limit "
-        "evenly over its 2 connections (25 MW each)."
-    )
-    res = A.apply_archetype_pack_detailed(n, pack)
-    assert res.warnings[0] == row["text"].replace("would share", "shared")
+    assert not [
+        r for r in A.planned_changes(n, pack) if r["kind"] == "connection_limit"
+    ]
+    A.apply_archetype_pack_detailed(n, pack)
+    assert n.links.loc[["feeder_a", "feeder_b"], "p_nom"].tolist() == [30.0, 20.0]
 
 
 def test_a_cap_equal_only_after_rounding_is_a_change():
@@ -345,7 +343,7 @@ def test_a_floor_above_each_links_share_is_named_per_connection():
     res = A.apply_archetype_pack_detailed(n, pack)
     assert (
         "Your grid connection has a minimum size of 40 MW, above the study's cap "
-        "of 30 MW per connection; the study may find no solution."
+        "of 36 MW on that connection; the study may find no solution."
     ) in res.warnings
 
 
@@ -357,20 +355,6 @@ def test_the_expansion_row_sums_every_link():
     )
     row = next(r for r in A.planned_changes(n, pack) if r["kind"] == "expansion_limit")
     assert (row["before_mw"], row["after_mw"]) == (80.0, 60.0)
-
-
-def test_three_links_sharing_an_equal_cap_read_as_shared_not_set():
-    n = _two_link_network()
-    n.add(
-        "Link", "feeder_c", bus0="grid", bus1="hub", p_nom=10.0, eh_role="grid_import"
-    )
-    n.links.at["feeder_b", "p_nom"] = 10.0
-    pack = RUN.apply_pack_overrides(
-        default_weak_flexible_pack(), {"import_p_nom_mw": 50.0}
-    )
-    row = next(r for r in A.planned_changes(n, pack) if r["kind"] == "connection_limit")
-    assert (row["before_mw"], row["after_mw"]) == (50.0, 50.0)
-    assert "evenly over its 3 connections" in row["text"]
 
 
 def _three_link_network():

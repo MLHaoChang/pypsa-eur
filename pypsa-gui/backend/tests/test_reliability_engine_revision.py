@@ -655,6 +655,7 @@ def test_every_revision_has_its_rule(monkeypatch):
         15: ({"mc_lole_h": 1.0}, _staged_net()),
         16: ({"mc_lole_h": 1.0}, _two_batteries()),
         17: ({"mc_lole_h": 1.0}, _named_like_a_bus("tank", "b")),
+        18: ({"archetype": "weak_flexible"}, _two_imports(p_max_pu=0.5)),
     }
     # 12 marks every verdict and 9 every study with must-stay-on feeders, so 3, 4, 6
     # and 11 mark no study alone any more.
@@ -894,3 +895,43 @@ def test_an_older_study_whose_supply_misses_a_load_is_old(made_with, old):
     n.add("Link", "shut", bus0="far", bus1="b", p_nom=20.0, p_max_pu=0.0, carrier="AC")
     n.generators.loc[n.generators.index[0], "bus"] = "far"
     assert R.outdated(rec, n) is old
+
+
+def _two_imports(second=10.0, **kw):
+    n = _net()
+    n.add(
+        "Link",
+        "imp",
+        bus0="c",
+        bus1="b",
+        p_nom=30.0,
+        carrier="AC",
+        eh_role="grid_import",
+    )
+    n.add("Link", "imp2", bus0="c", bus1="b", p_nom=second, carrier="AC",
+          eh_role="grid_import", **kw)  # fmt: skip
+    return n
+
+
+@pytest.mark.parametrize(
+    "net, marked",
+    [
+        (lambda: None, True),
+        (lambda: object(), True),
+        (lambda: _two_imports(p_max_pu=0.5), True),
+        (lambda: _two_imports(), True),  # alike but for size: a failure leaves 30 or 10
+        (lambda: _two_imports(second=30.0, p_max_pu=0.5), False),  # equal sizes
+    ],
+)
+def test_an_older_weak_grid_study_with_imports_of_different_size_is_old(net, marked):
+    # Revision 18: the cap is shared by size.
+    assert R._cap_shared_evenly({"archetype": "weak_flexible"}, net()) is marked
+
+
+def test_only_a_weak_grid_study_before_revision_18_is_marked_for_the_cap():
+    n = _two_imports(p_max_pu=0.5)
+    weak = {"archetype": "weak_flexible"}
+    assert R.outdated(_record(report=weak, **{R.ENGINE_KEY: 17}), n)
+    assert not R.outdated(_record(report=weak, **{R.ENGINE_KEY: 18}), n)
+    strong = {"archetype": "strong_grid"}
+    assert not R.outdated(_record(report=strong, **{R.ENGINE_KEY: 17}), n)

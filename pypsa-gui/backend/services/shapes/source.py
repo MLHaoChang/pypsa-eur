@@ -45,6 +45,8 @@ class Source:
     solved: bool
     out_of_date: bool
     problems: dict = field(default_factory=dict)
+    directory: Path | None = None
+    context: object = None
 
 
 def kinds() -> dict:
@@ -138,7 +140,9 @@ def _source(n, config, directory: Path, state: str, problems: dict, ctx=None) ->
             type(exc).__name__,
         )
         problems["results"] = True
-    return Source(n, config, island, state, solved, out_of_date, problems)
+    return Source(
+        n, config, island, state, solved, out_of_date, problems, directory, ctx
+    )
 
 
 def _is_out_of_date(n, status: str, ctx) -> bool:

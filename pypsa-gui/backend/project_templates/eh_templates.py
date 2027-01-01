@@ -1312,10 +1312,8 @@ def _staged_datacenter(n: pypsa.Network, plan: _DcPlan, load_spec=None) -> pypsa
     n.remove("StorageUnit", "bess_new")
     n.storage_units.at["bess_smoothing_new", "build_year"] = years[0]
     n.links.at["grid_import", "p_nom"] = _DC_POC_MW
-    # The investment case's counterfactual bill is the served load at the
-    # meter (`finance_case._lossy_poc`): with a lossy PoC chain it is not the
-    # metered import, and the case is refused. Losses are not modelled in the
-    # staged plan (the ledger says so); the single-year template keeps them.
+    # Losses are not modelled in the staged plan (the ledger says so); the
+    # single-year template keeps them.
     n.links.loc[["grid_import", "site_transformer"], "efficiency"] = 1.0
     # The existing campus is in service at the first period: a typed
     # overnight cost of 0 is an established 0 (no capex, never a cost
@@ -1365,7 +1363,8 @@ def build_eh_datacenter_staged(load_spec=None, planning: Planning | None = None)
 #
 # A project created with a ``dc_load`` body replaces the data center's IT and
 # cooling profiles with `services.dc_load_profile`'s facility load: the
-# critical share on it_load (the critical it_bus), the rest on cooling.
+# IT load with its losses (or a typed critical share) on it_load (the critical
+# it_bus), the rest on cooling.
 # Offices are kept. Without the body the template is unchanged.
 
 def _dc_timezone(template_id: str) -> str | None:
@@ -1378,7 +1377,8 @@ def _dc_timezone(template_id: str) -> str | None:
 
 def dc_load_preset(template_id: str, planning: Planning | None = None) -> dict:
     """The opt-in spec's defaults for ``template_id`` (all assumed): today's
-    phases, PUE 1.3 at or below 20 °C plus 0.02 per K above, 75 % critical.
+    phases, PUE 1.3 at or below 20 °C plus 0.02 per K above, the IT load
+    with its losses critical (``critical_share`` None).
     The single-year campus's phase is in service from its week's year."""
     phases = ([{"cod": f"{y}-01-01", "it_mw": it} for y, it, _pue in DC_PHASES]
               if template_id == "eh_datacenter_staged"
@@ -1389,7 +1389,7 @@ def dc_load_preset(template_id: str, planning: Planning | None = None) -> dict:
              if template_id == "eh_datacenter_staged" else {})
     return {"phases": phases, "utilisation": "ai_training", "pue_at_design": 1.3,
             "pue_temperature_slope_per_k": 0.02, "redundancy": "N+1",
-            "critical_share": 0.75, "curtailable_share": 0.0, **start}
+            "critical_share": None, "curtailable_share": 0.0, **start}
 
 
 def _single_year_phase(spec, planning: Planning | None = None):
@@ -1441,13 +1441,13 @@ def _apply_cooling_plant(n, spec, runs, tz) -> None:
 
 
 def _apply_dc_profile(n, spec, snapshots, it_mw: float, *, timezone, period=None) -> None:
-    from services.dc_load_profile import hourly_profile
+    from services.dc_load_profile import critical_and_rest
 
-    facility = hourly_profile(spec, snapshots, it_mw, timezone=timezone)
+    critical, rest = critical_and_rest(spec, snapshots, it_mw, timezone)
     p_set = n.loads_t.p_set
     rows = slice(None) if period is None else period
-    p_set.loc[rows, "it_load"] = spec.critical_share * facility
-    p_set.loc[rows, "cooling"] = (1.0 - spec.critical_share) * facility
+    p_set.loc[rows, "it_load"] = critical
+    p_set.loc[rows, "cooling"] = rest
 
 
 def _apply_ambient_source(merged: dict, raw: dict) -> None:
@@ -1523,7 +1523,7 @@ def dc_load_spec(template_id: str, raw: dict | None, planning: Planning | None =
         err = exc.errors()[0]
         field = ".".join(["dc_load", *(str(x) for x in err["loc"])])
         raise DcLoadError(f"{field}: {err['msg']}", field) from None
-    if spec.critical_share <= 0:
+    if spec.critical_share is not None and spec.critical_share <= 0:
         raise DcLoadError("dc_load.critical_share: must be > 0 (it_load is the critical load)",
                           "dc_load.critical_share")
     if spec.cooling is not None:
@@ -1750,6 +1750,7 @@ def dc_load_create(template_id: str, raw, planning: Planning | None = None):
     builds what the form's prefilled "ac" built (GK A 41, option C). A
     single-year phase without a COD is in service from the modelled week's year."""
     from services.dc_assumed import assumed_fields
+    from services.dc_load_profile import check_critical_load
 
     body = raw
     if isinstance(raw, dict) and "architecture" not in raw:
@@ -1762,6 +1763,7 @@ def dc_load_create(template_id: str, raw, planning: Planning | None = None):
         cod = dc_load_preset(template_id, planning)["phases"][0]["cod"]
         body = {**body, "phases": [{**phases[0], "cod": cod}]}
     spec = dc_load_spec(template_id, body, planning)
+    check_critical_load(spec)
     return spec, assumed_fields(raw)
 
 

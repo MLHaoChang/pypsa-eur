@@ -354,6 +354,7 @@ def _saved_study(project_dir: pathlib.Path, meta: dict, network) -> CompareStudy
     (``study_state.edited_since``); so does one whose inherited template
     marker changed after it finished, or one an app update corrected the
     calculation of since."""
+    from services.adequacy import critical_load_gate
     from services.adequacy.eh_report import old_shortfall_cost
     from services.adequacy.engine_revision import outdated
     from services.adequacy.lole_verdict import read_stages
@@ -370,9 +371,12 @@ def _saved_study(project_dir: pathlib.Path, meta: dict, network) -> CompareStudy
     # The project is not open, so its network cannot prove the study unaffected.
     if edited is False and outdated(rec):
         edited = True
-    certified, hours = report.get("certified"), report.get("mc_lole_h")
+    # A project's own folder: its set-up, not the open one's (E6-04).
+    note = critical_load_gate.short_note(project_dir)
+    held = critical_load_gate.withheld_report(report, note)
+    certified, hours = held.get("certified"), report.get("mc_lole_h")
     # E4-11: a staged plan is judged on its worst period, so that is the figure beside the verdict.
-    at = report
+    at = held
     for key in ("sections", "certification", "payload"):
         at = at.get(key) if isinstance(at, dict) else None
     at = at if isinstance(at, dict) else {}
@@ -399,6 +403,7 @@ def _saved_study(project_dir: pathlib.Path, meta: dict, network) -> CompareStudy
         mc_lole_h=_safe_float(hours, None),
         battery_notes=_battery_notes(report),
         certified=certified if isinstance(certified, bool) else None,
+        critical_load_note=(critical_load_gate.stored_note(at) or None) if read is not None else None,
         worst_period=worst["period"] if worst else None,
         periods_unreadable=read is None,
         verdict=verdict if verdict in ("pass", "fail", "inconclusive") else None,
@@ -918,6 +923,9 @@ def post_intent_comparison(
     from services.adequacy.front_runner import _snapshot_sidecars
 
     snap, digests = _snapshot_sidecars(project.directory)
+    from services.adequacy import planned_stops
+
+    stops_read = planned_stops.read_now(network, snap)
 
     def work(stop, on_progress):
         try:
@@ -931,7 +939,8 @@ def post_intent_comparison(
     started = False
     try:
         out = intent_jobs.start(project.uuid, body.intents, work, inputs=used, fingerprint=fingerprint,
-                                sidecar_digests=digests, bess_sources_sha256=stage4_sha256, request=request)
+                                sidecar_digests=digests, bess_sources_sha256=stage4_sha256, request=request,
+                                planned_stops_read=stops_read)
         started = True
         return out
     except intent_jobs.JobBusy as exc:
@@ -983,7 +992,7 @@ def get_bess_requirement(intent: str | None = None, project: AuthorizedProject =
         raise HTTPException(404, f"Project '{project.name}' not found")
     out["sidecars_changed"] = _sidecars_changed(project.directory, out)
     out["out_of_date"], out["could_not_check"] = _bess_currency(project, row, out)
-    for k in ("fingerprint", "sidecar_digests", "bess_sources_sha256", "request"):
+    for k in ("fingerprint", "sidecar_digests", "bess_sources_sha256", "request", "planned_stops_read"):
         out.pop(k)
     return out
 
@@ -1088,10 +1097,13 @@ def _inputs_sha256_now(project: AuthorizedProject, row, network, request: dict) 
 
 
 def _sidecars_changed(directory, record: dict) -> bool | None:
-    """C#18: whether a solve sidecar the comparison read has changed in the project since it started (an island
-    save does not change the saved network). None when that cannot be read."""
+    """C#18: whether a solve sidecar or a planned stop the comparison read has changed in the project since it
+    started (neither save changes the saved network). None when that cannot be read."""
+    from services.adequacy import planned_stops
     from services.adequacy.front_runner import sidecars_changed
 
+    if planned_stops.moved(directory, record.get("planned_stops_read")):
+        return True
     return sidecars_changed(directory, record.get("sidecar_digests"))
 
 
@@ -1136,8 +1148,8 @@ def post_intent_comparison_choose(
     if record is not None and record.get("sidecar_digests") is None and project.directory:
         raise HTTPException(409, "This comparison predates the island check: run it again, then pick a row.")
     if record is not None and _sidecars_changed(project.directory, record) is not False:
-        raise HTTPException(409, "The island settings or grid limits changed since the comparison ran, or cannot "
-                                 "be read: run the comparison again, then pick a row.")
+        raise HTTPException(409, "The island settings, grid limits or planned stops changed since the comparison "
+                                 "ran, or cannot be read: run the comparison again, then pick a row.")
     try:
         return chosen_sheet.choose(project.directory, record, body.intent)
     except chosen_sheet.ChooseRefusal as exc:

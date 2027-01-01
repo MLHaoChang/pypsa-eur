@@ -426,21 +426,32 @@ def _solve(campus, rows, online, settings, damped, p_limits=None):
         gi = gen_idx[uid]
         p = fixed_pq[uid][0] if uid in fixed_pq else float(net.res_gen.at[gi, "p_mw"])
         dp_ac += p - refs.at[uid, "p0_mw"]
-    res = _result(net, plan, settings, True, None, df, dp_ac, saturated, converged=True, fixed_pq=fixed_pq)
+    res = _result(
+        net, plan, settings, True, None, df, dp_ac, saturated, converged=True, fixed_pq=fixed_pq,
+        statcom_names=campus.compensation.index[campus.compensation["kind"] == "statcom"],
+    )
     return res, True, early
 
 
-def _empty_boards(net) -> set:
-    """The buses of the island ``net`` with no voltage to judge: without supply (such as a board whose cable is not
-    built yet) and with no unit in service on any of them. Else none, so that a unit cut off from the others stops the
-    island; the grid connection's own bus is always judged."""
+def _empty_boards(net, statcom_names=()) -> set:
+    """
+    Return the unsupplied buses that have no voltage to judge.
+
+    A unit or load in service on any dead bus keeps all boards in the judgement.
+    STATCOMs do not count for this purpose. The grid connection's own bus is always judged.
+    """
     dead = dead_buses(net)
-    if any(net[t].loc[net[t]["in_service"].astype(bool), "bus"].isin(dead).any() for t in ("load", "sgen", "gen")):
-        return set()
+    for table in ("load", "sgen", "gen"):
+        units = net[table]
+        on_dead_board = units["in_service"].astype(bool) & units["bus"].isin(dead)
+        if table == "sgen":
+            on_dead_board &= ~units["name"].isin(statcom_names)
+        if on_dead_board.any():
+            return set()
     return dead - set(net.ext_grid["bus"])
 
 
-def _result(net, plan, settings, viable, reason, df, dp_ac, saturated, converged, fixed_pq=None):
+def _result(net, plan, settings, viable, reason, df, dp_ac, saturated, converged, fixed_pq=None, *, statcom_names=()):
     fixed_pq = fixed_pq or {}
     f0 = float(net.f_hz)
     gen_idx = dict(zip(net.gen["name"], net.gen.index))
@@ -490,7 +501,7 @@ def _result(net, plan, settings, viable, reason, df, dp_ac, saturated, converged
         lo, hi = settings.v_band
         bus = pd.DataFrame({"bus": net.bus.loc[camp_buses, "name"].astype(str).to_numpy(),
                             "vm_pu": vm[camp_buses].to_numpy()})
-        bus = bus[~net.bus.index[camp_buses].isin(_empty_boards(net))].reset_index(drop=True)
+        bus = bus[~net.bus.index[camp_buses].isin(_empty_boards(net, statcom_names))].reset_index(drop=True)
         bus["in_band"] = (bus["vm_pu"] >= lo) & (bus["vm_pu"] <= hi)
         on_t = net.trafo["in_service"].astype(bool)
         trafo = pd.DataFrame({"trafo": net.trafo.loc[on_t, "name"].astype(str).to_numpy(),

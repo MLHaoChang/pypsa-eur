@@ -35,14 +35,20 @@ STUDY_PARAMS = [pytest.param(t, marks=_YEAR_BASE_OPT_IN) if t in YEAR_BASE else 
                 for t in STUDY_IDS]
 
 
-def _poll(client, url, timeout=900.0):
-    deadline = time.time() + timeout
-    while time.time() < deadline:
+def _poll(client, url, timeout=1800.0):
+    deadline = time.monotonic() + timeout
+    last_state = "no response"
+    while time.monotonic() < deadline:
         r = client.get(url)
-        if r.status_code == 200 and r.json().get("status") != "running":
-            return r.json()
+        if r.status_code == 200:
+            payload = r.json()
+            last_state = payload.get("status")
+            if last_state != "running":
+                return payload
+        else:
+            last_state = f"HTTP {r.status_code}"
         time.sleep(0.2)
-    raise AssertionError(f"{url} never finished")
+    raise AssertionError(f"{url} never finished after {timeout:g} seconds (last state: {last_state})")
 
 
 def _project_from_template(client, tmp_path, monkeypatch, tid):

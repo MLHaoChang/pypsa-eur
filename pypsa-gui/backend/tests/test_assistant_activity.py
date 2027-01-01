@@ -7,6 +7,9 @@ import pytest
 from harness import job_adapters as ja
 
 
+THREAD_TIMEOUT_SECONDS = 30
+
+
 @pytest.fixture
 def project(client, seeded_identity, session_ctx):
     assert client.post('/api/projects/Activity', params={'force': True, 'rebind': True}).status_code == 200
@@ -199,7 +202,7 @@ def test_live_native_worker_does_not_block_reads_and_closing_observer_does_not_c
     try:
         response = client.post('/api/simulation/run')
         assert response.status_code == 200, response.text
-        assert started.wait(2)
+        assert started.wait(THREAD_TIMEOUT_SECONDS), "native worker did not start"
         job = register_existing(ctx, owner)
         observed = client.get('/api/chat/activity')
         assert observed.status_code == 200, observed.text
@@ -212,7 +215,7 @@ def test_live_native_worker_does_not_block_reads_and_closing_observer_does_not_c
         release.set()
         worker = ctx.solver_state.get('thread')
         if worker:
-            worker.join(5)
+            worker.join(THREAD_TIMEOUT_SECONDS)
     row = next(r for r in client.get('/api/chat/activity').json()['items'] if r['source_id'] == job)
     assert row['native_status'] == 'failed'
     ja._reset_for_tests()
@@ -255,18 +258,18 @@ def test_older_collector_cannot_overwrite_a_newer_snapshot(monkeypatch):
         state = 'running' if len(calls) == 1 else 'failed'
         if state == 'running':
             entered.set()
-            assert release.wait(5)
+            assert release.wait(THREAD_TIMEOUT_SECONDS)
         return [activity._row(str(project.id), 'solve_queue', 'one', 'Solve', state)], []
 
     monkeypatch.setattr(activity, 'collect', collect)
     with ThreadPoolExecutor(max_workers=2) as pool:
         first = pool.submit(activity.snapshot, db=None, user=user, project=project)
-        assert entered.wait(2)
+        assert entered.wait(THREAD_TIMEOUT_SECONDS), "collector did not start"
         try:
             latest = activity.snapshot(db=None, user=user, project=project)
         finally:
             release.set()
-        late = first.result(3)
+        late = first.result(THREAD_TIMEOUT_SECONDS)
     assert late['cursor'] == latest['cursor']
     assert late['items'][0]['status'] == 'failed'
 

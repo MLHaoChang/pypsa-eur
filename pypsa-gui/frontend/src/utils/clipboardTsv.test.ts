@@ -63,8 +63,43 @@ describe('parseTsv (D6)', () => {
 })
 
 describe('the CSV-injection guard, scoped to string columns (D6)', () => {
-  it.each(['=SUM(A1)', '+1', '-1', '@x'])('prefixes %s in a string column', (s) => {
+  it.each(['=label', '+label', '-label', '@label'])('prefixes %s in a string column', (s) => {
     expect(guardCell(s, true)).toBe(`'${s}`)
+  })
+
+  describe.each([
+    ['double quote', '"'],
+    ['space', ' '],
+    ['no-break space', '\u00A0'],
+    ['zero-width space', '\u200B'],
+    ['zero-width non-joiner', '\u200C'],
+    ['zero-width joiner', '\u200D'],
+    ['word joiner', '\u2060'],
+    ['byte-order mark', '\uFEFF'],
+  ])('with a leading %s', (_name, prefix) => {
+    it.each(['=', '+', '-', '@'])('guards %s and preserves the source text', (sign) => {
+      const source = `${prefix}${sign}label`
+      const guarded = guardCell(source, true)
+      expect(guarded).toBe(`'${source}`)
+      expect(unguardCell(guarded, true)).toBe(source)
+    })
+  })
+
+  it('checks past a run of different leading characters', () => {
+    const source = '" \u200B\uFEFF=label'
+    expect(guardCell(source, true)).toBe(`'${source}`)
+  })
+
+  it.each(['-12.5', ' -12.5', '\u00A0-12.5'])('keeps the negative literal %j', (source) => {
+    expect(guardCell(source, true)).toBe(source)
+  })
+
+  it('preserves the bytes of an ordinary copied table', () => {
+    const rows = [
+      [guardCell('CCGT', true), guardCell('-12.5', false), guardCell('', true)],
+      [guardCell(' wind', true), guardCell('false', false), guardCell(' \u00A0 ', true)],
+    ]
+    expect(serialiseTsv(rows)).toBe('CCGT\t-12.5\t\r\n wind\tfalse\t \u00A0 ')
   })
 
   it('leaves an ordinary string alone', () => {

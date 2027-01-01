@@ -89,7 +89,7 @@ def plan(blob: bytes, args: dict) -> dict:
         data = json.loads(blob.decode("utf-8-sig"))
         rate = chat_tools._urdb_rate(data, args.get("item_index"))
         name = _item_name(args["name"])
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
         raise PlanError(
             "urdb_upload_unreadable",
             f"the upload is not a JSON file: {type(exc).__name__}",
