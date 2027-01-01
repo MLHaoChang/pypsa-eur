@@ -2,7 +2,7 @@ Closes # (if applicable).
 
 ## Changes proposed in this Pull Request
 
-> **Ready for review.** The head holds master 68114034, #3331 @d4ade06c, #3301 @eea40d94 and #3677 @c38a0868, and lands after #3301 and #3677. No verdict given on an older head stands for it. `prepush.sh` passes. The 387 backend test files over the reliability code are running on this code; the result comes as a comment.
+> **Ready for review.** The head holds master 0a0a2c9c, #3331 @d4ade06c, #3301 @eea40d94 and #3677 @c38a0868, and lands after #3301 and #3677. No verdict given on an older head stands for it. `prepush.sh` passes. The 387 backend test files over the reliability code are running on this code; the result comes as a comment.
 
 The outage simulation knows that a generator set has to start before it can help (finding E4-40, a false pass). It builds on #3656 (assumed failure ranges) and #3331 (count of interruptions).
 
@@ -14,7 +14,7 @@ The outage simulation knows that a generator set has to start before it can help
 - **Repair after a failed start:** with assumed data at most 37.3 h (NREL, table A-2: all failures of those sets, waits for parts included; no figure for failed starts alone was found), or the set's own assumed repair time where that is shorter. A repair time you enter counts for both.
 - **Shared causes**, at a start and while running, by group size (2 to 8 sets of one carrier; above eight, the largest event takes the whole plant and the smaller ones keep the values for 8, and the result says so). A common-cause group of the user's own replaces them.
 - **What is assumed:** 0.94 % per start, what NREL advises for well kept standby diesels. The goal must also hold at 1.88 %, the worst ones measured (Marqusee and Jenket 2020, table 3); that is the high end of the second run and stays. The shares of shared causes are those the US nuclear regulator's data give (Idaho National Laboratory, 2020 update). All of it stands in the list of assumptions.
-- **Your own value:** "Chance to fail at a start" on a generator. It counts in both runs. Empty means 0.94 % (assumed); only 0 leaves failed starts out.
+- **Your own value:** "Chance to fail at a start" on a generator. It counts in both runs. Empty means 0.94 % (assumed); only 0 leaves failed starts out. That holds at an outage rate of 0 %, too: such a generator never fails while it runs, but can fail to start. Solar and wind have nothing to start, so a chance entered there is not counted, and the result says so.
 - **How often each generator starts in a year** stands beside the result, to compare with the site's log. A site that keeps a set running starts less often.
 - A shared failure too rare to be drawn often enough has a line of its own in the check on rare outages, so it can't pass unseen.
 - A set that failed to start also charges no battery behind a shut connection.
@@ -60,7 +60,7 @@ The outage simulation knows that a generator set has to start before it can help
 
 The standing note under every simulation no longer says that all outages are independent where units share failures.
 
-**Pictures** (`.scratch/claude-gensets-fail-to-start/shots/`): the two assumptions (dark); the microgrid's certification with the sentence on the worst starts (light); its verdict "not decided" with the reason (light). They still show the old 0.13 % and have to be taken again.
+**Pictures** (`.scratch/claude-gensets-fail-to-start/shots/`): the two assumptions (dark); the microgrid's certification with the sentence on the worst starts (light); its verdict "not decided" with the reason (light). The headline of the staged microgrid is the fourth (light).
 
 **Found while joining, and fixed:** where a study runs the good and the bad case of assumed failure data, the good case took over the outage rate measured for the bad one (1,146 h/yr instead of fewer than 100 in the test). Each case is measured on its own now. And the study of the microgrid broke off where the usual result was still open for rare failures and the worst chance missed the goal: the reason came from one result and the list of outages from the other. Both come from the same result now, also where batteries are counted either way. The range of the energy not served could end below its start, where chance gave the second run more hours but less energy; each figure is compared by itself now. Hours, verdicts and the template figures were not affected.
 
@@ -83,6 +83,15 @@ The standing note under every simulation no longer says that all outages are ind
 - The upper end says that it takes it that the generators start in an outage too rare for the draws (`STARTS_NOT_IN_IT`).
 - `_PocketRun.lacks` was the name of two things after the join; the one for the sets is `must_give` now.
 - Not in it: `interruptions` runs at one chance of a failed start. No study uses it yet; whoever holds a goal against it has to ask at both chances (`start_range`), as for the hours.
+
+**After the first round of reviews (fe598252).**
+- **An outage rate of 0 % (GK A2):** a diesel with a rate of 0 % and a chance of 5 % had no hours short and met the goal. It now has about 25 h a year, as at 0.0001 %. The same where the availability profile already holds the outages. Generators that never fail while running share only their failed starts. Where a case of the assumed data says "never fails", it stays so.
+- **A chance on a solar or wind park (GK A2)** broke the study off. It is left out by name now, whatever the size of the park.
+- **Draws asked for in a staged plan (GK A2):** a period no longer asks for fewer draws than were made.
+- **Memory (Security):** a batch of draws counts the generators that have to start as well (at most 250 million cells), also in the runs that measure them. 400 units over a year stay at 0.7 GB. Stop also works within a batch. The batches of the templates stay as they were, and so do their figures.
+- **Very long repair times (Security):** what a shared cause did long ago is drawn only as far back as it can still matter.
+- **"Why this number" (Security)** works out the shared failures once a read, not once a row.
+- **Words (UX):** "Run the study again" is said only where more draws can settle it. The sentence on the worst starts names the usual hours, the worst ones and what they are measured on.
 
 ## Checklist
 
