@@ -317,3 +317,11 @@ def test_hourly_values_can_fit_while_report_factor_does_not(flat):
     flat.iloc[0] = np.nextafter(0.0, 1.0)
     with pytest.raises(ProfileGenError, match=r"month 1.*factor"):
         cs.set_monthly(flat, {1: 1}, kind="peak")
+
+
+def test_peak_target_that_overflows_monthly_energy_is_refused(flat):
+    flat[:] = 0
+    flat.iloc[:2] = 8e307
+    assert cs.monthly_values(flat)[0]["energy"] == 1.6e308
+    with pytest.raises(ProfileGenError, match=r"month 1.*energy"):
+        cs.set_monthly(flat, {1: 1e308}, kind="peak")
