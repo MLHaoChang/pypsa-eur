@@ -25,7 +25,7 @@ from services.library.defaults_pack.loader import (
     CAPACITY_BASES, LEGACY_VERSIONS, DefaultsPackError, LegacyPackVersion, load_defaults_pack)
 
 TYPED = "2026-10-22"
-LATEST = "2026-12-25"      # E5-31: the gas genset is a gas engine (2026-12-24: 33/11 kV prices)
+LATEST = "2026-12-26"      # E6-10: the bays' rated current (2026-12-25: the gas genset is a gas engine)
 LATEST_REGIONAL = "2026-12-20"      # LG-18: the newest typed regional version (CCGT rows added)
 FIXTURES = Path(__file__).parent / "fixtures" / "defaults_pack"
 

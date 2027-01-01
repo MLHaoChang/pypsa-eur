@@ -73,6 +73,7 @@ def test_the_issue_rows_are_declared():
         'study_chain_data_request': ('unbuilt', None),
         'dc_operational_gap': ('manual', 'results'), 'results_headline_strip': ('manual', 'results'),
         'library_uploads_and_tariff_edit': ('manual', 'library'),
+        'library_shelves_read': ('unbuilt', None),
         'power_trace_spectrum': ('unbuilt', None),
         'model_import': ('unbuilt', None),  # project-io 04; 05 S3 reads a preview (read_import_preview), never imports
         'parameter_catalogue': ('unbuilt', None),  # expert-catalogue 01a; the guide pages (find_parameter took the catalogue, 05)
@@ -121,6 +122,7 @@ def test_the_issue_rows_are_declared():
         'library_update_available': ('unbuilt', None),  # SCU 05 PR2 (not_via_chat.d/)
         'integrated_design_goal': ('unbuilt', None),  # integrated design, goal page (not_via_chat.d/)
         'plant_unit_size': ('unbuilt', None),  # E4-56 (not_via_chat.d/)
+        'project_report_activity': ('unbuilt', None),
     }
     assert 'grid_code_publish' not in entries  # GRIDCODE-CHAT-1: chat tools behind a card
     assert {k: (e['disposition'], e['panel']) for k, e in entries.items()} == expected

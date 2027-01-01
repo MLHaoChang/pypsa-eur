@@ -94,6 +94,22 @@ def weighted_load_factor(n, values: np.ndarray, weighting: str) -> float:
     return float((values * w).sum()) / (peak * hours) if peak > 0 and hours > 0 else 0.0
 
 
+ENERGY_BASIS_UNWEIGHTED = "the pending series as generated, not weighted to the model's hours"
+
+
+def weighted_hours(n, weighting: str) -> str:
+    """The hours the energy row counts, in the card's words: "8,760 h" for a
+    week weighted to a year (ALT-03: the row was read as the week's energy)."""
+    return f"{float(n.snapshot_weightings[weighting].sum()):,.0f} h"
+
+
+def energy_row_words(n, weighting: str, name: str, field_word: str) -> dict[str, str]:
+    """Label and sentence name of an `energy_mwh` row; both name the hours."""
+    hours = weighted_hours(n, weighting)
+    return {"label": f"{field_word} energy (weighted, {hours})",
+            "says_name": f"{name} energy over the {hours[:-2]} weighted hours"}
+
+
 def _stats(n, values: np.ndarray, power: bool, weighting: str) -> dict[str, float]:
     if power:
         w = n.snapshot_weightings[weighting].to_numpy(dtype=float)
@@ -134,7 +150,9 @@ def preview(args: dict) -> list[dict]:
     rows = [{"component_class": cls, "name": component, "field": f"{attr}.{k}",
              "label": (f"Load factor ({LOAD_FACTOR_BASIS})" if k == "load_factor"
                        else f"{_FIELD.get(attr, 'Series')} {k.replace('_mwh', '')}"),
-             "old": round(old[k], 6), "new": round(new[k], 6), "unit": units[k], "role": "typed"}
+             "old": round(old[k], 6), "new": round(new[k], 6), "unit": units[k], "role": "typed",
+             **(energy_row_words(n, p.target.weighting, component, _FIELD.get(attr, "Series"))
+                if k == "energy_mwh" else {})}
             for k in new]
     differ = int((~np.isclose(old_v, new_v)).sum())
     rows.append(_note(cls, component, "hours", f"{differ} of {len(new_v)} snapshots change"))

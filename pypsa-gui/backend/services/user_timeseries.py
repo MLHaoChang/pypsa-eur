@@ -1702,14 +1702,12 @@ def _parse_upload(content: bytes, filename: str) -> pd.DataFrame:
     except Exception as exc:
         raise HTTPException(400, f"Could not parse file: {exc}") from exc
 
-    # Normalise index to timezone-naive datetime using a consistent parser.
-    # Using format="mixed" (pandas ≥ 2) gracefully handles both
-    # "2024-01-01 00:00" and "2024-01-01T00:00:00" strings.
+    from services.text_times import TextTimeError, read_times
+
     try:
-        idx = pd.to_datetime(df.index, utc=False, format="mixed", dayfirst=False)
-    except TypeError:
-        # pandas < 2 doesn't have format="mixed"; fall back to inference
-        idx = pd.to_datetime(df.index, utc=False, infer_datetime_format=True)
+        idx = read_times(df.index)
+    except TextTimeError as exc:
+        raise HTTPException(400, f"Could not parse file: {exc}") from exc
     df.index = idx.tz_localize(None) if idx.tz is not None else idx
     df = df[df.index.notna()]          # drop rows that didn't parse
     df.index.name = "timestamp"

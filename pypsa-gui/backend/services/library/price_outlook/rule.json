@@ -1,0 +1,75 @@
+{
+ "_about": "How the three publishers' series become one path per price, in EUR of `money_year`. Every number here is an assumption of this library or a conversion with its source; the publishers' values are in their own files.",
+ "money_year": 2025,
+ "dkk_per_eur": {
+  "value": 7.4634,
+  "source": "ECB reference rate, mean of 2025"
+ },
+ "inflation": {
+  "source": "HICP of the ECB file, used for every source",
+  "assumed": "Euro-area inflation is applied to Danish prices in kroner."
+ },
+ "gas": {
+  "upper_to_lower_heating_value": {
+   "value": 1.11,
+   "assumed": "The ECB's gas price is read as per MWh upper heating value and turned into lower heating value."
+  },
+  "delivery": {
+   "to_2029": 15.0,
+   "from_2035": 15.3,
+   "unit": "EUR/MWh, money of 2025",
+   "assumed": "Delivery to the site, added to a wholesale price: what the Danish Energy Agency's delivered price lies above its import price. Assumed for other countries."
+  },
+  "years": [
+   {
+    "from": 2027,
+    "to": 2029,
+    "take": "ecb"
+   },
+   {
+    "from": 2030,
+    "to": 2030,
+    "take": "dea"
+   },
+   {
+    "from": 2031,
+    "to": 2034,
+    "take": "line"
+   },
+   {
+    "from": 2035,
+    "to": 2050,
+    "take": "tyndp"
+   }
+  ]
+ },
+ "co2": {
+  "years": [
+   {
+    "from": 2027,
+    "to": 2029,
+    "take": "ecb"
+   },
+   {
+    "from": 2030,
+    "to": 2030,
+    "take": "dea"
+   },
+   {
+    "from": 2031,
+    "to": 2050,
+    "take": "middle"
+   }
+  ]
+ },
+ "power": {
+  "years": [
+   {
+    "from": 2027,
+    "to": 2029,
+    "take": "ecb"
+   }
+  ],
+  "note": "The years after 2029 wait for the owner's choice (LIBRARY-OUTLOOK-4)."
+ }
+}

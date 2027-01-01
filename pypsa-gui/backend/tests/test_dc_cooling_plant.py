@@ -189,7 +189,7 @@ def test_a_spec_without_cooling_hashes_and_fingerprints_as_on_master(tid, monkey
     from tests.test_library_defaults_pack_gas_engine import before_the_engine
 
     before_the_engine(monkeypatch, T)  # E5-31 moved the gas gensets alone
-    spec = _spec(tid)
+    spec = _spec(tid, critical_share=0.75)  # the template's share when these were taken
     n = at_the_nominal_rate(_build(spec, tid))  # as before REAL-RATE-1
     before_the_smoothing_mark(n)  # E6-18
     fp = _network_input_fingerprint(
@@ -589,6 +589,15 @@ def test_the_modes_are_told_apart_only_outside_the_chillers_range(fan, told_apar
     assert ratio == (fan if told_apart else None)
 
 
+def test_a_free_cooling_hour_is_told_within_a_rounding_error():
+    """A fan ratio of 0.1 beside a design COP of 5: 1 / 0.1 up to its last digits."""
+    eff = pd.Series(
+        [10.0, 10.0 * (1 + 5e-10), 10.0 * (1 - 5e-10), 10.0 * (1 + 5e-9), 5.0]
+    )
+    hours = P._chiller_hours(eff, pd.Series(0.1, index=eff.index))
+    assert hours.tolist() == [0.0, 0.0, 0.0, 1.0, 1.0]
+
+
 def test_an_hours_mode_is_read_from_the_demand_written_not_the_one_served():
     n = _build(_spec(cooling={"type": "evaporative"}))
     want = P.flows(n)["heat_rejected"]
@@ -839,9 +848,12 @@ def test_curtailment_with_the_plant_off_is_unchanged():
     n = _build(spec)
     assert P.META_KEY not in n.meta
     facility = n.loads_t.p_set["it_load"] + n.loads_t.p_set["cooling"]
+    plain = _build(_spec())
     np.testing.assert_allclose(
-        n.loads_t.p_set["it_load"], spec.critical_share * facility
+        n.loads_t.p_set["it_load"], plain.loads_t.p_set["it_load"]
     )
+    typed = _build(_spec(curtailable_share=0.1, critical_share=0.85))
+    np.testing.assert_allclose(typed.loads_t.p_set["it_load"], 0.85 * facility)
 
 
 # ── C13-10: ambient ──────────────────────────────────────────────────────────
@@ -1192,8 +1204,8 @@ def test_the_ledger_with_the_plant_on_does_not_describe_the_pue_split():
     off = {r["item"]: r["value"] for r in ledger(_spec(), None)}
     assert "losses are inside PUE" in off["UPS and distribution losses"]
     assert "added to it_load" in on["UPS and distribution losses"]
-    assert "the rest on cooling" in off["load split"]
-    assert "the rest on cooling" not in on["load split"]
+    assert "cooling the rest of the facility load" in off["load split"]
+    assert "the rest of the facility load" not in on["load split"]
     assert "PUE is an output" in on["PUE"]
 
 

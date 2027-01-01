@@ -294,6 +294,31 @@ def test_a_project_of_another_kind_is_none_even_with_a_run_directory(
     assert seen[0].digest is None and seen[0].run_flags == ()
 
 
+def test_an_undo_after_an_autosave_is_an_unsaved_network(client, install_network, session_ctx,
+                                                         _auth_db, monkeypatch):
+    """The undo leaves no step, while the saved file, which the study read, has the undone edit."""
+    from services import campus_electrical_service as ce
+
+    calls = _capture_factory(monkeypatch)
+    name = "campus_ic_undone"
+    _save(client, install_network, name)
+    with _row(_auth_db, session_ctx, client) as (_db, row):
+        fake_investment(row, _purchase())
+    monkeypatch.setattr(ce, "owner_assets_response", lambda p, **kw: _response([_asset()]))
+    _put_fin(client, _s2_inputs(currency="EUR", currency_year=2025))
+    assert client.post(f"/api/projects/{name}").status_code < 300
+    _run(client)
+    assert calls[-1].unsaved is False
+
+    bus = client.get("/api/network/buses").json()[0]
+    assert client.put(f"/api/network/buses/{bus['name']}", json={**bus, "x": 5.0}).status_code == 200
+    assert client.post(f"/api/projects/{name}", params={"clear_undo": False}).status_code < 300
+    assert client.post("/api/network/undo").status_code == 200
+    assert client.get("/api/network/undo/info").json()["depth"] == 0
+    _run(client)
+    assert calls[-1].unsaved is True
+
+
 @pytest.mark.parametrize("raise_", ["http422", "contract", "other"])
 def test_a_producer_error_is_a_refused_report_campus_assets_invalid(
         raise_, client, install_network, session_ctx, _auth_db, monkeypatch):
@@ -630,9 +655,7 @@ def test_an_unsaved_network_is_flagged_on_the_run_and_never_in_the_key(
     ctx.results_unsaved = False
     assert client.get(STUDY_URL).json()["report"]["stale"] is False
     # An undo step counts as unsaved too.
-    from services import undo_service
-
-    monkeypatch.setattr(undo_service, "depth", lambda: 1)
+    monkeypatch.setattr(ctx.undo, "stack", [object()])
     assert "campus_study_network_unsaved" in _run(client)["flags"]
 
 
@@ -850,7 +873,7 @@ def test_unresolved_needs_flag_the_case_list_the_needs_and_keep_the_assets(
     assert "campus_needs_unresolved" in payload["flags"]
     # Listed once (a repeated need and reason is one line), with the method it came from.
     assert payload["campus_study"] == {"study_method": "least_cost", "preliminary": True,
-                                       "unresolved": [NEED]}
+                                       "unresolved": [NEED], "not_costed": None}
     assert "campus_cost_preliminary" in body["flags"] and "campus_cost_preliminary" in payload["flags"]
 
 
@@ -1091,7 +1114,8 @@ def test_the_report_rows_carry_the_cost_tag_and_the_case_hash_ignores_no_summary
     assert (_extra_assets_block(case)[0]["provenance"], _extra_assets_block(case)[0]["illustrative"]) \
         == (None, None)
     assert _campus_study_block(summary) == {"study_method": "least_cost", "preliminary": None,
-                                            "unresolved": [{"need": "reactive", "reason": "why"}]}
+                                            "unresolved": [{"need": "reactive", "reason": "why"}],
+                                            "not_costed": None}
     plain = S.to_finance_case("s2")
     assert finance_case_hash(dataclasses.replace(plain, campus=None)) == finance_case_hash(plain)
     assert finance_case_hash(dataclasses.replace(plain, campus=summary)) != finance_case_hash(plain)

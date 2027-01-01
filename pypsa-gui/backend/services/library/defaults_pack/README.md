@@ -89,6 +89,9 @@ two faces" §3 rule 4). The pack holds:
   catalogue's sheet '51 Natural Gas Engine Plant' (version 0017, 2030 column, 2015 EUR by technology-data's factor).
   Before, it carried the open-cycle gas turbine's values (sheet 52), which `scgt` keeps. Every other 2026-12-24 row is
   unchanged. The build script is `.scratch/engine-prices/make_pack_2026-12-25.py`;
+- from version 2026-12-26, the campus library pinned again after each switchgear bay gained its rated current
+  (`i_rated_ka`, finding E6-10): no price changes and every 2026-12-25 row is unchanged. The build script is
+  `.scratch/integrated-design/campus-bays/make_pack_2026-12-26.py`;
 - finance defaults;
 - regional cost overlays (see [Regional versions](#regional-versions));
 - two illustrative tariffs;
