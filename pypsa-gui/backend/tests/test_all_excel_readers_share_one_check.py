@@ -11,7 +11,9 @@ from gridspine.ingest import excel_layout
 from gridspine.producers import external
 
 
-def test_external_reader_refuses_over_limit_workbook_before_pandas(monkeypatch, tmp_path):
+def test_external_reader_refuses_over_limit_workbook_before_pandas(
+    monkeypatch, tmp_path
+):
     book = openpyxl.Workbook()
     book.active.append(["timestamp", "value"])
     book.active.append(["2025-01-01", 1])
