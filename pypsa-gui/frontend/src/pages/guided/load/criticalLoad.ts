@@ -18,7 +18,10 @@ export function criticalShareFromMw(loadMw: number, criticalMw: number): Critica
 /** Convert a percentage view into the same MW quantity. Percent is in 0–100 units. */
 export function criticalShareFromPercent(loadMw: number, percent: number): CriticalShare | null {
   if (!finiteNonnegative(loadMw) || !finiteNonnegative(percent) || percent > 100) return null
-  const mw = loadMw * (percent / 100)
+  // Prefer multiply-then-divide: division first can underflow a representable
+  // subnormal percentage to zero. If the product overflows, normalize first.
+  const product = loadMw * percent
+  const mw = Number.isFinite(product) ? product / 100 : loadMw * (percent / 100)
   return finiteNonnegative(mw) ? { mw, percent } : null
 }
 
@@ -35,14 +38,12 @@ export function firstCriticalLoadViolation(years: readonly CriticalLoadYear[]): 
   const ordered = [...years].sort((a, b) => a.year - b.year)
   for (const row of ordered) {
     if (![row.year, row.loadMw, row.criticalMw].every(Number.isFinite) || row.loadMw < 0 || row.criticalMw < 0) continue
-    // A tiny floating-point margin avoids treating representation noise as a real excess.
-    const tolerance = Number.EPSILON * Math.max(row.loadMw, row.criticalMw) * 8
-    if (row.criticalMw - row.loadMw > tolerance) return row.year
+    if (row.criticalMw > row.loadMw) return row.year
   }
   return null
 }
 
-/** For this initial model, all non-critical demand can switch off; waiting is zero. */
+/** Split a load only after an explicit disposition; waiting requires a positive duration in minutes. */
 export function splitLoad(loadMw: number, criticalMw: number, disposition?: LoadDisposition): LoadSplit {
   if (!finiteNonnegative(loadMw) || !finiteNonnegative(criticalMw) || criticalMw > loadMw) {
     throw new RangeError('Load and critical MW must be finite, nonnegative, and critical MW cannot exceed load MW.')

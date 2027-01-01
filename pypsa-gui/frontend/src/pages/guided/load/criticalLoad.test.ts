@@ -15,9 +15,12 @@ describe('critical load quantities', () => {
     expect(criticalShareFromPercent(12, 25)).toEqual(byMw)
     expect(criticalShareFromPercent(12, 25)?.mw).toBe(3)
     expect(criticalShareFromMw(12, 12.01)).toBeNull()
+    expect(criticalShareFromMw(1, 1 + Number.EPSILON)).toBeNull()
     expect(criticalShareFromPercent(12, 100.01)).toBeNull()
     expect(criticalShareFromPercent(0, 0)).toEqual({ mw: 0, percent: 0 })
     expect(criticalShareFromPercent(Number.MAX_VALUE, 100)).toEqual({ mw: Number.MAX_VALUE, percent: 100 })
+    expect(criticalShareFromPercent(100, Number.MIN_VALUE)).toEqual({ mw: Number.MIN_VALUE, percent: Number.MIN_VALUE })
+    expect(criticalShareFromMw(Number.MIN_VALUE, Number.MIN_VALUE)).toEqual({ mw: Number.MIN_VALUE, percent: 100 })
   })
 
   it('distinguishes unset, zero, known, and unsupported persisted shares', () => {
@@ -41,6 +44,7 @@ describe('critical load quantities', () => {
     expect(firstCriticalLoadViolation([{ year: 2027, loadMw: 0, criticalMw: 0.1 }])).toBe(2027)
     expect(firstCriticalLoadViolation([{ year: 2028, loadMw: 0, criticalMw: Number.MIN_VALUE }])).toBe(2028)
     expect(firstCriticalLoadViolation([{ year: 2029, loadMw: 1e-20, criticalMw: 1.001e-20 }])).toBe(2029)
+    expect(firstCriticalLoadViolation([{ year: 2030, loadMw: 1, criticalMw: 1 + Number.EPSILON }])).toBe(2030)
   })
 
   it('splits seeded finite loads into nonnegative parts summing to the original', () => {
