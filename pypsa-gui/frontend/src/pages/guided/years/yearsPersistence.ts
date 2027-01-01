@@ -58,6 +58,9 @@ export function rawLoadTable(data: YearsData, locks: readonly string[]): YearsLo
   return {
     years,
     rows: data.loads.map(({ id, energyType, unit, base, solverKey, active, hourly }) => {
+      // The solver keeps these delivery carriers verbatim. Use their factors
+      // for hourly display without making them eligible for edits here.
+      const carrier = solverKey ?? (hourly && (energyType === 'nh3' || energyType === 'concentrate') ? energyType : null)
       return {
         id, energyType, unit, active, hourly: !!hourly, locked: locks.includes(id),
         today: hourly ? hourly.today : base,
@@ -66,12 +69,12 @@ export function rawLoadTable(data: YearsData, locks: readonly string[]): YearsLo
           // instead needs the actual values for each requested period.
           const peak = hourly?.peaks?.get(data.periods.length ? year : null)
           const amount = hourly ? peak ?? null : base
-          const value = amount === null || solverKey === null ? null : amount * effectiveFactor(data.config, solverKey, year)
+          const value = amount === null || carrier === null ? null : amount * effectiveFactor(data.config, carrier, year)
           const key = String(year)
-          const assumed = solverKey && data.config.multi_investment_periods
-            && data.config.load_scalers_by_carrier?.[solverKey]?.[key] == null
+          const assumed = carrier && data.config.multi_investment_periods
+            && data.config.load_scalers_by_carrier?.[carrier]?.[key] == null
             && data.config.load_scalers?.[key] == null
-            && data.config.load_growth_pct_per_year?.[solverKey] == null
+            && data.config.load_growth_pct_per_year?.[carrier] == null
           return [year, value !== null && Number.isFinite(value)
             ? { value, ...(assumed ? { assumed: true as const } : {}) } : { value: null }]
         })),

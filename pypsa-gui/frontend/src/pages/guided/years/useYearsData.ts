@@ -66,11 +66,36 @@ async function readHourlyPeaks(names: readonly string[], flat: boolean) {
   return peaks
 }
 
+async function readYearInputs() {
+  const binding = useUIStore.getState()
+  let projectChanged = !!(binding.projectMismatch || binding.projectSwitchInProgress)
+  const unsubscribe = useUIStore.subscribe(state => {
+    projectChanged ||= !!(state.projectMismatch || state.projectSwitchInProgress
+      || state.currentProject !== binding.currentProject || state.lastProjectId !== binding.lastProjectId)
+  })
+  try {
+    if (projectChanged) throw new Error(words.projectChanged)
+    const [investments, config, loads, profiles, buses] = await Promise.all([
+      networkApi.getInvestmentPeriods(), simulationApi.getSolverConfig(), networkApi.getLoads(),
+      networkApi.getLoadProfiles(), networkApi.getBuses(),
+    ])
+    if (projectChanged) throw new Error(words.projectChanged)
+    const hourlyLoads = loads.filter((load: LoadWithActivity) => {
+      const profile = profiles[load.name]
+      return load.active !== false && profile?.has_profile && profile.rows > 0
+    }).map(load => load.name)
+    // The profile request uses the active backend project. A switch during
+    // either read, including switching away and back, invalidates this result.
+    const hourlyPeaks = await readHourlyPeaks(hourlyLoads, investments.periods.length === 0)
+    if (projectChanged) throw new Error(words.projectChanged)
+    return { investments, config, loads, profiles, buses, hourlyPeaks }
+  } finally {
+    unsubscribe()
+  }
+}
+
 async function readYears(): Promise<YearsData> {
-  const [{ periods, weightings }, config, loads, profiles, buses] = await Promise.all([
-    networkApi.getInvestmentPeriods(), simulationApi.getSolverConfig(), networkApi.getLoads(),
-    networkApi.getLoadProfiles(), networkApi.getBuses(),
-  ])
+  const { investments: { periods, weightings }, config, loads, profiles, buses, hourlyPeaks } = await readYearInputs()
   const busByName = new Map(buses.map(bus => [bus.name, { ...bus }]))
   const yearWeights = Object.fromEntries(weightings.flatMap(row => {
     const period = Number(row.period ?? row.name)
@@ -78,11 +103,6 @@ async function readYears(): Promise<YearsData> {
     return Number.isSafeInteger(period) && typeof years === 'number' && Number.isFinite(years) && years >= 0
       ? [[period, years] as const] : []
   }))
-  const hourlyLoads = loads.filter((load: LoadWithActivity) => {
-    const profile = profiles[load.name]
-    return load.active !== false && profile?.has_profile && profile.rows > 0
-  }).map(load => load.name)
-  const hourlyPeaks = await readHourlyPeaks(hourlyLoads, periods.length === 0)
   const todayPeriod = periods.length ? Math.min(...periods) : null
   return {
     periods, config, yearWeights,

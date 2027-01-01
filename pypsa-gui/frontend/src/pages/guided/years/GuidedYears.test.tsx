@@ -25,7 +25,10 @@ const load = (name: string, p_set: number) => ({ name, bus: 'Example bus', carri
 
 beforeEach(() => {
   vi.resetAllMocks()
-  useUIStore.setState({ currentProject: 'Example site', lastProjectId: 'example-id', readOnly: false, projectMismatch: null })
+  useUIStore.setState({
+    currentProject: 'Example site', lastProjectId: 'example-id', readOnly: false,
+    projectMismatch: null, projectSwitchInProgress: false,
+  })
   vi.mocked(networkApi.getInvestmentPeriods).mockResolvedValue({ periods, weightings: [] })
   vi.mocked(networkApi.getLoads).mockResolvedValue([load('Example IT', 6), load('Example cooling', 4)])
   vi.mocked(networkApi.getLoadProfiles).mockResolvedValue({
@@ -64,10 +67,21 @@ it.each([
       ? { has_profile: true, section: 'other', bus: name, rows: 4, start: null, end: null, mean: 3, peak: 8, sum: 12 }
       : { has_profile: false, section: 'electricity', bus: name },
   })
+  if (hasProfile) {
+    vi.mocked(networkApi.getTimeseries).mockResolvedValue(hourlySeries([loadName], periods, [[8], [9], [10]]))
+    vi.mocked(simulationApi.getSolverConfig).mockResolvedValue({
+      ...config, load_scalers_by_carrier: { [group]: { 2035: 2 } },
+    })
+  }
   open()
   const total = await screen.findByRole<HTMLInputElement>('textbox', { name: `Total ${group}, 2030, ${rateUnit}` })
-  expect(total.value).toBe(hasProfile ? '' : String(pSet))
+  expect(total.value).toBe(hasProfile ? '8' : String(pSet))
   expect(total.readOnly).toBe(hasProfile)
+  if (hasProfile) {
+    const delivery = screen.getByRole<HTMLInputElement>('textbox', { name: `${loadName}, 2035, ${rateUnit}` })
+    expect(delivery.value).toBe('18')
+    expect(delivery.readOnly).toBe(true)
+  }
   expect(screen.getByRole('figure', { name: `Load by planning year for ${group} (${rateUnit})` })).toBeTruthy()
 })
 
@@ -395,6 +409,42 @@ it('keeps hourly values unavailable when a staged network has no readable period
   const row = (await screen.findByRole('button', { name: 'Example IT' })).closest('tr')!
   expect(within(row).getByText('Has hourly values')).toBeTruthy()
   expect(within(row).getByRole<HTMLInputElement>('textbox', { name: 'Example IT, 2030, MW' }).value).toBe('')
+})
+
+it('does not request peaks for the old load list while the project switches', async () => {
+  vi.mocked(networkApi.getLoads).mockResolvedValue([load('Example IT', 0)])
+  vi.mocked(networkApi.getLoadProfiles).mockResolvedValue({ 'Example IT': hourlyProfile(3) })
+  vi.mocked(networkApi.getTimeseries).mockResolvedValue(hourlySeries(['Example IT'], periods, [[3], [4], [5]]))
+  let finish!: (response: { periods: number[]; weightings: [] }) => void
+  vi.mocked(networkApi.getInvestmentPeriods).mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  const { user } = open()
+  await waitFor(() => expect(networkApi.getInvestmentPeriods).toHaveBeenCalledOnce())
+  await act(async () => {
+    useUIStore.setState({ projectSwitchInProgress: true })
+    finish({ periods, weightings: [] })
+  })
+  expect(networkApi.getTimeseries).not.toHaveBeenCalled()
+  expect(await screen.findByText(/the open project changed/i)).toBeTruthy()
+  act(() => useUIStore.setState({ projectSwitchInProgress: false }))
+  await user.click(screen.getByRole('button', { name: 'Try again' }))
+  const peak = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Example IT, 2030, MW' })
+  expect(peak.value).toBe('3')
+})
+
+it.each([false, true])('discards a staged peak response after the active project ID changes (returns to original: %s)', async returns => {
+  vi.mocked(networkApi.getLoads).mockResolvedValue([load('Example IT', 0)])
+  vi.mocked(networkApi.getLoadProfiles).mockResolvedValue({ 'Example IT': hourlyProfile(3) })
+  let finish!: (response: Awaited<ReturnType<typeof networkApi.getTimeseries>>) => void
+  vi.mocked(networkApi.getTimeseries).mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  open()
+  await waitFor(() => expect(networkApi.getTimeseries).toHaveBeenCalledOnce())
+  await act(async () => {
+    useUIStore.setState({ lastProjectId: 'other-example-id' })
+    if (returns) useUIStore.setState({ lastProjectId: 'example-id' })
+    finish(hourlySeries(['Example IT'], periods, [[30], [40], [50]]))
+  })
+  expect(await screen.findByText(/the open project changed/i)).toBeTruthy()
+  expect(screen.queryByRole('textbox', { name: 'Example IT, 2030, MW' })).toBeNull()
 })
 
 it('keeps an hourly switched-off peak out of a constant-only editable total', async () => {
