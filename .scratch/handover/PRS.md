@@ -1,6 +1,6 @@
 # Open pull requests
 
-Written by `tools/register.py` on 01 January 2027, 13:24 UTC; don't edit by hand. 115 open, 17 old drafts. PR_SUBMITTED 85, IN_REVIEW 11, CHANGES_REQUESTED 11, AWAITING_CI 5, APPROVED 3.
+Written by `tools/register.py` on 01 January 2027, 13:26 UTC; don't edit by hand. 115 open, 17 old drafts. PR_SUBMITTED 85, IN_REVIEW 11, CHANGES_REQUESTED 11, AWAITING_CI 5, APPROVED 3.
 
 In the order they are planned to land. **Reviews**: ok = approved on this version; old ok = approved on an earlier one, look again; - = not read. **Missing** is what the merge check asks for. "own tests skipped" means that the batch's full test counts. **Waits for** = must land first. **Who** = builder now (end of the session's id, note in `work/`). Hand-kept: `data/assignments.json`.
 
@@ -103,7 +103,7 @@ In the order they are planned to land. **Reviews**: ok = approved on this versio
 | [#3788](https://github.com/MLHaoChang/pypsa-eur/pull/3788) | All Excel readers share one check of the file’s size | `codex/cx-136-all-excel-readers-one-check` @d4bcf86099 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3790](https://github.com/MLHaoChang/pypsa-eur/pull/3790) | Keep copied spreadsheet cells as text | `codex/cx-116-copied-cells` @d13e624c7c | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3791](https://github.com/MLHaoChang/pypsa-eur/pull/3791) | Prove converter control strategy tests with planted faults | `codex/cx-142-control-strategy-tests` @3e52c34fb6 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
-| [#3792](https://github.com/MLHaoChang/pypsa-eur/pull/3792) | Read draw.io diagrams into bounded grid proposals (draft) | `codex/cx-036-diagram-file` @2c00ffe094 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
+| [#3792](https://github.com/MLHaoChang/pypsa-eur/pull/3792) | Read draw.io diagrams into bounded grid proposals (draft) | `codex/cx-036-diagram-file` @ddacdef718 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3793](https://github.com/MLHaoChang/pypsa-eur/pull/3793) | Add time-series views with weighted figures and preserved peaks | `codex/cx-051-series-over-time` @a479b36064 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3794](https://github.com/MLHaoChang/pypsa-eur/pull/3794) | Add opt-in create-only saves and reviewed cascade deletion | `codex/cx-122-create-only-and-shown-delete` @62a2b50969 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3796](https://github.com/MLHaoChang/pypsa-eur/pull/3796) | Treat 380 and 400 kV as one Library fit level | `codex/cx-138-380-and-400-kv-one-level` @4d54c0baf4 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
