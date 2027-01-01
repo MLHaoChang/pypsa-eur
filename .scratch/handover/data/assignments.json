@@ -4182,7 +4182,8 @@
     "pypsa-gui/frontend/src/pages/results/solveWords.test.ts",
     "pypsa-gui/frontend/src/pages/results/solveWords.ts",
     "pypsa-gui/backend/tests/test_stopped_solve_not_served.py",
-    "doc/release-notes.d/codex-cx-092-stopped-solves-in-studies.md"
+    "doc/release-notes.d/codex-cx-092-stopped-solves-in-studies.md",
+    "pypsa-gui/backend/tests/test_integrated_design_inputs.py"
    ],
    "state": "OFFERED",
    "last_update": "2026-12-31T13:08:15Z",
@@ -4201,7 +4202,10 @@
    "not_allowed": "everything else, in particular `stopped_solves.py` (STATUS if it has to change), `engine_revision.py`, templates and recorded figures. CX-093 changes some of the same files, but only after this has landed. ",
    "validation": "the above. Mutants: take the refusal out at each of the nine call sites (each killed by that study's own test), and \"main run refuses a stopped plan too\". The PR says that the 158 mutants of 22 December ran on older code.",
    "reviewers": "GK A3, second pass, UX (texts of refused rows and of a search that ends unsolved), Security. The coordinator calls them on your HANDOFF head.",
-   "offer": "posted"
+   "offer": "posted",
+   "released": {
+    "pypsa-gui/backend/tests/test_integrated_design_inputs.py": "the list entry for services.solver.stopped.stop_words"
+   }
   },
   {
    "id": "CX-093-r1",
