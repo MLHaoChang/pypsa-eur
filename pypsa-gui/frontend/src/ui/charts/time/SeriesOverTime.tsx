@@ -119,7 +119,7 @@ export function SeriesOverTime(props: SeriesOverTimeProps) {
       <ChartFrame title={label} summary={words.viewSummary(words[view])}
         x={{ label: chronological ? words.time : xLabel, type: chronological ? 'time' : 'number' }}
         y={{ label: words.value, unit: effectiveUnit }} timeZone={chronological ? zone : undefined}
-        series={frameSeries} loading={loading} empty={empty} error={problem || undefined}
+        series={canOpenTable ? frameSeries : []} loading={loading} empty={empty} error={problem || undefined}
         period={view === 'week' ? `${week} – ${dateKey(startWeek + WEEK_MS - DAY_MS)}` : view === 'day' ? dayDate : undefined}
         onRetry={error ? onRetry : undefined} outOfDate={outOfDate}
         onOpenTable={canOpenTable ? () => {
