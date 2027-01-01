@@ -6,6 +6,7 @@ import base64
 import html.parser
 import io
 import json
+import re
 import math
 import string
 import unicodedata
@@ -24,6 +25,7 @@ MAX_PAGES = 20
 MAX_PARTS = 5000
 MAX_DEPTH = 50
 MAX_XML_DEPTH = 256
+MAX_XML_ELEMENTS = 4 * MAX_PARTS
 MAX_NAME_CHARS = 200
 MAX_TEXT_CHARS = 600
 MAX_OUTPUT_BYTES = 1024 * 1024
@@ -70,10 +72,25 @@ class Drawing:
     pages: tuple[Page, ...]
 
 
+_BLOCK_TAGS = frozenset({"div", "p", "li", "table", "tr", "td", "th"})
+
+
 class _PlainText(html.parser.HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.parts: list[str] = []
+
+    def _break(self) -> None:
+        if self.parts and not self.parts[-1].endswith("\n"):
+            self.parts.append("\n")
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "br" or tag in _BLOCK_TAGS:
+            self._break()
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in _BLOCK_TAGS:
+            self._break()
 
     def handle_data(self, data: str) -> None:
         self.parts.append(data)
@@ -116,14 +133,15 @@ def _xml_document(data: bytes) -> list[tuple[str, bytes]]:
     data.decode("utf-8")  # Reject non-UTF-8 before parser behavior can vary.
     pages: list[tuple[str, bytes]] = []
     parts = 0
-    depth = 0
+    depth = elements = 0
     for event, elem in DET.iterparse(
         io.BytesIO(data), events=("start", "end"), forbid_dtd=True
     ):
         tag = _local(elem.tag)
         if event == "start":
             depth += 1
-            if depth > MAX_XML_DEPTH:
+            elements += 1
+            if depth > MAX_XML_DEPTH or elements > MAX_XML_ELEMENTS:
                 raise DiagramFileError(REFUSAL)
             if depth == 1 and tag != "mxfile":
                 raise DiagramFileError(REFUSAL)
@@ -169,8 +187,8 @@ def _identifier(value: str) -> str:
 
 
 def _page(
-    data: bytes, page_name: str, total: int, prior_parts: int = 0
-) -> tuple[Page, int, int]:
+    data: bytes, page_name: str, total: int, parts: int, elements: int
+) -> tuple[Page, int, int, int]:
     if not data.startswith(b"<"):
         data = _inflate(data, total)
     total += len(data)
@@ -179,35 +197,45 @@ def _page(
     data.decode("utf-8")
     shapes: list[Shape] = []
     lines: list[Line] = []
-    parts = prior_parts
     layers = {"", "0", "1"}
     stack = []
+    used_wrappers = set()
     for event, elem in DET.iterparse(
         io.BytesIO(data), events=("start", "end"), forbid_dtd=True
     ):
         tag = _local(elem.tag)
         if event == "start":
-            stack.append((tag, elem.attrib))
+            stack.append(elem)
             depth = len(stack)
-            if depth > MAX_XML_DEPTH or (
+            elements += 1
+            if depth > MAX_XML_DEPTH or elements > MAX_XML_ELEMENTS or (
                 depth <= 2 and tag != ("mxGraphModel", "root")[depth - 1]
             ):
                 raise DiagramFileError(REFUSAL)
             continue
         stack.pop()
+        parent_elem = stack[-1] if stack else None
         if tag != "mxCell":
+            used_wrappers.discard(elem)
+            if parent_elem is not None and not (
+                tag == "mxGeometry" and _local(parent_elem.tag) == "mxCell"
+            ):
+                parent_elem.remove(elem)
             continue
         parts += 1
         if parts > MAX_PARTS:
             raise DiagramFileError(REFUSAL)
-        kind, wrapper = stack[-1]
         attrs = elem.attrib
-        if kind.lower() in {"object", "userobject"}:
-            attrs = attrs | wrapper
+        if parent_elem is not None and _local(parent_elem.tag).lower() in {"object", "userobject"}:
+            if parent_elem in used_wrappers:
+                raise DiagramFileError(REFUSAL)
+            used_wrappers.add(parent_elem)
+            attrs = attrs | parent_elem.attrib
         ident = _identifier(attrs.get("id", ""))
         parent = _identifier(attrs.get("parent", ""))
         if not ident or ident in {"0", "1"}:
-            elem.clear()
+            if parent_elem is not None:
+                parent_elem.remove(elem)
             continue
         text = _label(attrs.get("label", attrs.get("value", "")))
         style = _clean(attrs.get("style", ""), MAX_TEXT_CHARS)
@@ -238,12 +266,17 @@ def _page(
             shapes.append(Shape(ident, text, style, x, y, w, h, "", parent, valid))
         elif parent == "0":
             layers.add(ident)
-        elem.clear()
+        if parent_elem is not None:
+            parent_elem.remove(elem)
     by_id = {shape.id: shape for shape in shapes}
     if len({line.id for line in lines} | by_id.keys()) != len(lines) + len(shapes):
         raise DiagramFileError(REFUSAL)
+    line_labels = {line.id: [line.text] for line in lines}
     positioned = []
     for shape in shapes:
+        if shape.parent in line_labels and "edgeLabel" in shape.style.split(";"):
+            line_labels[shape.parent].append(shape.text)
+            continue
         chain, seen, node = [shape], {shape.id}, shape
         valid = shape.valid_geometry
         while node.parent not in layers:
@@ -268,7 +301,11 @@ def _page(
                     inside=_clean(inside, MAX_NAME_CHARS),
                 )
             )
-    return Page(page_name, tuple(positioned), tuple(lines)), total, parts
+    labeled_lines = tuple(
+        replace(line, text=_clean("\n".join(line_labels[line.id]), MAX_TEXT_CHARS))
+        for line in lines
+    )
+    return Page(page_name, tuple(positioned), labeled_lines), total, parts, elements
 
 
 def read_drawing(blob: bytes, filename: str = "diagram.drawio") -> Drawing:
@@ -280,9 +317,9 @@ def read_drawing(blob: bytes, filename: str = "diagram.drawio") -> Drawing:
         if suffix not in {"drawio", "xml"}:
             raise DiagramFileError(REFUSAL)
         pages: list[Page] = []
-        total = parts = 0
+        total = parts = elements = 0
         for name, body in _xml_document(blob):
-            page, total, parts = _page(body, name, total, parts)
+            page, total, parts, elements = _page(body, name, total, parts, elements)
             pages.append(page)
         return Drawing(tuple(pages))
     except DiagramFileError:
@@ -320,7 +357,7 @@ def _kind(text: str, style: str) -> tuple[str, str, list[str]]:
     return "unknown", "no recognized text or shape name", []
 
 
-_UNITS = frozenset("mva kv mw mwh kw kwh mvar kvar h min".split())
+_UNITS = frozenset("mva kva kv mw mwh kw kwh mvar kvar h min".split())
 _QUANTITIES = dict(
     kv="voltage", h="duration", min="duration", mwh="energy", kwh="energy"
 )
@@ -339,9 +376,15 @@ def _space_end(text: str, start: int) -> int:
     return start
 
 
-def _values(text: str, ident: str, place: str) -> list[dict[str, str]]:
-    """Read explicit numeric values with units and retain their original spelling."""
+_NUMERIC_PREFIX = re.compile(r"(?<![\w.])\d+(?:[.,]\d+)?[ \t\u00a0'’–—-]+$")
+
+
+def _values(
+    text: str, ident: str, place: str
+) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
+    """Retain written quantities and surface ambiguous numeric separations."""
     out: list[dict[str, str]] = []
+    unclear: list[dict[str, str]] = []
     index = 0
     while index < len(text):
         start = index
@@ -357,7 +400,6 @@ def _values(text: str, ident: str, place: str) -> list[dict[str, str]]:
             next_start = _space_end(text, index + 1)
             index = _number_end(text, next_start)
             if index == next_start:
-                index = start + 1
                 continue
             joiner = "/" if separator == "/" else " x "
             value += joiner + text[next_start:index]
@@ -365,13 +407,34 @@ def _values(text: str, ident: str, place: str) -> list[dict[str, str]]:
         while index < len(text) and text[index].isalpha():
             index += 1
         unit = text[unit_start:index]
-        suffix = text[_space_end(text, index) :]
-        if unit.lower() not in _UNITS or suffix.startswith("/"):
+        slash = _space_end(text, index)
+        compound = False
+        while text[slash : slash + 1] == "/":
+            next_start = _space_end(text, slash + 1)
+            next_end = _number_end(text, next_start)
+            if next_end == next_start:
+                break
+            index = _space_end(text, next_end)
+            while index < len(text) and text[index].isalpha():
+                index += 1
+            compound = True
+            slash = _space_end(text, index)
+        if not compound and (unit.lower() not in _UNITS or text[slash : slash + 1] == "/"):
             continue
+        signed_label = (
+            start > 0 and digits > start and text[start - 1].isalpha()
+        )
+        ambiguous = compound or signed_label or bool(_NUMERIC_PREFIX.search(text[:start]))
         try:
             for part in value.replace(" x ", "/").split("/"):
                 Decimal(part.replace(",", "."))
         except InvalidOperation:
+            ambiguous = True
+        if ambiguous:
+            if not unclear:
+                unclear.append(
+                    {"id": ident, "place": place, "reason": "number not clear", "text": text}
+                )
             continue
         quote = text[max(0, start - 24) : index + 24].strip()
         quantity = _QUANTITIES.get(unit.lower(), "capacity")
@@ -385,7 +448,7 @@ def _values(text: str, ident: str, place: str) -> list[dict[str, str]]:
                 place=place,
             )
         )
-    return out
+    return out, unclear
 
 
 def _place(page: str, ident: str, shape: Shape | None = None) -> str:
@@ -435,7 +498,8 @@ def propose(drawing: Drawing, page: int = 0) -> dict[str, Any]:
 
         def add_values(text, ident, place):
             nonlocal omitted_values
-            entries = _values(text, ident, place)
+            entries, unclear = _values(text, ident, place)
+            result["open"].extend(unclear)
             keep = max(0, MAX_LIST - len(result["values"]))
             result["values"].extend(entries[:keep])
             omitted_values += max(0, len(entries) - keep)
