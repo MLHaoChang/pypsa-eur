@@ -104,10 +104,9 @@ def added_m2(
     known = {}
     unknown = []
     for asset in sorted(after):
-        increment = _amount(after[asset], f"{asset} after size") - _amount(
-            before.get(asset, 0.0), f"{asset} before size"
-        )
-        if increment <= 0:
+        existing = _amount(before.get(asset, 0.0), f"{asset} before size")
+        increment = _amount(after[asset], f"{asset} after size") - existing
+        if increment < 1e-6 * max(1.0, existing):
             continue
         space = indexed.get(asset)
         if space is None:
@@ -119,13 +118,18 @@ def added_m2(
     return Addition(math.fsum(known.values()), known, tuple(unknown))
 
 
+def _area_excess(added: float, limit: float) -> float:
+    excess = added - limit
+    return excess if excess >= 1.0 else 0.0
+
+
 def judge(added: Addition, free_m2: float, margin: float) -> AreaJudgement:
     """Compare occupation with the available area and a fractional margin."""
     free = _amount(free_m2, "free area")
     margin = _amount(margin, "area margin")
-    over = max(0.0, added.known_m2 - free)
+    over = _area_excess(added.known_m2, free)
     percent = 100.0 * over / free if free else (None if over else 0.0)
-    if added.known_m2 > free * (1.0 + margin):
+    if _area_excess(added.known_m2, free * (1.0 + margin)):
         status = "above"
     elif added.unknown:
         status = "not_decided"
@@ -232,6 +236,6 @@ def result(n) -> dict[int | None, PeriodArea]:
             after[component, name] = getattr(n, frame).at[name, f"{size}_opt"]
         added = added_m2(spaces, rows, after)
         periods[period] = PeriodArea(
-            added, free[period], max(0.0, added.known_m2 - free[period])
+            added, free[period], _area_excess(added.known_m2, free[period])
         )
     return periods
