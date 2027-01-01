@@ -70,13 +70,26 @@ export function normalizeFoundList(value: unknown): FoundList & { overflow: numb
   const list = object(value)
   const rows = Array.isArray(list.values) ? list.values : []
   const seenIds = new Set<string>()
+  const reservedIds = new Set<string>()
+  for (const raw of rows.slice(0, FOUND_ROW_LIMIT)) {
+    const id = object(raw).id
+    if (typeof id === 'string' && id.length > 0 && !reservedIds.has(id)) reservedIds.add(id)
+  }
   const values = rows.slice(0, FOUND_ROW_LIMIT).map((raw, index) => {
     const row = normalizeRow(raw, index)
     const original = object(raw)
     const hasId = typeof original.id === 'string' && original.id.length > 0
     const unique = hasId && !seenIds.has(row.id)
-    seenIds.add(row.id)
-    return { ...row, id: unique ? row.id : `invalid-row-${index + 1}`, selectable: unique }
+    if (unique) seenIds.add(row.id)
+    let normalizedId = row.id
+    if (!unique) {
+      const base = `invalid-row-${index + 1}`
+      normalizedId = base
+      let suffix = 2
+      while (seenIds.has(normalizedId) || reservedIds.has(normalizedId)) normalizedId = `${base}-${suffix++}`
+      seenIds.add(normalizedId)
+    }
+    return { ...row, id: normalizedId, selectable: unique }
   })
   const leftOut = Array.isArray(list.left_out) ? list.left_out.map(item => object(item)) : []
   const rawCounts = object(list.counts)

@@ -33,7 +33,7 @@ const safe = (value: unknown): string => {
 const display = (value: unknown, max = 300) => {
   const chars = Array.from(safe(value))
   const cut = chars.length > max
-  const marked = chars.slice(0, max).join('').replace(/[\u0000-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f-\u1160\u17b4-\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufe00-\ufe0f\ufeff\ufff0-\uffff]/g, char => `⟦U+${char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}⟧`)
+  const marked = chars.slice(0, max).join('').replace(/[\u0000-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f-\u1160\u17b4-\u17b5\u180b-\u180f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufe00-\ufe0f\ufeff\ufff0-\uffff]/g, char => `⟦U+${char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}⟧`)
   return `${marked}${cut ? '…' : ''}`
 }
 const placeText = (place: Record<string, unknown>) => {
@@ -80,8 +80,9 @@ export function FoundValues({ found, onApply, applying = false, refused, readOnl
     }).map(([id]) => id))
     const removed = new Set([...staleChoiceIds, ...staleDraftIds])
     const nextIds = new Set(ids)
-    const droppedCount = selected.filter(id => !nextIds.has(id) || staleChoiceIds.has(id)).length
-    setSelected(current => current.filter(id => nextIds.has(id) && !staleChoiceIds.has(id)))
+    const ineligibleIds = new Set(rows.filter(row => !isSelectable(row)).map(row => row.id))
+    const droppedCount = selected.filter(id => !nextIds.has(id) || staleChoiceIds.has(id) || ineligibleIds.has(id)).length
+    setSelected(current => current.filter(id => nextIds.has(id) && !staleChoiceIds.has(id) && !ineligibleIds.has(id)))
     setDropped(droppedCount)
     setChoices(current => Object.fromEntries(Object.entries(current).filter(([id]) => nextIds.has(id) && !staleChoiceIds.has(id))))
     setDrafts(current => Object.fromEntries(Object.entries(current).filter(([id]) => nextIds.has(id) && !removed.has(id))))
@@ -194,7 +195,14 @@ export function FoundValues({ found, onApply, applying = false, refused, readOnl
     <div className="flex flex-wrap items-center gap-ui-field-x">
       <Button label={words.all} onClick={() => setSelected(current => [...new Set([...current.filter(id => !staleChoiceIds.has(id)), ...bulkIds(filtered.filter(row => !staleChoiceIds.has(row.id)))])])} disabled={readOnly || applying ? words.unavailable : undefined} />
       <Button label={words.none} onClick={() => setSelected([])} disabled={readOnly || applying ? words.unavailable : undefined} />
-      <MainButton label={words.apply(selectedRows.length)} onClick={apply} disabled={!canApply ? (readOnly || applying ? words.unavailable : words.needSelection) : undefined} />
+      <span onClickCapture={event => {
+        if (event.detail > 1) {
+          event.preventDefault()
+          event.stopPropagation()
+        }
+      }}>
+        <MainButton label={words.apply(selectedRows.length)} onClick={apply} disabled={!canApply ? (readOnly || applying ? words.unavailable : words.needSelection) : undefined} />
+      </span>
       {pageCount > 1 && <><Button label={words.previous} onClick={() => setPage(Math.max(0, page - 1))} disabled={page === 0 ? words.firstPage : undefined} /><span>{words.rows(page * 1000 + 1, Math.min((page + 1) * 1000, filtered.length), filtered.length)}</span><Button label={words.next} onClick={() => setPage(Math.min(pageCount - 1, page + 1))} disabled={page + 1 >= pageCount ? words.lastPage : undefined} /></>}
     </div>
     {selectedVisible.hidden > 0 && <p role="status">{words.hidden(selectedVisible.hidden)}</p>}
