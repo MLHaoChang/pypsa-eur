@@ -4,7 +4,7 @@ Written by `tools/assignments.py` from `data/assignments.json`. Don't edit by ha
 
 ## CODEX-A: Codex (`gridspine-pilot-root`)
 
-In work: 1. Waiting in the queue: 15.
+In work: 1. Waiting in the queue: 16.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -41,6 +41,7 @@ In work: 1. Waiting in the queue: 15.
 | CX-095-r1 | The time limit on the search for invalid characters measures the search, not the garbage collector | 113 | RELEASED | live on master since 2026-12-31T20:27:19Z |
 | CX-123-r1 | A switchgear board that exists is charged only for the bays a design adds (replaces #3336) | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-124-r1 | The campus study checks that the site lasts the outage asked (replaces #3594) | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-158-r1 | A failed tool server keeps its first reason | - | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
 
 ## CODEX-B: Codex (`gridspine-codex-b`)
 
@@ -2439,3 +2440,16 @@ In work: 0. Waiting in the queue: 21.
 - **Depends on:** nothing
 - **Tests and mutants:** none beyond the script repeated once for the recommended plans
 - **Reviewers outside Codex:** GK A2 reads the tables; then the owner decides.
+
+### CX-158-r1: A failed tool server keeps its first reason
+
+- **Team:** CODEX-A, session `gridspine-pilot-root`
+- **Specification:** this offer is complete
+- **Accepted when:**
+  - The first reason stays, also when the waiter wakes after the server's exit; a waiter without a reason still gets "unavailable"; every waiter is woken.
+- **Allowed files:** `pypsa-gui/backend/harness/mcp_client.py`, `pypsa-gui/backend/tests/test_harness_mcp_client.py`, `doc/release-notes.d/codex-cx-158-mcp-first-reason.md`
+- **Not allowed:** everything else
+- **Branch and base:** `codex/cx-158-mcp-first-reason` from `2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f`
+- **Depends on:** nothing
+- **Tests and mutants:** one new test with a waiter that wakes late, without a sleep, shown to fail on today's line; the test file ten times
+- **Reviewers outside Codex:** GK app, Security with second pass
