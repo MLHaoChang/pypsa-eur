@@ -3153,6 +3153,8 @@ def save_project(
                     db=db,
                     user=user,
                 )
+            if session is not None and (rebind or was_unbound):
+                active_project.set_active_project(db, session, project)
         except Exception as exc:
             if ctx.project_uuid == created_id:
                 if session is not None:
@@ -3175,8 +3177,6 @@ def save_project(
             _release_project_name(db, project, storage_dir, owned_stat)
             raise
 
-        if session is not None and (rebind or was_unbound):
-            active_project.set_active_project(db, session, project)
         if clear_undo:
             from services import dirty_state, undo_service
             undo_service.clear()
@@ -5543,7 +5543,14 @@ def update_project_settings(
 def _parse_shown_scenario_ids(shown: str | None) -> set[uuid.UUID] | None:
     if shown is None:
         return None
-    tokens = [token.strip() for token in shown.split(",") if token.strip()]
+    if shown == "":
+        return set()
+    tokens = [token.strip() for token in shown.split(",")]
+    if any(not token for token in tokens):
+        raise HTTPException(422, {
+            "error_kind": "shown_scenarios_invalid",
+            "message": "The shown value must be a comma-separated list of scenario IDs.",
+        })
     if len(tokens) > 1000:
         raise HTTPException(422, {
             "error_kind": "shown_scenarios_invalid",

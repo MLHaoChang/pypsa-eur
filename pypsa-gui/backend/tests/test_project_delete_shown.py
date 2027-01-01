@@ -1,5 +1,7 @@
 """Cascade deletion compares descendants with the IDs the user reviewed."""
 
+import pytest
+
 
 from db.models import Project
 from services import project_registry
@@ -128,3 +130,13 @@ def test_descendant_created_after_second_read_is_detached_and_preserved(
     preserved = _project(session_local, "After Check")
     assert preserved.parent_project_id is None
     assert project_registry.project_dir(preserved).exists()
+
+
+@pytest.mark.parametrize("shown", [",", "550e8400-e29b-41d4-a716-446655440000,"])
+def test_shown_rejects_empty_fields(shown, client):
+    response = client.delete(
+        "/api/projects/Does Not Matter",
+        params={"cascade": "true", "shown": shown},
+    )
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"]["error_kind"] == "shown_scenarios_invalid"
