@@ -1,250 +1,189 @@
-# CX-163-r1: first design agent
+# CX-163-r1 — owner opening and plan
 
-## Decision and boundary
+You type a goal such as “reach 3 hours of loss of load a year without changing
+the gas engines”. The app asks only for missing facts, shows limits and price,
+and asks for one “Approve and run unattended” click. It runs the existing
+Guided study and shows progress on its existing run page. It checks the site as
+it is, searches offered design sets, checks the chosen design on the grid, and
+shows exact changes before the existing “Use this design” click. It never
+changes the open project by itself.
 
-Build one durable design-agent run for a user-approved goal.  It takes a
-typed goal and limits, works on a private scenario, and returns either one
-engine-checked design or a typed unmet/blocked result.  It never edits the
-open project before acceptance. Implementation starts after owner approval.
+The first package adds a chat start for templates that have both a supported
+design engine route and a native reliability check. Unsupported requests stop before approval. The microgrid is the first
+full test. Eligible runs end on the existing checked design page. It does
+not create a second scenario system, stage list, adoption path, or model
+planner. Closing the browser is fine; today a design job does not survive an
+application restart (`integrated_design/job.py:execute`), so restart means
+reconcile a receipt and start again, never pretend it finished.
 
-The recommended control model is a typed, fixed state machine with the model
-choosing only among the next declared steps.  Free-form tool choice is too
-hard to bound and reproduce.  `assistant_tasks.start_task` already validates
-ordered steps, references and ordinary catalogue tools
-(`pypsa-gui/backend/services/assistant_tasks.py:704-753`), while harness runs
-write their stage and gate in native code (`assistant_tasks.py:786-789`).
-Reuse those seams with one new run profile.
+Questions and consequences:
 
-## What exists and what is missing
+1. **Use the shipped microgrid for the first full test (recommended).**
+   The same entry works with each template the design engine supports.
+2. **Adopt into the open project through “Use this design” (recommended),**
+   with its existing list, fresh check and undo; a separate copy adds another
+   destination and rights path.
+3. **Set the chain deadline to 12 hours (recommended):** integrated search is
+   capped at 8 hours (`integrated_design.engine.BUDGET_S`), the profile allows
+   a 10-hour design run, and the owner allows 24 hours for the chain. Three
+   hours remains a user example/goal limit, not an engine deadline.
 
-* Durable task JSON is owner/project scoped and idempotent by request id
-  (`assistant_tasks.start_task`, lines 758-783); `get_task` advances and
-  re-reads runs (`assistant_tasks.py:1173-1181`).  Lost waiting jobs become
-  `uncertain` on recovery (`assistant_tasks.py:1813-1834`).
-* A finished job can continue once after a closed tab/restart, but the
-  continuation carries no approval (`harness/continuation.py:1-12,24-38` and
-  `assistant_tasks.due_continuations`, lines 1837-1848).  Cards still need a
-  click.
-* Goals have a durable event-log trajectory, bounded unattended rounds, and
-  user-only resume (`harness/goals.py:1-20,77-151`).  `after_turn` pauses or
-  blocks on budget, uncertainty, review, errors, or a card
-  (`goals.py:217-267`).
-* Confirmation, access, saved restrictions, locks, and per-turn/session/daily
-  budget gates already exist (`harness/confirm.py:49-75`, `access.py:14`,
-  `restrictions.py:145-176`, `budget.py:103-173`, `approvals.py:105-152`).
-  They are authorization and accounting, not a typed design-agent contract.
-* `assurance_scope.RequestScope` is strict typed input with bounded profiles,
-  entity, metrics, windows, cost basis, evidence and comparison IDs
-  (`harness/assurance_scope.py:23-65,75-120`).  `assurance` has checked
-  drafts/receipts (`harness/assurance.py:61-167`), and `publication.export`
-  emits the same validated answer/evidence (`harness/publication.py:20-88`).
-* The engineering chain already runs the no-addition baseline, bounded
-  upgrade search and compliance. Reuse `services/integrated_design/engine.py`
-  `design` and `_compliance`, `search.py` `search`, and `grid_checks.py`
-  `run`. The engine explicitly returns `NOT_VALIDATED` from `design`.
-  `job.py` `execute` copies inputs, checks write access, and stores its
-  result. `store.py` `read` rechecks fingerprints. Use the existing
-  `services/project_registry.py` `create_scenario` for the agent's copy.
-* The optional reviewer is read-only, receives only a fenced packet, has no
-  tools, and can only pass/withhold (`harness/reviewer.py:19-79`); it is not
-  the numerical check.  The missing piece is a mandatory native recalculation
-  and exact-design comparison before publication, plus one task-page view of
-  goal, progress, questions and result.
+## Existing pieces and one gap
 
-## Proposed typed contract and workflow
+`run_profiles.STAGES` is the fixed nine-stage graph: intake, setup, inputs,
+input_gate, solve, result_gate, explore, report, handoff. `eh_microgrid@1`
+already runs solve, reliability study, island check, result gate and report;
+`harness/catalogue.py` currently offers chat starts only for `eh_site@2`–`@7`.
+Add one native integrated-design step to the existing supported profiles.
+The template supplies input to that step. `assistant_tasks.start_task`
+validates ordered steps and request-id idempotency
+(`services/assistant_tasks.py:704-783`); `run_envelope.py` grants the run from
+the user’s stream card and checks every dispatch again.
 
-Persist `DesignAgentSpec` in the task run: `goal` (typed objective and target
-metric), `template`, immutable input fingerprint, `allowed_changes` (typed
-path, unit, lower/upper bound), `limits` (`max_elapsed_seconds`,
-`max_model_tokens`, `max_engine_attempts`, `max_cost_usd`), and
-`failure_policy=stop`.  Reject unknown paths, unit mismatches, NaN/inf,
-non-finite bounds, lower > upper, and limits outside server ceilings before
-creating the task.  Store the accepted spec and revision; do not trust later
-model text.
+Integrated design already does “site as-is -> least-cost offered design -> grid
+checks of that design”: `integrated_design/engine.py:design`, `search.py:search`,
+and `grid_checks.py:run`. `job.py:execute` copies inputs, checks write access
+and stores the result; `store.py:read` rechecks fingerprints.
+`integrated_design/take.py` builds the change list, checks it is current,
+applies it, and provides undo. The chat gap is
+`not_via_chat.d/claude-integrated-design-run.json`.
 
-Stages are fixed and typed: `intake -> baseline_solve -> propose -> solve`
-(`solve` may loop only while attempts/time/cost remain) `-> exact_grid_check
--> independent_check -> result|unmet|blocked`.  The model may select one
-allowed proposal or ask a typed question; it cannot add stages, tools,
-changes, or limits.  Each transition writes a task checkpoint and native
-receipt through the existing task lock/save path (`assistant_tasks._save`,
-`_advance_run`, `run_model`), and is resumed through `get_task`/`resume`.
+The model turns user words into the typed goal, asks a bounded question, and
+explains native results. It never proposes units, computes figures, runs a
+grid check, or adopts a design. Initially the reliability and result gate used by `eh_microgrid@1` judge
+the goal. `run_eh.evidence` reads that run's own study. Run it on the base
+first, then on the exact network artifact selected by `engine.design`, with sizes fixed.
+The integrated evaluator's rank is advisory until both native checks agree.
+`engine._compliance` checks the selected row. If that grid check or either
+reliability check rejects it, stop and report the reason and inspected-set
+count. This first package has no automatic retry of the next candidate.
+The optional reviewer (`harness/reviewer.py:19-79`) reviews wording.
 
-At intake, read the active template and facts on the private scenario, then
-freeze the baseline fingerprint. Recheck the baseline and the expected
-candidate revision before each effect (the existing input gate
-does this in `_gate_now` and `_inputs_moved`, `assistant_tasks.py:933-956`).
-The engine searches the allowed design catalogue for least investment. The
-model can request another permitted engine action or clarification. It neither
-ranks candidates by prose nor computes numbers. Apply approved bounded writes
-only to the scenario copy.  Every engine result is read back; a missing, stale, or contradictory
-receipt is `blocked/needs_review`, never a successful number.
+## Typed grant, stages, and limits
 
-Identity is explicit: `baseline_input={project_id, input_digest, revision}`;
-`allowed_revision` is the only permitted mutation set; and each candidate
-stores canonical payload/digest, scenario revision, solved-network artifact
-digest, units, time basis, engine version and effective settings.  Baseline
-checks compare only baseline_input. The solve records the candidate and
-artifact digests. The grid check matches both, then records its receipt.
-Publication matches the candidate, artifact and grid receipt digests. A new
-approved candidate revision passes with its own receipts. An artifact change
-within the same scenario or a grid receipt mismatch blocks publication.
+Persist one typed goal, metric and time basis, locked levers (gas engines stay
+fixed), profile, input fingerprint, and user-visible limits. Profile validation
+rejects unknown/never-tunable paths (`run_profiles.NEVER_TUNABLE`), wrong units,
+non-finite values and reversed bounds. The nine profile stages own their
+allowlisted tools; the model cannot add a stage, tool, lever or limit.
 
-## Limits, failures, restart, and ownership
+Only the owner’s click on the existing envelope card grants unattended work;
+no tool call grants it. The grant is bound to the displayed spec digest and
+one project/task. Every effect checks the allowlist, owner edit right, current
+project lock and spec/fingerprint under the same write lock; lost rights stop
+before the effect and again before storing its result. Delete, other projects,
+external tools and adoption are outside this grant. A higher limit or wider
+lever list needs a new card; stop revokes the grant immediately. Reuse
+`run_envelope.reserve_engine`/`settle_engine_solves`, its `CAPS` (20 solves, 20 rounds and 72 h wall), and existing server budgets.
+The proposed design chain uses a tighter 12-hour ceiling.
 
-The user who owns and can edit the saved project may start a run; ordinary
-project ACL/lock checks remain authoritative (`assistant_tasks._authority`,
-`_may_write`, lines 140-169 and 920-934).  The existing run page surface is
-`routers/chat.py:2386-2450` (`run_view`, present, pause, resume, stop); the
-agent page should extend that projection rather than inventing a second task
-API.  A viewer may inspect a task but
-cannot start, resume, accept, or apply it.  The task's scenario/project id,
-owner id, input fingerprint and spec revision are checked at admission and
-worker pickup.
+Allow one active run per user and project. Propose €10 of model and research
+spend and 12 engine hours per user per day across all projects, subject to
+owner approval and any lower server or grant limit. Admission requires a
+priced model and a reservation within both limits.
+The existing daily token cap is project-scoped and defaults off
+(`harness/budget.py:81-173`). Count every model call (questions, explanations,
+review and retries); unknown calls consume their full reservation. Use EUR for
+research and provider-confirmed rates for model spend. Durable key:
+owner/project/request_id/spec_digest. One record owns grant, dispatch,
+reservation and settlement. After a crash reconcile job and budget receipts
+before retrying; unknown effects are `uncertain`, never repeated.
 
-* Time, model-token, engine-attempt and money caps are hard stops.  The
-  runner reserves the maximum model charge before dispatch, settles to reported
-  usage, and returns `blocked/budget` without a new call if authorization or
-  pricing is missing. Reuse `harness/budget.py` `_turn_budget_block`,
-  `harness/run_model.py` `rate`, and `services/run_envelope.py`
-  `reserve_engine` and `settle_engine_solves`. Persist the deadline across
-  restarts. The earlier of the approved deadline and 24 h governs the chain.
-  Cancel the in-flight job where supported and keep its settlement state.
-* A card, changed inputs, lock loss, unavailable provider, failed read-back,
-  uncertain worker, or stale check pauses/blocks before the next effect.  The
-  user can inspect and resume only after the current gate is satisfied;
-  `resume` already refuses cancelled tasks and card pauses
-  (`assistant_tasks.py:1190-1235`).
-* Engine error: retain the immutable attempt receipt, mark failed, and try
-  the next fixed recovery step only if policy and caps permit.  Timeout or
-  worker loss is `uncertain/needs_review`, not a retry; `_reconcile_lost`
-  provides the restart precedent.  Cancellation stops future effects and
-  reports what was verified (`cancel_task`, `assistant_tasks.py:1279-1335`).
-* Use `owner/project/request_id/spec_digest` as the durable idempotency key;
-  one record owns scenario-copy creation, dispatch, budget reservation and
-  settlement.  After any crash, reconcile by read-back of that record and
-  native job receipt before acting; an unknown effect is uncertain and cannot
-  dispatch a second action.  Every transition is an atomic checkpoint.
-  Adoption is separate: approval carries `task_id`, candidate digest and live
-  destination revision; compare-and-set both destination and scenario
-  revisions in one transaction, refusing concurrent adoption or drift.
-* Goal unmet after the allowed search is a successfully persisted
-  `unmet` terminal result containing the best checked candidate, target,
-  limiting metric, attempts, and next human action.  It is not converted to
-  pass by the qualitative reviewer.
+There is one original project/task by default. The engine already uses private
+working copies in its own run folder; do not add a new shareable scenario or
+network-copy service. Stored results remain visible to existing project
+editors; the task is owner-only, and any editor change stops it. An optional
+copy is a later adoption choice with the same user rights, fresh check and
+undo, not a second run substrate.
+Stop preserves only the best fully checked result already stored; it does not
+invent a best-so-far design. At the 12-hour chain deadline, minimally extend
+`integrated_design/job.py`/`store.py` to persist a fully checked incumbent
+before cancelling; show “Stopped at the deadline; not proved to be cheapest”.
+If none is fully checked, show no design and the measured reason. A failed or
+undecided reliability result is not
+“reached”. A deadline ends in `stopped` with that checked result or honest
+`not_decided`/`unmet`.
 
-## Mandatory exact-plan grid verification
+## Exact design and independent check
 
-The accepted candidate is serialized as a canonical typed design and its
-scenario input fingerprint.  `exact_grid_check` must independently load that
-scenario, apply no new design choice, run the grid engine on exactly those
-assets/settings, and read back the required grid metrics and units.  It
-refuses if candidate digest, scenario revision, solver inputs, period/window,
-or engine receipt differ.  Reuse checked calculations and scope validation
-(`harness/calculations.py`, `assurance_scope.validate`) and the existing
-current-result/rerun guard (`harness/run_lifecycle.py:34-162`).  A grid check
-failure is `blocked` or `unmet`, never an approximate pass.
+Each stage records baseline `{project_id,input_digest,revision}` and candidate
+`canonical_design_digest,scenario_revision,network_artifact_digest,units,
+time_basis,engine_version,effective_settings`. Baseline checks compare only
+baseline identity. Solve, grid check and publication match exact candidate and
+artifact; drift blocks publication. A new approved candidate revision gets new
+receipts; same-scenario/different-artifact and stale-grid-receipt pairs reject.
 
-`independent_check` is a separate native worker/provider context.  It receives
-only the frozen design, engine receipts, target, and limits; it recalculates
-the required metric and checks units, bounds, conservation and target.  It
-must not receive the proposing model's hidden chain-of-thought, must not use
-tools to repair evidence, and must withhold on disagreement.  The existing
-reviewer can check qualitative interpretation after this gate, but cannot
-replace it (`reviewer.review`, lines 19-79).
+Use the existing `normal_operation` solve path with the selected sizes
+fixed, then the integrated-design `engine.Judge` with new draws. A native
+worker gets the exact artifact and effective settings. Its calculation
+finishes before it reads the first study result. Compare the same
+horizon and cost basis. Propose a 0.05 h/yr difference in estimated lost-load
+hours and max(€1, 0.1%) for investment and yearly cost, subject to engineering
+validation. Both studies must decide that the threshold is met. Otherwise
+return `not_decided`. The result names how many offered sets were inspected
+and the sets over which the cost comparison holds.
 
-## Worked microgrid examples
+## Worked honest example
 
-Use the hybrid `eh_microgrid` template with a strict cap of 3 h loss of
-load per year, a three-hour deadline, a fixed model budget and locked gas
-engines. These figures are synthetic test expectations. “99% reliability”
-first needs the user to name the reliability metric and time basis.
+On shipped `eh_microgrid` (three diesel units, no gas engines), the app shows a
+3 h/year critical-load goal. The actual integrated engine measured site-as-is
+at 68.6 h/year (60.2–81.2); its grid-without-grid check failed and other checks
+were undecided. The integrated-design measurements (not the Reliability-page
+study) found the fixed switchboard contribution alone reaches 9.2 h/year at
+the upper end as-is and about 5.5 h/year at best in 20 tested diesel/battery
+combinations. This is current integrated-design evidence, not a definitive
+reliability verdict: the page says “Not decided: the checked evidence is
+incomplete; no design was proved” and names missing evidence. It never reports
+a pass.
 
-1. The baseline receipt gives 6.4 h/yr. The copied scenario's candidates keep
-   the gas fleet fixed and use the allowed diesel, battery and renewable choices.
-2. Battery A costs €0.8m and has a 2.4–3.5 h/yr interval. Battery B adds
-   4 MW / 16 MWh, costs €1.1m and has a 2.0–2.6 h/yr interval. The engine
-   selects B as the least-cost proved candidate within this bounded set.
-3. The grid check reads the exact B network revision and returns each required
-   metric and its target. The independent worker repeats the reliability,
-   investment and grid checks against that same revision. The task page shows
-   B with the engine receipts and asks the user to adopt the scenario.
-4. If the area or investment bound rules out B, the known baseline misses and
-   A is undecided. The task stops and explains the limiting bound and the
-   judged interval. It keeps the result as a scenario with the existing project
-   untouched.
+Measured on four cores with other work running: site-as-is about 1 minute, one
+design look about 70 seconds, one grid check about 8 minutes; a search is one
+engine run, not one attempt, and may inspect 38 of 80 sets under its 8-hour
+cap. Full-year repetition may take longer. These are measurements, not
+production ceilings.
 
-## Packages, evidence, and estimates
+## User journey and packages
 
-1. **Resumable baseline (useful alone).** Extend `services/assistant_tasks.py`
-   and `routers/chat.py` task view to create one scoped scenario, run only the
-   existing no-addition baseline, and publish a durable `baseline_only`
-   terminal receipt (`input_digest`, scenario pointer/revision, artifact,
-   engine/settings/time-basis metadata). No recommendation, candidate
-   publication, or adoption control exists in this package. About 300–450
-   lines plus restart, owner, budget and route tests. Journey: POST start ->
-   GET `/runs/{id}/view` -> close/reopen -> same baseline receipt and exactly
-   one solver dispatch -> present. User can inspect/export the baseline or
-   wait for later packages; it cannot change the project.
-2. **Bounded candidate and verification.** Extend the profiled stages in
-   `services/run_profiles.py` and job steps in `services/integrated_design/`.
-   About 250–450 lines plus exact receipt and fallback tests. App, GK A2
-   and Security review. The user receives one checked candidate, unmet
-   result or reason to resume. Add each template through its checked
-   registry contract. Unsupported templates name the missing engine input.
-3. **Scenario adoption and task details.** Extend `routers/chat.py` and the
-   existing task monitor. About 200–350 lines plus API and browser checks.
-   App and UX review. One revision-bound adoption can succeed. A competing
-   adoption, a restart after dispatch, or a stop after settlement before
-   publication cannot make a further change to the project.
+Existing page words should be plain: start “I’ll check this site first and then look for the least-cost offered design. Nothing changes without your approval.” Running “Checking the site (1 of 9).” Question “I need X to check this; choose a value or stop.” Reached “The checked design reaches your goal. Review the changes, then choose Use this design.” Not reached “The checked designs did not reach the goal; here is the measured limit.” Stopped “Stopped at your limit. I saved only the last fully checked result.” No receipt/digest/candidate/baseline jargon appears.
 
-Planning estimate for one microgrid run: 10–30 min, 3–12 engine attempts,
-80,000 model input and 8,000 output tokens across bounded calls (illustrative
-rates $3/$15 per million imply $0.36). Admission uses confirmed provider
-rates and the approved spend limit; record phase times and usage. Estimates
-do not set production limits.
+Package 1 (roughly 300–450 lines): extend `harness/catalogue.py`,
+`services/run_profiles.py` and the existing integrated-design job/store and
+run view. A chat goal and one grant lead to the existing checked result page.
+Before offering a grant, require an existing profile with a native reliability
+gate and an integrated-design-supported template and electrical-hours goal.
+The first verified case is single-period LOLE in h/yr for an interruption of
+any length. `engine.refuse/not_judged` reject staged and unsupported requests
+before dispatch. Apply both checks before showing a design as reached. Test rights,
+caps, close/reopen, deadline incumbent and exact page text. Readers: GK app,
+GK A2 and Security.
 
-## Later measured model recommendation
-The task start page shows the recommended app preset, tested families, last
-evaluation date and estimated cost; the view records preset/model per attempt.
-Reuse `harness/run_model.py` `record`/`resolve` with `backend/presets.json`.
+Package 2 (roughly 200–350 lines): qualify additional template fixtures and
+restart recovery in the existing job/store and task settlement. Test
+altered artifacts, stale receipts, uncertain workers and stop. Retry only
+known failed attempts with fresh authorization. Readers: GK A2 and Security.
 
-Defer this to the later measured packages. Rank eligible models by
-engine-verified completion and correct stops under the same case set and
-limits. Break ties by completion time and spend.
-Measure each model against the same template, frozen engine inputs, exact
-case revisions and tool set. Publish pass counts and failure modes rather
-than inferring parity from wording. Keep a previous model recommendation
-only for the tested configuration. Re-run the suite before recommending a
-new model/version and whenever the instructions, tools or decision gates
-change. Retain the run's chosen model with its receipt.
+Package 3 (roughly 100–200 lines): link the existing `integrated_design/take.py` action. On the owner’s separate
+click, it takes the existing project lock, rebuilds the plan and fresh preview,
+checks the `seen` revision, pushes undo, writes the network/settings and saves,
+then records the receipt. A restart before any write needs fresh confirmation.
+If any write is partial, use the verified undo state under the lock or stop
+for repair when it cannot be proved. A completed save with a missing receipt
+is recorded only after verifying the stored change ID and exact resulting
+files. An uncertain write blocks another apply. Rights loss or an unexpected
+difference blocks. Test two
+tabs, two users, fresh review, undo, and stop-after-settlement. Readers: UX and Security.
 
-## Verification and open questions
-Boundary tests are exact red/green pairs: (1) baseline-only second GET after
-restart dispatches zero additional solves and returns the same receipt; (2)
-out-of-bounds proposal red, bounded proposal green; (3) changed candidate
-revision red, legitimate new revision green; (4) same-scenario different
-artifact red, matching artifact green; (5) grid receipt drift red, matching
-receipt green; (6) crash after dispatch before checkpoint reconciles without a
-second action; (7) concurrent adoption gives CAS to one caller; (8) stop after
-settlement leaves no publication. Add one real `eh_microgrid` run under
-declared caps, judged only by engine receipts, and a close/reopen browser
-trace. Defer provider/model comparison until the measured package.
+## AGENT-1–3 points and evidence
 
-Questions for the owner (recommendations first):
+Use provider-neutral `harness/protocol.py` and `providers/`; measure model
+choice later on identical cases. Read the consumer contract first; test a
+small independent expected outcome and counterexample; keep units/time basis
+exact; use affected-test mapping; preserve bounded output and omitted-coverage
+notes; record durable handoff evidence; compare correctness, reopened findings,
+elapsed time and usage together. Independent review inspects engine/app
+boundaries, not prose alone.
 
-1. **Should the first profile be `eh_microgrid` only (recommended),** or all
-   templates? Microgrid keeps the adapter and evidence surface small; the
-   typed registry can add templates later.
-2. **Should adoption retain and select the checked scenario (recommended),**
-   or copy its checked changes onto the original after a revision check?
-   Retaining the scenario gives the user both versions.
-3. **Should three hours be the prefilled deadline (recommended),** or
-   require an entry on every run? Show the deadline on the grant and apply
-   the 24 h ceiling to the full chain.
-
-## Evidence for implementation review
-
-Require the schema diff, a failed-then-passing fake-provider test, one
-restart trace, one exact-grid mismatch refusal, one real `eh_microgrid`
-receipt and a browser trace of explicit adoption.
+Required evidence: fake-provider red/green tests for bounds, drift, restart,
+rights, caps and stop; one real microgrid run; one exact receipt comparison;
+one browser trace of fresh “Use this design” review and undo. No live provider
+or paid call is part of this plan.
