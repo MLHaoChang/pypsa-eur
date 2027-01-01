@@ -405,7 +405,7 @@ class _StdioConnection(_Connection):
     def _fail_all(self, kind: dict[str, str]) -> None:
         with self._pending_lock:
             for slot in self._pending.values():
-                if slot[1] is None:
+                if slot[1] is None and slot[2] is None:
                     slot[2] = kind
                     slot[0].set()
 
