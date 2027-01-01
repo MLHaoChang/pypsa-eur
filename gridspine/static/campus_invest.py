@@ -1677,6 +1677,10 @@ def _investment(needs, added, spec, study, library, lib_by_id, periods, bays, sp
             e = lib_by_id[cand.items[0][1]] if cand.items else {}
             n = bays.count(c, need.target["bus"], e, study.currents, standing=True)
             if not n:
+                added_bays = bays.added(c, need.target["bus"], e, study.currents)
+                if any(n > 0 for n in added_bays.values()):
+                    reuse = bays.added_note(c, need.target["bus"], e, study.currents, study.unsolved)
+                    row["reason"] = ". ".join(x for x in (row["reason"], reuse) if x)
                 continue
             note = bays.added_note(c, need.target["bus"], e, study.currents, study.unsolved)
             base.update(action="add", reason="; ".join(x for x in (need.unresolved, note) if x))

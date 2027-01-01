@@ -144,11 +144,16 @@ def added_note(before: dict, bus: str, added: dict, built) -> str:
         return some + (f" and {more} more" if more > 0 else "")
 
     new = [f for f in added if added[f] > 0]
-    said = [f"Only the bays the design adds are counted, those for {names(new)}"]
-    freed = -sum(n for n in added.values() if n < 0)
+    said = (
+        [f"Only the bays the design adds are counted, those for {names(new)}"]
+        if new
+        else []
+    )
+    released = [f for f, n in added.items() if n < 0]
+    freed = -sum(added[f] for f in released)
     if freed:
         said.append(
-            f"{freed} bay{'' if freed == 1 else 's'} of replaced equipment {'is' if freed == 1 else 'are'} used again"
+            f"{freed} bay{'' if freed == 1 else 's'} of replaced equipment {'is' if freed == 1 else 'are'} used again (from {names(released)})"
         )
     unknown = [f for f in new if f in not_said(before, bus, built)]
     if unknown:
