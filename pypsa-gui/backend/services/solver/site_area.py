@@ -7,6 +7,8 @@ from dataclasses import dataclass
 import math
 from weakref import ref
 
+import pandas as pd
+
 from services.period_utils import active_assets
 from services.solver.capex_budget import CAPACITY_ATTRS, extendable, may_shrink
 
@@ -16,14 +18,14 @@ _COLUMNS = {component: (frame, size) for component, frame, size in CAPACITY_ATTR
 _UNITS = {"p_nom": "MW", "e_nom": "MWh", "s_nom": "MVA"}
 
 
-def _amount(value, field: str) -> float:
+def _amount(value, field: str, *, negative_tolerance: float = 0.0) -> float:
     try:
         number = float(value)
     except (TypeError, ValueError, OverflowError) as exc:
         raise ValueError(f"{field} must be a finite, non-negative number") from exc
-    if not math.isfinite(number) or number < 0:
+    if not math.isfinite(number) or number < -negative_tolerance:
         raise ValueError(f"{field} must be a finite, non-negative number")
-    return number
+    return max(0.0, number)
 
 
 @dataclass(frozen=True)
@@ -80,7 +82,7 @@ class PeriodArea:
     over_m2: float
     notes: tuple[str, str] = (
         "Fixed area is measured after the solve. The optimization prices area proportional to added capacity.",
-        "Retiring or shrinking assets earn zero land credit.",
+        "Retiring or shrinking assets earn zero land credit. Later fixed-size builds are listed as unmeasured.",
     )
 
 
@@ -105,7 +107,8 @@ def added_m2(
     unknown = []
     for asset in sorted(after):
         existing = _amount(before.get(asset, 0.0), f"{asset} before size")
-        increment = _amount(after[asset], f"{asset} after size") - existing
+        solved = _amount(after[asset], f"{asset} after size", negative_tolerance=1e-6)
+        increment = solved - existing
         if increment < 1e-6 * max(1.0, existing):
             continue
         space = indexed.get(asset)
@@ -160,46 +163,84 @@ def add_limit(n, spaces: Iterable[Space], free_m2, eur_per_m2_year: float) -> No
             value = free_m2
         free[period] = _amount(value, f"free area for period {period}")
 
-    variables = []
+    tables = {component: n.components[component].static for component in _COLUMNS}
+    for component, name in indexed:
+        if name not in tables[component].index:
+            raise ValueError(
+                f"land occupation names a missing asset: {component} {name}"
+            )
+
+    variables = {}
     for component, size, name, _year in extendable(n):
         variable = f"{component}-{size}"
         if (
             variable in n.model.variables
             and name in n.model.variables[variable].indexes["name"]
         ):
-            variables.append(
-                (component, size, name, n.model.variables[variable].sel(name=name))
-            )
+            variables.setdefault(component, []).append(name)
 
     before = {}
+    unmeasured = {}
     for period in periods:
-        activity = {
-            component: active_assets(n, component, period) for component in _COLUMNS
-        }
         rows = {}
+        fixed = []
         terms = []
         available = free[period]
         constraint = f"site_area_{period if period is not None else 'single'}"
-        for component, size, name, sizing in variables:
-            if not activity[component].get(name, False):
+        for component, (_, size) in _COLUMNS.items():
+            active = active_assets(n, component, period)
+            table = tables[component].loc[active[active].index]
+            sized = variables.get(component, ())
+            names = table.index.intersection(sized)
+            rows.update(
+                (
+                    (component, name),
+                    _amount(value, f"{(component, name)} existing size"),
+                )
+                for name, value in table.loc[names, size].items()
+            )
+            if period is not None and period > periods[0] and "build_year" in table:
+                future = table.loc[
+                    table[size].gt(0) & table.build_year.gt(periods[0])
+                ].index.difference(sized)
+                fixed.extend((component, name) for name in future)
+
+            coefficients = {}
+            if price:
+                for name in names:
+                    space = indexed.get((component, name))
+                    if space is not None and space.m2_per_unit_of_size:
+                        coefficients[name] = space.m2_per_unit_of_size
+            if not coefficients:
                 continue
-            asset = (component, name)
-            row = n.components[component].static.loc[name]
-            existing = _amount(row[size], f"{asset} existing size")
-            rows[asset] = existing
-            space = indexed.get(asset)
-            if price == 0 or space is None or not space.m2_per_unit_of_size:
-                continue
-            coefficient = space.m2_per_unit_of_size
-            if may_shrink(row, size):
-                change = f"{constraint}_added_{len(terms)}"
-                added = n.model.add_variables(lower=0.0, name=change)
-                n.model.add_constraints(added - sizing >= -existing, name=change)
-                terms.append(coefficient * added)
-            else:
-                terms.append(coefficient * sizing)
-                available += coefficient * existing
+            sizing = n.model.variables[f"{component}-{size}"]
+            coefficient = pd.Series(coefficients).rename_axis("name")
+            existing = pd.Series(
+                [rows[component, name] for name in coefficient.index],
+                index=coefficient.index,
+            )
+            inputs = table.loc[coefficient.index, [size, f"{size}_min"]].to_dict(
+                "index"
+            )
+            shrink = [name for name, row in inputs.items() if may_shrink(row, size)]
+            direct = coefficient.index.difference(shrink, sort=False)
+            if shrink:
+                changed = existing.loc[shrink]
+                block = f"{constraint}_added_{component}"
+                added = n.model.add_variables(
+                    lower=0.0, coords=[changed.index], name=block
+                )
+                n.model.add_constraints(
+                    added - sizing.sel(name=shrink) >= -changed, name=block
+                )
+                terms.append((coefficient.loc[shrink] * added).sum())
+            if len(direct):
+                rate = coefficient.loc[direct]
+                terms.append((rate * sizing.sel(name=direct)).sum())
+                available += float((rate * existing.loc[direct]).sum())
+
         before[period] = rows
+        unmeasured[period] = fixed
         if terms:
             excess = n.model.add_variables(lower=0.0, name=f"{constraint}_excess")
             n.model.add_constraints(sum(terms) - excess <= available, name=constraint)
@@ -210,13 +251,19 @@ def add_limit(n, spaces: Iterable[Space], free_m2, eur_per_m2_year: float) -> No
             )
             n.model.objective += price * float(weight) * excess
 
-    n._site_area_result_inputs = (ref(n.model), tuple(indexed.values()), free, before)
+    n._site_area_result_inputs = (
+        ref(n.model),
+        tuple(indexed.values()),
+        free,
+        before,
+        unmeasured,
+    )
 
 
 def result(n) -> dict[int | None, PeriodArea]:
     """Read period area from the solved network's capacities, not model slack."""
     try:
-        installed, spaces, free, before = n._site_area_result_inputs
+        installed, spaces, free, before, unmeasured = n._site_area_result_inputs
     except AttributeError as exc:
         raise ValueError(
             "site area has not been set for the current solved model"
@@ -235,6 +282,12 @@ def result(n) -> dict[int | None, PeriodArea]:
             frame, size = _COLUMNS[component]
             after[component, name] = getattr(n, frame).at[name, f"{size}_opt"]
         added = added_m2(spaces, rows, after)
+        if unmeasured[period]:
+            added = Addition(
+                added.known_m2,
+                added.by_asset,
+                tuple(sorted((*added.unknown, *unmeasured[period]))),
+            )
         periods[period] = PeriodArea(
             added, free[period], _area_excess(added.known_m2, free[period])
         )

@@ -196,3 +196,57 @@ def test_near_zero_growth_neither_uses_fixed_space_nor_becomes_unknown():
     assert measured.by_asset == {}
     assert measured.known_m2 == 0.0
     assert measured.unknown == ()
+
+
+def test_tiny_negative_solver_size_does_not_use_land():
+    assert added_m2([SPACE], {}, {SOLAR: -1e-12}).by_asset == {}
+    with pytest.raises(ValueError, match="non-negative"):
+        added_m2([SPACE], {}, {SOLAR: -0.01})
+
+
+def test_space_for_missing_asset_is_refused():
+    n = _site()
+    n.optimize.create_model(include_objective_constant=False)
+    missing = Space("Generator", "missing", 10_000.0, 0.0, "worked example")
+    with pytest.raises(ValueError, match="Generator missing"):
+        add_limit(n, (SPACE, missing), 50_000.0, 1.0)
+
+
+def test_fixed_future_build_is_named_in_the_unmeasured_additions():
+    n = _stages()
+    n.add("Generator", "fixed future", bus="site", p_nom=20.0, build_year=2040)
+    n.optimize.create_model(
+        multi_investment_periods=True, include_objective_constant=False
+    )
+    add_limit(n, (SPACE,), {2030: 50_000.0, 2040: 50_000.0}, 1.0)
+    n.model.termination_condition = "optimal"
+    n.generators.at["solar", "p_nom_opt"] = 5.0
+    areas = result(n)
+    assert areas[2030].added.unknown == ()
+    assert areas[2040].added.unknown == (("Generator", "fixed future"),)
+    assert judge(areas[2040].added, areas[2040].free_m2, 0).status == "not_decided"
+
+
+def test_shrinkable_additions_share_one_constraint_block_per_component():
+    n = _site()
+    names = ["old A", "old B", "old C"]
+    n.add(
+        "Generator",
+        names,
+        bus="site",
+        p_nom=5.0,
+        p_nom_extendable=True,
+        capital_cost=20_000.0,
+    )
+    n.optimize.create_model(include_objective_constant=False)
+    spaces = tuple(
+        Space("Generator", name, 200.0, 0.0, "worked example") for name in names
+    )
+    add_limit(n, spaces, 50_000.0, 1.0)
+    blocks = [
+        name
+        for name in n.model.constraints
+        if name.startswith("site_area_single_added")
+    ]
+    assert len(blocks) == 1
+    assert n.model.constraints[blocks[0]].sizes["name"] == len(names)
