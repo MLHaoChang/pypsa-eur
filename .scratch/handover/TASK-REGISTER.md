@@ -1,6 +1,6 @@
 # Task register
 
-Written by `tools/register.py` on 01 January 2027, 09:15 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `2a0923e49bbb`.
+Written by `tools/register.py` on 01 January 2027, 09:16 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `2a0923e49bbb`.
 
 **112 tasks**, and 112 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
@@ -144,9 +144,9 @@ Written by `tools/register.py` on 01 January 2027, 09:15 UTC; don't edit by hand
 | CX-144-r1 | 108 the decision, pure | `codex/cx-144-stage-reuse` | `pypsa-gui/backend/services/stage_reuse.py`, `pypsa-gui/backend/tests/test_stage_reuse.py`, `doc/release-notes.d/codex-cx-144-stage-reuse.md` | OFFERED |
 | CX-145-r1 | 88 the pure rule for PR 1 and PR 2 | `codex/cx-145-load-group-order` | `pypsa-gui/backend/services/load_group_order.py`, `pypsa-gui/backend/tests/test_load_group_order.py`, `doc/release-notes.d/codex-cx-145-load-group-order.md` | OFFERED |
 | CX-146-r1 | 91 the pure part of PR 2 and PR 3 | `codex/cx-146-lender-yield` | `pypsa-gui/backend/services/lender_yield.py`, `pypsa-gui/backend/tests/test_lender_yield.py`, `doc/release-notes.d/codex-cx-146-lender-yield.md` | OFFERED |
-| CX-147-r1 | 70 steam for the industrial plant (also task 36, point "steam") | `codex/cx-147-steam-levels` | `pypsa-gui/backend/services/steam_levels.py`, `pypsa-gui/backend/tests/test_steam_levels.py`, `doc/release-notes.d/codex-cx-147-steam-levels.md` | RESERVED_CODEX |
-| CX-148-r1 | 34 the pure part | `codex/cx-148-existing-unit-options` | `pypsa-gui/backend/services/existing_unit_options.py`, `pypsa-gui/backend/tests/test_existing_unit_options.py`, `doc/release-notes.d/codex-cx-148-existing-unit-options.md` | RESERVED_CODEX |
-| CX-149-r1 | 90 the pure part of PR 1 and PR 2 | `codex/cx-149-electrolyser-curve` | `pypsa-gui/backend/services/electrolyser_curve.py`, `pypsa-gui/backend/tests/test_electrolyser_curve.py`, `doc/release-notes.d/codex-cx-149-electrolyser-curve.md` | RESERVED_CODEX |
+| CX-147-r1 | 70 steam for the industrial plant (also task 36, point "steam") | `codex/cx-147-steam-levels` | `pypsa-gui/backend/services/steam_levels.py`, `pypsa-gui/backend/tests/test_steam_levels.py`, `doc/release-notes.d/codex-cx-147-steam-levels.md` | OFFERED |
+| CX-148-r1 | 34 the pure part | `codex/cx-148-existing-unit-options` | `pypsa-gui/backend/services/existing_unit_options.py`, `pypsa-gui/backend/tests/test_existing_unit_options.py`, `doc/release-notes.d/codex-cx-148-existing-unit-options.md` | OFFERED |
+| CX-149-r1 | 90 the pure part of PR 1 and PR 2 | `codex/cx-149-electrolyser-curve` | `pypsa-gui/backend/services/electrolyser_curve.py`, `pypsa-gui/backend/tests/test_electrolyser_curve.py`, `doc/release-notes.d/codex-cx-149-electrolyser-curve.md` | OFFERED |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 

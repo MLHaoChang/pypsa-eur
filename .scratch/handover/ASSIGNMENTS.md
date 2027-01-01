@@ -163,9 +163,9 @@ In work: 0. Waiting in the queue: 23.
 | CX-144-r1 | Which stages a scenario can take from its parent | 108 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-145-r1 | groups of loads, switched off in an order, with a limit for each break | 88 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-146-r1 | a poor year's yield (P90) and the debt it carries | 91 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
-| CX-147-r1 | steam in tonnes per hour, energy and let-down between two pressures | 70 | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
-| CX-148-r1 | keep, overhaul, convert, replace or retire an existing unit: years and cost | 34 | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
-| CX-149-r1 | an electrolyser with smallest load, standby, part load and stack change | 90 | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
+| CX-147-r1 | steam in tonnes per hour, energy and let-down between two pressures | 70 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
+| CX-148-r1 | keep, overhaul, convert, replace or retire an existing unit: years and cost | 34 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
+| CX-149-r1 | an electrolyser with smallest load, standby, part load and stack change | 90 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 
 ## Details
 
