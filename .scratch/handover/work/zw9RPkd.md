@@ -9,8 +9,8 @@ Nothing is merged by this session. The merge lead (session_01G7qCujeeqpxzhbrTjae
 |---|---|---|---|
 | 1 | #3629 | 42562e8f67fa9f312c92068bed14037365b864c7 | Security, second pass (GK, UX OK) |
 | 2 | #3650 (on #3629) | 6212419101f8b2ec78a25d4de830b79cd0b4499b | Security, second pass (GK, UX OK) |
-| 3 | #3694 | 47e7f309a26c5f325ea579297315aed52991f1c9 | GK app, Security, second pass |
-| 4 | #3754 (draft, on #3724) | 3e59b1af67306805795dc80581e25abf1b97d0c7 | GK app, Security, then the owner's yes to the exact head |
+| 3 | #3694 | 47e7f309a26c5f325ea579297315aed52991f1c9 | Security, second pass (GK OK, three Laters) |
+| 4 | #3754 (draft, on #3724) | 3e59b1af67306805795dc80581e25abf1b97d0c7 | Security (GK OK), then the owner's yes to the exact head |
 
 A NOT OK on one of these needs a new owner (a builder or a Codex package from the coordinator).
 
@@ -32,3 +32,4 @@ A NOT OK on one of these needs a new owner (a builder or a Codex package from th
 
 ## Known limits
 - #3694: reading a saved project's results without opening it still reads the file directly, as before.
+- #3694 later points from GK (not built): a restore point of such a file is still listed as having results; the results workbook gives the wrong reason; the objective breakdown still shows the old total.
