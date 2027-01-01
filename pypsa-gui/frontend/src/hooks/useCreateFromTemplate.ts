@@ -61,6 +61,8 @@ export function useOpenInWorkbench(): (name: string) => void {
 }
 
 export interface CreateFromTemplateOptions {
+  /** The caller owns activation and handles a refused create in its form. */
+  guarded?: boolean
   /** Runs after the project is current and before the workbench opens
    *  (the wizard closes itself here). */
   onCreated?: (name: string) => void
@@ -113,11 +115,13 @@ export function useCreateFromTemplate(options?: CreateFromTemplateOptions) {
     onSuccess: (res, arg) => {
       // G4 (guided-mode spec §3.4): a new project starts Guided unless the
       // user chose a mode explicitly. First, before any navigation.
-      useUIStore.getState().noteNewProjectCreated('template')
+      if (!options?.guarded) useUIStore.getState().noteNewProjectCreated('template')
       invalidateNetworkQueries(qc, res.imported)
       qc.invalidateQueries({ queryKey: ['projects'] })
-      setCurrentProject(res.imported)
-      setProjectName(res.imported)
+      if (!options?.guarded) {
+        setCurrentProject(res.imported)
+        setProjectName(res.imported)
+      }
       appLog('INFO', `Created '${res.imported}' from template (${res.summary.buses} buses)`)
       toast.success(`Created “${res.imported}” from template`)
       for (const issue of res.solver_config_issues ?? []) {
@@ -125,6 +129,7 @@ export function useCreateFromTemplate(options?: CreateFromTemplateOptions) {
         appLog('WARN', msg)
         toast(msg, { icon: '⚠️', duration: 10000 })
       }
+      if (options?.guarded) return
       if (typeof arg !== 'string' && arg.afterCreate) {
         // The network may have changed: read it again once the step is done.
         void Promise.resolve(arg.afterCreate(res.imported)).finally(() => invalidateNetworkQueries(qc, res.imported))
@@ -149,7 +154,7 @@ export function useCreateFromTemplate(options?: CreateFromTemplateOptions) {
     },
     // A refused site parameter is shown beside its field by the form.
     onError: (e: unknown, arg: string | TemplateCreate) => {
-      if (siteParamsRefusal(e) || dcLoadRefusal(e)) return
+      if (options?.guarded || siteParamsRefusal(e) || dcLoadRefusal(e)) return
       // N17: a taken name stays on screen with a way to open that project.
       const taken = nameClashFrom(blockerMessage(e))
       if (taken) {
