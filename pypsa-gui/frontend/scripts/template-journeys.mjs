@@ -35,6 +35,7 @@ import JSZip from 'jszip'
 import { headerKeepsItsPlaces } from './header-places.mjs'
 import * as L from './template-journeys-lib.mjs'
 import { biggestRiskProblem } from './template-journeys-risk.mjs'
+import { verdictProblem } from './template-journeys-verdict.mjs'
 import { STEP_DECIDE, STEP_EXTRA_JOURNEYS, isShortSkip, shortSkipReason } from './template-journeys-skips.mjs'
 
 const { assert } = L
@@ -60,18 +61,21 @@ const siteForm = async page => {
 const dcForm = async page => { await page.getByTestId('dc-form-create').click() }
 
 /** id, card name in the wizard, optional form, goal: the template asks for a reliability goal.
+ *  limit: the shortfall limit it starts with, h a year; '' where it starts without one.
  *  short_budget_s: the staged concentrator's study draws 256,000 years, all needed for each period's own answer (E4-32).
- *  Measured 272 s, about 305 s expected on a CI runner, plus a margin of more than half. */
+ *  Measured 272 s, about 305 s expected on a CI runner, plus a margin of more than half.
+ *  The verdict of your own site and of the staged microgrid lies between a good and a bad case of the assumed failure
+ *  data, so their studies simulate up to 24 cases after outages of up to seven weeks: 857 s and 301 s measured. */
 const TEMPLATES = [
-  { id: 'eh_datacenter', card: 'Data Center Energy Hub', form: dcForm, goal: true, dc: true },
-  { id: 'eh_datacenter_staged', card: 'Data Center Energy Hub (staged growth)', form: dcForm, goal: true, dc: true },
-  { id: 'eh_site', card: 'Set up your own site', form: siteForm, goal: true },
-  { id: 'eh_microgrid', card: 'Island Microgrid', goal: true, offgrid: true },
-  { id: 'eh_microgrid_staged', card: 'Island Microgrid (staged growth)', goal: true, offgrid: true },
-  { id: 'eh_h2_hub', card: 'Industrial Hydrogen Hub', goal: true, processes: true },
-  { id: 'eh_h2_hub_staged', card: 'Industrial Hydrogen Hub (staged growth)', goal: true, processes: true },
-  { id: 'eh_ammonia_staged', card: 'Green Ammonia Hub (staged growth)', goal: true, processes: true },
-  { id: 'eh_concentrator_staged', card: 'Mining Concentrator (staged growth)', goal: true, processes: true, short_budget_s: 480 },
+  { id: 'eh_datacenter', card: 'Data Center Energy Hub', form: dcForm, goal: true, limit: '3', dc: true },
+  { id: 'eh_datacenter_staged', card: 'Data Center Energy Hub (staged growth)', form: dcForm, goal: true, limit: '3', dc: true },
+  { id: 'eh_site', card: 'Set up your own site', form: siteForm, goal: true, limit: '3', noSite: true, short_budget_s: 1500 },
+  { id: 'eh_microgrid', card: 'Island Microgrid', goal: true, limit: '3', offgrid: true },
+  { id: 'eh_microgrid_staged', card: 'Island Microgrid (staged growth)', goal: true, limit: '3', offgrid: true, short_budget_s: 900 },
+  { id: 'eh_h2_hub', card: 'Industrial Hydrogen Hub', goal: true, limit: '', processes: true },
+  { id: 'eh_h2_hub_staged', card: 'Industrial Hydrogen Hub (staged growth)', goal: true, limit: '', processes: true },
+  { id: 'eh_ammonia_staged', card: 'Green Ammonia Hub (staged growth)', goal: true, limit: '', processes: true },
+  { id: 'eh_concentrator_staged', card: 'Mining Concentrator (staged growth)', goal: true, limit: '3', processes: true, short_budget_s: 480 },
   { id: 'eh_ipp_hybrid', card: 'Renewables IPP with battery', goal: false, run: false },
 ]
 const only = opt('template') ? opt('template').split(',') : null
@@ -396,66 +400,82 @@ async function journey(t) {
       await page.getByTestId('field-drawer').waitFor({ timeout: UI_WAIT_MS })
       return page.getByTestId('field-drawer').innerText()
     }
-    await L.step(ctx, 'section 1 reads incomplete without a location, Run is blocked and the readiness line opens the Latitude/Longitude drawer', async () => {
-      await L.goSection(ctx, 'Project & site')
-      assert.equal(await page.getByTestId('section-state-project').getAttribute('data-state'), 'incomplete')
-      await L.goSection(ctx, 'Readiness and run')
-      assert.ok(await page.getByTestId(t.run === false ? 'hub-run-solve' : 'hub-run-start').isDisabled(), 'Run is not blocked')
-      await L.shot(ctx, 'readiness-link')
-      await page.getByTestId('hub-card-readiness').getByRole('button', { name: /location|latitude/i }).first().click({ timeout: UI_WAIT_MS })
-      await L.shot(ctx, 'readiness-link-drawer')
-      const drawer = page.getByTestId('field-drawer')
-      await drawer.waitFor({ timeout: UI_WAIT_MS })
-      await drawer.getByLabel(/Latitude/i).first().waitFor({ timeout: UI_WAIT_MS })
-      await drawer.getByLabel(/Longitude/i).first().waitFor({ timeout: UI_WAIT_MS })
-    })
-    await L.resetOverlays(ctx)
-    // An unlocated project cannot run (template-e2e 50, 55, 62): "Run the solve" in a result's not-run
-    // state is disabled, says why in the location message and links to the Latitude/Longitude field;
-    // nothing is queued (the queue's 422 stays as the server's backstop).
-    await L.step(ctx, 'Results > Operation: Run the solve without a location is disabled with the reason and a link to the coordinates', async () => {
-      // The readiness link left its Back state and drawer behind: start the Results walk from a clean page.
-      await page.reload()
-      await L.chooseMode(ctx, 'Expert')
-      // The sidebar's Results row, not the canvas's "Results · Run a simulation to enable" pill; its section can
-      // start collapsed on a longer template.
-      const group = page.getByTestId('results-group-capacity')
-      // The sidebar settles after the mode switch: open its Results section only while the row is still missing
-      // (a click on an already-open section would close it), and look again after each try.
-      const row = page.getByTestId('sidebar-group-results').getByText('Results', { exact: true })
-      for (let i = 0; i < 20 && !(await group.isVisible()); i++) {
-        if (await row.isVisible()) await row.click({ timeout: UI_WAIT_MS }).catch(() => {})
-        else await page.getByTestId('sidebar-section-results').click({ timeout: UI_WAIT_MS }).catch(() => {})
-        await group.waitFor({ timeout: 1500 }).catch(() => {})
-      }
-      await group.click({ timeout: UI_WAIT_MS })
-      await page.getByText('Operation', { exact: true }).locator('visible=true').first().click({ timeout: UI_WAIT_MS })
-      const run = page.getByRole('button', { name: /^Run the solve/ }).first()
-      await run.waitFor({ timeout: UI_WAIT_MS })
-      // The flow that says why is read after the tab opens: the button greys when it arrives.
-      const disabledBy = Date.now() + UI_WAIT_MS
-      while (!(await run.isDisabled()) && Date.now() < disabledBy) await page.waitForTimeout(250)
-      assert.ok(await run.isDisabled(), 'Run the solve is not disabled on an unlocated project')
-      await page.getByText('The site has no location: set its latitude and longitude before running.').first()
-        .waitFor({ timeout: UI_WAIT_MS })
-      await L.shot(ctx, 'notsolved-disabled')
-      // The reason beside Run must not push the header's last controls out of the window.
-      const lastControl = await page.locator('header[data-no-panel-close] > :last-child > :last-child').boundingBox()
-      assert.ok(lastControl && lastControl.x + lastControl.width <= page.viewportSize().width, 'the account menu is outside the window')
-      await page.getByRole('button', { name: /Set latitude and longitude/ }).first().click({ timeout: UI_WAIT_MS })
-      await page.getByLabel(/Latitude/i).first().waitFor({ timeout: UI_WAIT_MS })
-      await L.shot(ctx, 'notsolved-link-expert-panel')
-      const queue = await (await L.api(ctx, 'GET', '/api/simulation/queue')).json()
-      const jobs = Array.isArray(queue) ? queue : queue.jobs
-      assert.equal(jobs.filter(job => job.project_id === name).length, 0, 'a refused solve left a queue job')
-    })
-    // Once per run: this template is the quickest, and its project still shows why Run is blocked.
-    if (t.id === 'eh_ipp_hybrid') await L.step(ctx, 'the header controls keep their places while the page loads', () => headerKeepsItsPlaces(page))
+    // SITE-EXAMPLE-1: a catalogue template starts with an example site, so only the user's own site has no location.
+    if (t.noSite) {
+      await L.step(ctx, 'section 1 reads incomplete without a location, Run is blocked and the readiness line opens the Latitude/Longitude drawer', async () => {
+        await L.goSection(ctx, 'Project & site')
+        assert.equal(await page.getByTestId('section-state-project').getAttribute('data-state'), 'incomplete')
+        await L.goSection(ctx, 'Readiness and run')
+        assert.ok(await page.getByTestId(t.run === false ? 'hub-run-solve' : 'hub-run-start').isDisabled(), 'Run is not blocked')
+        await L.shot(ctx, 'readiness-link')
+        await page.getByTestId('hub-card-readiness').getByRole('button', { name: /location|latitude/i }).first().click({ timeout: UI_WAIT_MS })
+        await L.shot(ctx, 'readiness-link-drawer')
+        const drawer = page.getByTestId('field-drawer')
+        await drawer.waitFor({ timeout: UI_WAIT_MS })
+        await drawer.getByLabel(/Latitude/i).first().waitFor({ timeout: UI_WAIT_MS })
+        await drawer.getByLabel(/Longitude/i).first().waitFor({ timeout: UI_WAIT_MS })
+      })
+      await L.resetOverlays(ctx)
+      // An unlocated project cannot run (template-e2e 50, 55, 62): "Run the solve" in a result's not-run
+      // state is disabled, says why in the location message and links to the Latitude/Longitude field;
+      // nothing is queued (the queue's 422 stays as the server's backstop).
+      await L.step(ctx, 'Results > Operation: Run the solve without a location is disabled with the reason and a link to the coordinates', async () => {
+        // The readiness link left its Back state and drawer behind: start the Results walk from a clean page.
+        await page.reload()
+        await L.chooseMode(ctx, 'Expert')
+        // The sidebar's Results row, not the canvas's "Results · Run a simulation to enable" pill; its section can
+        // start collapsed on a longer template.
+        const group = page.getByTestId('results-group-capacity')
+        // The sidebar settles after the mode switch: open its Results section only while the row is still missing
+        // (a click on an already-open section would close it), and look again after each try.
+        const row = page.getByTestId('sidebar-group-results').getByText('Results', { exact: true })
+        for (let i = 0; i < 20 && !(await group.isVisible()); i++) {
+          if (await row.isVisible()) await row.click({ timeout: UI_WAIT_MS }).catch(() => {})
+          else await page.getByTestId('sidebar-section-results').click({ timeout: UI_WAIT_MS }).catch(() => {})
+          await group.waitFor({ timeout: 1500 }).catch(() => {})
+        }
+        await group.click({ timeout: UI_WAIT_MS })
+        await page.getByText('Operation', { exact: true }).locator('visible=true').first().click({ timeout: UI_WAIT_MS })
+        const run = page.getByRole('button', { name: /^Run the solve/ }).first()
+        await run.waitFor({ timeout: UI_WAIT_MS })
+        // The flow that says why is read after the tab opens: the button greys when it arrives.
+        const disabledBy = Date.now() + UI_WAIT_MS
+        while (!(await run.isDisabled()) && Date.now() < disabledBy) await page.waitForTimeout(250)
+        assert.ok(await run.isDisabled(), 'Run the solve is not disabled on an unlocated project')
+        await page.getByText('The site has no location: set its latitude and longitude before running.').first()
+          .waitFor({ timeout: UI_WAIT_MS })
+        await L.shot(ctx, 'notsolved-disabled')
+        // The reason beside Run must not push the header's last controls out of the window.
+        const lastControl = await page.locator('header[data-no-panel-close] > :last-child > :last-child').boundingBox()
+        assert.ok(lastControl && lastControl.x + lastControl.width <= page.viewportSize().width, 'the account menu is outside the window')
+        await page.getByRole('button', { name: /Set latitude and longitude/ }).first().click({ timeout: UI_WAIT_MS })
+        await page.getByLabel(/Latitude/i).first().waitFor({ timeout: UI_WAIT_MS })
+        await L.shot(ctx, 'notsolved-link-expert-panel')
+        const queue = await (await L.api(ctx, 'GET', '/api/simulation/queue')).json()
+        const jobs = Array.isArray(queue) ? queue : queue.jobs
+        assert.equal(jobs.filter(job => job.project_id === name).length, 0, 'a refused solve left a queue job')
+      })
+    } else {
+      await L.step(ctx, 'the template starts with an example location, and nothing asks for one', async () => {
+        const project = `/api/projects/${encodeURIComponent(name)}`
+        const anchor = await (await L.api(ctx, 'GET', `${project}/site-anchor`)).json()
+        assert.equal(anchor.anchor?.source, 'example')
+        const flow = await L.api(ctx, 'GET', `${project}/flow`)
+        assert.ok(flow.ok(), `flow: ${flow.status()}`)
+        const body = await flow.text()
+        assert.ok(body.includes('"sections"') && !body.includes('site_location_missing'), 'the flow asks for a location')
+      })
+      await L.resetOverlays(ctx)
+    }
+    // Once per run: this project still shows why Run is blocked (the header places are read with that reason).
+    if (t.noSite) await L.step(ctx, 'the header controls keep their places while the page loads', () => headerKeepsItsPlaces(page))
     await L.resetOverlays(ctx)
     // A missing site location blocks Run (template-e2e 01): confirm the site coordinates, as the drawer does.
     await L.step(ctx, 'confirm the site coordinates so Run is no longer blocked', async () => {
-      const put = await L.api(ctx, 'PUT', `/api/projects/${encodeURIComponent(name)}/site-anchor`,
-        { anchor: { lat: 52.52, lng: 13.4, source: 'manual', confirmed: true }, expected_revision: 0 })
+      const url = `/api/projects/${encodeURIComponent(name)}/site-anchor`
+      const { revision } = await (await L.api(ctx, 'GET', url)).json()
+      const put = await L.api(ctx, 'PUT', url,
+        { anchor: { lat: 52.52, lng: 13.4, source: 'manual', confirmed: true }, expected_revision: revision })
       assert.ok(put.ok(), `site anchor: ${put.status()}`)
       await page.reload()
       await L.chooseMode(ctx, 'Guided')
@@ -510,15 +530,14 @@ async function journey(t) {
       assert.equal(raw.length, 0, `raw names: ${[...new Set(raw)].slice(0, 5).join(', ')}`)
     })
     await L.resetOverlays(ctx)
-    if (t.goal) await L.gap(ctx, '06', 'the goal editor shows the assumed value the run will use ("No goal yet" gone), and Expert shows the goal', async () => {
-      const assumed = (texts[8] || '').match(/Reliability goal \(LOLE\): ([\d.]+) h\/yr/)?.[1]
-      assert.ok(assumed, 'the template shows no assumed goal')
+    if (t.goal) await L.step(ctx, 'section 8 shows the limit the run will use, marked as assumed, and Expert shows the same', async () => {
       await L.goSection(ctx, 'Scenarios & optimisation')
-      assert.equal(await page.getByTestId('hub-goal-lole').inputValue(), assumed, 'the editor does not show the assumed goal')
+      assert.equal(await L.shownGoal(ctx), t.limit, 'section 8 shows another limit than the template has')
+      assert.equal(await page.getByTestId('hub-goal-lole-assumed').count(), t.limit ? 1 : 0, 'the limit is not marked as assumed')
       assert.doesNotMatch(await panelText(ctx), /No goal yet/)
       await L.chooseMode(ctx, 'Expert')
-      await page.locator('[data-testid="flow-section-scenarios"]').getByText('Grid study', { exact: true }).first().click({ timeout: UI_WAIT_MS })
-      assert.match(await page.locator('body').innerText(), new RegExp(`(allowed shortfall|LOLE|reliability goal)[^\\n]{0,80}\\b${assumed}\\b`, 'i'))
+      await L.openExpertGoal(ctx)
+      assert.equal(await L.shownGoal(ctx, 'Expert'), t.limit, 'Expert shows another limit than the template has')
     })
     await L.resetOverlays(ctx)
     await L.gap(ctx, '07', 'Guided names the Expert-only fields ("Open in Expert") in sections 1, 3, 5, 7 and 8, and load flexibility in section 4', async () => {
@@ -555,15 +574,14 @@ async function journey(t) {
     ctx.runSeconds = seconds
     await L.step(ctx, 'results: verdict with hours per year, a cost in euro and a biggest risk with its cost', async () => {
       const verdict = await verdictOf(page).innerText()
-      // The H2 hub template has no goal yet (gap 06): its verdict then says so instead of giving hours per year.
-      // The microgrids' solar and wind have no failure data: the verdict names them instead of deciding (#3264).
-      // The data centres' figure rests on a range (how often several gensets fail together), so its sentence gives "h a year";
-      // what the study assumes about a unit's size stands right after the verdict (#3377).
-      assert.match(verdict, /\d+(\.\d+)? h\/yr|Shortfall: \d+(\.\d+)? h a year|No reliability goal set|No reliability verdict for this site type|^Reliability goal not decided(, if .+ \(assumed\))?\. The goal is reached if “.+ never fail/, `verdict is neither a goal result nor a known notice: ${verdict.slice(0, 80)}`)
+      const wrong = verdictProblem(t.id, verdict)
+      assert.ok(!wrong, wrong)
+      // The verdict comes from the review; a long plan's report with the risks loads after it.
+      await page.getByTestId('hub-results-risks').or(page.getByTestId('hub-results-no-shortfall')).first().waitFor({ timeout: UI_WAIT_MS }).catch(() => {})
       const text = await panelText(ctx)
       assert.match(text, /(Yearly cost|Cost over the plan)[\s\S]{0,120}€\s*\d/, 'no cost in euro')
       const riskProblem = biggestRiskProblem(t.id, text)
-      assert.ok(!riskProblem, riskProblem)
+      assert.ok(!riskProblem, `${riskProblem}: ${text.match(/Biggest risks.{0,400}/)?.[0] ?? 'the card lists no risks'}`)
       if (mode === 'short') assert.ok(seconds <= shortBudget(t), `study took ${seconds}s, over the ${shortBudget(t)}s short budget`)
     })
     await L.step(ctx, 'section 10 (Results & reports) shows the same verdict the run page handed over', async () => {
@@ -658,13 +676,12 @@ async function journey(t) {
       if (t.goal) {
         await L.step(ctx, 'decide: save a goal of 2 h/yr in section 8', async () => {
           await L.goSection(ctx, 'Scenarios & optimisation')
-          await page.getByTestId('hub-goal-lole').fill('2')
-          await page.getByTestId('hub-goal-save').click()
-          await page.getByTestId('hub-design-panel').getByText('Saved.', { exact: true }).waitFor()
+          await L.saveGoal(ctx, 'Guided', '2')
+          await L.waitForGoal(ctx, '2')  // the study's goal, on the card above, is the same one
         })
         await runStudy(ctx, t, 'second run')
         await L.step(ctx, 'hand-off: the new verdict reflects the saved goal', async () => {
-          await page.getByText(/(^|[^\d.])2 h\/yr/).first().waitFor({ timeout: runTimeoutMs(t) })
+          await page.getByText(/(^|[^\d.])2 h\/yr|, for a goal of 2 h a year[.,]/).first().waitFor({ timeout: runTimeoutMs(t) })
         })
       }
       await L.step(ctx, 'Expert: the same project opens with its ten section blocks', async () => {
@@ -673,37 +690,27 @@ async function journey(t) {
         assert.ok(await page.locator('[data-testid^="flow-section-"]').count() === 10, 'Expert does not show ten flow sections')
       })
       if (t.goal) {
-        await L.gap(ctx, '06', 'Expert shows the saved goal of 2 and Guided shows the same value', async () => {
-          await page.locator('[data-testid="flow-section-scenarios"]').getByText('Grid study', { exact: true }).first().click({ timeout: UI_WAIT_MS })
-          assert.match(await page.locator('body').innerText(), /(allowed shortfall|LOLE|reliability goal)[^\n]{0,80}\b2\b/i)
+        await L.step(ctx, 'Expert shows the saved goal of 2 and Guided shows the same value', async () => {
+          await L.openExpertGoal(ctx)
+          assert.equal(await L.shownGoal(ctx, 'Expert'), '2')
           await L.chooseMode(ctx, 'Guided')
           await L.goSection(ctx, 'Scenarios & optimisation')
-          assert.equal(await page.getByTestId('hub-goal-lole').inputValue(), '2')
+          assert.equal(await L.shownGoal(ctx), '2')
         })
       }
       if (!t.goal) L.skip(ctx, 'Expert-edit parity', 'template asks for no reliability goal')
       if (t.goal) {
         await L.step(ctx, 'parity: a goal edited in Expert (Solver settings) reads the same in Guided section 8 after a reload', async () => {
-          await L.chooseMode(ctx, 'Guided')  // an open gap 06 leaves the journey in Expert
           await L.goSection(ctx, 'Scenarios & optimisation')
-          const before = await page.getByTestId('hub-goal-lole').inputValue()
+          const before = await L.shownGoal(ctx)
           assert.notEqual(before, '3', 'the parity value 3 is already the saved goal')
           await L.chooseMode(ctx, 'Expert')
-          // The sidebar settles after the mode switch: open the panel again if the first click is lost.
-          const network = page.getByRole('button', { name: 'Network', exact: true })
-          for (let attempt = 0; attempt < 3 && !(await network.isVisible()); attempt++) {
-            await page.getByText(/^Solver settings$/i).locator('visible=true').first().click()
-            await network.waitFor({ timeout: 4000 }).catch(() => {})
-          }
-          await network.click()
-          await page.getByTestId('solver-goal-lole').fill('3')
-          // Wait on the writes themselves, not on "saved" text: the sidebar's "Saved 2m ago"
-          // matches at once, and a reload before the project save lands reads the old goal.
-          const settingsSaved = page.waitForResponse(r => r.request().method() === 'PUT'
-            && new URL(r.url()).pathname === '/api/simulation/solver_config', { timeout: UI_WAIT_MS })
-          await page.getByRole('button', { name: 'Save settings', exact: true }).click()
-          assert.ok((await settingsSaved).ok(), 'Save settings did not store the goal')
-          // Expert's Save settings changes the open session; Save project writes it to the server.
+          await L.openExpertGoal(ctx)
+          // Expert shows the goal Guided saved, and its link leads to the one place that changes it.
+          assert.equal(await L.shownGoal(ctx, 'Expert'), before, 'Expert shows another goal than Guided')
+          await L.saveGoal(ctx, 'Expert', '3')
+          // Save goal changes the open session; Save project writes it to the server. Wait on the write itself, not on
+          // "saved" text: the sidebar's "Saved 2m ago" matches at once, and a reload before it lands reads the old goal.
           const projectSaved = page.waitForResponse(r => r.request().method() === 'POST'
             && /^\/api\/projects\/[^/]+$/.test(new URL(r.url()).pathname), { timeout: 30000 })
           const saveProject = page.getByRole('button', { name: 'Save project' })
@@ -715,7 +722,7 @@ async function journey(t) {
           await page.reload()
           await L.chooseMode(ctx, 'Guided')
           await L.goSection(ctx, 'Scenarios & optimisation')
-          await page.waitForFunction(() => document.querySelector('[data-testid="hub-goal-lole"]')?.value === '3')
+          await L.waitForGoal(ctx, '3')
           // The goal stays at 3 afterwards: it is the last step of the journey.
         })
       }

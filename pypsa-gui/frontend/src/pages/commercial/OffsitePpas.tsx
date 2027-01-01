@@ -14,7 +14,7 @@ import { useProjectCurrency } from '../results/commercialResults'
 import { ACTION } from '../results/investment/actionStyle'
 import { NOT_ON_BOARD, OFFSITE_WORDS as W } from '../results/investment/contractWords'
 import { requestOpenContract } from '../results/investment/contractModel'
-import { cardLabel as L, offsiteCards, type CardParty, type OffsiteCard } from './offsitePpas'
+import { cardLabel as L, offsiteCards, type CardParty, type OffsiteCard } from './offsitePpaCards'
 
 const WARN_CHIP = 'border border-warn rounded px-1 text-warn text-[10px] whitespace-nowrap'
 const BACK_LABEL = 'Parties'

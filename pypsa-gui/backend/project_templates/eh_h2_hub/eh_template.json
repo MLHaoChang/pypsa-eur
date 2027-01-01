@@ -124,28 +124,15 @@
     {
       "component": "Link",
       "entity": "grid_import",
-      "field": "outage_rate_value",
-      "item": "grid_import_outage_rate",
-      "label": "Grid connection outage rate (assumed, no source)",
-      "note": "Assumed, no source. The connection is out 0.2 % of the time, which is 17.5 h/yr. Ask the network operator for the connection's outage record.",
+      "field": "outage_range",
+      "item": "grid_import_failure_data",
+      "label": "Grid connection failure data (assumed)",
+      "note": "Out 18.4 h/yr in the good case and 97.7 h/yr in the bad case. Good case: One transformer without a spare: one failure in 65 years, 1,178.5 h (IEEE survey, in EUT report 93-E-276, table 3, p. 7). Breaker of 110 kV, open: one failure in 48 years, 15 h (recommended values of Kloeppel et al. 1990, from industry and public supply in East Germany, in EUT report 93-E-276, p. 21). Bad case: One transformer without a spare: 0.0283 failures a year (220 kV in Germany, 2004 to 2011, 90 failures; FNN, pp. 36 to 39), out 1.07 % of the hours (North America, 200 kV and above, 2012, planned work left out; NERC, State of Reliability 2016, figure 4.23, p. 48). Breaker of 100 to 200 kV: one failure in 24 years, the rate of minor failures, with the 95 h of major ones (CIGRE 1974 to 1977, in EUT report 93-E-276, tables 15 and 16, pp. 24 and 25). The line or cable to the grid is not counted. A new transformer takes 12 to 24 months to arrive. If you have a spare or an agreed delivery time, choose \u201cGrid connection with spare transformer\u201d and enter the hours. Ask the network operator for the connection's outage record.",
       "panel": null,
       "section": "connection",
       "source": "assumed",
-      "unit": "p.u. (FOR)",
-      "value": 0.002
-    },
-    {
-      "component": "Link",
-      "entity": "grid_import",
-      "field": "mttr_hours",
-      "item": "grid_import_mttr",
-      "label": "Grid connection mean time to repair (assumed, no source)",
-      "note": "Assumed, no source. The connection is out 0.2 % of the time, which is 17.5 h/yr. Ask the network operator for the connection's outage record.",
-      "panel": null,
-      "section": "connection",
-      "source": "assumed",
-      "unit": "h",
-      "value": 12.0
+      "unit": "",
+      "value": "Grid connection"
     },
     {
       "item": "tax",

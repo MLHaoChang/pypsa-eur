@@ -773,6 +773,7 @@ class PyPSAService:
                 # a load / restore re-hydrates it from metadata.json.
                 network_revision=(prev.network_revision
                                   if carry in ("same", "copy") else 0),
+                file_stamp=prev.file_stamp if carry == "same" else None,
                 # Carry the user-uploaded time-series store forward, as a COPY
                 # for the same reason `solver_state` is copied above: the old ctx
                 # must not observe writes made after the swap.
@@ -866,6 +867,7 @@ class PyPSAService:
             # the HTTP or chat seam, so one clustering is +2 — harmless, the
             # sentence ("edited since") stays true.
             network_revision=prev.network_revision + 1,
+            file_stamp=prev.file_stamp,
             # Same project, same uploaded profiles: clustering swaps the network
             # object and nothing repopulates the store afterwards, so NOT carrying
             # this would drop every uploaded profile the moment a network is

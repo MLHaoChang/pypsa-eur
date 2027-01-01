@@ -243,6 +243,11 @@ def _cuts_to_apply(project, applied) -> list[dict]:
             "error_kind": "campus_cuts_out_of_date",
             "message": f"The proposed cuts are out of date: {campus_island_verdict.OLD_RULE}. Run the campus study "
                        "again."})
+    if campus_island_verdict.older_plan(campus_dir(project) / "run"):
+        raise HTTPException(status_code=422, detail={
+            "error_kind": "campus_cuts_out_of_date",
+            "message": f"The proposed cuts are out of date: {campus_island_verdict.OLDER_PLAN}. Run the campus study "
+                       "again."})
     proposed = _proposed_rows(project)
     new = _new_cuts(proposed, applied)
     if not new:
@@ -250,6 +255,20 @@ def _cuts_to_apply(project, applied) -> list[dict]:
             "Nothing to apply: the last campus run proposes no new cut that the hub solve can take"
             + _judge(project, proposed, new).refusal))
     return new
+
+
+def _refuse_an_older_plan(project) -> None:
+    """The cuts of a campus run whose plan the app now solves otherwise: they fix hours the new plan may not fail in."""
+    from services import campus_electrical_service as ce, saved_solve
+    from services.provenance_graph.runs import RULES_CHANGED
+
+    try:
+        ce.checked_solve(project, ce._network(project))
+    except HTTPException as exc:
+        if exc.status_code == 409 and RULES_CHANGED in saved_solve.sentence(exc):
+            raise saved_solve.out_of_date(
+                project.name, RULES_CHANGED, "Solve the project again and save it, run the campus study again, then "
+                                             "apply its cuts.") from exc
 
 
 def _idle_growth(project, cuts, proposed, refreshed) -> dict:
@@ -766,6 +785,7 @@ def start_apply_job(project, user_id) -> dict:
                 "message": "The proposed cuts are out of date: the project changed after the last campus run. Run the "
                            "campus study again."})
         _cuts_to_apply(project, _state(project)["cuts"])
+        _refuse_an_older_plan(project)
     record = {"state": "running", "project": project.name, "started_at": time.time(), "finished_at": None,
               "trials": 0, "max_trials": MAX_TRIALS, "stopped": None, "error": None,
               "without_cuts": new_search,           # True until the round without the earlier cuts is over

@@ -308,7 +308,9 @@ def _checked(bad, good):
         alike={unit: unit},
         goal_of=goal_of,
         frozen=SimpleNamespace(
-            mc_inputs=SimpleNamespace(storage=(), nyears=15.0, common_cause=()),
+            mc_inputs=SimpleNamespace(
+                units=(), storage=(), nyears=15.0, common_cause=()
+            ),
             zonal_inputs=None,
         ),
         stop_event=threading.Event(),

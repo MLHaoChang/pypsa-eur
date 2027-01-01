@@ -146,7 +146,7 @@ def offer(
             capex = upfront_per_mw(row, _finite(fact.get("overnight_cost")))
             # A price of 0 is one nobody has set. The unit is offered without one, and its sets say so.
             priced = bool(capex)
-            q, mttr, outage_source = _outage(n, df, name)
+            q, mttr, outage_source, repair_source = _outage(n, df, name)
             yearly = float(fact["fixed_cost"]) / years if priced else 0.0
             bad = _unusable(name, mttr, capex if priced else 0.0, yearly)
             if bad:
@@ -181,7 +181,7 @@ def offer(
                             else {}
                         ),
                         **(
-                            {"unavailability": outage_source, "repair_h": outage_source}
+                            {"unavailability": outage_source, "repair_h": repair_source}
                             if q is not None
                             else {}
                         ),
@@ -358,23 +358,26 @@ def _not_offered(n, df: str, name: str, kind: str, row) -> str | None:
     return None
 
 
-def _outage(n, df: str, name: str) -> tuple[float | None, float | None, C.Source]:
+def _outage(
+    n, df: str, name: str
+) -> tuple[float | None, float | None, C.Source, C.Source]:
+    """The share out and the repair time, each with where it comes from."""
+    from services.adequacy.assumed_ranges import SOURCE
     from services.adequacy.occurrence import rate_is_usable, resolve_outage_params
 
     occ = resolve_outage_params(n, df).loc[name]
     if occ["source"] == "missing" or not rate_is_usable(occ["rate"]):
-        return None, None, C.Source(C.ASSUMED, "no outage data")
-    own = occ["source"] != "carrier_default"
+        return None, None, *[C.Source(C.ASSUMED, "no outage data")] * 2
     mttr = _finite(occ["mttr_hours"])
     if mttr is None:
-        return None, None, C.Source(C.ASSUMED, "no repair time")
-    return (
-        float(occ["rate"]),
-        mttr,
-        C.Source("user", "outage data of the project")
-        if own
-        else C.Source("library", "default of its technology"),
-    )
+        return None, None, *[C.Source(C.ASSUMED, "no repair time")] * 2
+    known = {
+        "carrier_default": C.Source("library", "default of its technology"),
+        SOURCE: C.Source(C.ASSUMED, "bad case of the assumed failure data"),
+    }
+    own = C.Source("user", "outage data of the project")
+    rate, repair = (known.get(occ[x], own) for x in ("source", "mttr_source"))
+    return float(occ["rate"]), mttr, rate, repair
 
 
 def _add(big, component: str, df: str, source: str, names, size: float) -> None:
@@ -511,10 +514,10 @@ def _second_transformers(
         yearly = C.Source(
             C.ASSUMED, f"{text}; at the project's rate of {real:.3g} a year"
         )
-        q, mttr, rate = _outage(n, "links", name)
+        q, mttr, rate, repair = _outage(n, "links", name)
         outage = {"unavailability": q, "repair_h": mttr}
         if q is None:
-            rate = C.Source(C.ASSUMED, default.source)
+            rate = repair = C.Source(C.ASSUMED, default.source)
             outage = {
                 "failures_per_year": default.failure_rate_per_year,
                 "repair_h": default.mttr_hours,
@@ -538,6 +541,7 @@ def _second_transformers(
                     "capex_eur": cost,
                     "annual_cost_eur": yearly,
                     **dict.fromkeys(outage, rate),
+                    "repair_h": repair,
                 },
             )
         )

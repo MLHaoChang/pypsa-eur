@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): Add the first shared parts of the new design (buttons, field, source mark, status word, "Why?") with their colours and sizes for Guided, Expert, light and dark. No page uses them yet, so nothing changes on screen.

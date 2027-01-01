@@ -99,13 +99,18 @@ def get_undo_info():
     invisibly otherwise.
     """
     from services import dirty_state, undo_service
+    in_file = dirty_state.in_file()
+    unsaved = dirty_state.unsaved()
     return {
         "depth": undo_service.depth(),
         # NOT `depth > 0`. Undo depth answers "how many undoable edits since the
         # last save"; this answers "does memory differ from disk". A solved
         # project has depth 0 and unsaved True, which is the whole reason this
         # field exists — see the 2026-08-27 unsaved-results spec.
-        "unsaved": dirty_state.is_dirty() or undo_service.depth() > 0,
+        "unsaved": unsaved,
+        # Right after an autosave this is True while `unsaved` stays True: the
+        # work is in the file, and the undo steps are kept.
+        "in_file": not unsaved if in_file is None else in_file,
         "memory_bytes": undo_service.memory_bytes(),
         "max_bytes": undo_service.MAX_BYTES,
         "max_steps": undo_service.MAX_STEPS,

@@ -19,6 +19,7 @@ from typing import NamedTuple
 
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.switches import refuse_built
+from gridspine.static.branch_years import at_period
 from gridspine.static.contingency_set import branch_contingencies, take_out
 from gridspine.static.island_sc_seq import earth_zone, sequence_net
 from gridspine.static.switches import dead_buses
@@ -71,3 +72,31 @@ def separation(campus, outage: str) -> Separation:
             sorted((_earthed(campus, island=False) - _earthed(left, island=True)) & off)
         ),
     )
+
+
+def separations(campus, outage: str, periods) -> list[Separation]:
+    """
+    The ``Separation`` by the loss of ``outage`` in each of ``periods`` in
+    which it cuts buses off; one, whatever the period, where no branch has
+    build years.
+    """
+    refuse_built(campus, all_periods=True)
+    if not campus.branch_years:
+        return [separation(campus, outage)]
+    out = []
+    for period in periods:
+        here = at_period(campus, period)
+        n1 = branch_contingencies(here.net).set_index("contingency_id")
+        if outage not in n1.index:
+            continue
+        net = copy.deepcopy(here.net)
+        take_out(
+            net, n1.at[outage, "element_type"], int(n1.at[outage, "element_index"])
+        )
+        if dead_buses(net) - dead_buses(here.net):
+            out.append(separation(here, outage))
+    if not out:
+        raise ContractError(
+            f"outage {outage!r} cuts no bus off in the periods {list(periods)}"
+        )
+    return out

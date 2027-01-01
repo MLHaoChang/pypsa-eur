@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): Restoring a saved snapshot after an autosave and an undo keeps the state you see in the "before-restore" snapshot, not the edit that was undone. In the same situation the investment case now flags that the campus study's network is not saved.

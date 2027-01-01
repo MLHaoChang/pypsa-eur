@@ -118,6 +118,9 @@ export interface CostBreakdown {
   }>
   storage_capex_expansion: number | null
   storage_capex_expansion_lifetime: number | null
+  // The commercial terms the solve charged; the note says how a sampled
+  // year's monthly demand charge was taken to twelve months.
+  commercial?: { demand_charge_note?: string } | null
   by_component: Array<{
     component: string
     capex: number
@@ -402,6 +405,8 @@ export interface McResult {
   goal?: McGoalVerdict | null
   assumed_ranges?: EhAssumedRanges | null
   no_failure_data?: NoFailureData | null
+  /** What the hours leave out whatever the verdict: ready sentences. */
+  not_counted?: string[]
   /** Walkthrough 08: the first batch, the cap and the stopping CoV. */
   draws?: { first_batch: number; max: number; cov_target: number }
   elcc: ElccRow[]
@@ -1436,6 +1441,8 @@ export type EhReview =
         one_unit?: string | null
         /** The sentence above is the verdict: only this supply holds back a reached goal. */
         no_failure_data_holds?: boolean
+        /** What the hours leave out whatever the verdict: ready sentences. */
+        not_counted?: string[]
         /** The average over all years; `worst_stage` holds what the verdict is about in a staged plan. */
         mc_lole_h_per_year?: number | null
         worst_stage?: EhStage | null
