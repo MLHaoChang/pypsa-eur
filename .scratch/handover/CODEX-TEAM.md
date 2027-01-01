@@ -110,7 +110,7 @@ So that this works, before Codex stops: push everything to the package's branch 
 4. **Pull request:** a draft, small (up to 800 changed lines without tests, 1,200 with them), with the label `lands-in-batch`, so that the long tests run once in the batch and not for every push. When it is ready: "ready for review" and HANDOFF with the full head sha. The coordinator calls the reviewers.
 5. **A push after a verdict** makes a new head. Verdicts count only for the head they name. Reviewers renew quickly when only the asked fix changed (`REVIEW-AND-MERGE.md`).
 6. **A PR in an open batch gets no push** until the batch has landed or was closed.
-7. **The tests of the task come first,** each with one deliberate fault (a mutant) that turns it red.
+7. **The tests of the task come first,** each with one deliberate fault (a mutant) that turns it red. Before HANDOFF also run the rule tests, a minute each: pinned lists and hashes in the backend (routes, helpers, solve calls, settings, templates), and for the frontend every `*Guard.test.ts`, `src/ui/oldParts.test.ts` and the texts tests.
 8. The repository is public: no keys, private figures, open weaknesses, personal data or model names in it. Nothing from the private channel is quoted there or linked, also not in a PR text. No key of a paid service in tests, logs or PR texts; a Codex session needs none.
    - **Files with rules** (`AGENTS.md`, `docs/agents/`, `scripts/coord/`, `.claude/`, `.github/`) are never part of a package; the check refuses them even if a row names them.
    - **Security first:** a package that repairs a weakness or touches rights, keys, files a user uploads or downloads, or the import of projects is offered only after the Security reviewer has read its text.
