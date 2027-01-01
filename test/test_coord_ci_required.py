@@ -6,6 +6,7 @@
 
 import importlib.util
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -316,3 +317,122 @@ def test_a_run_ended_by_the_label_clears_once_the_gridspine_shards_passed():
     # Without the second shard the later run does not stand for the ended one.
     short = [r for r in again if r[2] != "Gridspine shard 2/2"]
     assert ci.label_skip(ended + short)[1] is True
+
+
+QUICK = ("Quick checks: app build", "Quick checks: lists")
+
+
+@pytest.mark.parametrize("name", QUICK)
+@pytest.mark.parametrize("state", [None, "skipped", "cancelled", "failure", "neutral"])
+def test_quick_check_must_run_and_pass(name, state):
+    rows = [(*row, i) for i, row in enumerate(run(*QUICK), 1) if row[2] != name]
+    if state is not None:
+        rows.append(("completed", state, name, 3))
+    assert ci.quick_checks_needed(rows, has_workflow=True, landing=False) == [name]
+
+
+@pytest.mark.parametrize("landing", [False, True])
+def test_both_quick_checks_pass(landing):
+    rows = [(*row, i) for i, row in enumerate(run(*QUICK), 1)]
+    assert ci.quick_checks_needed(rows, has_workflow=True, landing=landing) == []
+
+
+def test_an_old_member_can_be_ready_but_its_landing_needs_the_workflow():
+    rows = [(*row, i) for i, row in enumerate(run(*QUICK), 1)]
+    assert ci.quick_checks_needed([], has_workflow=False, landing=False) == []
+    assert ci.quick_checks_needed(rows, has_workflow=False, landing=True) == [
+        ".github/workflows/quick-checks.yaml"
+    ]
+
+
+def test_a_newer_skip_cannot_use_an_earlier_green_check():
+    rows = [(*row, i) for i, row in enumerate(run(*QUICK), 1)]
+    rows.append(("completed", "skipped", QUICK[0], 3))
+    assert ci.quick_checks_needed(rows, has_workflow=True, landing=False) == [QUICK[0]]
+
+
+def test_quick_workflow_runs_for_every_master_pr_and_on_dispatch():
+    import yaml
+
+    workflow = Path(__file__).parents[1] / ".github/workflows/quick-checks.yaml"
+    settings = yaml.load(workflow.read_text(), Loader=yaml.BaseLoader)
+    assert settings["on"] == {
+        "pull_request": {"branches": ["master"]},
+        "workflow_dispatch": "",
+    }
+    assert settings["permissions"] == {"contents": "read"}
+    jobs = settings["jobs"].values()
+    assert {job["name"] for job in jobs} == set(QUICK)
+    assert all(
+        not {"if", "needs", "continue-on-error"} & job.keys()
+        and int(job["timeout-minutes"]) > 0
+        for job in jobs
+    )
+    app = next(job for job in jobs if job["name"] == QUICK[0])
+    build = next(step for step in app["steps"] if step.get("name") == "Build the app")
+    assert build["run"] == "npm run build"
+    assert "continue-on-error" not in build
+
+
+def test_quick_gate_reads_only_the_exact_target_tree(tmp_path, monkeypatch):
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=tmp_path, text=True).strip()
+
+    git("init", "-q")
+    git(
+        "-c",
+        "user.name=Tester",
+        "-c",
+        "user.email=test@example.com",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "old",
+    )
+    old = git("rev-parse", "HEAD")
+    workflow = tmp_path / ".github/workflows/quick-checks.yaml"
+    workflow.parent.mkdir(parents=True)
+    workflow.write_text("name: Quick checks\n")
+    git("add", ".")
+    git(
+        "-c",
+        "user.name=Tester",
+        "-c",
+        "user.email=test@example.com",
+        "commit",
+        "-q",
+        "-m",
+        "workflow",
+    )
+    new = git("rev-parse", "HEAD")
+    monkeypatch.chdir(tmp_path)
+    assert not ci.head_has_quick_workflow(old)
+    assert ci.head_has_quick_workflow(new)
+    with pytest.raises(ValueError, match="cannot read"):
+        ci.head_has_quick_workflow("0" * 40)
+
+    for base, required, decision in (
+        (old, "", "landing allowed"),
+        (new, ".github/workflows/quick-checks.yaml\n", "landing blocked"),
+    ):
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(COORD / "ci_required.py"),
+                "--quick-checks",
+                "landing",
+                "--head",
+                old,
+                "--adopted-base",
+                base,
+            ],
+            input="",
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        assert result.stdout == required
+        assert old in result.stderr
+        assert base in result.stderr
+        assert decision in result.stderr

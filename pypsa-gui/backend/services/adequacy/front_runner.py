@@ -43,7 +43,9 @@ def _digests(project_dir) -> dict[str, str]:
     return solve_capture.sidecar_hashes(project_dir)
 
 
-def _snapshot_sidecars(project_dir) -> tuple[str | None, dict[str, str] | None]:
+def _snapshot_sidecars(
+    project_dir, *, plan_files: bool = True
+) -> tuple[str | None, dict[str, str] | None]:
     """A private temporary copy of the project's solve sidecars and their
     digests, or (None, None) for a project with no directory (unsaved)."""
     import pathlib
@@ -55,7 +57,10 @@ def _snapshot_sidecars(project_dir) -> tuple[str | None, dict[str, str] | None]:
     if not project_dir:
         return None, None
     snap = pathlib.Path(tempfile.mkdtemp(prefix="pypsa-front-inputs-"))
-    for name in solve_capture.sidecars():
+    # The planned stops too: a solve of the copy has them or says it does not.
+    for name in solve_capture.sidecars() + (
+        solve_capture.plan_files() if plan_files else ()
+    ):
         src = solve_capture._source(pathlib.Path(project_dir), name)
         if src is not None:
             (snap / name).parent.mkdir(parents=True, exist_ok=True)
@@ -241,7 +246,6 @@ def start_front(body: FrontRequest, *, solver_state: dict, publish_study):
         import shutil
 
         from services.adequacy.ram_inputs import (
-            maintenance_note,
             mw_note_field,
             not_modelled_note,
             note_field,
@@ -251,8 +255,15 @@ def start_front(body: FrontRequest, *, solver_state: dict, publish_study):
         try:
             dirty_state.capture(record, study_ctx, lock=lock)
             snap, digests = _snapshot_sidecars(project_dir)
+            from services.adequacy import planned_stops
+
+            record["planned_stops_read"] = planned_stops.read_now(n, snap)
             cc_note = not_modelled_note(project_dir)
-            mw_note = maintenance_note(project_dir)
+            from services.adequacy.redundancy import _detach_solver_model
+
+            with lock:
+                _detach_solver_model(n)
+                mw_note = planned_stops.study_note(n, project_dir)
             res = run_front_study(
                 n, lock, cfg, stop_event=stop_event, storage_dir=snap, **kw
             )

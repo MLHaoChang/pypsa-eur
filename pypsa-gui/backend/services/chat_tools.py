@@ -273,9 +273,15 @@ def get_component_schema(component_class: str, *, query: str = '', offset: int =
     if component_class not in _COMPONENT_CREATE_SCHEMAS:
         raise HTTPException(400, 'Unknown component_class.')
     network = PyPSAService.get_network()
+    extra = None
+    if component_class == 'StorageUnit':
+        # The fields' defaults are the class's, which a new battery does not get.
+        from services.asset_schema.new_unit_defaults import payload
+        extra = {'battery': payload(component_class)['battery'] | {
+            'note': 'A unit with no carrier or one of these is a battery: left out, it gets these values.'}}
     return schema_page(component_class, _get_schema(_COMPONENT_CREATE_SCHEMAS[component_class]),
                        network.components[component_class].defaults, fields_for(component_class),
-                       query=query, offset=offset, limit=limit)
+                       query=query, offset=offset, limit=limit, extra=extra)
 
 
 def list_components(
@@ -1387,7 +1393,8 @@ def recalculate_line_lengths() -> dict:
 # `routers/projects.py` site routes, in process through `_route`: the routes'
 # validation, lock checks, upstream timeouts and refusals apply unchanged.
 
-_ASSET_REFERENCE_VIEWS = ("asset_costs", "asset_schema", "attribute_catalog", "assumed_ranges")
+_ASSET_REFERENCE_VIEWS = ("asset_costs", "asset_schema", "attribute_catalog", "assumed_ranges",
+                          "new_unit_defaults")
 
 
 def get_asset_reference(view: str, component: str | None = None) -> dict:
@@ -1402,6 +1409,8 @@ def get_asset_reference(view: str, component: str | None = None) -> dict:
         return R.get_asset_costs()
     if view == "assumed_ranges":
         return R.get_assumed_ranges()
+    if view == "new_unit_defaults":
+        return R.get_new_unit_defaults()
     if not component:
         raise HTTPException(status_code=422, detail={
             "error_kind": "invalid_tool_args", "message": f"view {view!r} needs component"})

@@ -96,8 +96,12 @@ def test_a_lost_import_that_fails_is_found_at_an_hour_the_ranking_did_not_pick(t
     hourly.loc[(hourly["hour"] == 1) & (hourly["unit_id"] == "DC_LOAD"), "p_mw"] = -60.0     # 45 MW imported, 25 of room
     hourly.to_csv(run / D.HOURLY_CSV, index=False)
     summary = D.island_frequency_campus(run)
-    assert summary["failing_hours"] == [[2030, 1]] and summary["island_hours"] == [[2030, 2]]
+    # every hour fails the trip of the battery (E3); the lost import fails at hour 1 only
+    assert summary["failing_hours"] == [[2030, 0], [2030, 1], [2030, 2]] and summary["island_hours"] == [[2030, 2]]
     events = pd.read_csv(run / D.FREQ_EVENTS_CSV)
+    failing = events[events["i_max_pu"].isna() & ~events["ok"].astype(bool)]
+    assert set(failing.loc[failing["hour"] != 1, "event"]) == {"E3"}
+    assert set(events.loc[events["event"] == "E3", "unit"]) == {"BESS1"}
     e1 = events[(events["event"] == "E1") & events["i_max_pu"].isna()].set_index("hour")["ok"]
     assert e1.to_dict() == {0: True, 1: False, 2: True}
 

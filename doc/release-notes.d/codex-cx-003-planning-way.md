@@ -1,0 +1,1 @@
+* Test(pypsa-gui): Check how each engine handles multi-year planning and compare yearly CO₂ limits and investment budgets across all three planning methods. The app still starts sizing with a reduced year and refuses staged sites. Only the full-year solve supports them.

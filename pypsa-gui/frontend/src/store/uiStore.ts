@@ -696,6 +696,8 @@ interface UIStore {
   // caller knows it, but keep the project name as a compatible fallback so
   // single-user mode and older persisted sessions still resume cleanly.
   lastProjectId: string | null
+  /** A successful rename of the open project, for in-memory view bindings. */
+  projectRename: { from: string; to: string } | null
   autosaveEnabled: boolean
   openTabs: OpenTab[]
   // ISO timestamp of the last save for each known project. UI consumers
@@ -975,6 +977,7 @@ export const useUIStore = create<UIStore>((set, get) => ({
   setOpenFailure: (f) => set({ openFailure: f }),
   currentProject: storedCurrentProject(),
   lastProjectId: storedLastProjectId(),
+  projectRename: null,
   autosaveEnabled: storedAutosave(INITIAL_UI_MODE.mode),
   openTabs: (() => {
     const tabs = storedOpenTabs()
@@ -1478,6 +1481,7 @@ export const useUIStore = create<UIStore>((set, get) => ({
     return {
       currentProject: wasCurrent ? newName : s.currentProject,
       lastProjectId: nextLastProjectId,
+      ...(wasCurrent ? { projectRename: { from: oldName, to: newName } } : {}),
       openTabs: nextTabs,
       recents: nextRecents,
       lastSavedByProject: nextLastSaved,
