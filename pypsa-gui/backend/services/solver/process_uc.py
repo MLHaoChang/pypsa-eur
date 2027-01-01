@@ -54,7 +54,7 @@ import numpy as np
 import pandas as pd
 
 from models.process_unit import product_role_generators
-from services.solver import built_rings, committable_ramp, inactive_parts, open_branches, run_deadline, window_state
+from services.solver import built_rings, committable_ramp, inactive_parts, open_branches, run_deadline, stopped, window_state
 from services.solver.candidate_start import not_running
 
 inactive_parts.install()
@@ -593,7 +593,8 @@ def _solve_window(m, sns, multi, cfg, solver_options, kw) -> tuple[str, str, flo
     # Multi-period: one period's snapshots with multi_investment_periods, so PyPSA applies
     # build_year and lifetime (an asset not active in the period has no capacity). No
     # single-period retry: it would make every asset active; a failure is "unverified".
-    status, cond = m.optimize(multi_investment_periods=multi, **common)
+    # E8-10: the check subtracts two optima, so a stopped solve is "unverified".
+    status, cond = stopped.optimum_only(*m.optimize(multi_investment_periods=multi, **common))
     return status, cond, float(m.objective)
 
 

@@ -97,6 +97,7 @@ import math
 from services.adequacy.battery_relief import BatteryOrderUnknown
 from services.adequacy.lole_verdict import lole_verdict
 from services.adequacy.mc import MAX_DRAWS, BatchStopped
+from services.solver.stopped import stop_words
 
 logger = logging.getLogger(__name__)
 
@@ -147,6 +148,46 @@ def _f(v) -> float | None:
     except (TypeError, ValueError):
         return None
     return out if math.isfinite(out) else None
+
+
+def _unfinished(rows) -> list[dict]:
+    return [r for r in rows if r.get("solve_status") not in _OPTIMAL
+            and not _is_infeasible(r.get("solve_status"), r.get("condition"))]
+
+
+def unsolved_end(rows, max_solves: int | None = None) -> str | None:
+    """How a search without an answer ended because of solves that did not
+    finish: "no_result" when none of them gave a plan, "not_decided" when it
+    stopped with solves left. None when neither holds."""
+    rows = list(rows or [])
+    if not _unfinished(rows):
+        return None
+    if not any(r.get("solve_status") in _OPTIMAL for r in rows):
+        return "no_result"
+    return "not_decided" if max_solves is not None and len(rows) < max_solves else None
+
+
+def nothing_solved_copy(rows, max_solves: int | None = None) -> str | None:
+    """The verdict of a search that `unsolved_end` names, or None. More solves
+    can't help there; the first failure can."""
+    end = unsolved_end(rows, max_solves)
+    if end is None:
+        return None
+    failed = _unfinished(rows)
+    if end == "no_result":
+        lead = (f"No solve in this search gave a plan to check ({len(failed)} of "
+                f"{len(rows)} did not finish)")
+    else:
+        lead = (f"The search stopped after {len(rows)} of {max_solves} solves without an "
+                f"answer, because {len(failed)} of them did not finish")
+    word = failed[0].get("condition") or failed[0].get("solve_status")
+    limit = stop_words(word)
+    return (
+        f"{lead}, so nothing here says whether the target can be met. "
+        + (f"The first one that did not finish {limit}. Raise or remove that limit in "
+           "the solver settings" if limit
+           else f"The first one that did not finish ended with: {word}. Fix that first")
+        + " and run the study again; a larger solve budget does not help.")
 
 
 def _is_infeasible(status, condition) -> bool:
@@ -458,6 +499,7 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
     met_eps: float | None = None
     met_hash = None
     miss_eps: float | None = None
+    unsolved = False                 # a value whose solve ended without a plan
 
     while True:
         if _aborted():
@@ -476,13 +518,17 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
         if kind == "infeasible":
             # Nested feasibility: every tighter ε is infeasible too. No met
             # iterate can exist here (one would have left this loop), so the
-            # standard is out of reach for this network.
-            verdict = "unreachable"
+            # standard is out of reach for this network. Not when a looser
+            # value did not solve (E8-10): that one may still meet it, so the
+            # search stopped without an answer.
+            if not unsolved:
+                verdict = "unreachable"
             break
         if kind == "met":
             met_eps, met_hash = eps, plan_hash
             break
         if kind == "failed":
+            unsolved = True
             # Not monotone in ε and carries no ens/cap to inform a step.
             nxt = _tighten(eps, None, None)
             if nxt >= eps:
@@ -499,6 +545,7 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
         # miss would stop as unreachable, the verdict below turns a held
         # not-confident iterate into "not_confident".
         miss_eps = eps
+        unsolved = False                # a tighter value missed, so a looser one can't meet it
         if row["cap_mwh"] is not None and row["cap_mwh"] < ENERGY_FLOOR_MWH:
             # The constrained plan already equals the zero-shed plan.
             verdict = "unreachable"

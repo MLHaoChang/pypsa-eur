@@ -100,6 +100,7 @@ from services.solver import held_reserves as _held_reserves
 from services.solver import import_room as _import_room
 from services.solver import operational as _operational
 from services.solver import operational_gap as _operational_gap
+from services.solver import stopped as _stopped
 from services.solver import partial_dispatch as _partial_dispatch
 from services.solver import assumptions as _assumptions
 from services.solver import built_rings as _built_rings
@@ -1569,6 +1570,10 @@ def run_simulation(
                             phase(f"Operational run: {len(_windows)} window(s) solved; "
                                   f"stitched opex {_operational_report['opex']:.6g}.")
                             status, condition = "ok", "optimal"
+                            _kept = [w["condition"] for w in _windows if _stopped.is_stopped(w["condition"])]
+                            if _kept:
+                                condition = _stopped.part_condition(_kept[0], len(_kept), len(_windows), "window")
+                                phase(f"Operational run: {condition}. Those windows keep the best plan found so far.")
                     elif use_rolling:
                         # PyPSA's rolling-horizon returns the network itself
                         # (not a (status, condition) tuple) and, on a non-ok
@@ -1584,7 +1589,8 @@ def run_simulation(
                         _roll_logger = logging.getLogger("pypsa.optimization.abstract")
                         _roll_logger.addHandler(_roll_catcher)
                         try:
-                            with _operational.keep_initial_state(network):
+                            with _operational.keep_initial_state(network), \
+                                    _stopped.counted_windows(network) as _judged:
                                 network.optimize.optimize_with_rolling_horizon(
                                     horizon=H,
                                     overlap=O,
@@ -1607,8 +1613,16 @@ def run_simulation(
                                 "failed."
                             )
                             status, condition = _fst, _fcond
+                            if _judged.failed and _fcond == _judged.failed[0][1]:
+                                # E8-10: the condition stays the solver's word; the log says which window.
+                                phase(f"Rolling-horizon: window {_judged.failed[0][0]} of {_judged.windows} "
+                                      f"was stopped ({_fcond}) before its optimum.")
                         else:
                             status, condition = "ok", "optimal"
+                            if _judged.kept:
+                                condition = _stopped.part_condition(
+                                    _judged.kept[0][1], len(_judged.kept), _judged.windows, "window")
+                                phase(f"Rolling-horizon: {condition}. Those windows keep the best plan found so far.")
                     else:
                         # Linearised unit commitment for the island's fixed
                         # gensets (campus island I2c): the plain solve only,
@@ -1995,6 +2009,10 @@ def run_simulation(
                     network, _co2, _co2_lhs, config.solver_name,
                     getattr(config, "solver_options", None) or {}))
                 phase(_co2["refusal"]["message"])
+            if _co2 is not None and status not in ("ok", "optimal"):
+                # E8-10: a stopped LP writes the duals of its last iterate.
+                _co2 = dict(_co2, rows=[dict(r, mu=None, shadow_price_eur_per_t=None)
+                                        for r in _co2["rows"]])
             _emit_state(last_co2_cap=_co2)
 
             if status not in ("ok", "optimal"):
@@ -2102,7 +2120,9 @@ def run_simulation(
                     # and there's no way to tell from the status card alone
                     # that Stage 2 followed). Mirrors the standalone trigger
                     # in routers/simulation.py which uses the same string.
-                    condition = "lopf+ac_pf_ok"
+                    # Not over a stop: that LP result is still unproven (E8-10).
+                    condition = ("lopf+ac_pf_ok" if str(condition) in ("optimal", "ok")
+                                 else f"{condition}; ac_pf_ok")
                 except Exception as exc:
                     # Push the full traceback so the user can diagnose a
                     # PF failure (singular-matrix slack, bad bus voltage,

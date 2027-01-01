@@ -21,7 +21,7 @@ import threading
 import pandas as pd
 
 from services.pypsa_service import PyPSAService
-from services.solver import built_rings, inactive_parts
+from services.solver import built_rings, inactive_parts, stopped
 from services.solver.assumptions import (
     _normalise_dynamic_indexes,
     resolve_branch_outages,
@@ -632,6 +632,7 @@ def _run_myopic_foresight(
             "got a flat DatetimeIndex. Validation should reject this earlier."
         )
     periods = sorted(int(p) for p in network.investment_periods)
+    kept: list[str] = []          # the limit of each period that kept a MIP's unfinished plan
     if not periods:
         raise RuntimeError(
             "Myopic foresight needs at least one investment period configured."
@@ -883,7 +884,12 @@ def _run_myopic_foresight(
             _rescale_results_for_objective(network)
             op_status, op_condition = _no_solution_is_a_failure(network, op_status, op_condition, phase)
             if op_status != "ok" and "limit" in str(op_condition):
+                if stopped.is_stopped(op_condition):  # E8-10: the log says which period
+                    phase(f"Myopic period {current_period} was stopped ({op_condition}) before its optimum, "
+                          "so its dispatch is not solved. Aborting.")
                 return op_status, op_condition, iteration_undo
+            if stopped.is_stopped(op_condition):
+                kept.append(str(op_condition))
             if op_status != "ok":
                 phase(
                     f"Myopic period {current_period} is operationally INFEASIBLE "
@@ -981,6 +987,8 @@ def _run_myopic_foresight(
             # A limit stop with no incumbent fails the iteration (the check below).
             status, condition = _no_solution_is_a_failure(network, status, condition, phase)
             status, condition = _a_broken_budget_is_a_failure(network, cfg, status, condition, phase)
+            if status in ("ok", "optimal") and stopped.is_stopped(condition):
+                kept.append(str(condition))
             # Rescale n.objective + LP duals back to user-facing € BEFORE
             # the next myopic iteration starts (each iteration sets the
             # scale fresh via the extra_functionality wrapper).
@@ -1127,6 +1135,10 @@ def _run_myopic_foresight(
     # patching actually happens so the bug stays visible.
     _patch_passive_branch_holes(network, phase)
     phase(f"Myopic foresight complete: {len(periods)} period(s) solved.")
+    if kept:
+        condition = stopped.part_condition(kept[0], len(kept), len(periods), "period")
+        phase(f"Myopic: {condition}. Those periods keep the best plan found so far.")
+        return "ok", condition, iteration_undo
     return "ok", "optimal", iteration_undo
 
 

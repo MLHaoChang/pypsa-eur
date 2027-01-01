@@ -15,6 +15,7 @@ import { nk } from '../../utils/queryKeys'
 import { EditedSinceStudyBanner } from './EditedSinceStudyBanner'
 import { BatteryNote } from './BatteryNote'
 import { SiteAssumedNote, siteTakenText } from './SiteAssumedNote'
+import { rowSolveWords } from './solveWords'
 import { basisSuffix, type CoptPayload } from './adequacy'
 import { blockerMessage, trim } from './McPanel'
 import { LOOP_ABORT_TITLE, LoopDrawing } from './LoopDrawing'
@@ -375,7 +376,7 @@ export function MarginLoopPanel() {
                   data-testid="margin-loop-status"
                   data-status={payload.status}
                 >
-                  {payload.not_decided ? verdictWord('inconclusive') : loopStatusWord(payload.status, !!payload.no_failure_data)}{siteTakenText(payload.site_assumed)}{payload.one_unit?.text}
+                  {payload.not_decided ? verdictWord('inconclusive') : loopStatusWord(payload.status, !!payload.no_failure_data, payload.unsolved)}{siteTakenText(payload.site_assumed)}{payload.one_unit?.text}
                 </span>
                 <span
                   className="px-2 py-0.5 rounded bg-panel border border-border text-[10px] font-mono"
@@ -516,9 +517,7 @@ export function MarginLoopPanel() {
                         {leverPct(r.lever_value, leverUnit)}
                       </td>
                       <td className="py-0.5 pr-3 font-sans">
-                        {r.solve_status}
-                        {r.condition && r.condition !== r.solve_status
-                          ? ` (${r.condition})` : ''}
+                        {rowSolveWords(r.solve_status, r.condition)}
                       </td>
                       <td className="py-0.5 pr-3 font-sans">{bindingLabel(r.binding)}</td>
                       <td className="py-0.5 pr-3 text-right"

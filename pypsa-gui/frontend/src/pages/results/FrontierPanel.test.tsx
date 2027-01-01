@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { resultsApi } from '../../api/simulation'
 import { EDITED_TEXT } from '../hubDesign/cards/ResultsCard'
 import {
-  FrontierPanel, curveIsFlat, kneeMessage,
+  FrontierPanel, curveIsFlat, kneeMessage, noPointReason,
   type FrontierPayload, type FrontierRow,
 } from './FrontierPanel'
 
@@ -39,6 +39,18 @@ const row = (target: number, ens: number, cost: number): FrontierRow => ({
     total_system_cost_eur: cost, engine: 'lp_proxy',
     fidelity: 'deterministic_scenario',
   },
+})
+
+describe('noPointReason', () => {
+  const why = (status: string) => noPointReason({ status } as FrontierRow)
+  it('says that no plan exists only for an infeasible solve (E8-10)', () => {
+    expect(why('infeasible')).toBe('no plan with the supply you allow meets this target')
+    expect(why('operational_window_failed: window 2: infeasible')).toMatch(/^no plan with the supply/)
+    expect(why('infeasible_or_unbounded'))
+      .toBe('not solved: the solver found no plan, and did not prove that none exists')
+    expect(why('time_limit')).toBe('not solved (time limit), so it is open whether a plan meets this target')
+    expect(why('no_report')).toBe('a plan was found, but its report is missing')
+  })
 })
 
 describe('kneeMessage', () => {
@@ -90,6 +102,21 @@ describe('kneeMessage', () => {
     const m = kneeMessage(null, rows, 5000)
     expect(m).toMatch(/No economic knee inside the swept range/i)
     expect(m).toMatch(/sweep tighter/i)
+  })
+
+  it('does not rule a knee out while a target has no result (E8-10)', () => {
+    const none = (status: string): FrontierRow => ({ target_permyriad: 10, status, point: null })
+    const flat = [row(300, 30, 1000), row(100, 30, 1000)]
+    for (const status of ['time_limit', 'terminated_by_limit (gap 0.31)', 'infeasible_or_unbounded']) {
+      for (const drawn of [rows, flat]) {
+        expect(kneeMessage(null, [...drawn, none(status)], 5000)).toBe(
+          'No economic knee among the targets with a result. The targets without a result may hide one.')
+      }
+    }
+    // A target no plan meets is an answer, so the sentence stays.
+    expect(kneeMessage(null, [...rows, none('infeasible')], 5000)).toMatch(/inside the swept range/)
+    // A knee that was found stays the message.
+    expect(kneeMessage(1, [...rows, none('time_limit')], 50)).toMatch(/Economic knee at 150‱/)
   })
 
   it('stays silent when there is not enough of a curve to read', () => {
@@ -157,6 +184,36 @@ async function openPanel() {
   await user.click(screen.getByRole('button', { name: /cost vs availability/i }))
   return user
 }
+
+describe('FrontierPanel — targets without a result (E8-10)', () => {
+  afterEach(() => { cleanup(); vi.clearAllMocks() })
+
+  const shown = async (...statuses: string[]) => {
+    vi.spyOn(resultsApi, 'getFrontier').mockResolvedValue({
+      ...DONE, knee: null,
+      points: [row(300, 30, 1000),
+        ...statuses.map((status, i) => ({ target_permyriad: i + 1, status, point: null }))],
+    })
+    await openPanel()
+    return (await screen.findByText(/^\d targets? ha(s|ve) no result\./)).textContent
+  }
+  const LIMIT = ' Raise or remove the limit in the solver settings and run the cost curve again.'
+
+  it('names one stopped target and what to do', async () => {
+    expect(await shown('time_limit')).toBe(
+      '1 target has no result. That says nothing about whether a plan can meet it.' + LIMIT)
+  })
+
+  it('counts several, and leaves out a proven one', async () => {
+    expect(await shown('time_limit', 'no_report', 'infeasible')).toBe(
+      '2 targets have no result. That says nothing about whether a plan can meet them.' + LIMIT)
+  })
+
+  it('does not name a limit that was not the cause', async () => {
+    expect(await shown('infeasible_or_unbounded')).toBe(
+      '1 target has no result. That says nothing about whether a plan can meet it.')
+  })
+})
 
 describe('FrontierPanel — aborting a sweep', () => {
   afterEach(() => { cleanup(); vi.clearAllMocks() })

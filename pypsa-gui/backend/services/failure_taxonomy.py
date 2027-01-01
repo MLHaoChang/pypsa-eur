@@ -175,6 +175,14 @@ _RULES: tuple[tuple[tuple[str, ...], str, str, str], ...] = (
         "Raise or remove that limit and re-run.",
     ),
     (
+        ("terminated_by_limit",),
+        "solver_limit",
+        "Solver stopped at a limit",
+        "The solver stopped at one of its configured limits (such as nodes, solutions "
+        "or memory) before finishing, so there is no result. Raise or remove that "
+        "limit in the solver settings and re-run.",
+    ),
+    (
         ("singular", "numerical", "ill-conditioned", "ill conditioned",
          "scaling", "matrix is singular"),
         "numerical",

@@ -21,9 +21,9 @@ from models.schemas import Finite as _Finite
 from services.adequacy.demand import with_loads_off
 from services.adequacy.island_config import project_island
 from services.adequacy.joint_ends import at_bad_ends, worse_end
+from services.adequacy.coupling import _is_infeasible, nothing_solved_copy, unsolved_end
 from services.adequacy import site_shortfall
 from services.adequacy.mc_loop_runner import project_outages
-from services.adequacy.coupling import _is_infeasible
 from services.adequacy.eh_study_runner import voll_refusal
 from services.adequacy.lole_verdict import (
     LOOP_JUDGES_THE_AVERAGE,
@@ -789,6 +789,9 @@ def start_coupling_loop(
                 "your network is unchanged."
             )
         if status == "budget_exhausted":
+            unsolved = nothing_solved_copy(rows, max_solves)
+            if unsolved is not None:
+                return unsolved
             return (
                 f"The solve budget ({max_solves}) was spent without verifying "
                 "a plan that meets the target. Nothing here says the target is "
@@ -871,6 +874,12 @@ def start_coupling_loop(
                 final=(res or {}).get("final"),
                 nearest=(res or {}).get("nearest"),
                 confident=bool((res or {}).get("confident")),
+                # E8-10: the chip must not say the budget was spent.
+                unsolved=(
+                    unsolved_end(iterations, max_solves)
+                    if status == "budget_exhausted"
+                    else None
+                ),
                 # Adequacy loops 04 (D3): the goal verdict's numbers the
                 # gate reads, from the nearest (not-confident) or final
                 # iterate.

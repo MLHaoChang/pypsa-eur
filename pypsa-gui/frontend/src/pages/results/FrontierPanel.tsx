@@ -13,6 +13,7 @@ import { EditedSinceStudyBanner } from './EditedSinceStudyBanner'
 import { CHART_GRID, downloadCSV, refLine } from './shared'
 import { CostReasons } from './CostReasons'
 import { csvCost } from './sectionWords'
+import { stopWords } from './solveWords'
 import { signFirstEuro } from '../../utils/format'
 
 // The cost-vs-availability frontier (spec §5.6, Phase 5) — the trade-off the
@@ -96,7 +97,7 @@ const eur = (v: number) => {
  * "tighten to here".
  */
 /** Only a solve that ended as infeasible shows that no plan meets the target. */
-export const noPlanFor = (r: FrontierRow): boolean => r.status.toLowerCase().includes('infeasible')
+export const noPlanFor = (r: FrontierRow): boolean => /infeasible(?!_or_unbounded)/.test(r.status.toLowerCase())
 
 /** Why a target has no figures. */
 export function noPointReason(r: FrontierRow): string {
@@ -104,6 +105,9 @@ export function noPointReason(r: FrontierRow): string {
   if (noPlanFor(r)) return 'no plan with the supply you allow meets this target'
   if (r.status === 'cost_not_established') return `a plan was found, but not its full cost${why ? `: ${why}` : ''}`
   if (r.status === 'no_report') return 'a plan was found, but its report is missing'
+  if (r.status.includes('infeasible_or_unbounded')) {
+    return 'not solved: the solver found no plan, and did not prove that none exists'
+  }
   return `not solved (${r.status.replace(/_/g, ' ')}), so it is open whether a plan meets this target`
 }
 
@@ -125,6 +129,9 @@ export function kneeMessage(
   const ok = rows.filter(r => r.status === 'ok' && r.point)
   if (knee == null || ok.length < 2 || !voll) {
     if (ok.length < 2) return null
+    if (rows.some(r => !r.point && !noPlanFor(r))) {
+      return 'No economic knee among the targets with a result. The targets without a result may hide one.'
+    }
     // F3: a flat curve is not "every step still buys more than it costs" —
     // no step bought anything, and tighter targets cannot change that. Say
     // which standard is already doing the work when one is in force.
@@ -198,6 +205,8 @@ export function FrontierPanel({ goalMwh }: {
   )
   const okRows = rows.filter(r => r.status === 'ok' && r.point)
   const noPlan = rows.filter(noPlanFor)
+  // Any other ending (a limit, an error) says nothing about the target (E8-10).
+  const unsolved = rows.filter(r => r.status !== 'ok' && !noPlanFor(r))
   const knee = payload?.knee
   const kneePt = knee != null && okRows[knee]?.point
     ? { ens: okRows[knee].point!.achieved_ens_mwh,
@@ -358,6 +367,15 @@ export function FrontierPanel({ goalMwh }: {
             <p className="text-[10px] text-muted">
               No plan with the supply you allow meets {noPlan.length} of these targets. They are shown
               as such rather than interpolated over: that is a real answer.
+            </p>
+          )}
+
+          {unsolved.length > 0 && (
+            <p className="text-[10px] text-muted">
+              {unsolved.length} target{unsolved.length > 1 ? 's have' : ' has'} no result. That says
+              nothing about whether a plan can meet {unsolved.length > 1 ? 'them' : 'it'}.
+              {unsolved.some(r => stopWords(r.status))
+                && ' Raise or remove the limit in the solver settings and run the cost curve again.'}
             </p>
           )}
         </div>

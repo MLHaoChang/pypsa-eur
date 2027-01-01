@@ -36,7 +36,7 @@ export interface OperationalGapPayload {
   windows_definition: string
   definitions: Record<string, string>
   metrics: Record<string, OperationalGapRow> | null
-  windows: { total: number; solved: number; failed: number; failed_index: number | null } | null
+  windows: { total: number; solved: number; failed: number; failed_index: number | null; stopped?: number } | null
   reference: { status: string; condition: string } | null
   /** Present unless the flag is missing or stale. */
   horizon?: number | null

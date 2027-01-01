@@ -20,6 +20,7 @@ from typing import Any, Callable
 import numpy as np
 
 from models.energy_hub import DtcConfig
+from services.adequacy.sweep import refuse_stopped
 from services.adequacy import critical_load
 from services.adequacy.solve_basis import reason_text
 
@@ -493,6 +494,7 @@ def run_dtc_stress(
                     state_update=lambda **kw: sink.update(kw),
                     uc_check=False,
                 )
+            status, condition = refuse_stopped(nn, status, condition, sink)
             row: dict[str, Any] = {
                 "contingency": str(link_id),
                 "status": status,
@@ -527,11 +529,14 @@ def run_dtc_stress(
                     "noncritical_loads": sorted(noncrit_loads),
                 })
             else:
+                solved_ok = status in ("ok", "optimal")
                 row.update({
-                    "critical_unserved_mwh": _bus_unserved_mwh(
-                        nn, critical, sink=sink),
-                    "noncritical_unserved_mwh": _bus_unserved_mwh(
-                        nn, noncritical, sink=sink),
+                    "critical_unserved_mwh": (
+                        _bus_unserved_mwh(nn, critical, sink=sink)
+                        if solved_ok else None),
+                    "noncritical_unserved_mwh": (
+                        _bus_unserved_mwh(nn, noncritical, sink=sink)
+                        if solved_ok else None),
                 })
             if window is not None and status in ("ok", "optimal"):
                 row.update(_window_unserved(nn, sink, window, crit_loads if per_load else {
@@ -715,6 +720,7 @@ def run_dtc_planning(
                 state_update=lambda **kw: sink.update(kw),
                 uc_check=False,
             )
+            status, condition = refuse_stopped(nn, status, condition, sink)
             solves_attempted += 1
             cost = cost_reason = None
             built = None
@@ -727,7 +733,8 @@ def run_dtc_planning(
                 ens_mwh = system.get("achieved_ens_mwh")
             # Built capacity: extendable gens that gained p_nom_opt > p_nom.
             try:
-                if nn.generators is not None and not nn.generators.empty:
+                if (status in ("ok", "optimal") and nn.generators is not None
+                        and not nn.generators.empty):
                     built = 0.0
                     for g in nn.generators.index:
                         row = nn.generators.loc[g]
