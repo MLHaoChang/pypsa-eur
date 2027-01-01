@@ -71,14 +71,24 @@ receipt through the existing task lock/save path (`assistant_tasks._save`,
 `_advance_run`, `run_model`), and is resumed through `get_task`/`resume`.
 
 At intake, read the active template and facts on the private scenario, then
-freeze the input fingerprint.  At every stage re-read the fingerprint and
-requirements; changed inputs stop before the next effect (the existing gate
+freeze the baseline fingerprint. Recheck the baseline and the expected
+candidate revision before each effect (the existing input gate
 does this in `_gate_now` and `_inputs_moved`, `assistant_tasks.py:933-956`).
 The engine searches the allowed design catalogue for least investment. The
 model can request another permitted engine action or clarification. It neither
 ranks candidates by prose nor computes numbers. Apply approved bounded writes
 only to the scenario copy.  Every engine result is read back; a missing, stale, or contradictory
 receipt is `blocked/needs_review`, never a successful number.
+
+Identity is explicit: `baseline_input={project_id, input_digest, revision}`;
+`allowed_revision` is the only permitted mutation set; and each candidate
+stores canonical payload/digest, scenario revision, solved-network artifact
+digest, units, time basis, engine version and effective settings.  Baseline
+checks compare only baseline_input. The solve records the candidate and
+artifact digests. The grid check matches both, then records its receipt.
+Publication matches the candidate, artifact and grid receipt digests. A new
+approved candidate revision passes with its own receipts. An artifact change
+within the same scenario or a grid receipt mismatch blocks publication.
 
 ## Limits, failures, restart, and ownership
 
@@ -110,6 +120,14 @@ worker pickup.
   worker loss is `uncertain/needs_review`, not a retry; `_reconcile_lost`
   provides the restart precedent.  Cancellation stops future effects and
   reports what was verified (`cancel_task`, `assistant_tasks.py:1279-1335`).
+* Use `owner/project/request_id/spec_digest` as the durable idempotency key;
+  one record owns scenario-copy creation, dispatch, budget reservation and
+  settlement.  After any crash, reconcile by read-back of that record and
+  native job receipt before acting; an unknown effect is uncertain and cannot
+  dispatch a second action.  Every transition is an atomic checkpoint.
+  Adoption is separate: approval carries `task_id`, candidate digest and live
+  destination revision; compare-and-set both destination and scenario
+  revisions in one transaction, refusing concurrent adoption or drift.
 * Goal unmet after the allowed search is a successfully persisted
   `unmet` terminal result containing the best checked candidate, target,
   limiting metric, attempts, and next human action.  It is not converted to
@@ -159,10 +177,15 @@ first needs the user to name the reliability metric and time basis.
 ## Packages, evidence, and estimates
 
 1. **Resumable baseline (useful alone).** Extend `services/assistant_tasks.py`
-   and the chat task view to run the existing design baseline against a
-   copied scenario. About 300–450 lines plus restart, owner and budget tests.
-   App and Security review. The user can close the page and return to an
-   engine baseline, its input pin and any unanswered question.
+   and `routers/chat.py` task view to create one scoped scenario, run only the
+   existing no-addition baseline, and publish a durable `baseline_only`
+   terminal receipt (`input_digest`, scenario pointer/revision, artifact,
+   engine/settings/time-basis metadata). No recommendation, candidate
+   publication, or adoption control exists in this package. About 300–450
+   lines plus restart, owner, budget and route tests. Journey: POST start ->
+   GET `/runs/{id}/view` -> close/reopen -> same baseline receipt and exactly
+   one solver dispatch -> present. User can inspect/export the baseline or
+   wait for later packages; it cannot change the project.
 2. **Bounded candidate and verification.** Extend the profiled stages in
    `services/run_profiles.py` and job steps in `services/integrated_design/`.
    About 250–450 lines plus exact receipt and fallback tests. App, GK A2
@@ -171,26 +194,24 @@ first needs the user to name the reliability metric and time basis.
    registry contract. Unsupported templates name the missing engine input.
 3. **Scenario adoption and task details.** Extend `routers/chat.py` and the
    existing task monitor. About 200–350 lines plus API and browser checks.
-   App and UX review. The user sees the limits, progress, receipts,
-   questions and one explicit adopt/reject action against the current
-   project revision.
+   App and UX review. One revision-bound adoption can succeed. A competing
+   adoption, a restart after dispatch, or a stop after settlement before
+   publication cannot make a further change to the project.
 
 Planning estimate for one microgrid run: 10–30 min, 3–12 engine attempts,
-80,000 model input and 8,000 output tokens across the bounded calls.
-At illustrative rates of $3 and $15 per million input/output tokens, that
-is $0.36. Admission uses the requested provider's confirmed rates and
-the approved spend limit. Record the engine phase times and provider usage;
-these estimates do not set production limits.
+80,000 model input and 8,000 output tokens across bounded calls (illustrative
+rates $3/$15 per million imply $0.36). Admission uses confirmed provider
+rates and the approved spend limit; record phase times and usage. Estimates
+do not set production limits.
 
-## Model recommendation
+## Later measured model recommendation
+The task start page shows the recommended app preset, tested families, last
+evaluation date and estimated cost; the view records preset/model per attempt.
+Reuse `harness/run_model.py` `record`/`resolve` with `backend/presets.json`.
 
-The task start page shows the recommended app preset, tested task families,
-last evaluation date and estimated cost. The task view records which preset
-and resolved model drove each attempt. Reuse `harness/run_model.py` `record`
-and `resolve` with `backend/presets.json`. All models drive the app harness.
-
-Rank eligible models by engine-verified completion and correct stops under
-the same case set and limits. Break ties by completion time and spend.
+Defer this to the later measured packages. Rank eligible models by
+engine-verified completion and correct stops under the same case set and
+limits. Break ties by completion time and spend.
 Measure each model against the same template, frozen engine inputs, exact
 case revisions and tool set. Publish pass counts and failure modes rather
 than inferring parity from wording. Keep a previous model recommendation
@@ -199,15 +220,16 @@ new model/version and whenever the instructions, tools or decision gates
 change. Retain the run's chosen model with its receipt.
 
 ## Verification and open questions
-
-Test first with a fake provider and deterministic toy engine: baseline fails
-when an out-of-bounds change is accepted, when the exact-design digest is
-altered, and when a grid receipt is stale; corrected behavior passes and
-survives process restart.  Add one real-template run for `eh_microgrid` under
-the declared caps, judged only by engine receipts. Run the same benign fixed questions and
-state transitions on each authorized provider. Compare engine decisions,
-scope and task state. Collect and answer an independent CODEX-0 or
-other-team review before implementation.
+Boundary tests are exact red/green pairs: (1) baseline-only second GET after
+restart dispatches zero additional solves and returns the same receipt; (2)
+out-of-bounds proposal red, bounded proposal green; (3) changed candidate
+revision red, legitimate new revision green; (4) same-scenario different
+artifact red, matching artifact green; (5) grid receipt drift red, matching
+receipt green; (6) crash after dispatch before checkpoint reconciles without a
+second action; (7) concurrent adoption gives CAS to one caller; (8) stop after
+settlement leaves no publication. Add one real `eh_microgrid` run under
+declared caps, judged only by engine receipts, and a close/reopen browser
+trace. Defer provider/model comparison until the measured package.
 
 Questions for the owner (recommendations first):
 
