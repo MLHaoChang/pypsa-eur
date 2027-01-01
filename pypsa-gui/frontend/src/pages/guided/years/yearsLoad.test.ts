@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 import { describe, expect, it } from 'vitest'
 import {
-  changeYears, editLoad, editTotal, undoYearsLoadEdit, yearTotals,
+  changeYears, editLoad, editTotal, roundLoadDisplay, undoYearsLoadEdit, yearTotals,
   type LoadRow, type YearsLoad, type YearsLoadEdit,
 } from './yearsLoad'
 
@@ -143,4 +143,16 @@ describe('load rows and totals', () => {
       expect(yearTotals(next, 2030)[0]?.value).toBe(target)
     }
   })
+})
+
+it.each([
+  [0.06, 0.5899999999999999, 0.6],
+  [0.06, 0.59, 0.7],
+  [0.06, 0.5900000000000001, 0.7],
+])('rounds the displayed decimal total for %s and %s to %s MW', (first, second, expected) => {
+  const input = { years: [2030], rows: [row('Example pump', first), row('Example fan', second)] }
+  const display = roundLoadDisplay(input)
+  expect(yearTotals(display, null)[0].value).toBe(expected)
+  expect(yearTotals(display, 2030)[0].value).toBe(expected)
+  expect(input.rows.map(item => item.today)).toEqual([first, second])
 })
