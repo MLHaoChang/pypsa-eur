@@ -4,7 +4,7 @@ Written by `tools/assignments.py` from `data/assignments.json`. Don't edit by ha
 
 ## CODEX-A: Codex (`gridspine-pilot-root`)
 
-In work: 4. Waiting in the queue: 28.
+In work: 4. Waiting in the queue: 29.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -40,6 +40,7 @@ In work: 4. Waiting in the queue: 28.
 | CX-094-r1 | Runs that go side by side share their helper processes instead of opening one set each | 106 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-095-r1 | The time limit on the search for invalid characters measures the search, not the garbage collector | 113 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-123-r1 | A switchgear board that exists is charged only for the bays a design adds (replaces #3336) | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-124-r1 | The campus study checks that the site lasts the outage asked (replaces #3594) | - | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
 
 ## CODEX-B: Codex (`gridspine-codex-b`)
 
@@ -1911,3 +1912,16 @@ In work: 0. Waiting in the queue: 40.
 - **Depends on:** nothing
 - **Tests and mutants:** the retired cable. Fault: "the retired cable's bay is bought again".
 - **Reviewers outside Codex:** GK GridSpine, second pass, Security, UX (sentences and columns), Finance (purchases).
+
+### CX-124-r1: The campus study checks that the site lasts the outage asked (replaces #3594)
+
+- **Team:** CODEX-A, session `gridspine-pilot-root`
+- **Specification:** issue 50 on `claude/reliability-network-spec`; PR text of #3594; the review "GK NOT OK @0bcbc9bc" on #3594, which holds every case in full
+- **Accepted when:**
+  - the four examples in the PR text keep their verdicts, or a STATUS says why not; no unknown level passes.
+- **Allowed files:** `gridspine/static/outage_check.py`, `gridspine/static/frequency.py`, `gridspine/drivers/campus_study.py`, `gridspine/schema/island.py`, `pypsa-gui/backend/services/solver/island.py`, `tests/gridspine/test_outage_check.py`, `tests/gridspine/test_campus_island_frequency_driver.py`, `pypsa-gui/backend/tests/test_island_outage_fuel.py`, `pypsa-gui/backend/tests/test_island_outage_rows.py`, `pypsa-gui/backend/tests/test_island_outage_readers.py`, `pypsa-gui/backend/tests/test_island_fuel_tank.py`, `pypsa-gui/backend/tests/test_run_action_island_survival.py`, `doc/release-notes.d/claude-issue50-outage-check.md`
+- **Not allowed:** everything else.
+- **Branch and base:** `codex/cx-124-outage-check` from `0bcbc9bcfe979e6907c021e3beb34af2facb36b3`
+- **Depends on:** nothing
+- **Tests and mutants:** a missing hour and a missing column of a tank; batteries with ratings by the hour; redundancy differs and no fuel asked; a battery in front of a feeder that is too small.
+- **Reviewers outside Codex:** GK GridSpine, second pass, Security, UX (sentences).

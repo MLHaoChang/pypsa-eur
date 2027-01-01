@@ -5427,6 +5427,45 @@
    "validation": "the retired cable. Fault: \"the retired cable's bay is bought again\".",
    "reviewers": "GK GridSpine, second pass, Security, UX (sentences and columns), Finance (purchases).",
    "offer": "posted"
+  },
+  {
+   "id": "CX-124-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 0,
+   "part": "finish #3594, issue 50",
+   "title": "The campus study checks that the site lasts the outage asked (replaces #3594)",
+   "branch": "codex/cx-124-outage-check",
+   "files": [
+    "gridspine/static/outage_check.py",
+    "gridspine/static/frequency.py",
+    "gridspine/drivers/campus_study.py",
+    "gridspine/schema/island.py",
+    "pypsa-gui/backend/services/solver/island.py",
+    "tests/gridspine/test_outage_check.py",
+    "tests/gridspine/test_campus_island_frequency_driver.py",
+    "pypsa-gui/backend/tests/test_island_outage_fuel.py",
+    "pypsa-gui/backend/tests/test_island_outage_rows.py",
+    "pypsa-gui/backend/tests/test_island_outage_readers.py",
+    "pypsa-gui/backend/tests/test_island_fuel_tank.py",
+    "pypsa-gui/backend/tests/test_run_action_island_survival.py",
+    "doc/release-notes.d/claude-issue50-outage-check.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T02:41Z",
+   "start": "queue",
+   "next": "CODEX-A: check, then ACK or BLOCKED",
+   "team": "CODEX-A",
+   "session": "gridspine-pilot-root",
+   "base": "0bcbc9bcfe979e6907c021e3beb34af2facb36b3",
+   "specification": "issue 50 on `claude/reliability-network-spec`; PR text of #3594; the review \"GK NOT OK @0bcbc9bc\" on #3594, which holds every case in full",
+   "acceptance": [
+    "the four examples in the PR text keep their verdicts, or a STATUS says why not; no unknown level passes."
+   ],
+   "not_allowed": "everything else.",
+   "validation": "a missing hour and a missing column of a tank; batteries with ratings by the hour; redundancy differs and no fuel asked; a battery in front of a feeder that is too small.",
+   "reviewers": "GK GridSpine, second pass, Security, UX (sentences)."
   }
  ]
 }
