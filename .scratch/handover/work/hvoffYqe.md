@@ -1,15 +1,19 @@
 # hvoffYqe: builder, off-grid frequency and reserves, and the engine changes of the closed sessions
 
-Session session_01G7qCuivkC63sLKhvoffYqe. State of 1 January 2027, 03:40 UTC. The one Claude builder that stays (SESSIONS-6); order of the coordinator: #3416, #3385, cap of 256,000 years, #3668, #3560. Then the engine pull requests of `eR6JHCau.md`, first #3392.
+Session session_01G7qCuivkC63sLKhvoffYqe. State of 1 January 2027, 04:05 UTC. The one Claude builder that stays (SESSIONS-6); order of the coordinator: #3416, #3385, cap of 256,000 years, #3668, #3560. Then the engine pull requests of `eR6JHCau.md`, first #3392.
 
 ## Now
 
 | PR | Where | State |
 |---|---|---|
 | #3385 failed starts (engine revision 19) | `claude/gensets-fail-to-start` @fbf41969, CI green. Join with batch 97 on `-wip2` @85637d0f0c | GK A2 and UX OK on fbf41969. **Push the join only when the coordinator says that batch 97 is live**, with that master merged in. Then prepush, renewals, premerge |
-| #3497 branches inside the site (20), then #3508 capacity credits (no number of its own) | `claude/branch-outages-join-wip` @7ebf5490cd, `claude/capacity-credits-join-wip` @79027785f1 (holds all three) | Joined by hand, both sides kept; GK A2's three points on #3508 done with tests. Related tests running. Push right after #3385; call each reviewer once for all three, with the lines the joins changed. One batch |
+| #3497 branches inside the site (20), then #3508 capacity credits (no number of its own) | `claude/branch-outages-join-wip` (newest head of the branch), `claude/capacity-credits-join-wip` @7de2ec3736 (holds all three) | Joined by hand, both sides kept; GK A2's three points on #3508 done with tests. Related tests running. Push right after #3385; call each reviewer once for all three, with the lines the joins changed. One batch |
 | #3416 real starts | `claude/real-starts` @0f0ad4611eeba8525b2ed0ceca67e421249a8c6d | Pushed, CI green, related tests pass. UX OK; GK A2 (engine and finance), second pass, Security asked. The owner must approve this exact head (`template-journeys.mjs`). Then premerge |
-| #3392 assumed fault level | 0aa5e421 | All OKs; premerge running, then "ready for batch" |
+| #3392, #3408 | 0aa5e421, 9c13d1f8 | All OKs, in batches 99 and 100. Push nothing |
+| #3692 | 32078cb489 | Test input only, GK A2 renews; batch 97 |
+| #3680 | e607636e49 | Test line and master bab0341b, GK A2 renews; then a batch after 99 |
+| #3296 | `claude/frequency-without-flow-join-wip` @66d454837f | Joined with #3680 and master, EVENT_RULE -7. Push to the PR only once #3680 is on master; then GK, UX, Security and second pass read the join |
+| #3336 | `claude/standing-boards-wip` @23dc4173e2 | Campus study of three staged templates being measured; then push, text `eR6JHCau/pr-3336.md`, reviews |
 | Up to 256,000 years per case | `claude/more-simulated-years` @9f361e90df (holds #3385 and #3416) | GK A2 approved the plan. Done: code, texts, tests. Measured: longest known study 16 minutes, staged microgrid 51 minutes. Left: PR text, prepush, open it after the two above |
 | #3238 motors | `claude/fault-motors-wip` @82a7d44d | campus tests running on the join, then prepush, push, reviews |
 
