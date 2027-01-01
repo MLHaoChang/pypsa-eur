@@ -67,7 +67,7 @@ def test_another_team_cannot_hand_over_block_or_give_back():
 def test_a_message_without_a_team_is_named_and_an_old_one_is_team_a():
     assert msg("OFFER", "Claude", "Codex")["problems"] == ["names no Codex team as Recipient"]
     assert msg("ACK", "Codex", "Claude")["problems"] == ["names no Codex team as Sender"]
-    assert msg("ACK", "CODEX-D", "Claude")["problems"] == ["unknown team CODEX-D"]
+    assert msg("ACK", "CODEX-X", "Claude")["problems"] == ["unknown team CODEX-X"]
     assert msg("OFFER", "Claude", "CODEX-A, CODEX-B")["problems"] == ["an OFFER goes to one team"]
     assert msg("ACK", "CODEX-B", "Claude", session="gridspine-codex-c")["problems"] == ["names two Codex teams as Sender"]
     assert msg("ACK", "Codex", "Claude", session="gridspine-codex-c")["from"] == {"CODEX-C"}

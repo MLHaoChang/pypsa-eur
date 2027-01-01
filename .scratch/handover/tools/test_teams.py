@@ -8,7 +8,7 @@ import channel
 def test_every_team_has_what_the_tools_read():
     for team, row in channel.TEAM_LIST.items():
         assert {"who", "lead", "earlier_leads", "area"} <= set(row), team
-        assert set(row) <= {"who", "lead", "earlier_leads", "area", "lead_since"}, team
+        assert set(row) <= {"who", "lead", "earlier_leads", "area", "lead_since", "pilot"}, team
         assert row["who"] and row["lead"] and row["area"]
 
 
@@ -73,4 +73,4 @@ def test_heartbeat_skips_exact_team_id_and_preserves_single_letter_option(monkey
     monkeypatch.setattr(heartbeat, "api", lambda path: [] if "/issues/" in path else None)
     now = datetime.fromisoformat("2027-01-01T01:30:00+00:00")
     active = [line.split(":")[0] for line in heartbeat.silent(now, 30, "A,CODEX-AA")]
-    assert active == ["CODEX-B", "CODEX-C"]
+    assert active == ["CODEX-B", "CODEX-C", "CODEX-D"]

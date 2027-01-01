@@ -14,17 +14,18 @@ Owner decision HYBRID-TEAM-1, 31 December 2026. Claude stays the master coordina
 | Merge, batches, full tests | merge lead | never |
 | The owner | product, scope, cost, open engineering questions | through the coordinator |
 
-## Three Codex teams (HYBRID-TEAM-4, 31 December 2026)
+## The Codex teams (HYBRID-TEAM-4, 31 December 2026; CODEX-D since 1 January 2027)
 
 | Team | Scope |
 |---|---|
 | **CODEX-A** | simulation engines, optimisation, scenarios, planning, computing |
 | **CODEX-B** | frontend, UX/UI, charts and pictures, project management, guided workflows |
 | **CODEX-C** | assistant and its tools, backend services, data libraries, integrations, reports |
+| **CODEX-D** | pilot (owner, 1 January 2027): exactly one package, through review and merge; the next one only after the coordinator has told the owner how it went |
 
 Who fills each place and which session leads it: [`data/teams.json`](data/teams.json), the only list; the tools read it. Another developer team takes over a place: [`NEW-TEAM.md`](NEW-TEAM.md).
 
-- Each team builds two packages at the same time, with one independent reviewer and one team lead.
+- Each team (the pilot CODEX-D: one) builds two packages at the same time, with one independent reviewer and one team lead.
 - **Every message names the team:** `Sender: CODEX-B` from Codex, `Recipient: CODEX-B` from Claude; `Session:` with the lead's session. `Recipient: all Codex teams` is for news to everyone. An OFFER goes to exactly one team. A message without a team is listed as a problem and changes nothing. The scope helps the coordinator to choose; what counts is the team on the OFFER.
 - **Only that team can take the package,** hand it over, block it or give it back. The tools refuse the others.
 - **Moving a package to another team:** WITHDRAW to the old team, then an OFFER with the next revision to the new one, which names the branch to go on from. The old team pushes what it has first.
@@ -232,7 +233,7 @@ Forbidden: merging a pull request into master, approving one, rebase, force push
 While a team has work in hand, every 15 minutes, and also before a long test, a planned pause and at each milestone:
 
 1. **Save.** In each worktree with changes: `bash checkpoint.sh` (copy it once from `.scratch/handover/tools/checkpoint.sh` on `claude/merge-batches-list` to a place outside the worktree). It saves everything, also uncommitted and new files, to `<your branch>-wip`, compares the full SHA on GitHub, and prints SAVED, UNCHANGED, NOT SAVED or FAILED. It touches neither your branch nor your index. No pull request for a `-wip` branch, no review, no test run.
-2. **State.** Overwrite `STATE.md` on your team's own branch in the private repository (`state/codex-a`, `-b`, `-c`): per package its branch, the last SAVED SHA, what exists only locally, the next action. First line `ACTIVE <time UTC>`, or `IDLE <time UTC>` when the team stops on purpose. NOT a comment on the channel: the channel is for ACK, HANDOFF, BLOCKED, questions and answers.
+2. **State.** Overwrite `STATE.md` on your team's own branch in the private repository (`state/codex-a`, `-b`, `-c`, `-d`): per package its branch, the last SAVED SHA, what exists only locally, the next action. First line `ACTIVE <time UTC>`, or `IDLE <time UTC>` when the team stops on purpose. NOT a comment on the channel: the channel is for ACK, HANDOFF, BLOCKED, questions and answers.
 3. **Read** the channel, only what is new since the last time.
 
 **The branch of a pull request moves only when it is meant to:** after your checks, one push. A checkpoint never goes there, because reviews hold for one exact head. Local commits are as you like; no fixed interval.
