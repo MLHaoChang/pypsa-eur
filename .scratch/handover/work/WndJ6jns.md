@@ -15,7 +15,7 @@ Session `session_01G7qCuo2Nt1LAKgWndJ6jns`. State: 1 January 2027, 02:45Z. It cl
 ## Open points per PR
 
 - **#3385** OK @fbf41969. Limit known: a generator that is called rarely and whose repair takes more than a year gets too few hours (`without_stores`, `_measure`). Measuring 400 units can take hours without a word.
-- **#3694** NOT OK @47e7f309: after the results are left out, the comparison still shows the project as solved, with zeros. **#3755** NOT OK @30f0001e: five rules without a test; the delete path is right.
+- **#3694** NOT OK @47e7f309: after the results are left out, the comparison still shows the project as solved, with zeros.
 - **#3404** lands after #3385 and corrects its cut-off sections; **#3170** too: both read whole again on their final heads (builder session_01G7qCuivkC63sLKhvoffYqe).
 - **#3416** OK @d6bbdcc4. It conflicts with master in `eh_study.py` (keep both notes), `baseline.py` (return `before` and set `uc_check`) and `template-journeys.mjs` (gate file). Read the join. Test owed: owner and years passed into `finance_case`.
 - **Waiting for a new head:** #3728 @7e8211bb, #3560 @84f10adf (reserve rule missing in the key of a stored aged solve), #3430 @6cfbb3c5, #3709 @2cd47c8e (small read), #3737 (coordinator names it).
