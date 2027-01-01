@@ -63,6 +63,13 @@ _MONEY_YEAR = re.compile(
     rf"\b(?:(?:prices?\s+(?:of|in)|price\s+year|money\s+year|currency\s+year)\s*[:=]?\s*{_YEAR}"
     r"|(?P<leading>(?:19|20|21)\d{2})\s+(?:prices?|money)\b)", re.I,
 )
+_MALFORMED_MONEY_YEAR = re.compile(
+    r"\b(?:prices?\s+(?:of|in)|price\s+year|money\s+year|currency\s+year)\s*[:=]?\s*\d{5,}\b",
+    re.I,
+)
+_CURRENCY_WORD = re.compile(
+    r"\b(?:EUR|USD|GBP|CHF|CAD|AUD|NZD|DKK|SEK|NOK|PLN|CZK|HUF|JPY|CNY)\b|[€£$]"
+)
 _VALUE_YEAR = re.compile(rf"\b(?:for|in|projection(?: year)?|forecast(?: year)?)\s*[:=]?\s*{_YEAR}\b", re.I)
 _RANGE = re.compile(r"\s*(?:[-\u2010-\u2015−]|\bto\b|\bbis\b|\.{2,3}|…)\s*$", re.I)
 _INCOMPLETE_NUMBER = re.compile(r"^[.,]\d")
@@ -316,6 +323,9 @@ def _page_rows(pages, source, facts, entries, decimal_mark):
             if place is None or len(quote) > D.MAX_QUOTE_CHARS:
                 yield _omitted("missing provenance" if place is None else "quote too long", place, quote)
                 continue
+            if _MALFORMED_MONEY_YEAR.search(line):
+                yield _omitted("unclear number", place, quote)
+                continue
             money_year, year, spans = _year(line, facts)
             nums = [n for n in D.numbers(line, decimal_mark)
                     if not any(start <= n["start"] < end for start, end in spans)]
@@ -345,12 +355,21 @@ def _page_rows(pages, source, facts, entries, decimal_mark):
             if spec is None:
                 yield _omitted("no unit", place, quote)
                 continue
+            if spec[3]:
+                named = D.quoted_currencies(line)
+                if len(named) > 1:
+                    yield _omitted("unclear number", place, quote)
+                    continue
+                if spec[4] is None and len(named) == 1 and "$" not in named:
+                    spec = (*spec[:4], next(iter(named)), spec[5])
             for start, end in reversed(spans):
                 if end <= len(before):
                     before = before[:start] + before[end:]
             label = _WORDS[spec[0]].search(before)
             if label:
                 before = before[:label.start()]
+            if spec[3] and spec[4]:
+                before = _CURRENCY_WORD.sub(" ", before)
             name = _NARRATIVE.sub("", before.strip(" ,:;–—")).strip(" ,:;–—")
             if not _name(name):
                 yield _omitted("no technology", place, quote)
