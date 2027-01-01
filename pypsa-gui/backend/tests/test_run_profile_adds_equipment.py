@@ -484,3 +484,10 @@ def test_guided_margin_rechecks_stale_native_receipts_once(
     assert all(step["status"] == "pending" and "result" not in step for step in fresh)
     assert not run_loops.after_failed_result(path, task, gate, profile)
     assert len(task["steps"]) == 5
+
+    # After the EH card is completed, only the native read remains. Its
+    # accepted-plan check must still catch edits before it starts.
+    fresh[0]["status"] = "completed"
+    assert not assistant_tasks._inputs_moved(task, "accepted-plan")
+    assert assistant_tasks._inputs_moved(task, "unrelated-edit")
+    assert assistant_tasks._inputs_moved(task, None)
