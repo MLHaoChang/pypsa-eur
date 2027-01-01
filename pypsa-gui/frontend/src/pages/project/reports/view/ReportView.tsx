@@ -88,7 +88,7 @@ function ReportActions({ projectId, report, latest, availableVersions, hasOlderV
     queryKey: REPORT_CAPABILITIES_KEY(projectId), queryFn: () => getReportCapabilities(projectId), retry: false,
   })
   const versions = recentReportVersions(latest, availableVersions)
-    .map(version => ({ id: String(version), label: w.version(version) }))
+  const versionOptions = versions.map(version => ({ id: String(version), label: w.version(version) }))
 
   async function download(format: ExportFormat) {
     if (inFlight.current) return
@@ -109,7 +109,7 @@ function ReportActions({ projectId, report, latest, availableVersions, hasOlderV
   return <div className="grid min-w-0 gap-ui-field-x">
     <div className="flex flex-wrap items-center gap-ui-field-x">
       {versions.length > 1 && <>
-        <SelectBox label={w.versions} options={versions} value={String(report.version)} onChange={value => onVersion(Number(value))} />
+        <SelectBox label={w.versions} options={versionOptions} value={String(report.version)} onChange={value => onVersion(Number(value))} />
         <Button label={w.compare} expanded={compare} onClick={() => setCompare(!compare)} />
       </>}
       <div role="group" aria-label={w.downloads} className="flex flex-wrap items-center gap-ui-field-x">
