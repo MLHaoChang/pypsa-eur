@@ -61,11 +61,33 @@ def test_yearly_shortest_month_wrap_and_fuel_energy_units():
     tank = 240.0 / 0.41
     fuel_burn = 10.0 / 0.41
     assert tank / fuel_burn == pytest.approx(24.0)
-    physical = lasts([fuel_burn] * (365 * 24), tank, 1.0,
-                     [m for m, days in zip(
-                         ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"),
-                         (31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31),
-                     ) for _ in range(days * 24)], True)
+    physical = lasts(
+        [fuel_burn] * (365 * 24),
+        tank,
+        1.0,
+        [
+            m
+            for m, days in zip(
+                (
+                    "Jan",
+                    "Feb",
+                    "Mar",
+                    "Apr",
+                    "May",
+                    "Jun",
+                    "Jul",
+                    "Aug",
+                    "Sep",
+                    "Oct",
+                    "Nov",
+                    "Dec",
+                ),
+                (31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31),
+            )
+            for _ in range(days * 24)
+        ],
+        True,
+    )
     assert physical.shortest_h == pytest.approx(24.0)
 
 
@@ -146,10 +168,27 @@ def test_non_wrapping_series_marks_unobserved_depletion_as_at_least():
 
 
 def test_no_burn_is_not_reported_as_infinite_endurance():
-    months = [m for m, days in zip(
-        ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"),
-        (31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31),
-    ) for _ in range(days * 24)]
+    months = [
+        m
+        for m, days in zip(
+            (
+                "Jan",
+                "Feb",
+                "Mar",
+                "Apr",
+                "May",
+                "Jun",
+                "Jul",
+                "Aug",
+                "Sep",
+                "Oct",
+                "Nov",
+                "Dec",
+            ),
+            (31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31),
+        )
+        for _ in range(days * 24)
+    ]
     result = lasts([0.0] * 8760, 10.0, 1.0, months, True)
     assert result.shortest_h is None
     assert result.days is None
@@ -163,10 +202,27 @@ def test_wrap_rejects_sampled_week_as_full_year():
 
 
 def test_wrapping_requires_ordered_complete_year_month_counts():
-    months = [m for m, days in zip(
-        ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"),
-        (31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31),
-    ) for _ in range(days * 24)]
+    months = [
+        m
+        for m, days in zip(
+            (
+                "Jan",
+                "Feb",
+                "Mar",
+                "Apr",
+                "May",
+                "Jun",
+                "Jul",
+                "Aug",
+                "Sep",
+                "Oct",
+                "Nov",
+                "Dec",
+            ),
+            (31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31),
+        )
+        for _ in range(days * 24)
+    ]
     months[0], months[-1] = months[-1], months[0]
     with pytest.raises(ValueError, match="ordered complete hourly calendar"):
         lasts([1.0] * 8760, 10.0, 1.0, months, True)
@@ -189,7 +245,20 @@ def test_fractional_depletion_is_exact_inside_an_interval():
 def test_actual_full_year_wrap_matches_step_oracle():
     rng = np.random.default_rng(1530)
     burn = rng.uniform(0.2, 1.8, 8760)
-    names = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+    names = (
+        "Jan",
+        "Feb",
+        "Mar",
+        "Apr",
+        "May",
+        "Jun",
+        "Jul",
+        "Aug",
+        "Sep",
+        "Oct",
+        "Nov",
+        "Dec",
+    )
     day_counts = (31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
     months = [name for name, days in zip(names, day_counts) for _ in range(days * 24)]
     tank = 5.0
@@ -213,3 +282,43 @@ def test_refill_timer_starts_at_first_burn_after_zero_burn_after_refill():
     assert [(d.at_h, d.fuel_mwh) for d in result.deliveries] == [(2.0, 1.0), (5.0, 1.0)]
     assert result.hours_without_fuel == 1
     assert [(s.start_h, s.hours) for s in result.shortages] == [(4.0, 1.0)]
+
+
+def test_refill_at_start_of_idle_interval_reorders_only_when_burn_resumes():
+    result = outage([1.0, 0.0, 2.0], 3.0, 2.0, [2.0, 1.0, 2.25], 0, 5.25)
+    assert [item.at_h for item in result.deliveries] == [2.0, 5.0]
+    assert result.hours_served == 3.75
+    assert result.hours_without_fuel == 0.5
+    assert [(item.start_h, item.hours) for item in result.shortages] == [(4.5, 0.5)]
+
+
+@pytest.mark.parametrize(("tank", "served"), [(1.0, 0.5), (5.0, 2.0)])
+def test_delivery_at_outage_endpoint_is_recorded_with_or_without_shortage(tank, served):
+    result = outage([2.0, 2.0], tank, 2.0, 1.0, 0, 2.0)
+    assert [item.at_h for item in result.deliveries] == [2.0]
+    assert result.hours_served == served
+    assert result.hours_without_fuel == 2.0 - served
+
+
+def test_calendar_rejects_reused_month_labels_with_correct_hour_counts():
+    hours = (744, 672, 744, 720, 744, 720, 744, 744, 720, 744, 720, 744)
+    labels = (1, 2, 1, 4, 5, 6, 7, 8, 9, 10, 11, 12)
+    months = [label for label, count in zip(labels, hours) for _ in range(count)]
+    with pytest.raises(ValueError, match="ordered complete hourly calendar"):
+        lasts([1.0] * 8760, 10.0, 1.0, months, True)
+
+
+def test_tank_and_delivery_monotonicity_at_constant_burn():
+    burn = [4.0] * 30
+    year = [4.0] * 8760
+    hours = (744, 672, 744, 720, 744, 720, 744, 744, 720, 744, 720, 744)
+    months = [month for month, count in enumerate(hours, 1) for _ in range(count)]
+    small = lasts(year, 8.0, 1.0, months, True)
+    large = lasts(year, 16.0, 1.0, months, True)
+    assert small.shortest_h == 2.0
+    assert large.shortest_h == 4.0
+    quick = outage(burn, 8.0, 3.0, 1.0, 0, 30.0)
+    slow = outage(burn, 8.0, 5.0, 1.0, 0, 30.0)
+    assert quick.hours_without_fuel <= slow.hours_without_fuel
+    for result in (quick, slow):
+        assert result.hours_served + result.hours_without_fuel == 30.0
