@@ -21,39 +21,84 @@ MAX_VALUES = 500
 # Parameter keys follow the defaults pack. A money denominator excludes its
 # currency, which is preserved independently of the unit's scale.
 _INVESTMENT = {
-    "kW": ("MW", 1_000), "MW": ("MW", 1), "kWh": ("MWh", 1_000),
-    "MWh": ("MWh", 1), "km": ("km", 1), "unit": ("unit", 1),
-    "bay": ("bay", 1), "kvar": ("Mvar", 1_000), "Mvar": ("Mvar", 1),
+    "kW": ("MW", 1_000),
+    "MW": ("MW", 1),
+    "kWh": ("MWh", 1_000),
+    "MWh": ("MWh", 1),
+    "km": ("km", 1),
+    "unit": ("unit", 1),
+    "bay": ("bay", 1),
+    "kvar": ("Mvar", 1_000),
+    "Mvar": ("Mvar", 1),
 }
-_FRACTION = {"%": ("per unit", Decimal("0.01")), "per unit": ("per unit", 1),
-             "fraction": ("per unit", 1), "p.u.": ("per unit", 1)}
-_SIZE = {"kW": ("MW", Decimal("0.001")), "MW": ("MW", 1),
-         "kWh": ("MWh", Decimal("0.001")), "MWh": ("MWh", 1)}
+_FRACTION = {
+    "%": ("per unit", Decimal("0.01")),
+    "per unit": ("per unit", 1),
+    "fraction": ("per unit", 1),
+    "p.u.": ("per unit", 1),
+}
+_SIZE = {
+    "kW": ("MW", Decimal("0.001")),
+    "MW": ("MW", 1),
+    "kWh": ("MWh", Decimal("0.001")),
+    "MWh": ("MWh", 1),
+}
 _PARAMETERS = {
-    "overnight": ("Investment", r"investment(?: cost)?|capital cost|capex|overnight(?: cost)?", {},
-                  _INVESTMENT),
-    "fom_share": ("Yearly fixed cost", r"yearly fixed cost|annual fixed cost|fixed (?:cost|o\s*&\s*m|upkeep)|fom",
-                  {"%/year": ("share/year", Decimal("0.01")),
-                   "share/year": ("share/year", 1)},
-                  {f"{key}/year": (f"{unit}/year", scale)
-                   for key, (unit, scale) in _INVESTMENT.items()}),
-    "vom": ("Running cost", r"running cost|operating cost|variable (?:cost|o\s*&\s*m)|vom", {},
-            {key: _INVESTMENT[key] for key in ("kWh", "MWh")}),
-    "lifetime": ("Lifetime", r"lifetime|service life|life", {"years": ("years", 1),
-                  "year": ("years", 1), "yr": ("years", 1), "a": ("years", 1)}, {}),
-    "round_trip_efficiency": ("Round-trip efficiency", r"round[ -]trip efficiency|rte", _FRACTION, {}),
+    "overnight": (
+        "Investment",
+        r"investment(?: cost)?|capital cost|capex|overnight(?: cost)?",
+        {},
+        _INVESTMENT,
+    ),
+    "fom_share": (
+        "Yearly fixed cost",
+        r"yearly fixed cost|annual fixed cost|fixed (?:cost|o\s*&\s*m|upkeep)|fom",
+        {"%/year": ("share/year", Decimal("0.01")), "share/year": ("share/year", 1)},
+        {
+            f"{key}/year": (f"{unit}/year", scale)
+            for key, (unit, scale) in _INVESTMENT.items()
+        },
+    ),
+    "vom": (
+        "Running cost",
+        r"running cost|operating cost|variable (?:cost|o\s*&\s*m)|vom",
+        {},
+        {key: _INVESTMENT[key] for key in ("kWh", "MWh")},
+    ),
+    "lifetime": (
+        "Lifetime",
+        r"lifetime|service life|life",
+        {
+            "years": ("years", 1),
+            "year": ("years", 1),
+            "yr": ("years", 1),
+            "a": ("years", 1),
+        },
+        {},
+    ),
+    "round_trip_efficiency": (
+        "Round-trip efficiency",
+        r"round[ -]trip efficiency|rte",
+        _FRACTION,
+        {},
+    ),
     "efficiency": ("Efficiency", r"efficiency", _FRACTION, {}),
     "size_from": ("Size from", r"size from|minimum size|min size", _SIZE, {}),
     "size_to": ("Size to", r"size to|maximum size|max size", _SIZE, {}),
 }
-_WORDS = {key: re.compile(rf"\b(?:{record[1]})\b", re.I)
-          for key, record in _PARAMETERS.items()}
+_WORDS = {
+    key: re.compile(rf"\b(?:{record[1]})\b", re.I)
+    for key, record in _PARAMETERS.items()
+}
 _TECHNICAL_UNITS = {
     key: [(D._unit_re(unit), stored, scale) for unit, (stored, scale) in units.items()]
     for key, (_, _, units, _) in _PARAMETERS.items()
 }
 _MONEY_UNITS = {
-    key: [(D._unit_re(f"/{unit}"), stored, scale) for unit, (stored, scale) in units.items()]
+    key: [
+        (D._unit_re(f"/{unit}"), stored, scale)
+        for unit, (stored, scale) in units.items()
+    ]
     for key, (_, _, _, units) in _PARAMETERS.items()
 }
 _MONEY_LEAD = re.compile(r"^\s*(?:(?P<prefix>[kM])?\s*(?P<code>[A-Z]{3}|[€£$]))?")
@@ -61,20 +106,25 @@ _ANNUAL = re.compile(r"\s+(?:a|each)\s+year\b", re.I)
 _YEAR = r"(?P<year>(?:19|20|21)\d{2})"
 _MONEY_YEAR = re.compile(
     rf"\b(?:(?:prices?\s+(?:of|in)|price\s+year|money\s+year|currency\s+year)\s*[:=]?\s*{_YEAR}"
-    r"|(?P<leading>(?:19|20|21)\d{2})\s+(?:prices?|money)\b)", re.I,
+    r"|(?P<leading>(?:19|20|21)\d{2})\s+(?:prices?|money)\b)",
+    re.I,
 )
 _MALFORMED_MONEY_YEAR = re.compile(
-    r"\b(?:prices?\s+(?:of|in)|price\s+year|money\s+year|currency\s+year)\s*[:=]?\s*\d{5,}\b",
+    r"\b(?:prices?\s+(?:of|in)|price\s+year|money\s+year|currency\s+year)\s*[:=]?\s*\d{4}\w",
     re.I,
 )
 _CURRENCY_WORD = re.compile(
     r"\b(?:EUR|USD|GBP|CHF|CAD|AUD|NZD|DKK|SEK|NOK|PLN|CZK|HUF|JPY|CNY)\b|[€£$]"
 )
-_VALUE_YEAR = re.compile(rf"\b(?:for|in|projection(?: year)?|forecast(?: year)?)\s*[:=]?\s*{_YEAR}\b", re.I)
+_VALUE_YEAR = re.compile(
+    rf"\b(?:for|in|projection(?: year)?|forecast(?: year)?)\s*[:=]?\s*{_YEAR}\b", re.I
+)
 _RANGE = re.compile(r"\s*(?:[-\u2010-\u2015−]|\bto\b|\bbis\b|\.{2,3}|…)\s*$", re.I)
 _INCOMPLETE_NUMBER = re.compile(r"^[.,]\d")
 _LEADING_DECIMAL = re.compile(r"(?<!\w)[.,]$")
-_NARRATIVE = re.compile(r"(?:\s+(?:is|was|are|were|has|of|costs|at|estimated|estimated at))+$", re.I)
+_NARRATIVE = re.compile(
+    r"(?:\s+(?:is|was|are|were|has|of|costs|at|estimated|estimated at))+$", re.I
+)
 
 
 def _name(text):
@@ -92,18 +142,24 @@ def match(name, entries):
             key = (figure.pack_key or "").rsplit(".", 1)[-1]
             pattern = _WORDS.get(key)
             if pattern and (label := pattern.search(figure.label)):
-                technology = figure.label[:label.start()].split(" (", 1)[0]
+                technology = figure.label[: label.start()].split(" (", 1)[0]
                 names.add(_name(technology))
         names.discard("")
         if wanted in names:
             exact.append(entry)
-        elif wanted and any(set(wanted.split()) <= set(alias.split()) for alias in names):
+        elif wanted and any(
+            set(wanted.split()) <= set(alias.split()) for alias in names
+        ):
             possible.append(entry)
     matches = exact or possible
     if len(matches) == 1:
         return {"entry": matches[0]}
     if matches:
-        return {"choose": sorted(matches, key=lambda item: (item.name.casefold(), item.id))[:5]}
+        return {
+            "choose": sorted(matches, key=lambda item: (item.name.casefold(), item.id))[
+                :5
+            ]
+        }
     return {"new": name}
 
 
@@ -120,7 +176,11 @@ def _unit(text, parameter, *, whole=False):
     text = _ANNUAL.sub("/year", text)
     # Units alone cannot say whether a size is a lower or upper bound, or
     # whether a percentage is a round trip.
-    keys = (parameter,) if parameter else ("overnight", "fom_share", "lifetime", "efficiency")
+    keys = (
+        (parameter,)
+        if parameter
+        else ("overnight", "fom_share", "lifetime", "efficiency")
+    )
     lead = _MONEY_LEAD.match(text)
     code = lead["code"]
     named = D.quoted_currencies(code or "")
@@ -132,7 +192,7 @@ def _unit(text, parameter, *, whole=False):
             if hit:
                 return key, stored, scale, False, None, None
         for pattern, denominator, scale in _MONEY_UNITS[key]:
-            tail = text[lead.end():]
+            tail = text[lead.end() :]
             hit = (pattern.fullmatch if whole else pattern.match)(tail)
             if hit:
                 return key, denominator, scale * money_scale, True, currency, code
@@ -144,7 +204,9 @@ def _currency(code, stated):
         return None
     stated = stated.upper()
     named = D.quoted_currencies(stated)
-    if stated not in named or (code == "$" and stated not in {"USD", "CAD", "AUD", "NZD"}):
+    if stated not in named or (
+        code == "$" and stated not in {"USD", "CAD", "AUD", "NZD"}
+    ):
         return None
     return stated
 
@@ -155,8 +217,13 @@ def _year(text, facts):
     money_year = next(iter(money_years)) if len(money_years) == 1 else None
     if not money_years:
         money_year = facts.get("money_year")
-    year_matches = [hit for hit in _VALUE_YEAR.finditer(text)
-                    if not any(start.start() <= hit.start() < start.end() for start in money_matches)]
+    year_matches = [
+        hit
+        for hit in _VALUE_YEAR.finditer(text)
+        if not any(
+            start.start() <= hit.start() < start.end() for start in money_matches
+        )
+    ]
     years = {int(hit["year"]) for hit in year_matches}
     spans = [hit.span() for hit in (*money_matches, *year_matches)]
     return money_year, next(iter(years)) if len(years) == 1 else None, spans
@@ -165,8 +232,12 @@ def _year(text, facts):
 def _place(source, kind, location):
     if not location or not (source.get("filename") and source.get("sha256")):
         return None
-    return {"kind": kind, "file": source["filename"], "sha256": source["sha256"],
-            "text": str(location)}
+    return {
+        "kind": kind,
+        "file": source["filename"],
+        "sha256": source["sha256"],
+        "text": str(location),
+    }
 
 
 def _now(entry, name, parameter, unit):
@@ -179,18 +250,31 @@ def _now(entry, name, parameter, unit):
             candidates.append(figure)
     lead, _, basis = unit.partition("/")
     monetary = lead in D.quoted_currencies(unit) | {"currency"}
-    by_unit = [f for f in candidates if f.unit == unit or (
-        monetary and D.quoted_currencies(f.unit) and f.unit.partition("/")[2] == basis
-    )]
-    by_name = [f for f in by_unit or candidates if _name(f.label).startswith(_name(name) + " ")]
+    by_unit = [
+        f
+        for f in candidates
+        if f.unit == unit
+        or (
+            monetary
+            and D.quoted_currencies(f.unit)
+            and f.unit.partition("/")[2] == basis
+        )
+    ]
+    by_name = [
+        f for f in by_unit or candidates if _name(f.label).startswith(_name(name) + " ")
+    ]
     figures = by_name or by_unit or candidates
     if len(figures) != 1:
         return None
     figure = figures[0]
     currencies = D.quoted_currencies(figure.unit) - {"$"}
-    return {"value": T._as_value(T._number(figure.value)), "unit": figure.unit,
-            "currency": next(iter(currencies)) if len(currencies) == 1 else None,
-            "money_year": figure.money_year, "year": figure.projection_year}
+    return {
+        "value": T._as_value(T._number(figure.value)),
+        "unit": figure.unit,
+        "currency": next(iter(currencies)) if len(currencies) == 1 else None,
+        "money_year": figure.money_year,
+        "year": figure.projection_year,
+    }
 
 
 def _comparison(value, unit, currency, money_year, money, now, notes):
@@ -202,7 +286,9 @@ def _comparison(value, unit, currency, money_year, money, now, notes):
         if currency is None or money_year is None:
             return "not_comparable", None
     if money and unit.endswith("/year"):
-        notes.append("An annual fixed price is a different form from a share of investment.")
+        notes.append(
+            "An annual fixed price is a different form from a share of investment."
+        )
         return "not_comparable", None
     if now is None:
         return "new", None
@@ -218,7 +304,9 @@ def _comparison(value, unit, currency, money_year, money, now, notes):
     if math.isclose(value, now["value"], rel_tol=1e-9, abs_tol=0):
         return "same", 0 if now["value"] else None
     percent = (value / now["value"] - 1) * 100 if now["value"] else None
-    return "replaces", round(percent, 1) if percent is not None and math.isfinite(percent) else None
+    return "replaces", round(percent, 1) if percent is not None and math.isfinite(
+        percent
+    ) else None
 
 
 def _row(name, nums, spec, quote, place, money_year, year, facts, entries):
@@ -233,27 +321,52 @@ def _row(name, nums, spec, quote, place, money_year, year, facts, entries):
     value, low, high = (scaled[0], None, None) if len(scaled) == 1 else (None, *scaled)
     matched = match(name, entries)
     entry = matched.get("entry")
-    target = {"entry": entry.id, "parameter": key} if entry else {"new": name, "parameter": key}
+    target = (
+        {"entry": entry.id, "parameter": key}
+        if entry
+        else {"new": name, "parameter": key}
+    )
     if "choose" in matched:
-        target = {"parameter": key, "choose": [{"entry": item.id, "label": item.name}
-                                              for item in matched["choose"]]}
+        target = {
+            "parameter": key,
+            "choose": [
+                {"entry": item.id, "label": item.name} for item in matched["choose"]
+            ],
+        }
     now = _now(entry, name, key, unit)
     notes = []
     money_year = money_year if money else None
     state, percent = _comparison(value, unit, currency, money_year, money, now, notes)
     if "choose" in matched and state != "not_comparable":
         state = "choose_entry"
-    identity = json.dumps([place, quote, target, year], sort_keys=True, ensure_ascii=False)
-    return {"id": hashlib.sha256(identity.encode()).hexdigest(), "group": entry.name if entry else name,
-            "target": target, "label": _PARAMETERS[key][0], "value": value,
-            "unit": unit, "low": low, "high": high, "currency": currency,
-            "money_year": money_year, "year": year, "region": facts.get("region"),
-            "now": now, "now_known": now is not None, "place": place, "quote": quote,
-            "state": state, "notes": notes, "difference_percent": percent}
+    identity = json.dumps(
+        [place, quote, target, year], sort_keys=True, ensure_ascii=False
+    )
+    return {
+        "id": hashlib.sha256(identity.encode()).hexdigest(),
+        "group": entry.name if entry else name,
+        "target": target,
+        "label": _PARAMETERS[key][0],
+        "value": value,
+        "unit": unit,
+        "low": low,
+        "high": high,
+        "currency": currency,
+        "money_year": money_year,
+        "year": year,
+        "region": facts.get("region"),
+        "now": now,
+        "now_known": now is not None,
+        "place": place,
+        "quote": quote,
+        "state": state,
+        "notes": notes,
+        "difference_percent": percent,
+    }
 
 
 def _omitted(reason, place, quote):
-    return {"reason": reason, "place": place, "quote": quote[:D.MAX_QUOTE_CHARS]}
+    return {"reason": reason, "place": place, "quote": quote[: D.MAX_QUOTE_CHARS]}
 
 
 def _preview(candidates):
@@ -286,7 +399,12 @@ def _preview(candidates):
 
 def _target_key(row):
     target = row["target"]
-    return target.get("entry"), _name(target.get("new", "")), target["parameter"], row["year"]
+    return (
+        target.get("entry"),
+        _name(target.get("new", "")),
+        target["parameter"],
+        row["year"],
+    )
 
 
 def _signature(row):
@@ -298,14 +416,14 @@ def _signed(number):
 
 
 def _bounds(line, first, last, spec):
-    between = line[first["end"]:last["start"]]
+    between = line[first["end"] : last["start"]]
     separator = _RANGE.search(between)
     end = last["value"]
     if last["negative"] and (signed_separator := _RANGE.search(between[:-1])):
         separator, end = signed_separator, -end
     if separator is None:
         return None
-    first_unit = between[:separator.start()].strip()
+    first_unit = between[: separator.start()].strip()
     first_spec = _unit(first_unit, spec[0], whole=True) if first_unit and spec else spec
     start = _signed(first)
     if first_spec != spec or start > end:
@@ -321,29 +439,42 @@ def _page_rows(pages, source, facts, entries, decimal_mark):
             if not (line and re.search(r"\d", line)):
                 continue
             if place is None or len(quote) > D.MAX_QUOTE_CHARS:
-                yield _omitted("missing provenance" if place is None else "quote too long", place, quote)
+                yield _omitted(
+                    "missing provenance" if place is None else "quote too long",
+                    place,
+                    quote,
+                )
                 continue
             if _MALFORMED_MONEY_YEAR.search(line):
                 yield _omitted("unclear number", place, quote)
                 continue
             money_year, year, spans = _year(line, facts)
-            nums = [n for n in D.numbers(line, decimal_mark)
-                    if not any(start <= n["start"] < end for start, end in spans)]
+            nums = [
+                n
+                for n in D.numbers(line, decimal_mark)
+                if not any(start <= n["start"] < end for start, end in spans)
+            ]
             if not nums:
                 continue
-            before = line[:nums[0]["start"]].rstrip("+-− ")
+            before = line[: nums[0]["start"]].rstrip("+-− ")
             parameter = _parameter(before)
             last = nums[-1]
-            tail = line[last["end"]:]
+            tail = line[last["end"] :]
             spec = _unit(tail, parameter)
             if parameter is None and spec is None:
                 yield _omitted("no known parameter", place, quote)
                 continue
-            if any(n["value"] is None or n["plusminus"]
-                   or _LEADING_DECIMAL.search(line[:n["start"]]) for n in nums):
+            if any(
+                n["value"] is None
+                or n["plusminus"]
+                or _LEADING_DECIMAL.search(line[: n["start"]])
+                for n in nums
+            ):
                 yield _omitted("unclear number", place, quote)
                 continue
-            if len(nums) == 1 and not (last["range"] or _RANGE.search(tail) or _INCOMPLETE_NUMBER.match(tail)):
+            if len(nums) == 1 and not (
+                last["range"] or _RANGE.search(tail) or _INCOMPLETE_NUMBER.match(tail)
+            ):
                 figures = [_signed(last)]
             elif len(nums) == 2:
                 figures = _bounds(line, nums[0], last, spec)
@@ -367,15 +498,19 @@ def _page_rows(pages, source, facts, entries, decimal_mark):
                     before = before[:start] + before[end:]
             label = _WORDS[spec[0]].search(before)
             if label:
-                before = before[:label.start()]
+                before = before[: label.start()]
             if spec[3] and spec[4]:
                 before = _CURRENCY_WORD.sub(" ", before)
             name = _NARRATIVE.sub("", before.strip(" ,:;–—")).strip(" ,:;–—")
             if not _name(name):
                 yield _omitted("no technology", place, quote)
                 continue
-            yield (_row(name, figures, spec, quote, place, money_year, year, facts, entries)
-                   or _omitted("unclear number", place, quote))
+            yield (
+                _row(
+                    name, figures, spec, quote, place, money_year, year, facts, entries
+                )
+                or _omitted("unclear number", place, quote)
+            )
 
 
 def from_pages(pages, source, facts, entries, *, decimal_mark=None):
@@ -421,9 +556,20 @@ def _table_rows(table, columns, facts, entries):
             elif number is None or cell.get("formula"):
                 yield _omitted("unclear number", place, quote)
             else:
-                yield (_row(name, [number], spec, quote, place,
-                            column.get("money_year", facts.get("money_year")), column.get("year"), facts, entries)
-                       or _omitted("unclear number", place, quote))
+                yield (
+                    _row(
+                        name,
+                        [number],
+                        spec,
+                        quote,
+                        place,
+                        column.get("money_year", facts.get("money_year")),
+                        column.get("year"),
+                        facts,
+                        entries,
+                    )
+                    or _omitted("unclear number", place, quote)
+                )
 
 
 def from_table(table, columns, facts, entries):
