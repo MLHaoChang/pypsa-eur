@@ -1,8 +1,8 @@
 # Task register
 
-Written by `tools/register.py` on 01 January 2027, 03:45 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `bab0341b5ee4`.
+Written by `tools/register.py` on 01 January 2027, 04:17 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `bab0341b5ee4`.
 
-**112 tasks**, and 107 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
+**112 tasks**, and 110 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
 **Ready does not mean free.** Only UNASSIGNED_READY is free. "Who" is the end of the session's id; its note is `work/<id>.md`. No reservation ends by itself: silence frees nothing.
 
@@ -128,6 +128,7 @@ Written by `tools/register.py` on 01 January 2027, 03:45 UTC; don't edit by hand
 | CX-128-r1 | 6 land of many units | `codex/cx-128-land-of-many-units` | `pypsa-gui/frontend/src/site3d/landOfUnits.ts`, `pypsa-gui/frontend/src/site3d/landOfUnits.test.ts`, `.scratch/integrated-tool-2026-12-31/research/land-of-many-units.md`, `doc/release-notes.d/codex-cx-128-land-of-many-units.md` | OFFERED |
 | CX-129-r1 | 0 owed tests | `codex/cx-129-owed-tests` | `pypsa-gui/backend/tests/test_owed_solve_time_figures.py`, `pypsa-gui/backend/tests/test_owed_study_records.py`, `doc/release-notes.d/codex-cx-129-owed-tests.md` | OFFERED |
 | CX-130-r1 | 0 test time limit | `codex/cx-130-template-test-time-limit` | `pypsa-gui/backend/tests/test_energy_hub_templates_e2e.py`, `doc/release-notes.d/codex-cx-130-template-test-time-limit.md` | OFFERED |
+| CX-131-r1 | 0 two small faults | `codex/cx-131-wait-reason-and-last-run` | `pypsa-gui/frontend/src/pages/decision/useDecisionEntry.ts`, `pypsa-gui/frontend/src/pages/decision/useDecisionEntry.test.tsx`, `pypsa-gui/frontend/src/hooks/useRunOutcome.ts`, `pypsa-gui/frontend/src/hooks/useRunOutcome.test.tsx`, `doc/release-notes.d/codex-cx-131-wait-reason-and-last-run.md` | RESERVED_CODEX |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 
@@ -318,7 +319,7 @@ Written by `tools/register.py` on 01 January 2027, 03:45 UTC; don't edit by hand
 
 | Branch | Version | Belongs to | What | Who |
 |---|---|---|---|---|
-| `claude/unit-trip-every-source` | 295c0375f0 | 02 | one source after another trips: written, one grid test still fails | `KrcsCAq3` |
+| `claude/unit-trip-every-source` | e607636e49 | 02 | one source after another trips: written, one grid test still fails | `KrcsCAq3` |
 | `claude/loops-judge-every-stage` | f20f38bccb | 25 | two tests that fail on purpose; code follows after #3317 and #3295 | `KKejDsvN` |
 | `claude/task-25-one-path-plan` | f965ffb4b0 | 25 | the plan and a measuring script | `KKejDsvN` |
 | `claude/elcc-small-assets-wip` | 1e9d0fe51e | #3304 | one commit with tests for #3304 | `hvoffYqe` |

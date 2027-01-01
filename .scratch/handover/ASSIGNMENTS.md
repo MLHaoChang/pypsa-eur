@@ -137,7 +137,7 @@ In work: 0. Waiting in the queue: 32.
 
 ## CODEX-D: Codex (`gridspine-codex-d`)
 
-In work: 0. Waiting in the queue: 6.
+In work: 0. Waiting in the queue: 7.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -147,6 +147,7 @@ In work: 0. Waiting in the queue: 6.
 | CX-128-r1 | The land a unit type needs never falls when more units are built: the calculation beside the drawing, with a table old and new | 6 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-129-r1 | Eight tests that reviewers still ask for | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-130-r1 | The long template calculation test has room on a slow machine | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
+| CX-131-r1 | A start button that waits says why, and the last run that ended is the one reported | - | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
 
 ## Details
 
@@ -2032,3 +2033,18 @@ In work: 0. Waiting in the queue: 6.
 - **Depends on:** nothing
 - **Tests and mutants:** one template case of the file, and the one-second check by hand.
 - **Reviewers outside Codex:** GK app. The coordinator calls them.
+
+### CX-131-r1: A start button that waits says why, and the last run that ended is the one reported
+
+- **Team:** CODEX-D, session `gridspine-codex-d`
+- **Specification:** your own two expected failures in #3768; this offer is complete
+- **Accepted when:**
+  - The two `it.fails` become ordinary tests and pass; no other expectation in the two files changes.
+  - Both orders of ending are tested, and equal, missing and unreadable times.
+  - The other reasons of the button keep their exact words.
+- **Allowed files:** `pypsa-gui/frontend/src/pages/decision/useDecisionEntry.ts`, `pypsa-gui/frontend/src/pages/decision/useDecisionEntry.test.tsx`, `pypsa-gui/frontend/src/hooks/useRunOutcome.ts`, `pypsa-gui/frontend/src/hooks/useRunOutcome.test.tsx`, `doc/release-notes.d/codex-cx-131-wait-reason-and-last-run.md`
+- **Not allowed:** everything else. Nothing in `frame/`, `ui/` or `App.tsx`.
+- **Branch and base:** `codex/cx-131-wait-reason-and-last-run` from `8941dd3df59196547bec5f830e0403b0e189f467`
+- **Depends on:** nothing
+- **Tests and mutants:** the two files, and the tests of the pages that use the two hooks; the type check.
+- **Reviewers outside Codex:** GK app with UX. The coordinator calls them.

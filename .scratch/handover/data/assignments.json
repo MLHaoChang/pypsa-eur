@@ -5671,6 +5671,39 @@
    "validation": "one template case of the file, and the one-second check by hand.",
    "reviewers": "GK app. The coordinator calls them.",
    "offer": "posted"
+  },
+  {
+   "id": "CX-131-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 0,
+   "part": "two small faults",
+   "title": "A start button that waits says why, and the last run that ended is the one reported",
+   "branch": "codex/cx-131-wait-reason-and-last-run",
+   "files": [
+    "pypsa-gui/frontend/src/pages/decision/useDecisionEntry.ts",
+    "pypsa-gui/frontend/src/pages/decision/useDecisionEntry.test.tsx",
+    "pypsa-gui/frontend/src/hooks/useRunOutcome.ts",
+    "pypsa-gui/frontend/src/hooks/useRunOutcome.test.tsx",
+    "doc/release-notes.d/codex-cx-131-wait-reason-and-last-run.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T04:16Z",
+   "start": "queue",
+   "next": "CODEX-D: check, then ACK or BLOCKED",
+   "team": "CODEX-D",
+   "session": "gridspine-codex-d",
+   "base": "8941dd3df59196547bec5f830e0403b0e189f467",
+   "specification": "your own two expected failures in #3768; this offer is complete",
+   "acceptance": [
+    "The two `it.fails` become ordinary tests and pass; no other expectation in the two files changes.",
+    "Both orders of ending are tested, and equal, missing and unreadable times.",
+    "The other reasons of the button keep their exact words."
+   ],
+   "not_allowed": "everything else. Nothing in `frame/`, `ui/` or `App.tsx`.",
+   "validation": "the two files, and the tests of the pages that use the two hooks; the type check.",
+   "reviewers": "GK app with UX. The coordinator calls them."
   }
  ]
 }
