@@ -704,3 +704,206 @@ def test_timeseries_confirmation_carries_native_field_unit():
     )
     assert dict(row.value) == {"lowest": 3.0, "average": 4.0, "highest": 5.0}
     assert row.unit == imported.components["loads"].defaults.at["p_set", "unit"] == "MW"
+
+
+def test_empty_known_values_are_new_and_grid_code_ignores_source_metadata():
+    plan = {
+        "component_class": "Generator",
+        "source": {"filename": "values.csv", "sha256": "a" * 64},
+        "cells": [{"name": "G1", "field": "p_nom", "value": 10.0}],
+    }
+    target = {"class": "Generator", "name": "G1", "field": "p_nom"}
+    canonical = json.dumps(target, sort_keys=True, separators=(",", ":"))
+    row = F.from_plan(plan, now={canonical: float("nan")}).values[0]
+    assert (row.state, row.ticked, row.now_known, row.now) == ("new", True, False, None)
+
+    proposed = {
+        "source": "code",
+        "limit": 50,
+        "clause": "4.2",
+        "page": 12,
+        "quote": "Limit",
+    }
+    draft = {
+        "document": {"filename": "code.pdf", "sha256": "b" * 64},
+        "profile": {"rvc_limit_pct": proposed},
+    }
+    current = {
+        "rvc_limit_pct": {
+            "source": "other",
+            "limit": 50.0,
+            "clause": "9",
+            "page": 3,
+            "quote": "Different citation",
+        }
+    }
+    row = F.from_grid_code(draft, current, typed={"rvc_limit_pct"}).values[0]
+    assert (row.state, row.ticked, row.now_known) == ("same", False, True)
+    assert dict(row.value) == {"limit": 50}
+    missing = F.from_grid_code(draft, {"rvc_limit_pct": {"limit": float("nan")}})
+    assert (missing.values[0].state, missing.values[0].now_known) == ("new", False)
+
+
+def test_network_skips_equal_missing_and_unlimited_defaults_and_output_fields():
+    imported, current = pypsa.Network(), pypsa.Network()
+    for network in (imported, current):
+        network.add("Bus", "B1", v_nom=110)
+        network.add("Generator", "G1", bus="B1", p_nom=10)
+    imported.generators.at["G1", "p_nom_max"] = float("inf")
+    current.generators.at["G1", "p_nom_max"] = float("inf")
+    imported.generators.at["G1", "ramp_limit_up"] = float("nan")
+    current.generators.at["G1", "ramp_limit_up"] = float("nan")
+    imported.generators.at["G1", "p_nom"] = 20
+    current.generators.at["G1", "p_nom"] = 10
+    imported.generators_t.p = pd.DataFrame({"G1": [4.0]}, index=[0])
+    rows = F.from_networks(
+        imported,
+        current,
+        {"filename": "solved.nc", "sha256": "c" * 64},
+        typed={("Generator", "G1", "p_nom")},
+    )
+    assert not any(x["reason"] == "non_finite_value" for x in rows.left_out)
+    assert all(row.target["field"] != "p" for row in rows.values)
+    row = next(row for row in rows.values if row.target["field"] == "p_nom")
+    assert (row.state, row.ticked) == ("replaces_typed", False)
+
+
+def test_network_unlimited_limit_is_explicit_in_both_directions_and_numeric_types_match():
+    imported, current = pypsa.Network(), pypsa.Network()
+    for network in (imported, current):
+        network.add("Bus", "B1", v_nom=110)
+        network.add("Generator", "G1", bus="B1", p_nom=10)
+    current.generators.at["G1", "p_nom_max"] = 40.0
+    imported.generators.at["G1", "p_nom_max"] = float("inf")
+    imported.generators.at["G1", "build_year"] = 0
+    current.generators.at["G1", "build_year"] = 0.0
+    rows = F.from_networks(
+        imported,
+        current,
+        {"filename": "limits.nc", "sha256": "d" * 64},
+        typed={("Generator", "G1", "p_nom_max")},
+    )
+    limit = next(row for row in rows.values if row.target["field"] == "p_nom_max")
+    assert limit.value == "no limit" and limit.now == 40.0
+    assert (limit.state, limit.ticked) == ("replaces_typed", False)
+    assert not any(row.target["field"] == "build_year" for row in rows.values)
+
+    imported.generators.at["G1", "p_nom_max"] = 40.0
+    current.generators.at["G1", "p_nom_max"] = float("inf")
+    reverse = F.from_networks(
+        imported,
+        current,
+        {"filename": "limits.nc", "sha256": "d" * 64},
+        typed={("Generator", "G1", "p_nom_max")},
+    )
+    limit = next(row for row in reverse.values if row.target["field"] == "p_nom_max")
+    assert limit.value == 40.0 and limit.now == "no limit" and limit.now_known
+    assert (limit.state, limit.ticked) == ("replaces_typed", False)
+
+
+def test_series_identity_is_a_stable_whole_series_digest():
+    series = pd.Series([1.0, 2.0], index=pd.date_range("2030", periods=2, freq="h"))
+    digest = F._series_identity(series)
+    assert len(digest) == 64 and digest == F._series_identity(series.copy())
+    assert digest != F._series_identity(series.iloc[::-1])
+
+
+def test_series_digest_preserves_mixed_object_index_types():
+    left = pd.Series([1.0, 2.0], index=pd.Index([1, "A"], dtype=object))
+    right = pd.Series([1.0, 2.0], index=pd.Index(["1", "A"], dtype=object))
+    assert F._series_identity(left) != F._series_identity(right)
+
+
+def test_equal_numeric_dynamic_series_do_not_emit_replacement():
+    imported, current = pypsa.Network(), pypsa.Network()
+    for network in (imported, current):
+        network.set_snapshots([0, 1])
+        network.add("Bus", "B1", v_nom=110)
+        network.add("Load", "L1", bus="B1", p_set=1.0)
+    imported.loads_t.p_set = pd.DataFrame({"L1": [1, 2]}, index=imported.snapshots)
+    current.loads_t.p_set = pd.DataFrame({"L1": [1.0, 2.0]}, index=current.snapshots)
+    rows = F.from_networks(
+        imported, current, {"filename": "equal.nc", "sha256": "e" * 64}
+    )
+    assert not any(row.target["field"] == "p_set" for row in rows.values)
+
+
+def test_opposite_infinite_limits_remain_distinct():
+    imported, current = pypsa.Network(), pypsa.Network()
+    for network in (imported, current):
+        network.add("Bus", "B1", v_nom=110)
+        network.add("Generator", "G1", bus="B1", p_nom=10)
+    imported.generators.at["G1", "p_nom_max"] = float("inf")
+    current.generators.at["G1", "p_nom_max"] = float("-inf")
+    rows = F.from_networks(
+        imported, current, {"filename": "limits.nc", "sha256": "f" * 64}
+    )
+    limit = next(row for row in rows.values if row.target["field"] == "p_nom_max")
+    assert limit.value == "no limit" and limit.now == "no lower limit"
+
+
+def test_grid_code_with_only_citation_metadata_is_new():
+    draft = {
+        "profile": {
+            "rvc_limit_pct": {
+                "source": "code",
+                "clause": "4.2",
+                "page": 12,
+                "quote": "Limit",
+            }
+        }
+    }
+    row = F.from_grid_code(
+        draft,
+        {
+            "rvc_limit_pct": {
+                "source": "other",
+                "clause": "9",
+                "page": 3,
+                "quote": "Other",
+            }
+        },
+        typed={"rvc_limit_pct"},
+    ).values[0]
+    assert dict(row.value) == {} and row.now is None
+    assert (row.state, row.now_known, row.ticked) == ("new", False, True)
+
+
+def test_multiindex_digest_preserves_typed_object_level_order():
+    left_index = pd.MultiIndex(levels=[[1, "1"], ["A"]], codes=[[0, 1], [0, 0]])
+    right_index = pd.MultiIndex(levels=[["1", 1], ["A"]], codes=[[0, 1], [0, 0]])
+    assert F._series_identity(
+        pd.Series([1, 2], index=left_index)
+    ) != F._series_identity(pd.Series([1, 2], index=right_index))
+
+
+def test_cross_dtype_series_comparison_preserves_large_int_and_complex_values():
+    large = 2**53
+    left = pd.Series(
+        [large, 1 + 2j], dtype=object, index=pd.Index([1, "A"], dtype=object)
+    )
+    right = pd.Series(
+        [large + 1, 1 + 2j], dtype=object, index=pd.Index([1, "A"], dtype=object)
+    )
+    assert not F._series_same(left, right)
+    assert F._series_same(
+        pd.Series([1, 1 + 2j], index=[0, 1]), pd.Series([1.0, 1 + 2j], index=[0, 1])
+    )
+
+
+def test_grid_code_scalar_zero_and_false_remain_known():
+    draft = {"profile": {"rvc_limit_pct": {"source": "code", "limit": 0}}}
+    zero = F.from_grid_code(draft, {"rvc_limit_pct": 0}).values[0]
+    false = F.from_grid_code(draft, {"rvc_limit_pct": False}).values[0]
+    assert zero.now_known and zero.now == 0
+    assert false.now_known and false.now is False
+
+
+@pytest.mark.parametrize(
+    ("dtype", "left", "right"),
+    [("float64", 1.0, 1.0000000001), ("complex64", 2j, 3j)],
+)
+def test_same_dtype_series_retains_changed_samples(dtype, left, right):
+    assert not F._series_same(
+        pd.Series([left], dtype=dtype), pd.Series([right], dtype=dtype)
+    )
