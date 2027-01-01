@@ -672,8 +672,14 @@ SOLVES = {
     ("services/solver/module_stages.py", "install"): 2,
     ("services/solver/module_stages.py", "solve"): 1,
     ("services/solver/real_starts.py", "_with_sizes"): 1,  # only the size bounds change
-    ("services/solver/real_starts.py", "price_with_fixed_starts"): 1,  # only whole variables are fixed
-    ("services/solver/real_starts.py", "_assign"): 3,  # solution, duals and post-processing; no new solve
+    (
+        "services/solver/real_starts.py",
+        "price_with_fixed_starts",
+    ): 1,  # only whole variables are fixed
+    (
+        "services/solver/real_starts.py",
+        "_assign",
+    ): 3,  # solution, duals and post-processing; no new solve
     # The solve it is given: one of the calls above.
     ("services/solver/built_rings.py", "_run"): 1,
     ("services/solver/built_rings.py", "__init__"): 1,
