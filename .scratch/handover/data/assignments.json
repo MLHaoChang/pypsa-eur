@@ -5467,6 +5467,39 @@
    "validation": "a missing hour and a missing column of a tank; batteries with ratings by the hour; redundancy differs and no fuel asked; a battery in front of a feeder that is too small.",
    "reviewers": "GK GridSpine, second pass, Security, UX (sentences).",
    "offer": "posted"
+  },
+  {
+   "id": "CX-125-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 0,
+   "part": "pilot package of CODEX-D",
+   "title": "Backend tests that fail without a fault in the code",
+   "branch": "codex/cx-125-false-test-failures",
+   "files": [
+    "pypsa-gui/backend/tests/test_guided_write_confirmation.py",
+    "pypsa-gui/backend/tests/test_profile_weather_bar.py",
+    "pypsa-gui/backend/tests/test_profile_horizon.py",
+    "pypsa-gui/backend/tests/test_profile_template_week.py",
+    "pypsa-gui/backend/tests/test_activity_completion_observer.py",
+    "pypsa-gui/backend/tests/test_assistant_activity.py",
+    "doc/release-notes.d/codex-cx-125-false-test-failures.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T03:03Z",
+   "start": "queue",
+   "next": "CODEX-D: check, then ACK or BLOCKED",
+   "team": "CODEX-D",
+   "session": "gridspine-codex-d",
+   "base": "bab0341b5ee4b11cf852d72d3122dcadedf04776",
+   "specification": "this offer",
+   "acceptance": [
+    "no assertion is weaker than before; no skip, no retry, no sleep as a fix; the run time of the six files doesn't grow by more than a few seconds."
+   ],
+   "not_allowed": "everything else. Product code and `test_preview_needs_apply.py` are read-only.",
+   "validation": "in `pypsa-gui/backend`, `python -m pytest -q` on the six files plus `tests/test_preview_needs_apply.py`, three times, once in random order; the local prepush check for the changed files. No full test: the batch runs it.",
+   "reviewers": "GK app, second pass. Both have room now."
   }
  ]
 }

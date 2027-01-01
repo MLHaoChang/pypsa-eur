@@ -135,6 +135,14 @@ In work: 0. Waiting in the queue: 40.
 | CX-120-r1 | A script that takes new rules out and shows which ones no test notices | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-122-r1 | Saving never takes a used name, and Delete all removes only what was shown | 24 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 
+## CODEX-D: Codex (`gridspine-codex-d`)
+
+In work: 0. Waiting in the queue: 1.
+
+| Assignment | Package | Task | State | Next step |
+|---|---|---|---|---|
+| CX-125-r1 | Backend tests that fail without a fault in the code | - | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
+
 ## Details
 
 ### CX-001-r1: The scenario table, part 1
@@ -1925,3 +1933,16 @@ In work: 0. Waiting in the queue: 40.
 - **Depends on:** nothing
 - **Tests and mutants:** a missing hour and a missing column of a tank; batteries with ratings by the hour; redundancy differs and no fuel asked; a battery in front of a feeder that is too small.
 - **Reviewers outside Codex:** GK GridSpine, second pass, Security, UX (sentences).
+
+### CX-125-r1: Backend tests that fail without a fault in the code
+
+- **Team:** CODEX-D, session `gridspine-codex-d`
+- **Specification:** this offer
+- **Accepted when:**
+  - no assertion is weaker than before; no skip, no retry, no sleep as a fix; the run time of the six files doesn't grow by more than a few seconds.
+- **Allowed files:** `pypsa-gui/backend/tests/test_guided_write_confirmation.py`, `pypsa-gui/backend/tests/test_profile_weather_bar.py`, `pypsa-gui/backend/tests/test_profile_horizon.py`, `pypsa-gui/backend/tests/test_profile_template_week.py`, `pypsa-gui/backend/tests/test_activity_completion_observer.py`, `pypsa-gui/backend/tests/test_assistant_activity.py`, `doc/release-notes.d/codex-cx-125-false-test-failures.md`
+- **Not allowed:** everything else. Product code and `test_preview_needs_apply.py` are read-only.
+- **Branch and base:** `codex/cx-125-false-test-failures` from `bab0341b5ee4b11cf852d72d3122dcadedf04776`
+- **Depends on:** nothing
+- **Tests and mutants:** in `pypsa-gui/backend`, `python -m pytest -q` on the six files plus `tests/test_preview_needs_apply.py`, three times, once in random order; the local prepush check for the changed files. No full test: the batch runs it.
+- **Reviewers outside Codex:** GK app, second pass. Both have room now.

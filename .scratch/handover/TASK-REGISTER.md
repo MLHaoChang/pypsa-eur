@@ -1,8 +1,8 @@
 # Task register
 
-Written by `tools/register.py` on 01 January 2027, 02:41 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `951c152ff79c`.
+Written by `tools/register.py` on 01 January 2027, 03:03 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `bab0341b5ee4`.
 
-**112 tasks**, and 114 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
+**112 tasks**, and 105 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
 **Ready does not mean free.** Only UNASSIGNED_READY is free. "Who" is the end of the session's id; its note is `work/<id>.md`. No reservation ends by itself: silence frees nothing.
 
@@ -122,6 +122,7 @@ Written by `tools/register.py` on 01 January 2027, 02:41 UTC; don't edit by hand
 | CX-122-r1 | 24 server side of the start pages: create-only save, delete what was shown | `codex/cx-122-create-only-and-shown-delete` | `pypsa-gui/backend/routers/projects.py`, `pypsa-gui/backend/tests/test_project_create_only.py`, `pypsa-gui/backend/tests/test_project_delete_shown.py`, `doc/release-notes.d/codex-cx-122-create-only-and-shown-delete.md` | OFFERED |
 | CX-123-r1 | 0 finish #3336, standing boards | `codex/cx-123-standing-boards` | `.scratch/standing-boards/spec.md`, `doc/release-notes.d/claude-standing-boards.md`, `gridspine/drivers/campus_study.py`, `gridspine/ingest/campus.py`, `gridspine/producers/campus.py`, `gridspine/static/campus_bays.py`, `gridspine/static/campus_board_notes.py`, `gridspine/static/campus_invest.py`, `gridspine/static/campus_milp.py`, `gridspine/static/campus_sc.py`, `gridspine/static/campus_standing.py`, `pypsa-gui/backend/services/campus_electrical_service.py`, `pypsa-gui/backend/services/equipment_schedule.py`, `pypsa-gui/backend/tests/test_campus_draft_existing_mw.py`, `pypsa-gui/backend/tests/test_campus_du_draft.py`, `pypsa-gui/backend/tests/test_campus_electrical_service.py`, `pypsa-gui/backend/tests/test_equipment_schedule.py`, `tests/gridspine/test_campus_run_pin.py`, `tests/gridspine/test_campus_standing.py`, `tests/gridspine/test_switches_campus.py`, `tests/gridspine/test_switches_refusals.py`, `doc/release-notes.d/codex-cx-123-standing-boards.md` | OFFERED |
 | CX-124-r1 | 0 finish #3594, issue 50 | `codex/cx-124-outage-check` | `gridspine/static/outage_check.py`, `gridspine/static/frequency.py`, `gridspine/drivers/campus_study.py`, `gridspine/schema/island.py`, `pypsa-gui/backend/services/solver/island.py`, `tests/gridspine/test_outage_check.py`, `tests/gridspine/test_campus_island_frequency_driver.py`, `pypsa-gui/backend/tests/test_island_outage_fuel.py`, `pypsa-gui/backend/tests/test_island_outage_rows.py`, `pypsa-gui/backend/tests/test_island_outage_readers.py`, `pypsa-gui/backend/tests/test_island_fuel_tank.py`, `pypsa-gui/backend/tests/test_run_action_island_survival.py`, `doc/release-notes.d/claude-issue50-outage-check.md` | OFFERED |
+| CX-125-r1 | 0 pilot package of CODEX-D | `codex/cx-125-false-test-failures` | `pypsa-gui/backend/tests/test_guided_write_confirmation.py`, `pypsa-gui/backend/tests/test_profile_weather_bar.py`, `pypsa-gui/backend/tests/test_profile_horizon.py`, `pypsa-gui/backend/tests/test_profile_template_week.py`, `pypsa-gui/backend/tests/test_activity_completion_observer.py`, `pypsa-gui/backend/tests/test_assistant_activity.py`, `doc/release-notes.d/codex-cx-125-false-test-failures.md` | RESERVED_CODEX |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 
