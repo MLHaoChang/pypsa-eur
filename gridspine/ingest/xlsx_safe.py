@@ -382,8 +382,17 @@ class _Catalog:
         self.defaults: set[str] = set()
         self.targets: set[str] = set()
         self.declared_worksheets: set[str] = set()
+        self.drawings: set[str] = set()
         self.relationships: dict[str, dict[str, tuple[str, str]]] = {}
         self.titles: dict[str, str] = {}
+        self.external_references: set[str] = set()
+
+    @staticmethod
+    def reference_id(attrs: dict[str, str]) -> str:
+        for namespace in _RELATIONSHIP_NAMESPACES:
+            if identifier := attrs.get(namespace + "|id"):
+                return identifier
+        return attrs.get("id", "")
 
     def xml_part(self, name: str) -> str:
         if name not in self.members:
@@ -423,6 +432,8 @@ class _Catalog:
                 self.xml_part(part)
             if kind == "worksheet":
                 self.declared_worksheets.add(part)
+            elif kind == "drawing":
+                self.drawings.add(part)
         elif name == _PACKAGE_NS + "content-types|Default":
             self.defaults.add(content_type)
         elif name.rpartition("|")[2] in {"Override", "Default"} and not name.startswith(
@@ -460,6 +471,8 @@ class _Catalog:
             self.xml_part(target)
             if kind == "worksheet":
                 self.declared_worksheets.add(target)
+            elif kind == "drawing":
+                self.drawings.add(target)
         if identifier := attrs.get("Id"):
             relations = self.relationships.setdefault(rels_name, {})
             if identifier in relations:
@@ -468,31 +481,41 @@ class _Catalog:
                 )
             relations[identifier] = (relationship_type, target)
 
-    def add_sheet(self, name: str, attrs: dict[str, str]) -> None:
+    def workbook_element(self, name: str, attrs: dict[str, str]) -> None:
         namespace, _, tag = name.rpartition("|")
-        if tag != "sheet":
+        if tag not in {"sheet", "externalReference"}:
             return
         if namespace not in _SHEET_NAMESPACES:
             raise L.ImportFormatError("The workbook contains an invalid sheet entry.")
-        for relationship_ns in _RELATIONSHIP_NAMESPACES:
-            if identifier := attrs.get(relationship_ns + "|id"):
-                title = attrs.get("name", "")
-                if title in self.titles:
-                    raise L.ImportFormatError(
-                        "The workbook contains a duplicate sheet name."
-                    )
-                self.titles[title] = identifier
-                break
+        identifier = self.reference_id(attrs)
+        if not identifier:
+            return
+        if tag == "externalReference":
+            self.external_references.add(identifier)
+            return
+        title = attrs.get("name", "")
+        if title in self.titles:
+            raise L.ImportFormatError("The workbook contains a duplicate sheet name.")
+        self.titles[title] = identifier
+
+    def xml_relationship(self, part: str, identifier: str) -> tuple[str, str]:
+        relationships = self.relationships.get(_rels_path(part), {})
+        kind, name = relationships.get(identifier, ("", ""))
+        return kind, self.xml_part(name)
 
     def worksheet_parts(self, workbook: str) -> dict[str, str]:
-        relationships = self.relationships.get(_rels_path(workbook), {})
         sheets = {}
         for title, identifier in self.titles.items():
-            kind, name = relationships.get(identifier, ("", ""))
-            self.xml_part(name)
+            kind, name = self.xml_relationship(workbook, identifier)
             if "chartsheet" not in kind:
                 sheets[title] = name
         return sheets
+
+    def drawing_element(self, part: str, name: str, attrs: dict[str, str]) -> None:
+        if name.rpartition("|")[2] == "chart" and (
+            identifier := self.reference_id(attrs)
+        ):
+            self.xml_relationship(part, identifier)
 
 
 def _rels_path(part: str) -> str:
@@ -547,7 +570,7 @@ def _check_archive(
     )
     catalog.targets.update(name for name in conventional_parts if name in files)
     if (
-        _scan(archive, files[workbook], budget, element=catalog.add_sheet).kind
+        _scan(archive, files[workbook], budget, element=catalog.workbook_element).kind
         != "workbook"
     ):
         raise L.ImportFormatError("The file is not a readable Excel workbook.")
@@ -564,6 +587,8 @@ def _check_archive(
 
     check_relationships(workbook)
     worksheets = catalog.worksheet_parts(workbook)
+    for identifier in catalog.external_references:
+        catalog.xml_relationship(workbook, identifier)
     queued = {"", *catalog.targets}
     queued.discard(workbook)
     queue = deque(sorted(queued))
@@ -574,13 +599,20 @@ def _check_archive(
         newly_queued = catalog.targets - queued
         queued.update(newly_queued)
         queue.extend(sorted(newly_queued))
+    for name in sorted(catalog.drawings):
+        _scan(
+            archive,
+            files[name],
+            budget,
+            element=lambda tag, attrs: catalog.drawing_element(name, tag, attrs),
+        )
     worksheet_parts = set(worksheets.values()) | catalog.declared_worksheets
     _limit("sheets", len(worksheet_parts))
 
     cells = sheets = styles = 0
     found = {}
     for name, info in files.items():
-        if name == workbook or name not in catalog.targets:
+        if name == workbook or name in catalog.drawings or name not in catalog.targets:
             continue
         if recognize and name in worksheet_parts:
             continue
