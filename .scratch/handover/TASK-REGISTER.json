@@ -1,5 +1,5 @@
 {
- "written": "01 January 2027, 10:40 UTC",
+ "written": "01 January 2027, 10:41 UTC",
  "master": "2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f",
  "driver": "Claude coordinates; Codex is an additional team (owner, HYBRID-TEAM-1)",
  "status_meaning": {
@@ -5251,9 +5251,9 @@
     "pypsa-gui/backend/tests/test_run_assistant_live.py",
     ".scratch/assistant-live-tests/**"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T10:40Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T10:41:28Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -5266,7 +5266,8 @@
    ],
    "not_allowed": "everything else. This package tests; a fault in the app becomes a finding, and its repair a package of its own.",
    "validation": "the two test files, each new rule with one fault that turns it red; no paid call in any test; Guards",
-   "reviewers": "GK app, Security with second pass"
+   "reviewers": "GK app, Security with second pass",
+   "offer": "posted"
   },
   {
    "id": "CX-160-r1",
@@ -5280,9 +5281,9 @@
    "files": [
     ".scratch/assistant-live-tests/openai-expert.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T10:40Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T10:41:19Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-A: check, then ACK or BLOCKED",
    "team": "CODEX-A",
    "session": "gridspine-pilot-root",
@@ -5294,7 +5295,8 @@
    ],
    "not_allowed": "everything else. This package tests; a fault in the app becomes a finding, and its repair a package of its own.",
    "validation": "none",
-   "reviewers": "CODEX-0 gathers; the coordinator compares with Claude's round"
+   "reviewers": "CODEX-0 gathers; the coordinator compares with Claude's round",
+   "offer": "posted"
   },
   {
    "id": "CX-161-r1",
@@ -5309,9 +5311,9 @@
     "pypsa-gui/frontend/scripts/assistant-live.mjs",
     ".scratch/assistant-live-tests/browser.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T10:40Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T10:41:24Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-B: check, then ACK or BLOCKED",
    "team": "CODEX-B",
    "session": "gridspine-codex-b",
@@ -5324,7 +5326,8 @@
    ],
    "not_allowed": "everything else. This package tests; a fault in the app becomes a finding, and its repair a package of its own.",
    "validation": "the script with the stub once; frontend rule tests",
-   "reviewers": "GK app with UX, Security"
+   "reviewers": "GK app with UX, Security",
+   "offer": "posted"
   },
   {
    "id": "CX-162-r1",
@@ -5339,9 +5342,9 @@
     "pypsa-gui/backend/tests/test_openai_live_shapes.py",
     ".scratch/assistant-live-tests/hard-cases.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T10:40Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T10:41:33Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-D: check, then ACK or BLOCKED",
    "team": "CODEX-D",
    "session": "gridspine-codex-d",
@@ -5354,7 +5357,8 @@
    ],
    "not_allowed": "everything else. This package tests; a fault in the app becomes a finding, and its repair a package of its own.",
    "validation": "the new test file; no paid call in it; Guards",
-   "reviewers": "GK app, Security with second pass"
+   "reviewers": "GK app, Security with second pass",
+   "offer": "posted"
   }
  ],
  "task_counts": {

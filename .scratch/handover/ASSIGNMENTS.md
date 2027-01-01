@@ -42,7 +42,7 @@ In work: 1. Waiting in the queue: 17.
 | CX-123-r1 | A switchgear board that exists is charged only for the bays a design adds (replaces #3336) | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-124-r1 | The campus study checks that the site lasts the outage asked (replaces #3594) | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-158-r1 | A failed tool server keeps its first reason | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
-| CX-160-r1 | The Expert conversations on OpenAI | - | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
+| CX-160-r1 | The Expert conversations on OpenAI | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 
 ## CODEX-B: Codex (`gridspine-codex-b`)
 
@@ -89,7 +89,7 @@ In work: 0. Waiting in the queue: 25.
 | CX-103-r1 | Guided 8b: when is it serviced, and what fails together | 50 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-116-r1 | A copied text stays a text | 31 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-121-r1 | One shared reader for typed numbers | - | OFFERED | CODEX-B: check, then ACK or BLOCKED |
-| CX-161-r1 | The chat in the browser with a real model | - | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
+| CX-161-r1 | The chat in the browser with a real model | - | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 
 ## CODEX-C: Codex (`gridspine-codex-c`)
 
@@ -145,7 +145,7 @@ In work: 0. Waiting in the queue: 23.
 | CX-154-r1 | One design for several futures as one model: prototype and note | 112 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-155-r1 | One way to write a date and time, in the reader's own time zone, used in eight places | 13 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-156-r1 | Guided adds equipment by itself when tightening alone does not reach the goal | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
-| CX-159-r1 | The assistant test for any provider, and the Guided conversations on OpenAI | - | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-159-r1 | The assistant test for any provider, and the Guided conversations on OpenAI | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 
 ## CODEX-D: Codex (`gridspine-codex-d`)
 
@@ -178,7 +178,7 @@ In work: 0. Waiting in the queue: 22.
 | CX-149-r1 | an electrolyser with smallest load, standby, part load and stack change | 90 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-150-r1 | Planning with real starts: the six corrections before it can land | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-157-r1 | What is the cheapest way for both microgrid templates to meet their goal with failed starts? | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
-| CX-162-r1 | Hard cases on OpenAI, and the judge of Claude's round | - | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
+| CX-162-r1 | Hard cases on OpenAI, and the judge of Claude's round | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 
 ## Details
 

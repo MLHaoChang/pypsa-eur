@@ -1,6 +1,6 @@
 # Task register
 
-Written by `tools/register.py` on 01 January 2027, 10:40 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `2d2dd9cac88a`.
+Written by `tools/register.py` on 01 January 2027, 10:41 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `2d2dd9cac88a`.
 
 **112 tasks**, and 97 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
@@ -156,10 +156,10 @@ Written by `tools/register.py` on 01 January 2027, 10:40 UTC; don't edit by hand
 | CX-156-r1 | 0 microgrid templates, part 1 | `codex/cx-156-guided-adds-equipment` | `pypsa-gui/backend/services/run_profiles.py`, `pypsa-gui/backend/harness/run_loops.py`, `pypsa-gui/backend/services/run_gates.py`, `pypsa-gui/backend/tests/test_run_profile_adds_equipment.py`, `doc/release-notes.d/codex-cx-156-guided-adds-equipment.md` | OFFERED |
 | CX-157-r1 | 0 microgrid templates, part 2 | `codex/cx-157-microgrid-measures` | `.scratch/microgrid-goal/measure.py`, `.scratch/microgrid-goal/results.md` | OFFERED |
 | CX-158-r1 | 0 small repair | `codex/cx-158-mcp-first-reason` | `pypsa-gui/backend/harness/mcp_client.py`, `pypsa-gui/backend/tests/test_harness_mcp_client.py`, `doc/release-notes.d/codex-cx-158-mcp-first-reason.md` | OFFERED |
-| CX-159-r1 | 0 assistant with real models | `codex/cx-159-assistant-any-provider` | `pypsa-gui/backend/tools/run_assistant_live.py`, `pypsa-gui/backend/tools/live_spend.py`, `pypsa-gui/backend/tools/assistant_live_scenarios.json`, `pypsa-gui/backend/tests/test_live_spend.py`, `pypsa-gui/backend/tests/test_run_assistant_live.py`, `.scratch/assistant-live-tests/**` | RESERVED_CODEX |
-| CX-160-r1 | 0 assistant with real models | `codex/cx-160-assistant-expert-openai` | `.scratch/assistant-live-tests/openai-expert.md` | RESERVED_CODEX |
-| CX-161-r1 | 0 assistant with real models | `codex/cx-161-assistant-in-browser` | `pypsa-gui/frontend/scripts/assistant-live.mjs`, `.scratch/assistant-live-tests/browser.md` | RESERVED_CODEX |
-| CX-162-r1 | 0 assistant with real models | `codex/cx-162-assistant-hard-cases` | `pypsa-gui/backend/tests/test_openai_live_shapes.py`, `.scratch/assistant-live-tests/hard-cases.md` | RESERVED_CODEX |
+| CX-159-r1 | 0 assistant with real models | `codex/cx-159-assistant-any-provider` | `pypsa-gui/backend/tools/run_assistant_live.py`, `pypsa-gui/backend/tools/live_spend.py`, `pypsa-gui/backend/tools/assistant_live_scenarios.json`, `pypsa-gui/backend/tests/test_live_spend.py`, `pypsa-gui/backend/tests/test_run_assistant_live.py`, `.scratch/assistant-live-tests/**` | OFFERED |
+| CX-160-r1 | 0 assistant with real models | `codex/cx-160-assistant-expert-openai` | `.scratch/assistant-live-tests/openai-expert.md` | OFFERED |
+| CX-161-r1 | 0 assistant with real models | `codex/cx-161-assistant-in-browser` | `pypsa-gui/frontend/scripts/assistant-live.mjs`, `.scratch/assistant-live-tests/browser.md` | OFFERED |
+| CX-162-r1 | 0 assistant with real models | `codex/cx-162-assistant-hard-cases` | `pypsa-gui/backend/tests/test_openai_live_shapes.py`, `.scratch/assistant-live-tests/hard-cases.md` | OFFERED |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 
