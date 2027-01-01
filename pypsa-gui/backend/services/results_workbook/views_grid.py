@@ -286,6 +286,10 @@ def _grid_code(run, project) -> ViewData | None:
         d.notes.append(res["not_calculated"])
     d.notes += [f"{run.name}: {note}" for note in res.get("branch_years") or ()]
     comp = res.get("compliance") or []
+    # a verdict on an assumed value keeps its status in the counts; say so beside them (E6-24)
+    for said in sorted({str(r[k]) for r in [*comp, *((res.get("compliance_invested") or []) if invested else [])]
+                        for k in ("on_assumed", "on_assumed_with_measures") if isinstance(r.get(k), str) and r[k]}):
+        d.notes.append(f"On an assumed value: {said}")
     for status in sorted({str(r.get(f)) for r in comp
                           for f in ("status_as_is", "status_with_measures")}):
         d.keys.append(Key(f"Checks {status} as is", "count",

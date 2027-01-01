@@ -102,9 +102,11 @@ def count_tokens(
     tools: list[dict[str, Any]], system: str, model: str
 ) -> dict[str, int]:
     """The provider's free count of each part. One message is the least a request holds."""
-    import anthropic
+    from harness.providers.anthropic import build_client
 
-    client = anthropic.Anthropic()
+    client, error_kind = build_client()
+    if client is None:
+        raise RuntimeError(f"Could not initialize the token counter ({error_kind}).")
     ask = [{"role": "user", "content": "x"}]
 
     def count(**parts: Any) -> int:

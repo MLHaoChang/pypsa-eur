@@ -12,7 +12,8 @@ lines, not the way data flows: a change elsewhere can still matter, so ask Secur
 hand too (for example when a number a user sets decides the length of a loop or array).
 
 Where the change cannot be read (binary, not UTF-8, a link, a changed mode) it asks; a
-git that cannot answer raises. Comments and docstrings alone do not ask, except in the
+git that cannot answer raises. A new file also asks when it has a server route, takes
+an upload, handles keys or environment secrets, or deletes files (NEW). Comments and docstrings alone do not ask, except in the
 assistant's code, which reads them.
 """
 
@@ -60,6 +61,20 @@ WORDS = {
     "runs text": r"(?<![.\w])(eval|exec)\(|new function|importlib|execute\(|(?<![.\w])text\(",
     "stored or imported data": r"\.meta\b|input_stamp|stamp\.get\(|results_state|eh_study_record",
 }
+# A reason, and what names it in a file the change adds.
+NEW = {
+    "a new file with a server route": r"APIRouter|\b(app|router|api)\.(get|post|put|patch"
+    r"|delete|head|options|websocket|route|api_route|all|use)\(|add_(api_)?(websocket_)?route",
+    "a new file that takes an upload": r"UploadFile|\b(File|Form)\(|multipart|FormData"
+    r"|request\.(files|stream\(|form\()|type=[\"'{]*file\b",
+    "a new file that handles keys or environment secrets": r"\benviron(b)?\b|getenvb?\b"
+    r"|keyring|dotenv|app_secrets|process\.env\b|import\.meta\.env\b|\$env:",
+    "a new file that deletes files": r"\.unlink\(|\bunlink(Sync)?\(|rmtree|\.rmdir\("
+    r"|\brm(dir)?Sync\b|\bos\.(remove|rmdir|removedirs|unlink)\b|\bfrom os import\b.*"
+    r"\b(remove|unlink|rmdir)\b|\bfs(\.promises)?\.rm(dir)?\b|Remove-Item"
+    r"|(?m:(^|[;&|]|\bxargs)[ \t]*rm[ \t])|-delete\b",
+}
+NEW = {why: re.compile(rx) for why, rx in NEW.items()}
 PATHS = {why: re.compile(rx, re.IGNORECASE) for why, rx in PATHS.items()}
 WORDS = {why: re.compile(rx, re.IGNORECASE) for why, rx in WORDS.items()}
 SCRIPT = re.compile(r".*\.(py|tsx?|jsx?|mjs|cjs|sh|ps1|html?)", re.DOTALL)
@@ -146,6 +161,10 @@ def reason(old, new, path, modes):
         return named
     if not SCRIPT.fullmatch(path):
         return None
+    if modes[0] == "000000":
+        why = next((why for why, rx in NEW.items() if rx.search(after)), None)
+        if why:
+            return why
     if ACCESS_DEP.search(before) or ACCESS_DEP.search(after):
         return "defines an access dependency"
     lines = changed_lines(old, new, path)
