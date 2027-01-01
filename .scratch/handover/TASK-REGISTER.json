@@ -1,5 +1,5 @@
 {
- "written": "01 January 2027, 00:41 UTC",
+ "written": "01 January 2027, 00:42 UTC",
  "master": "951c152ff79c247e385006d5490f8d6867f6bd3f",
  "driver": "Claude coordinates; Codex is an additional team (owner, HYBRID-TEAM-1)",
  "status_meaning": {
@@ -3895,9 +3895,9 @@
     "pypsa-gui/frontend/src/test/ruleSites.test.ts",
     "doc/release-notes.d/codex-cx-120-rule-check.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T00:41Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T00:42:12Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -3908,7 +3908,8 @@
    ],
    "not_allowed": "everything else, above all `scripts/coord/` (import from it, never change it). Not in CI, not a gate.",
    "validation": "one small repository in `tmp_path` with a tested and an untested guard (one noticed, one survives); each way to end; the caps; every TypeScript kind on a small text. Fault: \"the copy isn't put back after Ctrl+C\". Real data, in the PR text: one run on a merged Python service and one on a merged `.ts` file, with time per change and survivors. Measured here: 17 s for `vitest related` on `scenarioCells.ts`, over 35 s on `format.ts`: hence mapped tests.",
-   "reviewers": "GK app, second pass, Security."
+   "reviewers": "GK app, second pass, Security.",
+   "offer": "posted"
   },
   {
    "id": "CX-121-r1",
@@ -3931,9 +3932,9 @@
     "pypsa-gui/frontend/src/ui/table/DataTable.edit.test.tsx",
     "doc/release-notes.d/codex-cx-121-one-number-reader.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T00:41Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T00:42:07Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-B: check, then ACK or BLOCKED",
    "team": "CODEX-B",
    "session": "gridspine-codex-b",
@@ -3944,7 +3945,8 @@
    ],
    "not_allowed": "everything else.",
    "validation": "every JSON row; type and paste in the real table; the guard goes red with one more `type=\"number\"`. Faults: \"`1,200` gives 1.2\", \"empty gives 0\", \"the table sends the typed text\".",
-   "reviewers": "GK app, second pass, UX (the sentences)."
+   "reviewers": "GK app, second pass, UX (the sentences).",
+   "offer": "posted"
   }
  ],
  "task_counts": {

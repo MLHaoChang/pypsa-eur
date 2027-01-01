@@ -84,7 +84,7 @@ In work: 0. Waiting in the queue: 39.
 | CX-102-r1 | Guided 8a: what can fail: failures a year and repair time per kind, with source and range | 50 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-103-r1 | Guided 8b: when is it serviced, and what fails together | 50 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-116-r1 | A copied text stays a text | 31 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
-| CX-121-r1 | One shared reader for typed numbers | - | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
+| CX-121-r1 | One shared reader for typed numbers | - | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 
 ## CODEX-C (`gridspine-codex-c`)
 
@@ -130,7 +130,7 @@ In work: 0. Waiting in the queue: 39.
 | CX-117-r1 | A report's versions come from the files that exist | 58 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-118-r1 | Library: the addresses for values over the years and by region | 78 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-119-r1 | The assistant reads the Library: shelves, search and what fits the site | 78 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
-| CX-120-r1 | A script that takes new rules out and shows which ones no test notices | - | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-120-r1 | A script that takes new rules out and shows which ones no test notices | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 
 ## Details
 
