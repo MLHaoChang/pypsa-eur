@@ -583,10 +583,20 @@ def test_the_check_of_a_shipped_template_solves_every_week(
     for call, given in (
         (f"projects/from_template/{template}", {"params": {"name": "Shipped"}}),
         ("projects/Shipped", {}),
-        ("simulation/run", {}),
     ):
         answer = client.post(f"/api/{call}", **given)
         assert answer.status_code < 300, answer.text
+    # Match the template journey: this test exercises the check after a relaxed plan.
+    settings = client.get("/api/simulation/solver_config")
+    assert settings.status_code == 200, settings.text
+    selected = client.put(
+        "/api/simulation/solver_config",
+        json={**settings.json(), "process_uc": "relaxed"},
+    )
+    assert selected.status_code == 200, selected.text
+    assert selected.json()["process_uc"] == "relaxed"
+    answer = client.post("/api/simulation/run")
+    assert answer.status_code < 300, answer.text
     until = time.monotonic() + 600
     while client.get("/api/simulation/status").json()["status"] in (
         "running",
