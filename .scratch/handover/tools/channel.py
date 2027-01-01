@@ -1,6 +1,6 @@
 """Read the private coordination issue: what is new for one side, and where each assignment stands. Only reads.
 
-channel.py --issue OWNER/REPO#N [--for Claude|CODEX-A|CODEX-B|CODEX-C|Codex] [--since ISO-TIME] [--watch SECONDS]
+channel.py --issue OWNER/REPO#N [--for Claude|TEAM|Codex] [--since ISO-TIME] [--watch SECONDS]
 channel.py --file comments.json ...        (the same from a saved answer, without a network)
 
 "Codex" means all Codex teams. A comment's sender line says who wrote it; the account is the same for both sides, so it proves nothing.
@@ -15,6 +15,7 @@ import subprocess
 import sys
 import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from urllib.parse import urlencode
 
 EVENTS = ("OFFER", "ACK", "STATUS", "BLOCKED", "HANDOFF", "RELEASE", "WITHDRAW")
@@ -22,16 +23,21 @@ FIELD = re.compile(r"^\*{0,2}([A-Z][A-Za-z /]+?)\*{0,2}:\*{0,2}\s*(.*)$")
 NEXT = {"OFFER": "offered, not acknowledged", "ACK": "acknowledged, in work", "BLOCKED": "blocked",
         "HANDOFF": "handed over for review", "RELEASE": "ended", "WITHDRAW": "ended"}
 
-# team -> the session that leads it and sends its ACKs (HYBRID-TEAM-4)
-TEAMS = {"CODEX-A": "gridspine-pilot-root", "CODEX-B": "gridspine-codex-b", "CODEX-C": "gridspine-codex-c"}
+# The one list of teams: who fills each place and which session leads it and sends its ACKs (HYBRID-TEAM-4, TEAM-SWAP-1)
+TEAM_LIST = json.loads((Path(__file__).resolve().parents[1] / "data/teams.json").read_text())
+TEAMS = {team: row["lead"] for team, row in TEAM_LIST.items()}
 BROADCAST = re.compile(r"^all(?:\s+(?:codex(?:\s+teams?)?|teams?))?(?:$|[,;])", re.I)
 NAMED_FROM = "2026-12-31T09:15:00Z"  # before this there was one team, and nobody named it
 
 
 def teams_in(text):
     """The teams a text names, by team or by the session that leads it. Unknown ones come back too."""
-    found = set(re.findall(r"CODEX-[A-Z]\b", text.upper()))
-    return found | {t for t, session in TEAMS.items() if session in text.lower()}
+    found = set(re.findall(r"(?<![\w-])CODEX-[A-Z0-9]+(?:-[A-Z0-9]+)*(?![\w-])", text.upper()))
+    for team, row in TEAM_LIST.items():
+        aliases = (row["lead"], *row["earlier_leads"])
+        if any(re.search(rf"(?<![\w-]){re.escape(alias)}(?![\w-])", text, re.I) for alias in aliases):
+            found.add(team)
+    return found
 
 
 def add_teams(out):
@@ -58,6 +64,11 @@ def add_teams(out):
         out["to"] = teams_in(out.get("recipient", "")) | ({"CLAUDE"} if "claude" in out.get("recipient", "claude").lower() else set())
         if BROADCAST.match(out.get("recipient", "")):
             out["to"].update(TEAMS)
+    if out.get("event") in ("ACK", "HANDOFF", "BLOCKED", "RELEASE") and len(out["from"]) == 1:
+        row = TEAM_LIST.get(next(iter(out["from"])), {})
+        if (cutover := row.get("lead_since")) and out["at"] >= cutover:
+            if out.get("session", "").casefold() != row["lead"].casefold():
+                problems.append("assignment event requires the current lead session after cutover")
     if unknown := (out["from"] | out["to"]) - set(TEAMS) - {"CLAUDE"}:
         problems.append("unknown team " + ", ".join(sorted(unknown)))
     return problems

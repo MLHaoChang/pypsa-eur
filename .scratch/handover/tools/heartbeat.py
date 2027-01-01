@@ -3,6 +3,9 @@
 A sign of life is a commit on the team's branch state/codex-<x> in the private repository (STATE.md) or a message on the channel.
 A team whose STATE.md starts with "IDLE" is not reported. Exit 10 when a team is silent for longer than the limit (minutes)."""
 import argparse, base64, datetime as dt, json, re, subprocess, sys, time
+
+import channel
+
 R = "repos/MLHaoChang/gridspine-private"
 
 def api(path):
@@ -21,18 +24,20 @@ def silent(now, limit, skip=""):
     for page in range(1, 6):
         got = api(f"{R}/issues/1/comments?since={since}&per_page=100&page={page}") or []
         for c in got:
-            m = re.search(r"Sender:\W*CODEX-([ABC])\b", c["body"])
+            m = re.search(r"Sender:\W*(CODEX-[A-Z0-9]+(?:-[A-Z0-9]+)*)(?![\w-])", c["body"])
             if m: talk[m[1]] = max(talk.get(m[1], since), c["created_at"])
         if len(got) < 100: break
+    skipped_teams = {team.strip().upper() for team in skip.split(",")}
+    skipped_teams |= {f"CODEX-{team}" for team in skipped_teams if len(team) == 1}
     out = []
-    for t in "ABC":
-        if t in skip: continue
-        f = api(f"{R}/contents/STATE.md?ref=state/codex-{t.lower()}")
+    for t in channel.TEAMS:
+        if t in skipped_teams: continue
+        f = api(f"{R}/contents/STATE.md?ref=state/{t.lower()}")
         if f and base64.b64decode(f["content"]).decode(errors="replace").lstrip("# \n").upper().startswith("IDLE"): continue
-        c = api(f"{R}/commits?sha=state/codex-{t.lower()}&per_page=1") if f else None
+        c = api(f"{R}/commits?sha=state/{t.lower()}&per_page=1") if f else None
         last = max([x for x in (talk.get(t), c and c[0]["commit"]["committer"]["date"]) if x], default=None, key=when)
         age = (now - when(last)).total_seconds() / 60 if last else None
-        if age is None or age > limit: out.append(f"CODEX-{t}: no sign of life since {last or 'more than 6 hours'}")
+        if age is None or age > limit: out.append(f"{t}: no sign of life since {last or 'more than 6 hours'}")
     return out
 
 if __name__ == "__main__":
@@ -42,5 +47,5 @@ if __name__ == "__main__":
         try: out = silent(dt.datetime.now(dt.timezone.utc), a.limit, a.skip)
         except (RuntimeError, json.JSONDecodeError) as e: out = []; print("could not ask:", e, flush=True)
         if out: print("\n".join(out)); sys.exit(10)
-        if not a.watch: print("all three alive or idle"); sys.exit(0)
+        if not a.watch: print("all teams alive or idle"); sys.exit(0)
         time.sleep(a.watch)

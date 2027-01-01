@@ -16,11 +16,13 @@ Owner decision HYBRID-TEAM-1, 31 December 2026. Claude stays the master coordina
 
 ## Three Codex teams (HYBRID-TEAM-4, 31 December 2026)
 
-| Team | Session of the team lead | Scope |
-|---|---|---|
-| **CODEX-A** | `gridspine-pilot-root` | simulation engines, optimisation, scenarios, planning, computing |
-| **CODEX-B** | `gridspine-codex-b` | frontend, UX/UI, charts and pictures, project management, guided workflows |
-| **CODEX-C** | `gridspine-codex-c` | assistant and its tools, backend services, data libraries, integrations, reports |
+| Team | Scope |
+|---|---|
+| **CODEX-A** | simulation engines, optimisation, scenarios, planning, computing |
+| **CODEX-B** | frontend, UX/UI, charts and pictures, project management, guided workflows |
+| **CODEX-C** | assistant and its tools, backend services, data libraries, integrations, reports |
+
+Who fills each place and which session leads it: [`data/teams.json`](data/teams.json), the only list; the tools read it. Another developer team takes over a place: [`NEW-TEAM.md`](NEW-TEAM.md).
 
 - Each team builds two packages at the same time, with one independent reviewer and one team lead.
 - **Every message names the team:** `Sender: CODEX-B` from Codex, `Recipient: CODEX-B` from Claude; `Session:` with the lead's session. `Recipient: all Codex teams` is for news to everyone. An OFFER goes to exactly one team. A message without a team is listed as a problem and changes nothing. The scope helps the coordinator to choose; what counts is the team on the OFFER.
@@ -80,7 +82,7 @@ So that this works, before Codex stops: push everything to the package's branch 
 ## Inside a team
 
 - **The team lead's session receives the offers** and sends every ACK. Builders and reviewers under it don't write ACKs.
-- **The first ACK of the right team holds the assignment.** If a team gets a new lead session, it says so in STATUS and the coordinator changes the table above.
+- **The first ACK of the right team holds the assignment.** If a team gets a new lead session, it says so in STATUS and the coordinator changes `data/teams.json`.
 - **The branch is the lock.** The first push creates `codex/cx-<number>-…` on GitHub. If the branch is already there and you are not the holder: stop and ask.
 - **Files:** two packages given out at the same time never share a file; `check_assignment.py` refuses it.
 
@@ -180,6 +182,14 @@ A result belongs to a **tree** (`git rev-parse HEAD^{tree}`). Same tree, same re
 5. **Labels:** the name says what the figure is, with unit and period. A figure from the library also shows its source, its year, the money year, and "assumed" where the value or the range is assumed.
 6. **Status words:** "reached", "saved", "published" only when the data says so, also after a failed or interrupted run.
 
+## Working memory (from CODEX-A's retro, 1 January 2027)
+
+- **Start:** the offer and this file first; older lessons only when the offer touches them. Live status goes in your private STATE, evidence in the PR text.
+- **Prove through the normal entry point:** create a project the way the app does, then test. CX-092's hybrid "fault" was a fixture that skipped template creation.
+- **Reuse a test result** while tree, command, inputs and environment are the same; name them beside it.
+- **Before a long run, a compaction or a handoff:** push a checkpoint, check it on the remote, and write the next safe step in STATE.
+- **Brief builders and reviewers** with the package and what changed since the last handoff. The reviewer picks a boundary case of its own.
+
 ## Quality proof (owner, 1 January 2027: QUALITY-PROOF-1)
 
 77 reviews of the first 48 pull requests said no, with about 125 asks. About half were odd inputs, states and rules without a real test, although the rules above existed. So each handover now carries the proof; without it the coordinator sends it back unread. It applies to code; text and pictures need none.
@@ -189,7 +199,7 @@ A result belongs to a **tree** (`git rev-parse HEAD^{tree}`). Same tree, same re
 The PR text has the heading `## Quality proof` with the parts "Odd inputs", "Rules taken out", "Real data" and, after a "not OK", "Asks". The coordinator's reader of the channel looks for it at each HANDOFF.
 
 1. **Odd inputs tried:** a short table in the PR text: input or state, what the code did. Every row of points 1 and 2 above that can reach the change; "can't occur" with the reason counts.
-2. **Each new rule has a test that fails without it.** Take each new guard, condition and formula out once (or flip it) and run its test. List what survived and why that is right. By hand until the script of CX-120 is live, then with the script.
+2. **Each new rule has a test that fails without it.** Take each new guard, condition and formula out once (or flip it) and run its test. List what survived and why that is right. Python: `scripts/coord/mutants.py` does it today. TypeScript: by hand until CX-120 is live.
 3. **Real data:** whatever shows or reads library values, results or files is tested with a real answer of the server, a shipped library entry or a shipped template, never only with made-up rows. The offer names what each figure has to carry.
 4. **Numbers typed or read from files** go through the shared reader of CX-121 once it is live. Until then, test "1,200", "1.250" and "0,28".
 5. **After a "not OK":** one row per ask from every verdict: ask, fix, test. Then points 1 and 2 once more for the NEW code. Four of the five repeat rounds came from incomplete or faulty corrections.

@@ -1,8 +1,8 @@
 # Task register
 
-Written by `tools/register.py` on 31 December 2026, 22:18 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `0a0a2c9c358d`.
+Written by `tools/register.py` on 01 January 2027, 00:42 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `951c152ff79c`.
 
-**112 tasks**, and 131 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
+**112 tasks**, and 106 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
 **Ready does not mean free.** Only UNASSIGNED_READY is free. "Who" is the end of the session's id; its note is `work/<id>.md`. No reservation ends by itself: silence frees nothing.
 
@@ -117,6 +117,8 @@ Written by `tools/register.py` on 31 December 2026, 22:18 UTC; don't edit by han
 | CX-117-r1 | 58 report versions on the server | `codex/cx-117-report-versions` | `pypsa-gui/backend/services/reports/store.py`, `pypsa-gui/backend/services/reports/roundtrip_service.py`, `pypsa-gui/backend/tests/test_report_store.py`, `pypsa-gui/backend/tests/test_report_roundtrip.py`, `doc/release-notes.d/codex-cx-117-report-versions.md` | OFFERED |
 | CX-118-r1 | 78 routes for values over the years and by region | `codex/cx-118-library-years-regions-routes` | `pypsa-gui/backend/routers/library_shelves.py`, `pypsa-gui/backend/routers/library_regions.py`, `pypsa-gui/backend/main.py`, `pypsa-gui/backend/tests/test_library_shelves_routes.py`, `pypsa-gui/backend/tests/test_library_regions_routes.py`, `doc/release-notes.d/codex-cx-118-library-routes.md` | OFFERED |
 | CX-119-r1 | 78 the assistant's read tool for shelves, search and fit | `codex/cx-119-assistant-reads-library` | `pypsa-gui/backend/harness/catalogue_tools/library_shelves.py`, `pypsa-gui/backend/services/chat_dispatchers/library_shelves.py`, `pypsa-gui/backend/routers/library_shelves.py`, `pypsa-gui/backend/tests/test_library_shelves_routes.py`, `pypsa-gui/backend/tests/test_library_shelves_chat_read.py`, `pypsa-gui/backend/smoke/assistant_route_parity_declarations.d/codex-cx-106-library-shelves-routes.json`, `pypsa-gui/backend/smoke/family_manifest.d/codex-cx-119-assistant-reads-library.json`, `doc/release-notes.d/codex-cx-119-assistant-reads-library.md`, `.scratch/library-pages/issues/01-the-assistant-reads-the-library.md` | OFFERED |
+| CX-120-r1 | 0 quality proof, point 2: the script | `codex/cx-120-rule-check` | `pypsa-gui/backend/tools/rule_check.py`, `pypsa-gui/backend/tests/test_rule_check.py`, `pypsa-gui/frontend/scripts/rule-sites.mjs`, `pypsa-gui/frontend/scripts/rule-sites.d.mts`, `pypsa-gui/frontend/src/test/ruleSites.test.ts`, `doc/release-notes.d/codex-cx-120-rule-check.md` | OFFERED |
+| CX-121-r1 | 0 quality proof, point 4: the reader | `codex/cx-121-one-number-reader` | `pypsa-gui/frontend/src/utils/parseEnteredNumber.ts`, `pypsa-gui/frontend/src/utils/parseEnteredNumber.test.ts`, `pypsa-gui/frontend/src/utils/enteredNumbers.json`, `pypsa-gui/frontend/src/utils/numberReaders.guard.test.ts`, `pypsa-gui/frontend/src/texts/parts/number.ts`, `pypsa-gui/frontend/src/texts/parts/table.ts`, `pypsa-gui/frontend/src/ui/table/tableClipboard.ts`, `pypsa-gui/frontend/src/ui/table/useTableEditing.ts`, `pypsa-gui/frontend/src/ui/table/DataTable.edit.test.tsx`, `doc/release-notes.d/codex-cx-121-one-number-reader.md` | OFFERED |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 
@@ -307,7 +309,7 @@ Written by `tools/register.py` on 31 December 2026, 22:18 UTC; don't edit by han
 
 | Branch | Version | Belongs to | What | Who |
 |---|---|---|---|---|
-| `claude/unit-trip-every-source` | c7e6045d1f | 02 | one source after another trips: written, one grid test still fails | `KrcsCAq3` |
+| `claude/unit-trip-every-source` | 295c0375f0 | 02 | one source after another trips: written, one grid test still fails | `KrcsCAq3` |
 | `claude/loops-judge-every-stage` | f20f38bccb | 25 | two tests that fail on purpose; code follows after #3317 and #3295 | `KKejDsvN` |
 | `claude/task-25-one-path-plan` | f965ffb4b0 | 25 | the plan and a measuring script | `KKejDsvN` |
 | `claude/elcc-small-assets-wip` | 1e9d0fe51e | #3304 | one commit with tests for #3304 | `hvoffYqe` |

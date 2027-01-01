@@ -2,7 +2,7 @@
 
 Written by `tools/assignments.py` from `data/assignments.json`. Don't edit by hand. Where each one stands on GitHub: `tools/resume.py`.
 
-## CODEX-A (`gridspine-pilot-root`)
+## CODEX-A: Codex (`gridspine-pilot-root`)
 
 In work: 4. Waiting in the queue: 27.
 
@@ -40,9 +40,9 @@ In work: 4. Waiting in the queue: 27.
 | CX-094-r1 | Runs that go side by side share their helper processes instead of opening one set each | 106 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-095-r1 | The time limit on the search for invalid characters measures the search, not the garbage collector | 113 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 
-## CODEX-B (`gridspine-codex-b`)
+## CODEX-B: Codex (`gridspine-codex-b`)
 
-In work: 0. Waiting in the queue: 38.
+In work: 0. Waiting in the queue: 39.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -84,10 +84,11 @@ In work: 0. Waiting in the queue: 38.
 | CX-102-r1 | Guided 8a: what can fail: failures a year and repair time per kind, with source and range | 50 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-103-r1 | Guided 8b: when is it serviced, and what fails together | 50 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-116-r1 | A copied text stays a text | 31 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-121-r1 | One shared reader for typed numbers | - | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 
-## CODEX-C (`gridspine-codex-c`)
+## CODEX-C: Codex (`gridspine-codex-c`)
 
-In work: 0. Waiting in the queue: 38.
+In work: 0. Waiting in the queue: 39.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -129,6 +130,7 @@ In work: 0. Waiting in the queue: 38.
 | CX-117-r1 | A report's versions come from the files that exist | 58 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-118-r1 | Library: the addresses for values over the years and by region | 78 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-119-r1 | The assistant reads the Library: shelves, search and what fits the site | 78 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-120-r1 | A script that takes new rules out and shows which ones no test notices | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 
 ## Details
 
@@ -1855,3 +1857,29 @@ In work: 0. Waiting in the queue: 38.
 - **Depends on:** nothing
 - **Tests and mutants:** the odd inputs, walk of all shelves and of `pack:sofc` (longest entry), viewer equals route, other organisation sees nothing, and one scripted chat (`FakeProvider`, no paid call): list, search, fit, answer. Faults: "left_out counts only this page", "a missing value reads 0", "fit takes the project from the text".
 - **Reviewers outside Codex:** GK app, second pass, Security.
+
+### CX-120-r1: A script that takes new rules out and shows which ones no test notices
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** CODEX-TEAM.md, "Quality proof", point 2
+- **Accepted when:**
+  - `git status` empty and the file's SHA-256 unchanged after every way to end.
+- **Allowed files:** `pypsa-gui/backend/tools/rule_check.py`, `pypsa-gui/backend/tests/test_rule_check.py`, `pypsa-gui/frontend/scripts/rule-sites.mjs`, `pypsa-gui/frontend/scripts/rule-sites.d.mts`, `pypsa-gui/frontend/src/test/ruleSites.test.ts`, `doc/release-notes.d/codex-cx-120-rule-check.md`
+- **Not allowed:** everything else, above all `scripts/coord/` (import from it, never change it). Not in CI, not a gate.
+- **Branch and base:** `codex/cx-120-rule-check` from `see the offer`
+- **Depends on:** nothing
+- **Tests and mutants:** one small repository in `tmp_path` with a tested and an untested guard (one noticed, one survives); each way to end; the caps; every TypeScript kind on a small text. Fault: "the copy isn't put back after Ctrl+C". Real data, in the PR text: one run on a merged Python service and one on a merged `.ts` file, with time per change and survivors. Measured here: 17 s for `vitest related` on `scenarioCells.ts`, over 35 s on `format.ts`: hence mapped tests.
+- **Reviewers outside Codex:** GK app, second pass, Security.
+
+### CX-121-r1: One shared reader for typed numbers
+
+- **Team:** CODEX-B, session `gridspine-codex-b`
+- **Specification:** CODEX-TEAM.md, "Quality proof", point 4
+- **Accepted when:**
+  - no value without `readAs` or a question where two readings exist; typing back any `String(number)` gives that number.
+- **Allowed files:** `pypsa-gui/frontend/src/utils/parseEnteredNumber.ts`, `pypsa-gui/frontend/src/utils/parseEnteredNumber.test.ts`, `pypsa-gui/frontend/src/utils/enteredNumbers.json`, `pypsa-gui/frontend/src/utils/numberReaders.guard.test.ts`, `pypsa-gui/frontend/src/texts/parts/number.ts`, `pypsa-gui/frontend/src/texts/parts/table.ts`, `pypsa-gui/frontend/src/ui/table/tableClipboard.ts`, `pypsa-gui/frontend/src/ui/table/useTableEditing.ts`, `pypsa-gui/frontend/src/ui/table/DataTable.edit.test.tsx`, `doc/release-notes.d/codex-cx-121-one-number-reader.md`
+- **Not allowed:** everything else.
+- **Branch and base:** `codex/cx-121-one-number-reader` from `3277ce6d76e49c9610b7ac7ec70d3af7d3312c5c`
+- **Depends on:** nothing
+- **Tests and mutants:** every JSON row; type and paste in the real table; the guard goes red with one more `type="number"`. Faults: "`1,200` gives 1.2", "empty gives 0", "the table sends the typed text".
+- **Reviewers outside Codex:** GK app, second pass, UX (the sentences).

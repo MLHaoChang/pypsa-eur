@@ -1,0 +1,5 @@
+{
+  "CODEX-A": {"who": "Codex", "lead": "gridspine-pilot-root", "earlier_leads": [], "area": "Calculations and scenarios"},
+  "CODEX-B": {"who": "Codex", "lead": "gridspine-codex-b", "earlier_leads": [], "area": "Pages and charts"},
+  "CODEX-C": {"who": "Codex", "lead": "gridspine-codex-c", "earlier_leads": [], "area": "Assistant, server and library"}
+}
