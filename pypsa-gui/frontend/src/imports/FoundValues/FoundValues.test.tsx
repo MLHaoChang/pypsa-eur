@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react'
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { FoundValues } from './FoundValues'
 import type { FoundList } from './foundTypes'
@@ -23,6 +23,58 @@ describe('FoundValues', () => {
     fireEvent.click(button)
     expect(onApply).toHaveBeenCalledTimes(1)
     expect(onApply).toHaveBeenCalledWith([{ id: 'new-id', kind: 'file' }])
+  })
+
+  it('applies once for a double activation, then allows a deliberate retry after completion', async () => {
+    const onApply = vi.fn()
+    render(<FoundValues found={found} onApply={onApply} />)
+    const button = screen.getByRole('button', { name: 'Use 1 values' })
+    fireEvent.click(button, { detail: 1 })
+    await Promise.resolve()
+    fireEvent.click(button, { detail: 2 })
+    expect(onApply).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => expect((button as HTMLButtonElement).getAttribute('aria-disabled')).toBeNull())
+    fireEvent.click(button)
+    await vi.waitFor(() => expect(onApply).toHaveBeenCalledTimes(2))
+  })
+
+  it('drops a selected row that refreshes to same under its stable id', () => {
+    const onApply = vi.fn()
+    const firstRefreshedPaint = vi.fn()
+    function RefreshExample({ refreshed }: { refreshed: boolean }) {
+      const root = useRef<HTMLDivElement>(null)
+      useLayoutEffect(() => {
+        if (refreshed) firstRefreshedPaint(root.current?.querySelector<HTMLInputElement>('input[type=checkbox]')?.checked)
+      }, [refreshed])
+      const row = refreshed ? { ...found.values[0], state: 'same' as const, now: '10', now_known: true } : found.values[0]
+      return <div ref={root}><FoundValues found={{ ...found, values: [row] }} onApply={onApply} /></div>
+    }
+    const { rerender } = render(<RefreshExample refreshed={false} />)
+    rerender(<RefreshExample refreshed />)
+    expect(firstRefreshedPaint).toHaveBeenCalledWith(false)
+    expect(screen.getByText(/1 selections were removed/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Use 0 values' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Use 0 values' }))
+    expect(onApply).not.toHaveBeenCalled()
+  })
+
+  it('keeps generated invalid row controls unique when their candidate id collides', () => {
+    const onApply = vi.fn()
+    const valid = { ...found.values[0], id: 'invalid-row-2', label: 'Example valid row' }
+    const invalid = { ...found.values[0], id: '', label: 'Example invalid row' }
+    render(<FoundValues found={{ ...found, values: [valid, invalid] }} onApply={onApply} />)
+    const rows = screen.getAllByRole('checkbox', { name: /Use Example/ }) as HTMLInputElement[]
+    expect(rows).toHaveLength(2)
+    expect(rows[0].getAttribute('aria-label')).not.toBe(rows[1].getAttribute('aria-label'))
+    expect(rows[1].disabled).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Use 1 values' }))
+    expect(onApply).toHaveBeenCalledWith([{ id: 'invalid-row-2', kind: 'file' }])
+  })
+
+  it('displays ordinary Unicode line and paragraph separators as visible markers', () => {
+    const row = { ...found.values[0], quote: 'first\u2028second\u2029third' }
+    render(<FoundValues found={{ ...found, values: [row] }} onApply={() => {}} />)
+    expect(screen.getByText(/first⟦U\+2028⟧second⟦U\+2029⟧third/)).toBeTruthy()
   })
 
   it('treats different target property orders as the same conflict group', () => {
