@@ -395,3 +395,84 @@ def test_guided_settlement_discloses_measured_addition_and_cost(tmp_path, monkey
     assert (
         "€150 more than the tightening attempt" in reading.record["guided_result_note"]
     )
+
+
+@pytest.mark.parametrize("refusal", [None, (4, 2)])
+def test_guided_margin_rechecks_stale_native_receipts_once(
+    tmp_path, monkeypatch, refusal
+):
+    from harness import run_eh
+    from services import run_actions
+
+    task = _task({"status": "met", "applied": True, "network_revision": 2})
+    task["run"]["guided_margin_attempted"] = True
+    task["steps"][0].update(tool="run_margin_loop", guided_margin=True)
+    study = {
+        "id": "solve.2",
+        "tool": run_eh.TOOL,
+        "status": "completed",
+        "args": {"budget_solves": 3},
+        "frozen": {"contingencies": {"count": 1}},
+        "result": {"network_revision": 1},
+    }
+    survival = {
+        "id": "solve.3",
+        "tool": run_actions.MG_SURVIVAL,
+        "native": run_actions.KIND,
+        "status": "completed",
+        "args": {"frozen": run_actions.MG_KIND},
+        "frozen": {"solves": 1},
+        "result": {"network_revision": 1},
+    }
+    task["steps"][:0] = [study, survival]
+    gate = {
+        "verdict": "fail",
+        "rules": [
+            {
+                "rule": "eh.adequacy.lole",
+                "severity": "block",
+                "verdict": "pass",
+                "facts": [{"value": True}],
+            },
+            {
+                "rule": "mg.island.survival",
+                "severity": "block",
+                "verdict": "not_evaluated",
+                "facts": [{"value": "edited"}],
+            },
+            {
+                "rule": "mg.island.critical_served",
+                "severity": "block",
+                "verdict": "not_evaluated",
+                "facts": [{"value": "inputs_changed"}],
+            },
+        ],
+    }
+    path = tmp_path / "task.json"
+    path.write_text(json.dumps(task))
+    checked = []
+
+    def available(_path, steps):
+        checked.append([step["tool"] for step in steps])
+        return refusal
+
+    monkeypatch.setattr(run_eh, "pass_short", available)
+    profile = run_profiles.resolve("eh_microgrid@1")
+    started = run_loops.after_failed_result(path, task, gate, profile)
+    assert checked == [[run_eh.TOOL, run_actions.MG_SURVIVAL]]
+    assert (
+        study["result"]["network_revision"]
+        == survival["result"]["network_revision"]
+        == 1
+    )
+    if refusal:
+        assert not started
+        assert len(task["steps"]) == 3
+        assert task["run"]["stages"]["result_gate"]["refused"]["need"] == 4
+        return
+    assert started
+    fresh = task["steps"][3:]
+    assert [step["id"] for step in fresh] == ["result_gate.2", "result_gate.3"]
+    assert all(step["status"] == "pending" and "result" not in step for step in fresh)
+    assert not run_loops.after_failed_result(path, task, gate, profile)
+    assert len(task["steps"]) == 5
