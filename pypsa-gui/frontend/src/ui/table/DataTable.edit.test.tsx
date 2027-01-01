@@ -268,15 +268,16 @@ it.each(['0x10', '0b10', '0o10'])('refuses pasted nondecimal notation %s', text 
   expect(screen.getByRole('alert').textContent).toContain('Enter a valid number.')
 })
 
-it.each([['-1.25e2', '-1.25e2'], ['+0,125e1', '1.25']])(
-  'passes decimal scientific notation %s as %s', (text, sent) => {
-  const onEdit = vi.fn()
-  render(<DataTable {...defaults} onEdit={onEdit} />)
-  const target = cell('10')
-  focus(target)
-  paste(target, text)
-  expect(onEdit).toHaveBeenCalledExactlyOnceWith([{ rowId: 'Example 1', columnId: 'size', text: sent }])
-})
+it.each([['-1.25e2', '-1.25e2'], ['+0,125e1', '1.25'], ['−3', '-3']])(
+  'passes numeric text %s as %s', (text, sent) => {
+    const onEdit = vi.fn()
+    render(<DataTable {...defaults} onEdit={onEdit} />)
+    const target = cell('10')
+    focus(target)
+    paste(target, text)
+    expect(onEdit).toHaveBeenCalledExactlyOnceWith([{ rowId: 'Example 1', columnId: 'size', text: sent }])
+  },
+)
 
 it('revalidates the visible target before committing a confirmed paste', () => {
   const onEdit = vi.fn()
@@ -347,3 +348,26 @@ it('blocks a 300-cell paste with one ambiguity and commits a corrected block ato
     { rowId: name, columnId: 'size', text: i === 149 ? '1200' : '0.28' },
   ]))
 })
+
+it.each([[1.25, '1.250', '1.25', false], [1.125, '0,28', '0.28', true]] as const)(
+  'shows the accepted reading when editing %s only after typing, without an alert', (size, text, readAs, writes) => {
+    const onEdit = vi.fn()
+    render(<DataTable {...defaults} rows={[{ name: 'Example 1', size }]} onEdit={onEdit} />)
+    fireEvent.doubleClick(cell(String(size)))
+    const input = screen.getByRole('textbox', { name: 'Size' })
+    const message = `Read as ${readAs}, with a decimal point.`
+    expect(screen.queryByText(/Read as/)).toBeNull()
+    fireEvent.change(input, { target: { value: text } })
+    const help = screen.getByText(message)
+    expect(input.getAttribute('aria-describedby')).toBe(help.id)
+    expect(input.getAttribute('aria-invalid')).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(onEdit).not.toHaveBeenCalled()
+    fireEvent.keyDown(input, { key: 'Enter' })
+    if (writes) {
+      expect(onEdit).toHaveBeenCalledExactlyOnceWith([{ rowId: 'Example 1', columnId: 'size', text: readAs }])
+    } else {
+      expect(onEdit).not.toHaveBeenCalled()
+    }
+  },
+)

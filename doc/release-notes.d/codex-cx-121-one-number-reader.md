@@ -1,0 +1,1 @@
+- Project tables share a number reader that accepts decimal commas and grouped digits, explains how it reads those entries, and asks for clarification when a comma could mean a decimal or thousands separator.
