@@ -39,7 +39,7 @@ it('edits by keyboard, rejects invalid numbers, then accepts a decimal comma and
   expect(onEdit).not.toHaveBeenCalled()
   await user.clear(input)
   await user.type(input, '2,5{Enter}')
-  expect(onEdit).toHaveBeenCalledExactlyOnceWith([{ rowId: 'Example 1', columnId: 'size', text: '2,5' }])
+  expect(onEdit).toHaveBeenCalledExactlyOnceWith([{ rowId: 'Example 1', columnId: 'size', text: '2.5' }])
   expect(document.activeElement).toBe(cell('11'))
   expect(cell('10').textContent).toBe('10')
 })
@@ -205,7 +205,7 @@ it('requires an explicit decimal or thousands value for an ambiguous typed comma
   expect(screen.getByRole('alert').textContent).toMatch(/1,234.*1234.*1\.234/)
   await user.clear(input)
   await user.type(input, '0,125{Enter}')
-  expect(onEdit).toHaveBeenCalledExactlyOnceWith([{ rowId: 'Example 1', columnId: 'size', text: '0,125' }])
+  expect(onEdit).toHaveBeenCalledExactlyOnceWith([{ rowId: 'Example 1', columnId: 'size', text: '0.125' }])
 })
 
 it('rejects an ambiguous comma in an entire pasted block but accepts an unambiguous decimal comma', () => {
@@ -219,7 +219,7 @@ it('rejects an ambiguous comma in an entire pasted block but accepts an unambigu
   paste(start, 'Example pasted\t12,5')
   expect(onEdit).toHaveBeenCalledExactlyOnceWith([
     { rowId: 'Example 1', columnId: 'name', text: 'Example pasted' },
-    { rowId: 'Example 1', columnId: 'size', text: '12,5' },
+    { rowId: 'Example 1', columnId: 'size', text: '12.5' },
   ])
 })
 
@@ -268,13 +268,14 @@ it.each(['0x10', '0b10', '0o10'])('refuses pasted nondecimal notation %s', text 
   expect(screen.getByRole('alert').textContent).toContain('Enter a valid number.')
 })
 
-it.each(['-1.25e2', '+0,125e1'])('keeps decimal scientific notation %s', text => {
+it.each([['-1.25e2', '-1.25e2'], ['+0,125e1', '1.25']])(
+  'passes decimal scientific notation %s as %s', (text, sent) => {
   const onEdit = vi.fn()
   render(<DataTable {...defaults} onEdit={onEdit} />)
   const target = cell('10')
   focus(target)
   paste(target, text)
-  expect(onEdit).toHaveBeenCalledExactlyOnceWith([{ rowId: 'Example 1', columnId: 'size', text }])
+  expect(onEdit).toHaveBeenCalledExactlyOnceWith([{ rowId: 'Example 1', columnId: 'size', text: sent }])
 })
 
 it('revalidates the visible target before committing a confirmed paste', () => {
@@ -289,4 +290,60 @@ it('revalidates the visible target before committing a confirmed paste', () => {
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Paste' }))
   expect(onEdit).not.toHaveBeenCalled()
   expect(screen.getByRole('alert').textContent).toMatch(/paste target is no longer available/i)
+})
+
+
+it('keeps an ambiguous editor open on blur and does not send unchanged numeric values', () => {
+  const onEdit = vi.fn()
+  render(<DataTable {...defaults} onEdit={onEdit} />)
+  const target = cell('10')
+  fireEvent.doubleClick(target)
+  let input = screen.getByRole('textbox', { name: 'Size' })
+  fireEvent.keyDown(input, { key: 'Enter' })
+  expect(onEdit).not.toHaveBeenCalled()
+
+  fireEvent.doubleClick(target)
+  input = screen.getByRole('textbox', { name: 'Size' })
+  fireEvent.change(input, { target: { value: '1,200' } })
+  fireEvent.blur(input)
+  expect(screen.getByRole('textbox', { name: 'Size' })).toBe(input)
+  expect(screen.getByRole('alert').textContent).toMatch(/1,200.*1200.*1\.200/)
+  expect(onEdit).not.toHaveBeenCalled()
+})
+
+it('keeps numeric infinity words on type and paste', () => {
+  const onEdit = vi.fn()
+  render(<DataTable {...defaults} onEdit={onEdit} />)
+  const target = cell('10')
+  fireEvent.doubleClick(target)
+  const input = screen.getByRole('textbox', { name: 'Size' })
+  fireEvent.change(input, { target: { value: 'Infinity' } })
+  fireEvent.keyDown(input, { key: 'Enter' })
+  focus(target)
+  paste(target, '-∞')
+  expect(onEdit.mock.calls).toEqual([
+    [[{ rowId: 'Example 1', columnId: 'size', text: 'Infinity' }]],
+    [[{ rowId: 'Example 1', columnId: 'size', text: '-∞' }]],
+  ])
+})
+
+it('blocks a 300-cell paste with one ambiguity and commits a corrected block atomically', () => {
+  const onEdit = vi.fn()
+  const sample = Array.from({ length: 150 }, (_, i) => ({ name: `Example ${i + 1}`, size: i }))
+  render(<DataTable {...defaults} rows={sample} onEdit={onEdit} />)
+  const target = cell('Example 1')
+  const block = sample.map((_, i) => `Paste ${i + 1}\t${i === 149 ? '1,200' : '0,28'}`).join('\n')
+  focus(target)
+  paste(target, block)
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(screen.getByRole('alert').textContent).toMatch(/1,200.*1200.*1\.200/)
+  expect(onEdit).not.toHaveBeenCalled()
+  paste(target, block.replace('1,200', '1 200'))
+  const dialog = screen.getByRole('dialog', { name: /300 cells/i })
+  expect(onEdit).not.toHaveBeenCalled()
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Paste' }))
+  expect(onEdit).toHaveBeenCalledExactlyOnceWith(sample.flatMap(({ name }, i) => [
+    { rowId: name, columnId: 'name', text: `Paste ${i + 1}` },
+    { rowId: name, columnId: 'size', text: i === 149 ? '1200' : '0.28' },
+  ]))
 })
