@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import argparse
 import ast
-import json
+import fcntl
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -156,17 +157,30 @@ def _pid_alive(pid: int) -> bool:
 
 
 def recover_stale(repo: Path) -> bool:
-    """Restore an interrupted prior run; a live owner keeps the lock exclusive."""
+    """Restore an interrupted run under the persistent worktree flock."""
     state_dir = _lock_directory(repo)
+    state_dir.mkdir(parents=True, exist_ok=True)
+    lock_path = state_dir / "lock"
+    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise RuntimeError("another rule-check run owns this worktree") from exc
+        return _recover_stale_locked(repo, state_dir)
+    finally:
+        os.close(fd)
+
+
+def _recover_stale_locked(repo: Path, state_dir: Path) -> bool:
     state_file = state_dir / "state.json"
-    if not state_dir.exists():
+    if not state_file.exists():
+        _clean_recovery_files(state_dir)
         return False
     try:
         state = json.loads(state_file.read_text())
-    except (OSError, ValueError):
-        raise RuntimeError("rule-check lock exists without recoverable state")
-    if _pid_alive(int(state.get("pid", -1))):
-        raise RuntimeError("another rule-check run owns this worktree")
+    except (OSError, ValueError) as exc:
+        raise RuntimeError("rule-check state is malformed") from exc
     child_pid = int(state.get("child_pid") or -1)
     if child_pid > 0:
         try:
@@ -214,8 +228,26 @@ def recover_stale(repo: Path) -> bool:
                     temp.unlink()
                 except FileNotFoundError:
                     pass
-    shutil.rmtree(state_dir)
+    _clean_recovery_files(state_dir)
     return True
+
+
+def _clean_recovery_files(state_dir: Path) -> None:
+    for name in (
+        "state.json",
+        "state.json.tmp",
+        "source.original",
+        "source.original.tmp",
+    ):
+        try:
+            (state_dir / name).unlink()
+        except FileNotFoundError:
+            pass
+    for temp in state_dir.glob("rule-check-*"):
+        try:
+            temp.unlink()
+        except FileNotFoundError:
+            pass
 
 
 class SourceLock:
@@ -228,13 +260,24 @@ class SourceLock:
 
     def acquire(self):
         self.directory.parent.mkdir(parents=True, exist_ok=True)
+        self.directory.mkdir(exist_ok=True)
+        self.lock_fd = os.open(self.directory / "lock", os.O_CREAT | os.O_RDWR, 0o600)
         try:
-            self.directory.mkdir()
-        except FileExistsError:
-            recover_stale(self.repo)
-            self.directory.mkdir()
-        self._save()
-        self.active = True
+            fcntl.flock(self.lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            os.close(self.lock_fd)
+            self.lock_fd = None
+            raise RuntimeError("another rule-check run owns this worktree") from exc
+        try:
+            _recover_stale_locked(self.repo, self.directory)
+            self.state = {"pid": os.getpid(), "child_pid": None}
+            self._save()
+            self.active = True
+        except BaseException:
+            fcntl.flock(self.lock_fd, fcntl.LOCK_UN)
+            os.close(self.lock_fd)
+            self.lock_fd = None
+            raise
 
     def _save(self):
         pending = self.directory / "state.json.tmp"
@@ -252,10 +295,12 @@ class SourceLock:
         )
         if head.returncode:
             raise RuntimeError("source is not tracked at HEAD")
+        original = source.read_bytes()
+        if original != head.stdout:
+            raise RuntimeError("source bytes do not match committed HEAD")
         if source.stat().st_dev != self.directory.stat().st_dev:
             raise RuntimeError("source and recovery copy are on different filesystems")
         self.source = source
-        original = source.read_bytes()
         pending = self.directory / "source.original.tmp"
         pending.write_bytes(original)
         pending.replace(self.backup)
@@ -316,7 +361,10 @@ class SourceLock:
         if self.active:
             if self.state.get("source"):
                 self.restore()
-            shutil.rmtree(self.directory, ignore_errors=True)
+            _clean_recovery_files(self.directory)
+            fcntl.flock(self.lock_fd, fcntl.LOCK_UN)
+            os.close(self.lock_fd)
+            self.lock_fd = None
             self.active = False
 
 
@@ -327,18 +375,29 @@ def _lock_directory(repo: Path) -> Path:
 
 
 def _run_group(command: list[str], cwd: Path, timeout: float, env=None, lock=None):
-    proc = subprocess.Popen(
-        command,
-        cwd=cwd,
-        env=env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        start_new_session=True,
-    )
-    if lock:
-        lock.set_child(proc.pid)
+    blocked = None
+    if hasattr(signal, "pthread_sigmask"):
+        blocked = signal.pthread_sigmask(
+            signal.SIG_BLOCK, {signal.SIGINT, signal.SIGTERM}
+        )
+    proc = None
+    registered = False
     try:
+        proc = subprocess.Popen(
+            command,
+            cwd=cwd,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            start_new_session=True,
+        )
+        if lock:
+            lock.set_child(proc.pid)
+            registered = True
+        if blocked is not None:
+            signal.pthread_sigmask(signal.SIG_SETMASK, blocked)
+            blocked = None
         output, _ = proc.communicate(timeout=timeout)
         return (
             "PASS"
@@ -352,15 +411,20 @@ def _run_group(command: list[str], cwd: Path, timeout: float, env=None, lock=Non
     except subprocess.TimeoutExpired:
         return "NOT RUN", "", "timeout"
     finally:
-        # Kill the owned group even if its leader exited: descendants can outlive
-        # it while retaining stdout/stderr pipes.
         try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        proc.communicate()
-        if lock:
-            lock.set_child(None)
+            if proc is not None:
+                # Kill the owned group even if its leader exited: descendants can
+                # outlive it while retaining stdout/stderr pipes.
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                proc.communicate()
+        finally:
+            if lock and registered:
+                lock.set_child(None)
+            if blocked is not None:
+                signal.pthread_sigmask(signal.SIG_SETMASK, blocked)
 
 
 def _mapped_targets(repo: Path, path: str):
@@ -395,8 +459,46 @@ def _run_tests(repo: Path, runner: str, tests: list[str], timeout: float, lock=N
         finally:
             shutil.rmtree(env["PYTHONPYCACHEPREFIX"], ignore_errors=True)
     if runner == "vitest":
-        cmd = ["node", "./node_modules/vitest/vitest.mjs", "run", *tests]
-        return _run_group(cmd, repo / "pypsa-gui/frontend", timeout, lock=lock)
+        fd, report_name = tempfile.mkstemp(prefix="rule-check-vitest-", suffix=".json")
+        os.close(fd)
+        try:
+            cmd = [
+                "node",
+                "./node_modules/vitest/vitest.mjs",
+                "run",
+                "--bail",
+                "1",
+                "--no-cache",
+                "--reporter=json",
+                "--outputFile",
+                report_name,
+                *tests,
+            ]
+            status, output, detail = _run_group(
+                cmd, repo / "pypsa-gui/frontend", timeout, lock=lock
+            )
+            if status == "FAIL":
+                try:
+                    report = json.loads(Path(report_name).read_text())
+                    failed = [
+                        assertion
+                        for result in report.get("testResults", [])
+                        for assertion in result.get("assertionResults", [])
+                        if assertion.get("status") == "failed"
+                    ]
+                except (OSError, ValueError):
+                    failed = []
+                if failed:
+                    first = failed[0]
+                    names = [*first.get("ancestorTitles", []), first.get("title", "")]
+                    return status, output, " > ".join(name for name in names if name)
+                return "ERROR", output, "Vitest did not report a failed test case"
+            return status, output, detail
+        finally:
+            try:
+                Path(report_name).unlink()
+            except FileNotFoundError:
+                pass
     return "NOT RUN", "", "no mapped test runner"
 
 
@@ -417,6 +519,29 @@ def changed_files(repo: Path, base: str) -> list[str]:
     return [
         p.decode("utf-8", "surrogateescape") for p in result.stdout.split(b"\0") if p
     ]
+
+
+def changed_lines_for(repo: Path, path: str, base: str) -> set[int]:
+    merge = _git(repo, "merge-base", base, "HEAD").stdout.strip()
+    diff = _git(
+        repo,
+        "diff",
+        "--no-ext-diff",
+        "--no-textconv",
+        "-U0",
+        "--no-color",
+        merge,
+        "HEAD",
+        "--",
+        f":(literal){path}",
+    ).stdout
+    lines = set()
+    for row in diff.splitlines():
+        match = re.match(r"@@ -\S+ \+(\d+)(?:,(\d+))? @@", row)
+        if match:
+            begin, count = int(match.group(1)), int(match.group(2) or 1)
+            lines.update(range(begin, begin + count))
+    return lines
 
 
 def _eligible(path: str) -> bool:
@@ -510,9 +635,7 @@ def main(argv=None) -> int:
 
         signal.signal(signal.SIGINT, interrupt)
         signal.signal(signal.SIGTERM, interrupt)
-        # Recover a stale crash before checking cleanliness: the interrupted file
-        # may be the only dirty path. Then hold one worktree-wide lock throughout.
-        recover_stale(repo)
+        # Acquire the stable flock before recovery, cleanliness checks, or planning.
         lock.acquire()
         if _git(repo, "--no-optional-locks", "status", "--porcelain").stdout.strip():
             print("refused: git status --porcelain is not empty", file=sys.stderr)
@@ -539,24 +662,7 @@ def main(argv=None) -> int:
             if not tests:
                 omitted.append(f"{path}: without mapped tests")
                 continue
-            merge = _git(repo, "merge-base", args.base, "HEAD").stdout.strip()
-            diff = _git(
-                repo,
-                "diff",
-                "--no-ext-diff",
-                "--no-textconv",
-                "-U0",
-                "--no-color",
-                merge,
-                "--",
-                f":(literal){path}",
-            ).stdout
-            lines = set()
-            for row in diff.splitlines():
-                match = re.match(r"@@ -\S+ \+(\d+)(?:,(\d+))? @@", row)
-                if match:
-                    begin, count = int(match.group(1)), int(match.group(2) or 1)
-                    lines.update(range(begin, begin + count))
+            lines = changed_lines_for(repo, path, args.base)
             if not lines:
                 omitted.append(f"{path}: no changed lines")
                 continue
@@ -663,12 +769,10 @@ def main(argv=None) -> int:
                     None,
                 )
                 is_failed_test = (
-                    bool(failed_test)
-                    if runner == "pytest"
-                    else bool(re.search(r"Tests\s+\d+\s+failed", output, re.I))
+                    bool(failed_test) if runner == "pytest" else bool(detail)
                 )
                 if status == "FAIL" and is_failed_test:
-                    test = failed_test or tests[0]
+                    test = failed_test or detail or tests[0]
                     totals["noticed"] += 1
                     _report(change, path, test, "NOTICED")
                 elif status == "PASS":

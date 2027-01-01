@@ -47,6 +47,43 @@ def test_utf16_site_offsets_are_applied_without_corrupting_non_ascii():
     )
 
 
+def test_vitest_uses_mapped_paths_and_reports_actual_failed_case(tmp_path, monkeypatch):
+    captured = {}
+
+    def run(command, cwd, timeout, env=None, lock=None):
+        captured["command"] = command
+        report = Path(command[command.index("--outputFile") + 1])
+        report.write_text(
+            json.dumps(
+                {
+                    "testResults": [
+                        {
+                            "assertionResults": [
+                                {
+                                    "status": "failed",
+                                    "ancestorTitles": ["rule sites"],
+                                    "title": "flips a guard",
+                                }
+                            ]
+                        }
+                    ]
+                }
+            )
+        )
+        return "FAIL", "vitest failed", ""
+
+    monkeypatch.setattr(rule_check, "_run_group", run)
+    status, output, failed_case = rule_check._run_tests(
+        Path("/repo"), "vitest", ["src/rule.test.ts"], 5
+    )
+    assert status == "FAIL"
+    assert failed_case == "rule sites > flips a guard"
+    command = captured["command"]
+    assert command[command.index("--bail") + 1] == "1"
+    assert "--no-cache" in command
+    assert command[-1] == "src/rule.test.ts"
+
+
 def test_lock_recovery_restores_exact_bytes_after_dead_process(tmp_path):
     repo = _repo(tmp_path)
     source = repo / "src.py"
@@ -71,7 +108,85 @@ def test_lock_recovery_restores_exact_bytes_after_dead_process(tmp_path):
     source.write_bytes(b"value = 'mutated'\r\n")
     assert rule_check.recover_stale(repo) is True
     assert source.read_bytes() == original
-    assert not state.exists()
+    assert state.exists()
+    assert not (state / "state.json").exists()
+    assert not backup.exists()
+    assert (state / "lock").exists()
+
+
+def test_set_source_refuses_hidden_or_filter_converted_bytes_without_writing(tmp_path):
+    repo = _repo(tmp_path)
+    source = repo / "src.py"
+    original = b"value = 1\n"
+    source.write_bytes(original)
+    _git(repo, "add", "src.py")
+    _git(repo, "commit", "-m", "base")
+    dirty = b"value = 2\r\n"
+    source.write_bytes(dirty)
+    lock = rule_check.SourceLock(repo, source)
+    lock.acquire()
+    try:
+        with pytest.raises(RuntimeError, match="bytes do not match committed HEAD"):
+            lock.set_source(source)
+        assert source.read_bytes() == dirty
+        assert not lock.backup.exists()
+    finally:
+        lock.release()
+
+
+def test_persistent_flock_rejects_concurrent_owner_and_state_less_recovery(tmp_path):
+    repo = _repo(tmp_path)
+    source = repo / "src.py"
+    source.write_text("value = 1\n")
+    _git(repo, "add", "src.py")
+    _git(repo, "commit", "-m", "base")
+    first = rule_check.SourceLock(repo, source)
+    first.acquire()
+    lock_file = first.directory / "lock"
+    inode = lock_file.stat().st_ino
+    contender = rule_check.SourceLock(repo, source)
+    try:
+        with pytest.raises(RuntimeError, match="another rule-check run"):
+            contender.acquire()
+    finally:
+        first.release()
+        contender.release()
+    assert lock_file.exists()
+    assert lock_file.stat().st_ino == inode
+    assert rule_check.recover_stale(repo) is False
+    assert lock_file.exists()
+
+
+def test_refused_stale_recovery_keeps_backup_and_manifest(tmp_path):
+    repo = _repo(tmp_path)
+    source = repo / "src.py"
+    original = b"value = 1\n"
+    source.write_bytes(original)
+    _git(repo, "add", "src.py")
+    _git(repo, "commit", "-m", "base")
+    state_dir = repo / ".git/rule-check"
+    state_dir.mkdir()
+    backup = state_dir / "source.original"
+    backup.write_bytes(original)
+    state_file = state_dir / "state.json"
+    state_file.write_text(
+        json.dumps(
+            {
+                "pid": 99999999,
+                "source": "src.py",
+                "backup": backup.name,
+                "mutated_sha256": hashlib.sha256(b"expected mutant\n").hexdigest(),
+            }
+        )
+    )
+    dirty = b"uncontrolled edit\n"
+    source.write_bytes(dirty)
+    contender = rule_check.SourceLock(repo, source)
+    with pytest.raises(RuntimeError, match="changed outside rule-check"):
+        contender.acquire()
+    assert source.read_bytes() == dirty
+    assert backup.read_bytes() == original
+    assert state_file.exists()
 
 
 def test_dirty_tree_is_refused_and_does_not_mutate(tmp_path):
@@ -89,6 +204,19 @@ def test_dirty_tree_is_refused_and_does_not_mutate(tmp_path):
     )
     assert result.returncode == 2
     assert source.read_text() == "x = 2\n"
+
+
+def test_changed_lines_are_from_merge_base_to_head_not_worktree(tmp_path):
+    repo = _repo(tmp_path)
+    source = repo / "src.py"
+    source.write_text("a = 1\nb = 1\nc = 1\n")
+    _git(repo, "add", "src.py")
+    _git(repo, "commit", "-m", "base")
+    source.write_text("a = 1\nb = 2\nc = 1\n")
+    _git(repo, "add", "src.py")
+    _git(repo, "commit", "-m", "change")
+    source.write_text("a = 1\nb = 2\nc = 3\n")
+    assert rule_check.changed_lines_for(repo, "src.py", "HEAD~1") == {2}
 
 
 def test_cli_reports_survivor_and_unmapped_in_tmp_repository(tmp_path):
@@ -137,7 +265,8 @@ def test_cli_reports_survivor_and_unmapped_in_tmp_repository(tmp_path):
     assert "SURVIVED" in result.stdout
     assert "without mapped tests" in result.stdout
     assert code.read_bytes().endswith(b"return False\n")
-    assert not list((repo / ".git").glob("rule-check*"))
+    assert (repo / ".git/rule-check/lock").exists()
+    assert not (repo / ".git/rule-check/state.json").exists()
 
 
 def test_capped_changes_are_reported_as_left_out(tmp_path):
