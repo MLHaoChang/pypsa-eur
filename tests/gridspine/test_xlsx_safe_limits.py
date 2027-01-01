@@ -137,6 +137,13 @@ def test_style_records_are_capped(monkeypatch):
     with ZipFile(BytesIO(data)) as original, ZipFile(rebuilt, "w") as changed:
         for member in original.infolist():
             content = original.read(member.filename)
+            if member.filename == "[Content_Types].xml":
+                content = content.replace(
+                    b"</Types>",
+                    b'<Override PartName="/xl/styles-copy.xml" ContentType="'
+                    b'application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
+                    b"</Types>",
+                )
             changed.writestr(member, content)
             if member.filename == "xl/styles.xml":
                 changed.writestr("xl/styles-copy.xml", content)
@@ -185,7 +192,15 @@ def test_shared_text_has_its_own_workbook_budget(monkeypatch):
     rebuilt = BytesIO()
     with ZipFile(BytesIO(_workbook())) as original, ZipFile(rebuilt, "w") as changed:
         for member in original.infolist():
-            changed.writestr(member, original.read(member))
+            content = original.read(member)
+            if member.filename == "[Content_Types].xml":
+                content = content.replace(
+                    b"</Types>",
+                    b'<Override PartName="/xl/sharedStrings.xml" ContentType="'
+                    b'application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>'
+                    b"</Types>",
+                )
+            changed.writestr(member, content)
         changed.writestr(
             "xl/sharedStrings.xml",
             '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
@@ -206,7 +221,7 @@ def test_formulas_follow_the_workbook_relationship():
     book.save(output)
     moved = BytesIO()
     original_name = b"xl/worksheets/sheet1.xml"
-    alternate_name = b"xl/worksheets/readings.xml"
+    alternate_name = b"xl/worksheets/readings.part"
     with ZipFile(output) as original, ZipFile(moved, "w") as changed:
         for member in original.infolist():
             name = member.filename
@@ -215,6 +230,10 @@ def test_formulas_follow_the_workbook_relationship():
                 data = data.replace(original_name, alternate_name)
             if name == original_name.decode():
                 name = alternate_name.decode()
+                text = data.decode().removeprefix(
+                    "<?xml version='1.0' encoding='utf-8'?>"
+                )
+                data = text.encode("utf-16")
             changed.writestr(name, data)
     assert xlsx_safe.check_xlsx(moved.getvalue(), formulas=True) == {
         alternate_name.decode(): {(1, 1)}
