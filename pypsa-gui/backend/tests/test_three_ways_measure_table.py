@@ -1,0 +1,100 @@
+"""Offline checks for the measurement table and the campaign's resume rules."""
+
+import importlib.util
+import json
+from pathlib import Path
+
+import pytest
+
+
+@pytest.fixture
+def measure():
+    path = Path(__file__).resolve().parents[3] / ".scratch/three-ways/measure.py"
+    spec = importlib.util.spec_from_file_location("three_ways_measure", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def row(template, way, status, *, cost=None, sizes=None, seconds=None):
+    return {
+        "template": template,
+        "way": way,
+        "weeks": None,
+        "time_base": "week",
+        "disabled": None,
+        "status": status,
+        "wall_seconds": seconds,
+        "build_seconds": None,
+        "solve_seconds": None,
+        "peak_mib": None,
+        "total_cost": cost,
+        "sizes_by_year": sizes,
+        "missed_mwh_by_year": None,
+    }
+
+
+def test_missing_same_template_full_and_failed_runs_have_no_comparison(measure):
+    lines = [
+        row(
+            "dc", "full", "optimal", cost=100, sizes={"2030": {"battery": 3}}, seconds=2
+        ),
+        row("mg", "full", "refused: yearly_cap"),
+        row("mg", "stage", "over 40 min"),
+        row(
+            "hub",
+            "stage",
+            "optimal",
+            cost=150,
+            sizes={"2030": {"battery": 4}},
+            seconds=5,
+        ),
+    ]
+    results = measure.compare([json.loads(json.dumps(line)) for line in lines])
+    assert [entry["cost_difference_pct"] for entry in results] == [0, None, None, None]
+    assert results[2]["wall_seconds"] is None
+    report = measure.render({"machine": {}, "commit": "test", "rows": results})
+    limit_line = next(line for line in report.splitlines() if "over 40 min" in line)
+    assert limit_line.split("|")[7].strip() == "—"
+
+
+def test_zero_base_size_is_new_in_the_named_year(measure):
+    full = row(
+        "dc", "full", "optimal", cost=100, sizes={"2030": {"battery": 0, "pv": 10}}
+    )
+    stage = row(
+        "dc", "stage", "optimal", cost=110, sizes={"2030": {"battery": 4, "pv": 12}}
+    )
+    _, compared = measure.compare([full, stage])
+    assert compared["cost_difference_pct"] == pytest.approx(10)
+    assert compared["largest_size_difference"] == {
+        "year": "2030",
+        "asset": "battery",
+        "percent": "new",
+    }
+
+
+def test_completed_cells_are_reused_and_limits_stay_visible(measure, tmp_path):
+    first = row("dc", "full", "over 6 GB")
+    second = row("dc", "stage", "refused: yearly_cap")
+    pending = [
+        ("dc", "full", None, "week", None),
+        ("dc", "stage", None, "week", None),
+    ]
+    calls = []
+
+    def run(cell):
+        calls.append(cell)
+        return second
+
+    target = tmp_path / "results.json"
+    document = {"machine": {}, "commit": "test", "rows": [first]}
+    measure.save(target, document)
+    document = json.loads(target.read_text())
+    measure.run_cells(document, target, pending, run)
+    assert calls == pending[1:]
+    persisted = json.loads(target.read_text())
+    assert [entry["status"] for entry in persisted["rows"]] == [
+        "over 6 GB",
+        "refused: yearly_cap",
+    ]
