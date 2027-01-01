@@ -133,6 +133,29 @@ describe('run outcomes', () => {
   })
 
   it.each([
+    ['newer calculation arrives first', true, start + 14.875, start + 3.5, 'optimise'],
+    ['newer study arrives first', false, start + 3.5, start + 14.875, `study:${start}`],
+    ['older calculation arrives first', true, start + 3.5, start + 14.875, `study:${start}`],
+    ['older study arrives first', false, start + 14.875, start + 3.5, 'optimise'],
+    ['equal study time arrives first', false, start + 14.875, start + 14.875, `study:${start}`],
+    ['missing study time arrives first', false, start + 14.875, undefined, `study:${start}`],
+  ] as const)('keeps the same last run across separate responses: %s', (_case, queueFirst, jobEnd, studyEnd, key) => {
+    queue(job('optimise', 'running'))
+    feed.study = { status: 'running', started_at: start }
+    const { result, rerender } = renderHook(useRunOutcome)
+    const finishQueue = () => queue(job('optimise', 'completed', { finished_at: jobEnd }))
+    const finishStudy = () => { feed.study = { status: 'done', started_at: start, finished_at: studyEnd } }
+    const responses = queueFirst ? [finishQueue, finishStudy] : [finishStudy, finishQueue]
+
+    responses[0]()
+    rerender()
+    expect(result.current.outcome).toBeNull()
+    responses[1]()
+    rerender()
+    expect(result.current.outcome).toMatchObject({ key, end: 'completed' })
+  })
+
+  it.each([
     ['calculation ends later', start + 30, start + 20, 'optimise'],
     ['study ends later', start + 20, start + 30, `study:${start}`],
     ['same finish time', start + 20, start + 20, `study:${start}`],
