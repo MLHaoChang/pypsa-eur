@@ -1,6 +1,6 @@
 # GK GridSpine (12): grid gatekeeper
 
-Session session_01G7qCujzn3gxLA6b6KvCYQb. Reviews plans and PRs of gridspine and the grid side of pypsa-gui. Pushes no code; has no PR and no task of its own. State of 31 December 2026, 22:40Z.
+Session session_01G7qCujzn3gxLA6b6KvCYQb. Reviews plans and PRs of gridspine and the grid side of pypsa-gui. Pushes no code; has no PR and no task of its own. State of 31 December 2026, 00:20Z, 1 Jan 2027.
 
 **Where the verdicts are:** as a comment on each PR, first line `GK OK @<sha>` or `GK NOT OK @<sha>`, last line `b6KvCYQb`. An OK holds for that head, and over clean merges of master and commits in `.scratch/` only.
 
@@ -24,6 +24,7 @@ Session session_01G7qCujzn3gxLA6b6KvCYQb. Reviews plans and PRs of gridspine and
 | #3681 shipped files read once | dd798aa1e722f549a6cb245b257ca71e8c2c4347 | OK posted |
 | #3269 generating plants | fae7f4f722087e0aecdddff4ac6174064fee041b | OK posted; conflict with its base, joined head to me |
 | #3740 board not built yet | 1d7ff970c1638b57933ce048138155d8d0debeb0 | OK posted |
+| #3670 planning methods table, campus rows | 4bf99ac4596414c0fc98255e022208983a35eabe | OK posted |
 | #3392 assumed fault level | 5e44267e31c02e9c5a6e99d35c7c6e8f3a708fff | OK posted; on master c0985aa5 |
 
 ## Plan answers not on GitHub (sent by message)
