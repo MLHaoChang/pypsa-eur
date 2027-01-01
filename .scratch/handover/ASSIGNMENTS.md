@@ -4,7 +4,7 @@ Written by `tools/assignments.py` from `data/assignments.json`. Don't edit by ha
 
 ## CODEX-A: Codex (`gridspine-pilot-root`)
 
-In work: 1. Waiting in the queue: 27.
+In work: 1. Waiting in the queue: 26.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -15,7 +15,7 @@ In work: 1. Waiting in the queue: 27.
 | CX-012-r1 | What "calculate all" starts, skips and shows once | 107 | RELEASED | moved to CODEX-D as CX-127 |
 | CX-013-r1 | Which stages a scenario can take from its parent | 108 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-015-r1 | One design for several futures as one model: prototype and note | 112 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
-| CX-021-r1 | growth between the years, and which years of a stage must be judged | 33 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-021-r1 | growth between the years, and which years of a stage must be judged | 33 | RELEASED | live on master since 2027-01-01T05:01:21Z |
 | CX-023-r1 | groups of loads, switched off in an order, with a limit for each break | 88 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-020-r1 | a poor year's yield (P90) and the debt it carries | 91 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-022-r1 | keep, overhaul, convert, replace or retire an existing unit: years and cost | 34 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
@@ -44,7 +44,7 @@ In work: 1. Waiting in the queue: 27.
 
 ## CODEX-B: Codex (`gridspine-codex-b`)
 
-In work: 0. Waiting in the queue: 30.
+In work: 0. Waiting in the queue: 29.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -55,7 +55,7 @@ In work: 0. Waiting in the queue: 30.
 | CX-044-r1 | Which hours were calculated: one sentence for every result | 85 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-045-r1 | Tests for front-end rules that have no test | - | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-046-r1 | The same data asked for twice: an audit script and its list | 14 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
-| CX-048-r1 | DataTable: the one table of the new pages | 13 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-048-r1 | DataTable: the one table of the new pages | 13 | RELEASED | live on master since 2027-01-01T05:01:21Z |
 | CX-049-r1 | ChartFrame, Bars and GoalBar: the shared chart parts | 13 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-050-r1 | ValueOverYears: past, projection, band, stage years, points that can be dragged | 13 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-051-r1 | SeriesOverTime: year, week, day and sorted, with the peaks kept | 13 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
@@ -90,16 +90,16 @@ In work: 0. Waiting in the queue: 30.
 
 ## CODEX-C: Codex (`gridspine-codex-c`)
 
-In work: 0. Waiting in the queue: 34.
+In work: 0. Waiting in the queue: 30.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
 | CX-011-r1 | Kinds of findings and the confirmation rule | 102 | RELEASED | live on master since 2026-12-31T23:58:25Z |
 | CX-014-r1 | Compare any number of results, with differences to the base | 109 | RELEASED | live on master since 2026-12-31T20:27:19Z |
-| CX-010-r1 | Engine checks as items of the one list | 101 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-010-r1 | Engine checks as items of the one list | 101 | RELEASED | live on master since 2027-01-01T05:01:21Z |
 | CX-026-r1 | does the exported grid file hold the design it says it holds? | 59 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
-| CX-030-r1 | Read an uploaded text or Word file | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
-| CX-031-r1 | What stands in this workbook, and which column fits which field | 49 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-030-r1 | Read an uploaded text or Word file | - | RELEASED | live on master since 2027-01-01T05:01:21Z |
+| CX-031-r1 | What stands in this workbook, and which column fits which field | 49 | RELEASED | live on master since 2027-01-01T05:01:21Z |
 | CX-032-r1 | One list for every value found in a file | 49 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-037-r1 | Extra reading of five engine pull requests, set A | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-033-r1 | A time series from twelve months and a typical day | 47 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
@@ -110,7 +110,7 @@ In work: 0. Waiting in the queue: 34.
 | CX-052-r1 | One list of everything in the library, with counts and a search in plain words | 78 | RELEASED | live on master since 2027-01-01T02:42:00Z |
 | CX-053-r1 | What a project card may say: kind, place, goal, and since when | 42 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-054-r1 | Library pages 1: home, search in plain words, shelf as cards and as table | 78 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
-| CX-055-r1 | Reports page 1: list, make a report, follow the job, download | 58 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-055-r1 | Reports page 1: list, make a report, follow the job, download | 58 | RELEASED | live on master since 2027-01-01T05:01:21Z |
 | CX-063-r1 | Library pages 2: the page of one entry, and "Use in this project" | 78 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-064-r1 | Fill from a file 1: the list of found values with the choice what to use | 49 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-066-r1 | Shipped template files (grid codes and others) are parsed once per process | 42 | RELEASED | live on master since 2026-12-31T20:27:19Z |
