@@ -26,6 +26,38 @@ def test_tool_is_registered_with_read_only_actions_and_routes():
         ("GET", "/api/library/shelves/fit/{project_id}"),
     }
     assert spec.ORDER == 2026123102
+    assert len(tool["description"].split()) <= 60
+    assert len(json.dumps(tool, separators=(",", ":"))) <= 900
+
+
+@pytest.mark.parametrize(
+    "goal",
+    [
+        "What does the Library say about electrolysers?",
+        "Find a transformer in the Library.",
+        "List the Library shelves.",
+    ],
+)
+def test_tool_is_discoverable_for_library_shelf_and_equipment_requests(goal):
+    from services import assistant_tools
+
+    result = assistant_tools.find_capabilities(goal)
+    items = {item["name"]: item for item in result["items"]}
+    assert items["read_library_shelves"]["eligible_for_project"]
+    assert items["read_library_shelves"]["in_current_toolset"]
+
+
+def test_unreadable_entry_row_is_marked_missing():
+    row = dispatch._row(
+        {
+            "id": "unreadable:0",
+            "name": "Unreadable entry",
+            "mark": "sourced",
+            "unreadable": True,
+            "figures": [],
+        }
+    )
+    assert row["mark"] == "missing"
 
 
 def test_list_and_search_use_user_org_and_fit_uses_open_project(monkeypatch):
