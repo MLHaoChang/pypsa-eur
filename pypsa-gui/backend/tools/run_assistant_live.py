@@ -543,8 +543,10 @@ def main() -> int:
         for case in scenarios:
             print(case["id"], case["template"], case["step"])
         return 0
-    if not args.count and not 0 < args.cap_usd <= 35:
-        parser.error("a paid run requires --cap-usd above zero and at most 35 USD")
+    if not args.count:
+        parser.error(
+            "Paid assistant runs are on hold. Use --list or the offline tests."
+        )
     try:
         profile = _live_profile(args.provider, args.model)
     except ValueError as exc:
