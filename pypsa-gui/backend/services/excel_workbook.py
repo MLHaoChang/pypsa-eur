@@ -500,6 +500,7 @@ def prepare(data: bytes, filename: str | None, *, new_project: bool) -> Prepared
     from services.adequacy.eh_columns import normalise_eh_columns
     from services import new_unit_fill
     from services.network_crud import rederive_imported_parts
+    from services.pypsa_service import refuse_unreadable
 
     L, reader, _ = _gs()
     filename = pathlib.PurePath(filename or "workbook.xlsx").name or "workbook.xlsx"
@@ -544,6 +545,7 @@ def prepare(data: bytes, filename: str | None, *, new_project: bool) -> Prepared
         raise _unreadable(
             f"The workbook has no nodes, so there is nothing to import.{unchanged}"
         )
+    refuse_unreadable(n)
     _refuse_reserved_buses(n)
     _refuse_invalid_names(n)
     notes = new_unit_fill.fill(n, open_cells)
