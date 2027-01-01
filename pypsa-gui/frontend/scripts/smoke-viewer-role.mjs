@@ -12,7 +12,10 @@
  * fresh members, an owner and a colleague; the owner makes a project, shares
  * it with the colleague as a viewer through the Share dialog, the colleague
  * sees the read-only line and cannot edit in Guided or Expert but still reads
- * the project, and after the owner makes them an editor a reload lets them edit.
+ * the project, and after the owner makes them an editor a reload removes that line.
+ * Then the edit lock: while the owner has the project open the colleague is told
+ * who is editing and a write is refused; when the owner gives the lock back they can edit.
+ * Run it once more with Vite started with VITE_NEW_FRAME=1 for the new page frame.
  */
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -26,7 +29,7 @@ const shotsAt = process.argv.includes('--shots') ? process.argv[process.argv.ind
 if (shotsAt) fs.mkdirSync(shotsAt, { recursive: true })
 const stamp = Date.now().toString(36)
 const PASSWORD = `Pw-${stamp}-journey!`
-const VIEW_LINE = /You can view this project\. Ask .* for edit access\./
+const VIEW_LINE = /(You can view this project|You can look at everything, but not change it)\. Ask .* for edit access\./
 
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_BIN || undefined, headless: true, args: ['--no-sandbox'],
@@ -135,6 +138,25 @@ try {
   await gp.locator('[data-testid]').first().waitFor({ timeout: 30_000 })
   await gp.waitForTimeout(1500)
   check((await gp.getByRole('status').filter({ hasText: VIEW_LINE }).count()) === 0, 'after the role change and a reload the read-only line is gone')
+
+  // Two editors: the owner has the project open, so they hold the edit lock.
+  const lockLine = gp.getByRole('status').filter({ hasText: `${ownerEmail} is currently editing this project` })
+  await lockLine.waitFor({ timeout: 30_000 })
+  check((await lockLine.count()) === 1, 'the second editor sees once who is editing')
+  check(await gp.getByRole('button', { name: 'Undo' }).isDisabled(), 'the second editor cannot undo')
+  check((await gp.getByRole('button', { name: /^Save( project)?$/ }).and(gp.locator(':enabled')).count()) === 0, 'the second editor cannot save')
+  if (shotsAt) await gp.screenshot({ path: path.join(shotsAt, 'expert-locked.png') })
+  const save = () => guest.request.post(`${WEB}/api/projects/${encodeURIComponent(name)}`, { headers: { 'X-CSRF-Token': guestCsrf } })
+  const refused = await save()
+  check(refused.status() === 409 && JSON.stringify(await refused.json()).includes('lock'), 'the server refuses a save of the second editor')
+  await op.close()
+  const freed = await owner.request.delete(`${WEB}/api/projects/${encodeURIComponent(name)}/lock`, { headers: { 'X-CSRF-Token': ownerCsrf } })
+  check(freed.ok(), 'the owner gives the lock back')
+  await gp.reload()
+  await gp.getByRole('button', { name: 'Undo' }).waitFor({ timeout: 30_000 })
+  await gp.waitForTimeout(1500)
+  check((await lockLine.count()) === 0, 'the line about the lock is gone')
+  check((await save()).status() === 200, 'the second editor can save now')
 } catch (e) {
   failures++
   console.log('  FAIL', e?.message ?? e)

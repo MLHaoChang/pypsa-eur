@@ -67,7 +67,7 @@ from gridspine.schema.island import CONVERTER_KINDS, GFM_CONTROLS
 from gridspine.schema.switches import refuse_built
 from gridspine.static.branch_years import not_there
 from gridspine.static.campus_flow import P_TOL_MW, apply_hour
-from gridspine.static.switches import no_supply
+from gridspine.static.switches import dead_buses, no_supply
 
 LABEL = "steady-state screening"
 #: The reference roles; "fixed" is a reference held at its P0 while an
@@ -96,7 +96,7 @@ class IslandFlow:
     df_hz: float
     delta_p_ac_mw: float
     units: pd.DataFrame     # unit_id, kind, control, role, p0_mw, p_mw, q_mvar, k_mw_per_hz, saturated, loading_pct
-    bus: pd.DataFrame       # bus, vm_pu, in_band
+    bus: pd.DataFrame       # bus, vm_pu, in_band; without the empty boards that have no supply
     trafo: pd.DataFrame     # trafo, loading_pct
     line: pd.DataFrame      # cable, loading_pct
     sync: dict              # df_hz, dv_pu at the PCC: the static sync-check inputs
@@ -430,6 +430,16 @@ def _solve(campus, rows, online, settings, damped, p_limits=None):
     return res, True, early
 
 
+def _empty_boards(net) -> set:
+    """The buses of the island ``net`` with no voltage to judge: without supply (such as a board whose cable is not
+    built yet) and with no unit in service on any of them. Else none, so that a unit cut off from the others stops the
+    island; the grid connection's own bus is always judged."""
+    dead = dead_buses(net)
+    if any(net[t].loc[net[t]["in_service"].astype(bool), "bus"].isin(dead).any() for t in ("load", "sgen", "gen")):
+        return set()
+    return dead - set(net.ext_grid["bus"])
+
+
 def _result(net, plan, settings, viable, reason, df, dp_ac, saturated, converged, fixed_pq=None):
     fixed_pq = fixed_pq or {}
     f0 = float(net.f_hz)
@@ -480,6 +490,7 @@ def _result(net, plan, settings, viable, reason, df, dp_ac, saturated, converged
         lo, hi = settings.v_band
         bus = pd.DataFrame({"bus": net.bus.loc[camp_buses, "name"].astype(str).to_numpy(),
                             "vm_pu": vm[camp_buses].to_numpy()})
+        bus = bus[~net.bus.index[camp_buses].isin(_empty_boards(net))].reset_index(drop=True)
         bus["in_band"] = (bus["vm_pu"] >= lo) & (bus["vm_pu"] <= hi)
         on_t = net.trafo["in_service"].astype(bool)
         trafo = pd.DataFrame({"trafo": net.trafo.loc[on_t, "name"].astype(str).to_numpy(),

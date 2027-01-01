@@ -2887,7 +2887,7 @@ def _ic_campus_source(finance: dict | None) -> CampusSource:
     from db.models import Project
     from models.finance import FinanceInputs
     from services import campus_electrical_service as ce
-    from services import dirty_state, project_registry, undo_service
+    from services import dirty_state, project_registry
     from services.gridspine_service import CAPACITY_EXPANSION, kind_of
 
     ctx = PyPSAService.get_active_context()
@@ -2914,8 +2914,7 @@ def _ic_campus_source(finance: dict | None) -> CampusSource:
         fin = FinanceInputs.model_validate(finance) if finance is not None else None
     except ValueError:
         fin = None
-    unsaved = dirty_state.is_dirty(ctx) or undo_service.depth() > 0
-    return _ic_campus_from_response(resp, fin, unsaved=unsaved)
+    return _ic_campus_from_response(resp, fin, unsaved=dirty_state.unsaved(ctx))
 
 
 def _ic_read_campus(finance: dict | None) -> CampusSource:
