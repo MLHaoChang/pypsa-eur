@@ -41,6 +41,14 @@ logger = logging.getLogger(__name__)
 META_KEY = "assistant_solve_rules"
 
 
+def _demand_charge_full_year(n, cfg) -> bool:
+    """E1-07: a sampled year pays its monthly demand charge for twelve months; a solve from before paid the
+    modelled months only."""
+    from services.commercial.lp_bindings import demand_scaled_by_config
+
+    return bool(demand_scaled_by_config(n, getattr(cfg, "commercial", None)))
+
+
 def _budget_single_period(n, cfg) -> bool:
     """E1-10: a single-period project with a budget and an asset whose build year has none was solved without it."""
     from services.solver.capex_budget import without_a_year
@@ -290,6 +298,16 @@ def _fixed_sizes_hold_reserves(n, cfg) -> bool:
     return reaches(n, cfg)
 
 
+def _settled_frequency(n, cfg) -> bool:
+    """Issue 49: after a loss without the grid, the reserves did not say how far the frequency settles."""
+    if not getattr(cfg, "island_constraints", False):
+        return False
+    from services.solver import island
+
+    settings = island._settings_of(n)
+    return settings is not None and "seamless" in settings["requirements"]["scenarios"]
+
+
 def _calendar_step_weights(n, cfg) -> bool:
     """Steps of another length than an hour: where the weights do not count their hours (a week that weighs one,
     which `validate_for_run` refuses to solve again; a daily or quarter-hour axis left at 1.0; 3 h weights kept on an
@@ -311,6 +329,7 @@ def _calendar_step_weights(n, cfg) -> bool:
 RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "budget_single_period": (1, _budget_single_period),
     "budget_counts_additions": (1, _budget_counts_additions),
+    "demand_charge_full_year": (1, _demand_charge_full_year),
     "limits_per_period": (1, _limits_per_period),
     "power_flow_with_stages": (1, _power_flow_with_stages),
     "n1_with_stages": (1, _n1_with_stages),
@@ -357,6 +376,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "hourly_removal_unpaid": (1, _hourly_removal_unpaid),
     "smoothing_per_period": (1, _smoothing_per_period),
     "fixed_sizes_hold_reserves": (1, _fixed_sizes_hold_reserves),
+    "settled_frequency": (1, _settled_frequency),
 }
 
 

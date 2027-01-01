@@ -1704,7 +1704,8 @@ def _demand_preview(args: dict) -> list[dict]:
     rows = [{"component_class": "Load", "name": name, "field": f"p_set.{k}",
              "label": (f"Load factor ({card.LOAD_FACTOR_BASIS})" if k == "load_factor"
                        else f"Load {k.replace('_mwh', '')}"),
-             "old": round(old[k], 6), "new": round(new[k], 6), "unit": units[k], "role": "typed"} for k in new]
+             "old": round(old[k], 6), "new": round(new[k], 6), "unit": units[k], "role": "typed",
+             **(card.energy_row_words(n, "generators", name, "Load") if k == "energy_mwh" else {})} for k in new]
     differ = int((~np.isclose(old_v, new_v)).sum())
     rows.append(card._note("Load", name, "hours", f"{differ} of {len(new_v)} snapshots change"))
     if parsed["auto_tiled"]:

@@ -137,6 +137,7 @@ def test_no_merge_drops_a_rule():
     assert list(R.RULES) == [
         "budget_single_period",
         "budget_counts_additions",
+        "demand_charge_full_year",
         "limits_per_period",
         "power_flow_with_stages",
         "n1_with_stages",
@@ -175,4 +176,5 @@ def test_no_merge_drops_a_rule():
         "hourly_removal_unpaid",
         "smoothing_per_period",
         "fixed_sizes_hold_reserves",
+        "settled_frequency",
     ]
