@@ -1,5 +1,5 @@
 {
- "written": "01 January 2027, 04:51 UTC",
+ "written": "01 January 2027, 04:52 UTC",
  "master": "bab0341b5ee4b11cf852d72d3122dcadedf04776",
  "driver": "Claude coordinates; Codex is an additional team (owner, HYBRID-TEAM-1)",
  "status_meaning": {
@@ -4498,6 +4498,40 @@
    "validation": "380 and 400 fit in both directions; the neighbours above keep their answer; an entry with two voltages still needs both",
    "reviewers": "GK app, GK A2 (the rule).",
    "offer": "posted"
+  },
+  {
+   "id": "CX-137-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 0,
+   "part": "stricter checks",
+   "title": "Every pull request builds the app and runs the tests that hold lists",
+   "branch": "codex/cx-137-stricter-checks-for-every-change",
+   "files": [
+    ".github/workflows/quick-checks.yaml",
+    "scripts/coord/ci_required.py",
+    "templates/agent-coordination/files/scripts/coord/ci_required.py",
+    "test/test_coord_ci_required.py",
+    "pypsa-gui/frontend/scripts/template-journeys.mjs",
+    "pypsa-gui/frontend/scripts/template-journeys-skips.mjs",
+    "pypsa-gui/frontend/src/pages/hubDesign/journeySkips.test.ts",
+    "doc/release-notes.d/codex-cx-137-stricter-checks-for-every-change.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T04:51Z",
+   "start": "queue",
+   "next": "CODEX-D: check, then ACK or BLOCKED",
+   "team": "CODEX-D",
+   "session": "gridspine-codex-d",
+   "base": "bab0341b5ee4b11cf852d72d3122dcadedf04776",
+   "specification": "none; this offer is complete",
+   "acceptance": [
+    "three trial commits on your branch, each taken back, show red: a type error in `vite.config.ts`, a new function with \"money\" in its name, an error kind that isn't in the list. Minutes before and after stand in the pull request, from real runs: under 10 more, side by side."
+   ],
+   "not_allowed": "everything else.",
+   "validation": "`ci_required` with each job missing, skipped, cancelled, failed and green; an older head; a batch head; the short run has the goal step once and the full run is unchanged",
+   "reviewers": "GK app (merge rules), Security, second pass. Then **the owner says yes to the exact head** before it lands; a push after that needs a new yes. The coordinator asks."
   }
  ],
  "task_counts": {

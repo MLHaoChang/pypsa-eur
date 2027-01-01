@@ -139,7 +139,7 @@ In work: 0. Waiting in the queue: 34.
 
 ## CODEX-D: Codex (`gridspine-codex-d`)
 
-In work: 0. Waiting in the queue: 11.
+In work: 0. Waiting in the queue: 12.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -154,6 +154,7 @@ In work: 0. Waiting in the queue: 11.
 | CX-134-r1 | Three rules of switchboard faults and the grid code of the bays have a test | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-135-r1 | Helpers of a grid study end with the study | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-133-r1 | Helper processes of a solve end with the app | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
+| CX-137-r1 | Every pull request builds the app and runs the tests that hold lists | - | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
 
 ## Details
 
@@ -2132,3 +2133,16 @@ In work: 0. Waiting in the queue: 11.
 - **Depends on:** nothing
 - **Tests and mutants:** 380 and 400 fit in both directions; the neighbours above keep their answer; an entry with two voltages still needs both
 - **Reviewers outside Codex:** GK app, GK A2 (the rule).
+
+### CX-137-r1: Every pull request builds the app and runs the tests that hold lists
+
+- **Team:** CODEX-D, session `gridspine-codex-d`
+- **Specification:** none; this offer is complete
+- **Accepted when:**
+  - three trial commits on your branch, each taken back, show red: a type error in `vite.config.ts`, a new function with "money" in its name, an error kind that isn't in the list. Minutes before and after stand in the pull request, from real runs: under 10 more, side by side.
+- **Allowed files:** `.github/workflows/quick-checks.yaml`, `scripts/coord/ci_required.py`, `templates/agent-coordination/files/scripts/coord/ci_required.py`, `test/test_coord_ci_required.py`, `pypsa-gui/frontend/scripts/template-journeys.mjs`, `pypsa-gui/frontend/scripts/template-journeys-skips.mjs`, `pypsa-gui/frontend/src/pages/hubDesign/journeySkips.test.ts`, `doc/release-notes.d/codex-cx-137-stricter-checks-for-every-change.md`
+- **Not allowed:** everything else.
+- **Branch and base:** `codex/cx-137-stricter-checks-for-every-change` from `bab0341b5ee4b11cf852d72d3122dcadedf04776`
+- **Depends on:** nothing
+- **Tests and mutants:** `ci_required` with each job missing, skipped, cancelled, failed and green; an older head; a batch head; the short run has the goal step once and the full run is unchanged
+- **Reviewers outside Codex:** GK app (merge rules), Security, second pass. Then **the owner says yes to the exact head** before it lands; a push after that needs a new yes. The coordinator asks.
