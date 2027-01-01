@@ -45,7 +45,7 @@ def _build(template: str, hours: int):
 
     if template not in eh_templates.BUILDERS:
         raise ValueError(
-            f"unknown template {template!r}; choose from {sorted(eh_templates.BUILDERS)}"
+            f"unknown template {template}; choose from {sorted(eh_templates.BUILDERS)}"
         )
     n = eh_templates.BUILDERS[template]()
     if hours == len(n.snapshots):
