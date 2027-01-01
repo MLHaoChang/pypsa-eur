@@ -1,0 +1,6 @@
+section	item	field	side	verdict	what differs	source link	page or cell	read on
+storage	battery	power.lifetime	europe	right	The 10-year interval applies to PCS replacement. The shipped pack cites note K, but the interval is in note L in the linked workbook.	https://ens.dk/media/6589/download	180 Lithium Ion Battery!A53:B53 (note L)	2027-01-01
+storage	thermal-storage-molten-salt	investment.fom_share	europe	right	Annual share of total investment for the 2030 installation.	https://ens.dk/media/6589/download	143b Molten salt Carnot battery!D28	2027-01-01
+storage	thermal-storage-molten-salt	investment.lifetime	europe	right	Technical lifetime of the 2030 installation.	https://ens.dk/media/6589/download	143b Molten salt Carnot battery!D19	2027-01-01
+storage	thermal-storage-molten-salt	investment.efficiency	europe	right	Power-to-heat efficiency for the 2030 installation, including storage losses under the source assumptions.	https://ens.dk/media/6589/download	143b Molten salt Carnot battery!D12	2027-01-01
+storage	thermal-storage-molten-salt	investment.steam_temperature	europe	right	Central steam temperature for the 2030 installation.	https://ens.dk/media/6589/download	143b Molten salt Carnot battery!D33	2027-01-01
