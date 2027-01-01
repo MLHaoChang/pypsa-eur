@@ -5277,6 +5277,74 @@
    "validation": "the odd inputs, walk of all shelves and of `pack:sofc` (longest entry), viewer equals route, other organisation sees nothing, and one scripted chat (`FakeProvider`, no paid call): list, search, fit, answer. Faults: \"left_out counts only this page\", \"a missing value reads 0\", \"fit takes the project from the text\".",
    "reviewers": "GK app, second pass, Security.",
    "offer": "posted"
+  },
+  {
+   "id": "CX-120-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 0,
+   "part": "quality proof, point 2: the script",
+   "title": "A script that takes new rules out and shows which ones no test notices",
+   "branch": "codex/cx-120-rule-check",
+   "files": [
+    "pypsa-gui/backend/tools/rule_check.py",
+    "pypsa-gui/backend/tests/test_rule_check.py",
+    "pypsa-gui/frontend/scripts/rule-sites.mjs",
+    "pypsa-gui/frontend/scripts/rule-sites.d.mts",
+    "pypsa-gui/frontend/src/test/ruleSites.test.ts",
+    "doc/release-notes.d/codex-cx-120-rule-check.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T00:41Z",
+   "start": "queue",
+   "next": "CODEX-C: check, then ACK or BLOCKED",
+   "team": "CODEX-C",
+   "session": "gridspine-codex-c",
+   "base": "see the offer",
+   "specification": "CODEX-TEAM.md, \"Quality proof\", point 2",
+   "acceptance": [
+    "`git status` empty and the file's SHA-256 unchanged after every way to end."
+   ],
+   "not_allowed": "everything else, above all `scripts/coord/` (import from it, never change it). Not in CI, not a gate.",
+   "validation": "one small repository in `tmp_path` with a tested and an untested guard (one noticed, one survives); each way to end; the caps; every TypeScript kind on a small text. Fault: \"the copy isn't put back after Ctrl+C\". Real data, in the PR text: one run on a merged Python service and one on a merged `.ts` file, with time per change and survivors. Measured here: 17 s for `vitest related` on `scenarioCells.ts`, over 35 s on `format.ts`: hence mapped tests.",
+   "reviewers": "GK app, second pass, Security."
+  },
+  {
+   "id": "CX-121-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 0,
+   "part": "quality proof, point 4: the reader",
+   "title": "One shared reader for typed numbers",
+   "branch": "codex/cx-121-one-number-reader",
+   "files": [
+    "pypsa-gui/frontend/src/utils/parseEnteredNumber.ts",
+    "pypsa-gui/frontend/src/utils/parseEnteredNumber.test.ts",
+    "pypsa-gui/frontend/src/utils/enteredNumbers.json",
+    "pypsa-gui/frontend/src/utils/numberReaders.guard.test.ts",
+    "pypsa-gui/frontend/src/texts/parts/number.ts",
+    "pypsa-gui/frontend/src/texts/parts/table.ts",
+    "pypsa-gui/frontend/src/ui/table/tableClipboard.ts",
+    "pypsa-gui/frontend/src/ui/table/useTableEditing.ts",
+    "pypsa-gui/frontend/src/ui/table/DataTable.edit.test.tsx",
+    "doc/release-notes.d/codex-cx-121-one-number-reader.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T00:41Z",
+   "start": "queue",
+   "next": "CODEX-B: check, then ACK or BLOCKED",
+   "team": "CODEX-B",
+   "session": "gridspine-codex-b",
+   "base": "3277ce6d76e49c9610b7ac7ec70d3af7d3312c5c",
+   "specification": "CODEX-TEAM.md, \"Quality proof\", point 4",
+   "acceptance": [
+    "no value without `readAs` or a question where two readings exist; typing back any `String(number)` gives that number."
+   ],
+   "not_allowed": "everything else.",
+   "validation": "every JSON row; type and paste in the real table; the guard goes red with one more `type=\"number\"`. Faults: \"`1,200` gives 1.2\", \"empty gives 0\", \"the table sends the typed text\".",
+   "reviewers": "GK app, second pass, UX (the sentences)."
   }
  ]
 }
