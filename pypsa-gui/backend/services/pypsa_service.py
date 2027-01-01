@@ -11,6 +11,7 @@ import pypsa
 
 # Installs the PyPSA load-warning filter for the `ic:` reference frames at
 # app start (P2 WP2.2-0), before any loader runs.
+from services import change_log_service
 from services.commercial import settlement_inputs as _ic_settlement_inputs  # noqa: F401
 
 from services.project_context import (
@@ -69,13 +70,47 @@ def _readable_notes(meta, levels: int = 100) -> bool:
     return True
 
 
-def refuse_unreadable(n) -> None:
-    """422 when a network read from a file cannot be used: every import asks it, so that what comes in opens again."""
+# (path, mtime) pairs whose left-out results were already said: one warning per file, not one per read.
+_RESULTS_LEFT_OUT: set[tuple[str, int]] = set()
+
+
+def _leave_out_unreadable_results(n) -> bool:
+    """422 for a series a run reads that is not numbers. A result series that is not leaves out every result
+    series, so no half of a run is shown as a run; True then."""
+    results, unreadable = [], False
+    for component in n.components:
+        status = component.defaults["status"]
+        for attr, df in list(component.dynamic.items()):
+            # An attribute PyPSA does not define counts as an input.
+            result = attr in status.index and str(status[attr]).startswith("Output")
+            numbers = all(dtype.kind in "biuf" for dtype in df.dtypes)
+            if result:
+                results.append((component.dynamic, attr, df))
+                unreadable = unreadable or not numbers
+            elif not numbers:
+                raise _unreadable_network("a time series in it holds values that are not numbers")
+    if unreadable:
+        for tables, attr, df in results:
+            tables[attr] = df.iloc[:, 0:0].astype(float)
+    return unreadable
+
+
+def refuse_unreadable(n, path=None) -> None:
+    """422 when a network read from a file cannot be used: every import asks it, so that what comes in opens again.
+    Results that cannot be read do not refuse it: they are left out, and said once."""
     if not _readable_notes(n.meta):
         raise _unreadable_network("the notes saved with the network cannot be read")
-    if any(kind not in "biuf" for table in n.components for df in table.dynamic.values()
-           for kind in {dtype.kind for dtype in df.dtypes}):
-        raise _unreadable_network("a time series in it holds values that are not numbers")
+    if not _leave_out_unreadable_results(n):
+        return
+    if path is not None:
+        key = (str(path), os.stat(path).st_mtime_ns)
+        if key in _RESULTS_LEFT_OUT:
+            return
+        _RESULTS_LEFT_OUT.add(key)
+    change_log_service.log(
+        "warn", "Project", "saved results",
+        "The saved results couldn't be read and were left out. Run the solve again.",
+    )
 
 
 class PyPSAService:
@@ -1089,7 +1124,7 @@ class PyPSAService:
                     and not str(exc).startswith(("Meta must be", "Exceeds the limit")):
                 raise
             raise _unreadable_network("the notes saved with the network cannot be read") from exc
-        refuse_unreadable(n)
+        refuse_unreadable(n, path)
         from services.commercial.settlement_inputs import reserved_bus_name
 
         bad = [str(b) for b in n.buses.index if reserved_bus_name(b)]

@@ -9,15 +9,14 @@ import pypsa
 import pytest
 import xarray as xr
 
+from services import change_log_service
 from services.pypsa_service import PyPSAService
 from tests.conftest import build_network
 from tests.test_solve_queue import _save_project
 
 ODD = {
-    "generators_t_p": "text",
     "loads_t_p_set": "text",
     "generators_t_p_max_pu": b"bytes",
-    "buses_t_marginal_price": "1.0",
 }
 
 
@@ -86,7 +85,7 @@ def _refused(answer, why):
     "table, value, why",
     [(t, v, "values that are not numbers") for t, v in ODD.items()]
     + [("meta", v, "the notes saved with the network") for v in NOTES],
-    ids=list("abcdefghijklm"),
+    ids=list("abcdefghijk"),
 )
 def test_a_file_that_cannot_be_read_is_refused_wherever_it_is_opened(
     table, value, why, client, saved
@@ -115,6 +114,28 @@ def test_a_file_that_cannot_be_read_is_refused_wherever_it_is_opened(
     _refused(client.post("/api/projects/saved/activate"), why)
     _refused(client.get("/api/projects/saved"), why)
     assert _open(client) == before
+
+
+@pytest.mark.parametrize(
+    "table, value",
+    [("generators_t_p", "text"), ("buses_t_marginal_price", "1.0")],
+    ids=["a", "b"],
+)
+def test_results_that_cannot_be_read_are_left_out_and_said_once(
+    table, value, client, saved
+):
+    _with_values(saved / "network.nc", table, value)
+    change_log_service.clear()
+    for _ in range(2):
+        r = client.post("/api/projects/saved/activate")
+        assert r.status_code == 200, r.text
+        PyPSAService._contexts.clear()
+    assert client.get("/api/projects/saved").status_code == 200
+    n = PyPSAService.read_network_file(saved / "network.nc")
+    assert n.generators_t.p.empty and n.buses_t.marginal_price.empty
+    assert list(n.loads_t.p_set.iloc[:, 0]) == [90.0, 80.0, 90.0, 80.0]
+    said = [e for e in change_log_service.get_all() if "left out" in e["description"]]
+    assert len(said) == 1
 
 
 @pytest.mark.parametrize("notes", ["{}", _deep(100)], ids=list("ab"))
@@ -161,7 +182,7 @@ def test_a_folder_of_tables_that_cannot_be_read_is_refused(
 def test_a_saved_version_is_restored_over_a_file_that_cannot_be_read(client, saved):
     r = client.post("/api/projects/saved/snapshots", json={"label": "good"})
     good = r.json()["id"]
-    _with_values(saved / "network.nc", "generators_t_p", "text")
+    _with_values(saved / "network.nc", "loads_t_p_set", "text")
     _refused(client.post("/api/projects/saved/activate"), "values that are not numbers")
     r = client.post("/api/projects/saved/snapshots", json={"label": "bad"})
     bad = r.json()["id"]
@@ -233,7 +254,7 @@ def _p_nom(client):
 
 
 def test_an_undo_that_cannot_be_read_changes_nothing(client, edited, during_the_read):
-    during_the_read(before=lambda path: _with_values(path, "generators_t_p", "text"))
+    during_the_read(before=lambda path: _with_values(path, "loads_t_p_set", "text"))
     _refused(client.post("/api/network/undo"), "values that are not numbers")
     assert (_steps(client), _p_nom(client)) == (1, 123.0)
     assert client.post("/api/network/undo").status_code == 200
