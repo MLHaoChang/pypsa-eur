@@ -1,0 +1,186 @@
+// SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/PyPSA-eur/pypsa-eur>
+// SPDX-License-Identifier: MIT
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, expect, it, vi } from 'vitest'
+import { networkApi } from '../../../api/network'
+import { simulationApi } from '../../../api/simulation'
+import { useUIStore } from '../../../store/uiStore'
+import { StepDrafts, StepDraftScope } from '../shell/stepDraft'
+import { GuidedYears } from './GuidedYears'
+import { typedNumber } from './LoadTable'
+
+vi.mock('../../../api/network')
+vi.mock('../../../api/simulation')
+
+const periods = [2030, 2035, 2040]
+const config = {
+  multi_investment_periods: true,
+  load_scalers: { 2035: 1.25 },
+  load_scalers_by_carrier: { hydrogen: { 2040: 1.2 } },
+} as Awaited<ReturnType<typeof simulationApi.getSolverConfig>>
+const load = (name: string, p_set: number) => ({ name, bus: 'Example bus', carrier: 'AC', p_set, q_set: 0, sign: -1 })
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  useUIStore.setState({ currentProject: 'Example site', lastProjectId: 'example-id', readOnly: false, projectMismatch: null })
+  vi.mocked(networkApi.getInvestmentPeriods).mockResolvedValue({ periods, weightings: [] })
+  vi.mocked(networkApi.getLoads).mockResolvedValue([load('Example IT', 6), load('Example cooling', 4)])
+  vi.mocked(networkApi.getLoadProfiles).mockResolvedValue({
+    'Example IT': { has_profile: false, section: 'electricity', bus: 'Example bus' },
+    'Example cooling': { has_profile: false, section: 'electricity', bus: 'Example bus' },
+  })
+  vi.mocked(networkApi.getBuses).mockResolvedValue([
+    { name: 'Example bus', carrier: 'AC', unit: 'MW', v_nom: 10, x: 0, y: 0, country: '', control: '', sub_network: '' },
+  ])
+  vi.mocked(simulationApi.getSolverConfig).mockResolvedValue(config)
+})
+
+function open(readOnly?: string) {
+  const onOpenLoad = vi.fn()
+  const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={query}>
+    <GuidedYears onNext={vi.fn()} onOpenLoad={onOpenLoad} readOnly={readOnly} />
+  </QueryClientProvider>)
+  return { user: userEvent.setup(), onOpenLoad }
+}
+
+it('writes one carrier map and reads the saved factor back while individual loads stay read-only', async () => {
+  const latest = { ...config, load_scalers_by_carrier: { hydrogen: { 2040: 1.4 } } }
+  const updated = { ...latest, load_scalers_by_carrier: { ...latest.load_scalers_by_carrier, electrical: { 2035: 1 } } }
+  vi.mocked(simulationApi.updateSolverConfig).mockImplementationOnce(async () => {
+    vi.mocked(simulationApi.getSolverConfig).mockResolvedValue(updated)
+    return updated
+  })
+  const { user, onOpenLoad } = open()
+  const total = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Total electricity, 2035, MW' })
+  expect(total.value).toBe('12.5')
+  const row = screen.getByRole<HTMLInputElement>('textbox', { name: 'Example IT, 2035, MW' })
+  expect(row.readOnly).toBe(true)
+  await user.click(screen.getByRole('button', { name: 'Example IT' }))
+  expect(onOpenLoad).toHaveBeenCalledExactlyOnceWith('Example IT')
+  vi.mocked(simulationApi.getSolverConfig).mockResolvedValue(latest)
+  await user.clear(total)
+  await user.type(total, '10{Enter}')
+  await user.tab()
+  await waitFor(() => expect(simulationApi.updateSolverConfig).toHaveBeenCalledExactlyOnceWith({
+    load_scalers_by_carrier: { hydrogen: { 2040: 1.4 }, electrical: { 2035: 1 } },
+  }))
+  expect(networkApi.setInvestmentPeriods).not.toHaveBeenCalled()
+  await waitFor(() => expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Example IT, 2035, MW' }).value).toBe('6'))
+})
+
+it('announces affected values before removal and leaves the table when the server refuses', async () => {
+  vi.mocked(networkApi.setInvestmentPeriods).mockRejectedValueOnce({
+    response: { data: { detail: { message: 'Example years refused' } } },
+  })
+  const { user } = open()
+  await user.click(await screen.findByRole('button', { name: 'Remove 2035' }))
+  const dialog = screen.getByRole('dialog', { name: 'Remove a planning year?' })
+  expect(within(dialog).getByText(/Example IT.*2035.*7.5.*MW/)).toBeTruthy()
+  expect(networkApi.setInvestmentPeriods).not.toHaveBeenCalled()
+  await user.click(within(dialog).getByRole('button', { name: 'Remove year' }))
+  expect(await screen.findByText('Example years refused')).toBeTruthy()
+  expect(networkApi.setInvestmentPeriods).toHaveBeenCalledExactlyOnceWith({ periods: [2030, 2040] })
+  expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Total electricity, 2035, MW' }).value).toBe('12.5')
+  expect(simulationApi.updateSolverConfig).not.toHaveBeenCalled()
+})
+
+it('refuses an edit if the displayed carrier factor has changed meanwhile', async () => {
+  const { user } = open()
+  const total = await screen.findByRole('textbox', { name: 'Total electricity, 2035, MW' })
+  vi.mocked(simulationApi.getSolverConfig).mockResolvedValue({
+    ...config, load_scalers_by_carrier: { ...config.load_scalers_by_carrier, electrical: { 2035: 1.4 } },
+  })
+  await user.clear(total)
+  await user.type(total, '11{Enter}')
+  expect(await screen.findByText(/settings changed while this edit was open/i)).toBeTruthy()
+  expect(simulationApi.updateSolverConfig).not.toHaveBeenCalled()
+})
+
+it('does not write in view only or imply that profiled loads have a known coincident peak', async () => {
+  vi.mocked(networkApi.getLoadProfiles).mockResolvedValue({
+    'Example IT': { has_profile: true, section: 'electricity', bus: 'Example bus', rows: 4, start: null, end: null, mean: 3, peak: 8, sum: 12 },
+    'Example cooling': { has_profile: false, section: 'electricity', bus: 'Example bus' },
+  })
+  open('Example view only')
+  expect((await screen.findByRole<HTMLInputElement>('textbox', { name: 'Total electricity, 2035, MW' })).value).toBe('')
+  expect(screen.getByRole('status').textContent).toBe('Example view only')
+  expect(simulationApi.updateSolverConfig).not.toHaveBeenCalled()
+})
+
+
+it('keeps uncommitted year and load inputs when the same guided step remounts', async () => {
+  const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const page = (visible: boolean) => <QueryClientProvider client={query}>
+    <StepDrafts><StepDraftScope id={2}>
+      {visible && <GuidedYears onNext={vi.fn()} onOpenLoad={vi.fn()} />}
+    </StepDraftScope></StepDrafts>
+  </QueryClientProvider>
+  const view = render(page(true))
+  const total = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Total electricity, 2035, MW' })
+  fireEvent.change(total, { target: { value: '14.25' } })
+  fireEvent.change(screen.getByRole('textbox', { name: 'Add a year' }), { target: { value: '2045' } })
+  view.rerender(page(false))
+  view.rerender(page(true))
+  expect((await screen.findByRole<HTMLInputElement>('textbox', { name: 'Total electricity, 2035, MW' })).value).toBe('14.25')
+  expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Add a year' }).value).toBe('2045')
+  expect(networkApi.setInvestmentPeriods).not.toHaveBeenCalled()
+  expect(simulationApi.updateSolverConfig).not.toHaveBeenCalled()
+})
+
+it.each([['1,200', null], ['1.250', 1.25], ['0,28', 0.28], ['', null], ['0', 0]])(
+  'reads an entered number %j without confusing a missing value with zero', (input, result) => {
+    expect(typedNumber(input)).toBe(result)
+  },
+)
+
+
+function openDraftFrame() {
+  const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const page = (visible: boolean, actor: string) => <QueryClientProvider client={query}>
+    <StepDrafts key={actor}><StepDraftScope id={2}>
+      {visible && <GuidedYears onNext={vi.fn()} onOpenLoad={vi.fn()} />}
+    </StepDraftScope></StepDrafts>
+  </QueryClientProvider>
+  const view = render(page(true, 'first actor'))
+  return {
+    reopen: (visible: boolean, actor = 'first actor') => view.rerender(page(visible, actor)),
+    user: userEvent.setup(),
+  }
+}
+
+async function startDeferredYearWrite(user: ReturnType<typeof userEvent.setup>) {
+  const year = await screen.findByRole('textbox', { name: 'Add a year' })
+  let finish!: (response: { periods: number[]; weightings: [] }) => void
+  vi.mocked(networkApi.getInvestmentPeriods).mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  fireEvent.change(year, { target: { value: '2045' } })
+  await user.click(screen.getByRole('button', { name: 'Add year' }))
+  await screen.findByRole('status')
+  return () => act(async () => finish({ periods, weightings: [] }))
+}
+
+it('keeps the pending write locked when the same step is revisited', async () => {
+  const { reopen, user } = openDraftFrame()
+  const finish = await startDeferredYearWrite(user)
+  reopen(false)
+  reopen(true)
+  const add = await screen.findByRole('button', { name: 'Add year' })
+  expect(add.getAttribute('aria-disabled')).toBe('true')
+  await user.click(add)
+  expect(networkApi.setInvestmentPeriods).not.toHaveBeenCalled()
+  await finish()
+  await waitFor(() => expect(networkApi.setInvestmentPeriods).toHaveBeenCalledExactlyOnceWith({
+    periods: [2030, 2035, 2040, 2045],
+  }))
+})
+
+it('drops a pending preflight when the signed-in draft frame changes without a project change', async () => {
+  const { reopen, user } = openDraftFrame()
+  const finish = await startDeferredYearWrite(user)
+  reopen(true, 'second actor')
+  await finish()
+  expect(networkApi.setInvestmentPeriods).not.toHaveBeenCalled()
+  expect(screen.queryByText('The change could not be saved')).toBeNull()
+})

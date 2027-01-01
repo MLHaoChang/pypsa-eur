@@ -45,7 +45,8 @@ function amount(row: LoadRow, year: number | null): number | null {
 
 export function changeYears(table: YearsLoad, requested: readonly number[], confirmed = false): YearsLoadEdit {
   if (!requested.length) return refuse(table, 'lastYear')
-  if (requested.some(year => !Number.isSafeInteger(year) || year < 1)) return refuse(table, 'invalidYear')
+  if (requested.some(year => !Number.isSafeInteger(year)
+    || ((year < 1900 || year > 2200) && !table.years.includes(year)))) return refuse(table, 'invalidYear')
   const years = [...new Set(requested)].sort((left, right) => left - right)
   if (years.length === table.years.length && years.every((year, index) => year === table.years[index])) {
     return success(table, table)

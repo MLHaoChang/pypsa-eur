@@ -31,8 +31,13 @@ describe('planned years', () => {
     expect(next.rows[1].years[2035]).toEqual({ value: null })
   })
 
-  it.each([2030.5, NaN, Infinity, 0])('refuses a non-calendar year %s', year => {
+  it.each([2030.5, NaN, Infinity, 1899, 2201])('refuses a non-calendar year %s', year => {
     expect(changeYears(table, [2030, year])).toMatchObject({ ok: false, reason: 'invalidYear', table })
+  })
+
+  it('preserves a year an older saved project already has outside the entry range', () => {
+    const existing: YearsLoad = { years: [1880], rows: [] }
+    expect(applied(changeYears(existing, [1880, 1900])).years).toEqual([1880, 1900])
   })
 
   it('lists affected entries, including an explicit zero, before a year can be removed', () => {
