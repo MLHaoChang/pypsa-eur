@@ -104,7 +104,10 @@ export function FoundValues({ found, onApply, applying = false, refused, readOnl
     const row = byId.get(id)
     return !!row?.allowed && sameRange(row.allowed, draft.range) && targetKey(row.suggestion ?? null) === targetKey(draft.suggestion)
   }))
-  const activeSelected = selected.filter(id => byId.has(id) && !staleChoiceIds.has(id))
+  const activeSelected = selected.filter(id => {
+    const row = byId.get(id)
+    return row !== undefined && isSelectable(row) && !staleChoiceIds.has(id)
+  })
   const selectedVisible = visibleSelection(activeSelected, rows, pageRows.map(row => row.id))
   const selectedRows = rows.filter(row => activeSelected.includes(row.id) && isSelectable(row) && (row.value !== null || !!currentChoices[row.id]))
   const canApply = !applying && !readOnly && selectedRows.length > 0

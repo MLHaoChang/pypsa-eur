@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react'
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { FoundValues } from './FoundValues'
 import type { FoundList } from './foundTypes'
@@ -40,8 +40,18 @@ describe('FoundValues', () => {
 
   it('drops a selected row that refreshes to same under its stable id', () => {
     const onApply = vi.fn()
-    const { rerender } = render(<FoundValues found={found} onApply={onApply} />)
-    rerender(<FoundValues found={{ ...found, values: [{ ...found.values[0], state: 'same', now: '10', now_known: true }] }} onApply={onApply} />)
+    const firstRefreshedPaint = vi.fn()
+    function RefreshExample({ refreshed }: { refreshed: boolean }) {
+      const root = useRef<HTMLDivElement>(null)
+      useLayoutEffect(() => {
+        if (refreshed) firstRefreshedPaint(root.current?.querySelector<HTMLInputElement>('input[type=checkbox]')?.checked)
+      }, [refreshed])
+      const row = refreshed ? { ...found.values[0], state: 'same' as const, now: '10', now_known: true } : found.values[0]
+      return <div ref={root}><FoundValues found={{ ...found, values: [row] }} onApply={onApply} /></div>
+    }
+    const { rerender } = render(<RefreshExample refreshed={false} />)
+    rerender(<RefreshExample refreshed />)
+    expect(firstRefreshedPaint).toHaveBeenCalledWith(false)
     expect(screen.getByText(/1 selections were removed/)).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Use 0 values' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Use 0 values' }))
