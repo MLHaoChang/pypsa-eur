@@ -189,7 +189,7 @@ Written by `tools/register.py` on 01 January 2027, 13:45 UTC; don't edit by hand
 | CX-183-r1 | 96 with 98: what runs in which way today | `codex/cx-183-n1-island-load-flow-by-way` | `pypsa-gui/backend/tests/test_n1_island_load_flow_by_way.py`, `doc/release-notes.d/codex-cx-183-n1-island-load-flow-by-way.md` | OFFERED |
 | CX-184-r1 | 69 the parts as data, before the template | `codex/cx-184-new-template-parts-by-hand` | `pypsa-gui/backend/tests/fixtures/new_templates/port_shore_power.json`, `pypsa-gui/backend/tests/fixtures/new_templates/truck_charging.json`, `pypsa-gui/backend/tests/new_template_parts.py`, `pypsa-gui/backend/tests/test_new_template_parts_by_hand.py`, `doc/release-notes.d/codex-cx-184-new-template-parts-by-hand.md` | OFFERED |
 | CX-185-r1 | 72 the script, first three templates | `codex/cx-185-start-to-report-script` | `pypsa-gui/backend/smoke/start_to_report.py`, `pypsa-gui/backend/tests/test_start_to_report.py`, `.scratch/proof-runs/README.md`, `.scratch/proof-runs/first-run.md`, `doc/release-notes.d/codex-cx-185-start-to-report-script.md` | OFFERED |
-| CX-193-r1 | 23 assistant | `codex/cx-193-answers-in-the-users-words` | `pypsa-gui/backend/harness/prompts/style_guidance.md`, `pypsa-gui/backend/harness/plain_names.py`, `pypsa-gui/backend/tests/test_plain_names.py` | RESERVED_CODEX |
+| CX-193-r1 | 23 assistant | `codex/cx-193-answers-in-the-users-words` | `pypsa-gui/backend/harness/prompts/style_guidance.md`, `pypsa-gui/backend/harness/plain_names.py`, `pypsa-gui/backend/tests/test_plain_names.py` | OFFERED |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 

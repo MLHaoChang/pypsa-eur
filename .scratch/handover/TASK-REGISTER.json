@@ -6367,9 +6367,9 @@
     "pypsa-gui/backend/harness/plain_names.py",
     "pypsa-gui/backend/tests/test_plain_names.py"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T13:44Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T13:45:48Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -6380,7 +6380,8 @@
    ],
    "not_allowed": "everything else",
    "validation": "the new file with one deliberate fault for each kind; test_harness_prompts.py; the tests that pin the prompt by hash; listtests.sh once",
-   "reviewers": "GK app with UX, second pass"
+   "reviewers": "GK app with UX, second pass",
+   "offer": "posted"
   }
  ],
  "task_counts": {
