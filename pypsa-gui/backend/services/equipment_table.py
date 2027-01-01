@@ -42,6 +42,7 @@ import hashlib
 import io
 import re
 import zipfile
+import zlib
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 
@@ -225,7 +226,7 @@ def _check_xlsx(blob: bytes, cells: int = MAX_XLSX_CELLS, elements: int = MAX_XL
                         _refuse("table_unsafe", f"{m.filename} declares a DOCTYPE or entity; the workbook is not read.")
                     counts.chunk(len(tail), tail + chunk)
                     tail = (tail + chunk)[-16:]
-    except (zipfile.BadZipFile, zipfile.LargeZipFile, EOFError, OSError, NotImplementedError) as exc:
+    except (zipfile.BadZipFile, zipfile.LargeZipFile, EOFError, OSError, NotImplementedError, zlib.error) as exc:
         _refuse("unreadable_table", f"The workbook could not be read as XLSX: {type(exc).__name__}.")
 
 
@@ -233,6 +234,17 @@ def _read_xlsx(blob: bytes, sheet: str | None) -> tuple[str, list[str], list[str
     import openpyxl
 
     _check_xlsx(blob)
+    try:
+        from gridspine.ingest import excel_layout, xlsx_safe
+    except ImportError:
+        _refuse("unreadable_table", "Excel import is unavailable in this build.", status=503)
+
+    try:
+        xlsx_safe.check_xlsx(blob)
+    except excel_layout.ImportLimitError as exc:
+        _refuse("table_too_large", str(exc))
+    except excel_layout.ImportFormatError as exc:
+        _refuse("unreadable_table", str(exc))
     try:
         # Two inert reads of the same bytes: cached values, and which cells hold a formula.
         values = openpyxl.load_workbook(io.BytesIO(blob), read_only=True, data_only=True, keep_links=False)

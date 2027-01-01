@@ -617,7 +617,15 @@ def _switchgear(run: Path, spec: dict, lib: dict, filters=(), reactive=()) -> li
     branch and bank it lists is one more feeder at its bus."""
     sg = _read(
         run / cs.SWITCHGEAR_RATING_CSV,
-        ("bus", "chosen_id", "governing", "flag", "skipped_periods", "bays_note"),
+        (
+            "bus",
+            "chosen_id",
+            "governing",
+            "flag",
+            "skipped_periods",
+            "on_assumed",
+            "bays_note",
+        ),
         (
             "vn_kv",
             "chosen_ka",
@@ -638,6 +646,9 @@ def _switchgear(run: Path, spec: dict, lib: dict, filters=(), reactive=()) -> li
     for r in sg.itertuples(index=False):
         n, grid_side = _num(r.bays), _num(r.grid_side_bays) or 0
         rated = _num(r.chosen_ka)
+        # the pass rests on an assumed highest fault level (E6-24)
+        assumed = _text(r.on_assumed)
+        flags = flags_of(r.flag) + (["fault_level_assumed"] if assumed else [])
         said = [_text(r.bays_note)]
         if n is None:  # rated before the one bay rule
             said = [NO_BAYS]
@@ -700,6 +711,7 @@ def _switchgear(run: Path, spec: dict, lib: dict, filters=(), reactive=()) -> li
                     )
                     if rated is not None
                     else "",
+                    assumed or "",
                     *(f"{s[0].upper()}{s[1:]}." for s in said if s),
                 )
                 if s
@@ -707,7 +719,7 @@ def _switchgear(run: Path, spec: dict, lib: dict, filters=(), reactive=()) -> li
             source="computed",
             declared_rating=_num(r.declared_ka),
             declared_unit="kA" if _num(r.declared_ka) is not None else None,
-            flag=_text(r.flag),
+            flag="; ".join(flags) or None,
             library_id=_text(r.chosen_id) if rated is not None else None,
             capex_eur=n * capex if None not in (n, capex) else None,
         )

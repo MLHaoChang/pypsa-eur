@@ -19,6 +19,7 @@ The service refuses:
   the size cap (413).
 """
 import json
+import threading
 import uuid
 
 import numpy as np
@@ -887,6 +888,21 @@ def test_who_moves_the_pcc_taps_reaches_the_engine_and_is_saved_with_the_setting
         ce.run(hub, {"k": 1, "pcc_tap_control": "operator"})
     assert e.value.status_code == 422 and "pcc_tap_control" in e.value.detail
     assert seen == ["campus", "grid_operator"]
+
+
+def test_an_abort_while_the_ratings_are_chosen_ends_the_run(hub, monkeypatch):
+    """The search for the level a rating holds up to can be long: it asks ``should_stop`` too (E6-24)."""
+    ce.draft(hub)
+    stop = threading.Event()
+
+    def rating(*_, should_stop, **__):
+        stop.set()
+        assert should_stop()
+        raise ce.Stopped("between two levels")
+
+    monkeypatch.setattr(ce.cs, "rate_campus", rating)
+    with pytest.raises(ce.CampusRunAborted, match="aborted during size"):
+        ce.run(hub, {"k": 1}, should_stop=stop.is_set)
 
 
 def test_the_usable_cable_current_reaches_both_tools_and_is_saved_with_the_settings(hub, monkeypatch):
