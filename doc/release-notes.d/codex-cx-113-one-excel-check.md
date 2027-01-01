@@ -1,1 +1,1 @@
-* Fix(pypsa-gui): All Excel readers share one check of the file's size.
+* Fix(pypsa-gui): The Excel upload readers share one check of the file's size.
