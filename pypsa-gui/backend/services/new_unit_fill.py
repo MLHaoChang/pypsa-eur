@@ -107,6 +107,9 @@ def empty_cells_xlsx(path: str | pathlib.Path) -> EmptyCells:
     """The storage units' open cells of a workbook, in any of the layouts the reader takes."""
     import openpyxl
 
+    from services.excel_workbook import check_excel
+
+    check_excel(path)
     try:
         from gridspine.ingest import excel_layout as L
     except (

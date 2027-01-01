@@ -170,13 +170,11 @@ def _map_csv_folder(folder, fn) -> None:
             csv.writer(fh, lineterminator="\n").writerows(rows)
 
 
-def _map_xlsx_strings(path, fn, data_only: bool = False) -> None:
-    """Apply `fn` to every text cell; a formula cell counts as text, so a
-    formula the export would have written becomes an escaped string. An
-    import passes `data_only`: a workbook saved by Excel keeps each formula's
-    cached value, as PyPSA's own reader would see it."""
+def _map_xlsx_strings(path, fn) -> None:
+    """Escape text and formula cells in a workbook just written by _write_excel."""
     import openpyxl
-    wb = openpyxl.load_workbook(str(path), data_only=data_only)
+
+    wb = openpyxl.load_workbook(str(path))
     for ws in wb.worksheets:
         for row in ws.iter_rows():
             for cell in row:

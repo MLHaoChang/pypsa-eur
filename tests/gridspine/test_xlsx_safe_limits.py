@@ -288,3 +288,104 @@ def test_formula_coordinates_survive_one_native_open(monkeypatch, tmp_path):
     assert parsed.cell("Example", 2, 1) == 42
     assert parsed.uncached_formula("Example", 2, 2)
     assert opens == [True]
+
+
+def test_full_load_budget_is_opt_in_and_counts_worksheet_rectangles(monkeypatch):
+    data = _workbook()
+    monkeypatch.setattr(xlsx_safe, "_MAX_FULL_LOAD_CELLS", 6, raising=False)
+    xlsx_safe.check_xlsx(data)
+    xlsx_safe.check_xlsx(data, full_load=True)
+    monkeypatch.setattr(xlsx_safe, "_MAX_FULL_LOAD_CELLS", 5)
+    xlsx_safe.check_xlsx(data)
+    with pytest.raises(layout.ImportLimitError, match="full load cells"):
+        xlsx_safe.check_xlsx(data, full_load=True)
+
+
+def test_archive_recognition_delegates_to_zipfile_is_zipfile(monkeypatch):
+    data = _workbook()
+    calls = []
+    real = xlsx_safe.zipfile.is_zipfile
+
+    def record(source):
+        calls.append(source)
+        return real(source)
+
+    monkeypatch.setattr(xlsx_safe.zipfile, "is_zipfile", record)
+    xlsx_safe.check_excel(data)
+    assert len(calls) == 1
+    assert isinstance(calls[0], BytesIO)
+
+
+def test_local_name_normalization_is_namespace_independent():
+    assert xlsx_safe._local_name("urn:example|comment") == "comment"
+    assert xlsx_safe._local_name("comment") == "comment"
+
+
+def test_optional_record_counters_use_local_names():
+    prefix = "http://schemas.openxmlformats.org/spreadsheetml/2006/main|"
+    comments = xlsx_safe._XmlBudget()
+    part = xlsx_safe._Part(False, comments)
+    part.start(prefix + "comments", {})
+    part.start("urn:example|comment", {})
+    assert comments.comments == 1
+
+    tables = xlsx_safe._XmlBudget()
+    part = xlsx_safe._Part(False, tables)
+    part.start("table", {})
+    assert tables.tables == 1
+
+
+def test_full_load_cost_counts_merged_cells_independently():
+    part = xlsx_safe._Part(False, xlsx_safe._XmlBudget())
+    part.height = part.width = part.cells_seen = 1
+    part.merged_cells = 2
+    assert xlsx_safe._full_load_cost(part) == 3
+
+
+def test_full_load_cost_counts_linked_cells_independently():
+    part = xlsx_safe._Part(False, xlsx_safe._XmlBudget())
+    part.height = part.width = part.cells_seen = 1
+    part.linked_cells = 2
+    assert xlsx_safe._full_load_cost(part) == 3
+
+
+def test_full_load_budget_counts_ordinary_merged_and_linked_areas(monkeypatch):
+    book = openpyxl.Workbook()
+    sheet = book.active
+    sheet.append(["label", "value"])
+    sheet.append(["Example", 17])
+    sheet.merge_cells("C1:D1")
+    sheet["A2"].hyperlink = "https://example.test/"
+    output = BytesIO()
+    book.save(output)
+    data = output.getvalue()
+
+    monkeypatch.setattr(xlsx_safe, "_MAX_FULL_LOAD_CELLS", 9)
+    xlsx_safe.check_xlsx(data, full_load=True)
+    monkeypatch.setattr(xlsx_safe, "_MAX_FULL_LOAD_CELLS", 8)
+    with pytest.raises(layout.ImportLimitError, match="full load cells"):
+        xlsx_safe.check_xlsx(data, full_load=True)
+
+
+def test_non_zip_legacy_input_is_left_for_its_existing_reader(monkeypatch):
+    checked = []
+    monkeypatch.setattr(xlsx_safe.zipfile, "is_zipfile", lambda source: False)
+    monkeypatch.setattr(
+        xlsx_safe, "check_xlsx", lambda *args, **kwargs: checked.append(args)
+    )
+    xlsx_safe.check_excel(b"legacy workbook bytes")
+    assert checked == []
+
+
+def test_cell_attributes_keep_byte_cost_and_only_count_additional_names():
+    prefix = next(ns for ns in xlsx_safe._SHEET_NAMESPACES if ns) + "|"
+    budget = xlsx_safe._XmlBudget()
+    part = xlsx_safe._Part(False, budget)
+    part.start(prefix + "worksheet", {})
+    part.start(prefix + "sheetData", {})
+    part.start(prefix + "row", {"r": "1"})
+    attrs = {"r": "A1", "s": "0", "t": "n", "cm": "0"}
+    part.start(prefix + "c", attrs)
+    assert budget.attributes == 2
+    assert budget.attribute_bytes == len("r1rA1s0tncm0")
+    assert set(attrs) <= budget.names

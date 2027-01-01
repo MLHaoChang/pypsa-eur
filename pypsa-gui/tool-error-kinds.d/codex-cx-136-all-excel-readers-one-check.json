@@ -1,0 +1,8 @@
+{
+  "kinds": {
+    "excel_import_unavailable": {
+      "surface": "inline",
+      "why": "The Excel import check is unavailable in this build. The tool can explain why the workbook could not be opened alongside the attempted import."
+    }
+  }
+}

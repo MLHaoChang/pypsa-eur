@@ -7115,6 +7115,9 @@ def read_excel_sheet(
             actual_sheet = "(csv)"
             available_sheets = ["(csv)"]
         else:
+            from services.excel_workbook import check_excel
+
+            check_excel(blob)
             # Open the workbook via ExcelFile so we can (a) enumerate every
             # sheet name for the agent's next call, and (b) resolve "first
             # sheet" to its REAL name (e.g. "Sheet1", "Data", "load_H2") so a
@@ -7224,6 +7227,9 @@ def demand_series(ctx, args: dict) -> dict:
         if is_csv:
             df = pd.read_csv(blob)
         else:
+            from services.excel_workbook import check_excel
+
+            check_excel(data)
             # Reject the placeholder string `(first sheet)` the older
             # read_excel_sheet returned — the agent could echo it back as
             # sheet_name and pandas can't find such a sheet. Treat it as

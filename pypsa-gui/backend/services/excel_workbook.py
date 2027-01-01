@@ -58,6 +58,37 @@ def _gs():
     return excel_layout, excel_import, excel_export
 
 
+class ExcelImportUnavailable(HTTPException):
+    """The optional Excel safety check is unavailable in this app build."""
+
+    def __init__(self):
+        super().__init__(
+            503,
+            {
+                "error_kind": "excel_import_unavailable",
+                "message": "Excel import is unavailable in this build.",
+            },
+        )
+
+
+def _xlsx_checker():
+    try:
+        from gridspine.ingest import xlsx_safe
+    except ImportError as exc:
+        raise ExcelImportUnavailable() from exc
+    return xlsx_safe
+
+
+def check_excel(source, *, full_load=False):
+    """Require the upload check before opening the workbook."""
+    _xlsx_checker().check_excel(source, full_load=full_load)
+
+
+def check_excel_header(source):
+    """Require the narrower upload check for a header-only reader."""
+    _xlsx_checker().check_excel_header(source)
+
+
 def not_carried() -> list[str]:
     """What the workbook does not carry; the About sheet lists the same items."""
     return list(_gs()[0].NOT_CARRIED)
