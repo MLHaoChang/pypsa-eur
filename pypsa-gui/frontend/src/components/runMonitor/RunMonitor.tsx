@@ -341,6 +341,7 @@ export default function RunMonitor({ task, disabled, disabledReason, onRequest }
   const finished = run.status === 'completed'
   const noticeWords = run.status === 'needs_user' ? loopNoticeWords(view) : null
   const gateFailed = run.status === 'needs_user' && current?.status === 'failed'
+  const guidedFinalOutOfDate = gateFailed && current?.reason === 'guided_margin_out_of_date'
   const failedRules = (current?.gate ?? []).filter(r => r.verdict !== 'pass').length
   const stop = !gateFailed && (run.status === 'paused' || (run.status === 'needs_user' && run.reason && !WAITS.has(run.reason)))
     ? stopWords(run.reason, run.stage) : null
@@ -380,7 +381,11 @@ export default function RunMonitor({ task, disabled, disabledReason, onRequest }
     </ol>
     {view.monitor.ppa && <PpaPrice ppa={view.monitor.ppa} />}
 
-    {gateFailed && <div data-testid="run-failure">
+    {guidedFinalOutOfDate && <div data-testid="run-failure">
+      The reliability goal was not met. The last calculation failed and results are out of date.{' '}
+      <Action disabled={busy} onClick={() => onRequest('Calculate this project again.')}>Calculate again</Action>
+    </div>}
+    {gateFailed && !guidedFinalOutOfDate && <div data-testid="run-failure">
       {stoppedAt} failed: {failedRules} {failedRules === 1 ? 'rule' : 'rules'} did not pass.{' '}
       <Link onClick={() => fix(run.stage === 'result_gate' ? 'results' : 'issues')}>
         {run.stage === 'result_gate' ? 'Open results' : 'See the issues'}</Link>

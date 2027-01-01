@@ -1,11 +1,13 @@
 """Regression coverage for a failed final margin apply and its rollback."""
 
 import json
+import threading
+from types import SimpleNamespace
 
 import pytest
 
-from harness import run_loops
-from services import run_gates, run_profiles
+from harness import continuation, run_loops
+from services import assistant_tasks, run_gates, run_profiles
 
 from tests.test_adequacy_margin_loop import (
     DRAWS,
@@ -144,7 +146,7 @@ def _task(loop):
 
 
 def test_plateau_creates_one_margin_attempt_with_final_restore(tmp_path):
-    task = _task({"iterations": [{"plateau": True, "ens_mwh": 0.0}]})
+    task = _task({"guided_plateau": True, "applied": True})
     path = tmp_path / "task.json"
     path.write_text(json.dumps(task))
     gate = {
@@ -224,3 +226,111 @@ def test_only_microgrid_grants_the_margin_fallback_final_restore():
             run_loops.engine_rules(profile)[0]["engine"]["tool"] == "run_coupling_loop"
         )
     assert margin not in run_profiles.resolve("eh_h2_hub@1")["envelope"]["runs"]
+
+
+def test_guided_final_failure_marks_results_out_of_date_and_stops(tmp_path):
+    task = _task(
+        {
+            "status": "failed",
+            "restore": "final",
+            "base_restored": False,
+            "base_restore_status": "validation_failed",
+            "applied": False,
+            "target_lole_h": 3.0,
+        }
+    )
+    step = task["steps"][0]
+    step.update(tool="run_margin_loop", guided_margin=True)
+    task["run"]["guided_margin_attempted"] = True
+    profile = run_profiles.resolve("eh_microgrid@1")
+    reading = run_gates._loop_converged(
+        run_gates.Env(task, None, None, None), {"id": "eh.adequacy.lole"}
+    )
+    assert isinstance(reading, run_gates.NoEvidence)
+    assert reading.value == "guided_margin_out_of_date"
+    assert "goal was not met" in reading.reason
+    assert "results are out of date" in reading.reason
+    assert "failed validation" in reading.reason
+    gate = {
+        "verdict": "fail",
+        "rules": [
+            {
+                "rule": "eh.adequacy.lole",
+                "severity": "block",
+                "verdict": "fail",
+                "facts": [{"value": reading.value}],
+            }
+        ],
+    }
+    assert not run_loops.after_failed_result(
+        tmp_path / "task.json", task, gate, profile
+    )
+    assert task["run"]["stages"]["result_gate"]["reason"] == reading.value
+    assert len(task["steps"]) == 1
+
+
+def test_guided_cannot_keep_a_met_private_result_without_final_calculation():
+    task = _task(
+        {
+            "status": "met",
+            "restore": "final",
+            "base_restored": True,
+            "base_restore_status": "withheld (network edited during the run)",
+            "target_lole_h": 3.0,
+            "applied": True,
+        }
+    )
+    task["steps"][0].update(tool="run_margin_loop", guided_margin=True)
+    reading = run_gates._loop_converged(
+        run_gates.Env(task, None, None, None), {"id": "eh.adequacy.lole"}
+    )
+    assert isinstance(reading, run_gates.NoEvidence)
+    assert reading.value == "guided_margin_not_applied"
+
+
+def test_guided_plateau_evidence_survives_matching_engine_settlement(
+    tmp_path, monkeypatch
+):
+    task = _task({})
+    task["task_id"] = "run"
+    task["run"]["runner"] = {"lease_owner": "owner"}
+    step = task["steps"][0]
+    step.update(status="waiting", attempt_id="attempt", job={"study": "coupling_loop"})
+    task_dir = tmp_path / "assistant_tasks"
+    task_dir.mkdir()
+    path = task_dir / "task.json"
+    path.write_text(json.dumps(task))
+    record = {
+        "status": "unreachable",
+        "target_lole_h": 3.0,
+        "iterations": [
+            {
+                "plateau": True,
+                "ens_mwh": 0,
+                "mc": {"lole_hours": 5.0, "goal": {"verdict": "miss"}},
+            }
+        ],
+    }
+    captured = []
+    monkeypatch.setattr(continuation, "engine_record", lambda *_: ("ended", record))
+    monkeypatch.setattr(run_loops, "engine_applied", lambda *_: True)
+    monkeypatch.setattr(
+        assistant_tasks,
+        "settle_engine",
+        lambda _path, _ticket, loop, _state: captured.append(loop),
+    )
+    ctx = SimpleNamespace(mutation_lock=threading.Lock())
+    ticket = ("run", step["id"], "attempt")
+    assert continuation.settle_engine(path, ticket, instance="old", ctx=ctx) is None
+    assert (
+        continuation.settle_engine(
+            path, ("run", step["id"], "old"), instance="owner", ctx=ctx
+        )
+        is None
+    )
+    assert (
+        continuation.settle_engine(path, ticket, instance="owner", ctx=ctx) == "ended"
+    )
+    assert len(captured) == 1
+    assert captured[0]["guided_plateau"] is True
+    assert "iterations" not in captured[0]

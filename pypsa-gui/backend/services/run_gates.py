@@ -245,6 +245,7 @@ NOTHING_TO_SAMPLE_DETAIL = ("the loop found no outage to sample: no electrical g
 # the engine's own refusal kind (`run_envelope.reserve_engine`), read as not
 # evaluated with words: never met, and its last unconverged value is no result.
 LOOP_BUDGET_SPENT = "budget_spent"
+GUIDED_MARGIN_OUT_OF_DATE = "guided_margin_out_of_date"
 LOOP_REFUSED_WORDS = ("no solve was left in the envelope for the engine loop, so the rule is not evaluated; "
                       "it never counts as met")
 
@@ -409,6 +410,29 @@ def _loop_converged(env, rule):
         if reason == LOOP_BUDGET_SPENT:  # the reservation found no solve left: the loop never started
             return NoEvidence(LOOP_BUDGET_SPENT, LOOP_REFUSED_WORDS)
         return NoEvidence((step.get("job") or {}).get("outcome") or step["status"], str(reason)[:240])
+    if step.get("guided_margin") is True and step.get("tool") == "run_margin_loop":
+        from services.adequacy.private_study import closing_solve_ran
+        from services.adequacy.sweep import restore_is_clean
+
+        closing = loop.get("base_restore_status")
+        if (
+            step["status"] == "completed" and loop.get("status") == "failed"
+            and loop.get("restore") == "final" and loop.get("base_restored") is False
+            and closing_solve_ran(closing)
+        ):
+            why = "failed validation" if closing == "validation_failed" else "failed"
+            return NoEvidence(
+                GUIDED_MARGIN_OUT_OF_DATE,
+                f"The reliability goal was not met. The final calculation {why} and results are out of date.",
+            )
+        if loop.get("status") == "met" and not (
+            step["status"] == "completed" and loop.get("restore") == "final"
+            and loop.get("base_restored") is True and restore_is_clean(closing)
+        ):
+            return NoEvidence(
+                "guided_margin_not_applied",
+                "The reserve-margin search reached the goal on its study copy. A final calculation did not verify that plan.",
+            )
     if loop.get("applied") is False:  # a user edit landed while the loop ran (H3): not this project's
         return NoEvidence("inputs_changed", "the inputs changed while the engine loop ran")
     problem = _goal_problem(env, loop)
