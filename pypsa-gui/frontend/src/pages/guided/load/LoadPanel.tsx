@@ -56,7 +56,7 @@ export function LoadPanel({ load, readOnly, onClose, onUpdate, onRemove, verifyC
     <p>{f.nativeLoad}</p>
     <Field id="guided-load-name" label={f.name} value={name} input={{ type: 'text' }} readOnly={disabled ? (readOnly ? t.viewOnly : t.pending) : undefined} onChange={setName} />
     <p>{f.bus}: {load.bus}</p>
-    <p>{f.mw(load.p_set)}</p>
+    <p>{f.peakLoad(load.p_set_peak)}</p>
     <p role="note">{t.criticalUnavailable}</p>
     <p role="note">{t.waitUnavailable}</p>
     {readOnly && <p role="status">{t.viewOnly}</p>}

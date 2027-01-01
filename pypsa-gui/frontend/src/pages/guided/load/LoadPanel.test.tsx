@@ -1,12 +1,13 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
+import type { Load } from '../../../api/types'
 import { StepDrafts, StepDraftScope } from '../shell/stepDraft'
 import { LoadPanel } from './LoadPanel'
 
 const load = { name: 'Example IT', bus: 'Example bus', carrier: 'AC', p_set: 12, q_set: 0, sign: -1 }
-const props = { load, readOnly: false, onClose: vi.fn(), onUpdate: vi.fn(), onRemove: vi.fn(), verifyCurrent: () => true, dependencyInfo: undefined }
-function open(readOnly = false) {
-  return render(<StepDrafts><StepDraftScope id={3}><LoadPanel {...props} readOnly={readOnly} /></StepDraftScope></StepDrafts>)
+const props = { load: { ...load, p_set_peak: 12 }, readOnly: false, onClose: vi.fn(), onUpdate: vi.fn(), onRemove: vi.fn(), verifyCurrent: () => true, dependencyInfo: undefined }
+function open(readOnly = false, snapshot: Load = props.load) {
+  return render(<StepDrafts><StepDraftScope id={3}><LoadPanel {...props} load={snapshot} readOnly={readOnly} /></StepDraftScope></StepDrafts>)
 }
 
 describe('LoadPanel', () => {
@@ -14,9 +15,28 @@ describe('LoadPanel', () => {
     open()
     expect(screen.getByRole('heading', { name: 'Example IT' })).toBeTruthy()
     expect(screen.getByText(/Bus: Example bus/)).toBeTruthy()
-    expect(screen.getByText('12 MW')).toBeTruthy()
+    expect(screen.getByText('Peak load 12 MW')).toBeTruthy()
     expect(screen.getByText(/critical share per year is not stored for a native load/i)).toBeTruthy()
     expect(screen.getByText(/wait duration and load order are not stored/i)).toBeTruthy()
+  })
+
+  it('shows the API peak for a load with an hourly profile', () => {
+    // For [5, 40, 12] MW, the API reports a 40 MW peak and a default static p_set of 0.
+    open(false, { ...load, p_set: 0, p_set_peak: 40 })
+    expect(screen.getByText('Peak load 40 MW')).toBeTruthy()
+  })
+
+  it('shows a zero peak as 0 MW', () => {
+    open(false, { ...load, p_set_peak: 0 })
+    expect(screen.getByText('Peak load 0 MW')).toBeTruthy()
+  })
+
+  it.each([
+    ['null', { ...load, p_set_peak: null }],
+    ['omitted', load],
+  ])('shows not set when the API peak is %s', (_state, snapshot) => {
+    open(false, snapshot)
+    expect(screen.getByText('Peak load not set')).toBeTruthy()
   })
 
   it('retains a draft name under the current step scope and submits only a native name change', () => {

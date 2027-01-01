@@ -6,5 +6,5 @@ export const loadFields = {
   remove: 'Remove this load',
   cancel: 'Keep this load',
   close: 'Close load',
-  mw: (value: number) => `${value} MW`,
+  peakLoad: (value: number | null | undefined) => value == null ? 'Peak load not set' : `Peak load ${value} MW`,
 }
