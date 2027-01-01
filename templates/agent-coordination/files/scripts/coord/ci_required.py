@@ -239,6 +239,13 @@ def main():
             landing = args.quick_checks == "landing"
             if landing and not has_workflow and args.adopted_base:
                 landing = head_has_quick_workflow(args.adopted_base)
+                base_status = "has" if landing else "also lacks"
+                decision = "landing blocked" if landing else "landing allowed"
+                print(
+                    f"Quick checks: candidate {args.head} lacks {QUICK_WORKFLOW} and "
+                    f"base {args.adopted_base} {base_status} it. {decision}.",
+                    file=sys.stderr,
+                )
             outstanding = quick_checks_needed(
                 ((*r[:3], int(r[-1])) for r in rows if len(r) >= 4),
                 has_workflow=has_workflow,
