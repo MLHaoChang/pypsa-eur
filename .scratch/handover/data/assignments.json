@@ -936,6 +936,15 @@
    "last_update": "2027-01-01T14:14Z",
    "remaining": "the rest stays with Claude and waits for what the issue names",
    "if_handed_on": "-"
+  },
+  "37": {
+   "status": "RESERVED_CODEX",
+   "platform": "codex",
+   "codex": "RESERVED",
+   "why": "CX-204-r1 (A call repeated after a \"no\" still stops the turn) reserved for CODEX-C",
+   "last_update": "2027-01-01T15:05Z",
+   "remaining": "the rest stays with Claude and waits for what the issue names",
+   "if_handed_on": "-"
   }
  },
  "prs": {
@@ -8208,6 +8217,38 @@
    "validation": "a count that no row of your part is missing or double",
    "reviewers": "GK A2 repeats twenty rows, chosen by A2",
    "offer": "posted"
+  },
+  {
+   "id": "CX-204-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 37,
+   "part": "repair of #3657",
+   "title": "A call repeated after a \"no\" still stops the turn",
+   "branch": "codex/cx-204-denied-call-still-stops",
+   "files": [
+    "pypsa-gui/backend/harness/guards.py",
+    "pypsa-gui/backend/harness/confirm.py",
+    "pypsa-gui/backend/tests/test_denied_card_words.py",
+    "pypsa-gui/backend/tests/assurance_acceptance/test_p3_required_guards.py"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T15:05Z",
+   "start": "queue",
+   "next": "CODEX-C: check, then ACK or BLOCKED",
+   "team": "CODEX-C",
+   "session": "gridspine-codex-c",
+   "base": "129b70ad37cff663f00bb5149faa0431e16495fe",
+   "specification": "pull request #3657 and its text",
+   "acceptance": [
+    "three identical calls after one \"no\": one card only, then confirmation_denied, confirmation_denied, no_progress_stop, nothing carried out;",
+    "a different call in the same turn still gets its own card; the same call in the next turn too;",
+    "Guided and Expert alike."
+   ],
+   "not_allowed": "everything else",
+   "validation": "the one above unchanged, test_denied_card_words.py with a case for the number of cards and for the stop, all of tests/assurance_acceptance, test_chat_confirmation_gate_seam.py, test_lc06_d23_claude_wire_journey.py",
+   "reviewers": "GK app, second pass, Security, each only the changed lines"
   }
  ]
 }

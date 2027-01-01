@@ -1,6 +1,6 @@
 # Task register
 
-Written by `tools/register.py` on 01 January 2027, 15:04 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `e09511f58484`.
+Written by `tools/register.py` on 01 January 2027, 15:06 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `e09511f58484`.
 
 **112 tasks**, and 86 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
@@ -200,6 +200,7 @@ Written by `tools/register.py` on 01 January 2027, 15:04 UTC; don't edit by hand
 | CX-199-r1 | 109 which value matters most | `codex/cx-199-compare-matters` | `pypsa-gui/backend/services/compare/matters.py`, `pypsa-gui/backend/tests/test_compare_matters.py`, `doc/release-notes.d/codex-cx-199-compare-matters.md` | OFFERED |
 | CX-202-r1 | 76 second check 1 | `codex/cx-202-library-second-check-1` | `.scratch/library-review-2026-12-31/second-check-1.tsv` | OFFERED |
 | CX-203-r1 | 76 second check 2 | `codex/cx-203-library-second-check-2` | `.scratch/library-review-2026-12-31/second-check-2.tsv` | OFFERED |
+| CX-204-r1 | 37 repair of #3657 | `codex/cx-204-denied-call-still-stops` | `pypsa-gui/backend/harness/guards.py`, `pypsa-gui/backend/harness/confirm.py`, `pypsa-gui/backend/tests/test_denied_card_words.py`, `pypsa-gui/backend/tests/assurance_acceptance/test_p3_required_guards.py` | RESERVED_CODEX |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 
@@ -210,7 +211,7 @@ Written by `tools/register.py` on 01 January 2027, 15:04 UTC; don't edit by hand
 | Status | Tasks | Meaning |
 |---|---|---|
 | UNASSIGNED_READY | 0 | nobody has it, can start |
-| RESERVED_CODEX | 47 | given to Codex, not acknowledged yet |
+| RESERVED_CODEX | 48 | given to Codex, not acknowledged yet |
 | ASSIGNED_WAITING | 6 | given to someone, not started |
 | IN_DEVELOPMENT | 10 | being built |
 | UNPUBLISHED_WORK | 0 | being built, code not on GitHub yet |
@@ -221,10 +222,10 @@ Written by `tools/register.py` on 01 January 2027, 15:04 UTC; don't edit by hand
 | AWAITING_CI | 1 | tests are running |
 | AWAITING_MERGE | 1 | approved and planned for the next batch |
 | MERGED | 1 | live on master |
-| BLOCKED | 36 | waits for other work, nobody has started |
+| BLOCKED | 35 | waits for other work, nobody has started |
 | OWNER_DECISION | 0 | waits for the owner |
 
-## RESERVED_CODEX (47)
+## RESERVED_CODEX (48)
 
 | No. | Task | Platform | Who | Change | Waits for | Still to do | Codex | If it is handed on |
 |---|---|---|---|---|---|---|---|---|
@@ -238,6 +239,7 @@ Written by `tools/register.py` on 01 January 2027, 15:04 UTC; don't edit by hand
 | [31](../../.scratch/integrated-tool-2026-12-31/issues/31-the-assistant-sets-the-goal-starts-and-stops-the-run.md) | The assistant sets the goal, starts and stops the run | codex CX-116-r1 | - | - | 81, 23 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-116-r1 (A copied text stays a text) reserved for CODEX-B | - |
 | [33](../../.scratch/integrated-tool-2026-12-31/issues/33-growth-and-the-hardest-year-of-each-stage.md) | Growth and the hardest year of each stage | codex CX-021-r1 | - | - | 25, 30 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-021-r1 (growth between the years, and which years of a stage must be judged) reserved for CODEX-A | - |
 | [34](../../.scratch/integrated-tool-2026-12-31/issues/34-existing-equipment-retire-replace-convert-overhaul.md) | Existing equipment: retire, replace, convert, overhaul | codex CX-022-r1 | - | - | 25 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-148-r1 (keep, overhaul, convert, replace or retire an existing unit: years and cost) reserved for CODEX-D | - |
+| [37](../../.scratch/integrated-tool-2026-12-31/issues/37-scenarios-that-store-only-differences-compare-more-than-two.md) | Scenarios that store only differences; compare more than two | codex CX-204-r1 | - | - | 11, 12 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-204-r1 (A call repeated after a "no" still stops the turn) reserved for CODEX-C | - |
 | [40](../../.scratch/integrated-tool-2026-12-31/issues/40-site-area-as-a-soft-limit-in-the-optimisation.md) | Site area as a soft limit in the optimisation | codex CX-025-r1 | - | - | 06, 25, 34 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-151-r1 (the site's area as a soft limit in the least-cost calculation) reserved for CODEX-C | - |
 | [42](../../.scratch/integrated-tool-2026-12-31/issues/42-start-page.md) | Start page | codex CX-043-r1 | - | - | 14 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-066-r1 (Shipped template files (grid codes and others) are parsed once per process) reserved for CODEX-C | - |
 | [43](../../.scratch/integrated-tool-2026-12-31/issues/43-project-pages-scenarios-versions-calculations-files-people.md) | Project pages: scenarios, versions, calculations, files, people | codex CX-062-r1 | - | - | 14, 37 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-100-r1 (Project pages 6: compare scenarios: one table and one chart, with the difference to the base) reserved for CODEX-B | - |
@@ -345,7 +347,7 @@ Written by `tools/register.py` on 01 January 2027, 15:04 UTC; don't edit by hand
 |---|---|---|---|---|---|---|---|---|
 | [01](../../.scratch/integrated-tool-2026-12-31/issues/01-plan-specs-function-list-and-owner-decisions-on-master.md) | Plan, specs, function list and owner decisions on master | claude | `EycvVWxS` | [#3597](https://github.com/MLHaoChang/pypsa-eur/pull/3597) | - | - | WAIT: finished | nothing to do |
 
-## BLOCKED (36)
+## BLOCKED (35)
 
 | No. | Task | Platform | Who | Change | Waits for | Still to do | Codex | If it is handed on |
 |---|---|---|---|---|---|---|---|---|
@@ -360,7 +362,6 @@ Written by `tools/register.py` on 01 January 2027, 15:04 UTC; don't edit by hand
 | [32](../../.scratch/integrated-tool-2026-12-31/issues/32-what-a-stricter-goal-costs-on-request.md) | What a stricter goal costs, on request | none | - | - | 81 | everything | WAIT: waits for 81 | free to take when they are live |
 | [35](../../.scratch/integrated-tool-2026-12-31/issues/35-existing-equipment-on-offer-in-the-search.md) | Existing equipment on offer in the search | none | - | - | 34, 33 | everything | WAIT: waits for 34, 33 | free to take when they are live |
 | [36](../../.scratch/integrated-tool-2026-12-31/issues/36-any-energy-type-needed-or-produced-with-its-own-goal.md) | Any energy type, needed or produced, with its own goal | none | - | - | 25, 30 | everything | WAIT: waits for 25, 30 | free to take when they are live |
-| [37](../../.scratch/integrated-tool-2026-12-31/issues/37-scenarios-that-store-only-differences-compare-more-than-two.md) | Scenarios that store only differences; compare more than two | none | - | - | 11, 12 | everything | WAIT: waits for 11, 12 | free to take when they are live |
 | [38](../../.scratch/integrated-tool-2026-12-31/issues/38-every-year-is-solved-for-the-investment-case.md) | Every year is solved for the investment case | none | - | - | 03, 33, 34 | everything | WAIT: waits for 03, 33, 34 | free to take when they are live |
 | [39](../../.scratch/integrated-tool-2026-12-31/issues/39-one-money-result-lifetime-and-investor-view.md) | One money result, lifetime and investor view | none | - | - | 38 | everything | WAIT: waits for 38 | free to take when they are live |
 | [41](../../.scratch/integrated-tool-2026-12-31/issues/41-site-area-in-the-search-and-in-the-verdict.md) | Site area in the search and in the verdict | none | - | - | 40, 81 | everything | WAIT: waits for 40, 81 | free to take when they are live |

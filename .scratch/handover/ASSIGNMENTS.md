@@ -104,7 +104,7 @@ In work: 0. Waiting in the queue: 27.
 
 ## CODEX-C: Codex (`gridspine-codex-c`)
 
-In work: 0. Waiting in the queue: 35.
+In work: 0. Waiting in the queue: 36.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -176,6 +176,7 @@ In work: 0. Waiting in the queue: 35.
 | CX-191-r1 | Confirm values from a file one by one into your own library, with history and undo | 115 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-193-r1 | The assistant answers in the user's words, not in the app's inner names | 23 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-195-r1 | A copied text stays one cell when it is pasted into a spreadsheet | 58 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-204-r1 | A call repeated after a "no" still stops the turn | 37 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
 
 ## CODEX-D: Codex (`gridspine-codex-d`)
 
@@ -3145,3 +3146,18 @@ In work: 0. Waiting in the queue: 26.
 - **Depends on:** nothing
 - **Tests and mutants:** a count that no row of your part is missing or double
 - **Reviewers outside Codex:** GK A2 repeats twenty rows, chosen by A2
+
+### CX-204-r1: A call repeated after a "no" still stops the turn
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** pull request #3657 and its text
+- **Accepted when:**
+  - three identical calls after one "no": one card only, then confirmation_denied, confirmation_denied, no_progress_stop, nothing carried out;
+  - a different call in the same turn still gets its own card; the same call in the next turn too;
+  - Guided and Expert alike.
+- **Allowed files:** `pypsa-gui/backend/harness/guards.py`, `pypsa-gui/backend/harness/confirm.py`, `pypsa-gui/backend/tests/test_denied_card_words.py`, `pypsa-gui/backend/tests/assurance_acceptance/test_p3_required_guards.py`
+- **Not allowed:** everything else
+- **Branch and base:** `codex/cx-204-denied-call-still-stops` from `129b70ad37cff663f00bb5149faa0431e16495fe`
+- **Depends on:** nothing
+- **Tests and mutants:** the one above unchanged, test_denied_card_words.py with a case for the number of cards and for the stop, all of tests/assurance_acceptance, test_chat_confirmation_gate_seam.py, test_lc06_d23_claude_wire_journey.py
+- **Reviewers outside Codex:** GK app, second pass, Security, each only the changed lines

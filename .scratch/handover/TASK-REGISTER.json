@@ -1,5 +1,5 @@
 {
- "written": "01 January 2027, 15:04 UTC",
+ "written": "01 January 2027, 15:06 UTC",
  "master": "e09511f58484c1ab521938e575b4664cf1648e01",
  "driver": "Claude coordinates; Codex is an additional team (owner, HYBRID-TEAM-1)",
  "status_meaning": {
@@ -6673,6 +6673,38 @@
    "validation": "a count that no row of your part is missing or double",
    "reviewers": "GK A2 repeats twenty rows, chosen by A2",
    "offer": "posted"
+  },
+  {
+   "id": "CX-204-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 37,
+   "part": "repair of #3657",
+   "title": "A call repeated after a \"no\" still stops the turn",
+   "branch": "codex/cx-204-denied-call-still-stops",
+   "files": [
+    "pypsa-gui/backend/harness/guards.py",
+    "pypsa-gui/backend/harness/confirm.py",
+    "pypsa-gui/backend/tests/test_denied_card_words.py",
+    "pypsa-gui/backend/tests/assurance_acceptance/test_p3_required_guards.py"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T15:05Z",
+   "start": "queue",
+   "next": "CODEX-C: check, then ACK or BLOCKED",
+   "team": "CODEX-C",
+   "session": "gridspine-codex-c",
+   "base": "129b70ad37cff663f00bb5149faa0431e16495fe",
+   "specification": "pull request #3657 and its text",
+   "acceptance": [
+    "three identical calls after one \"no\": one card only, then confirmation_denied, confirmation_denied, no_progress_stop, nothing carried out;",
+    "a different call in the same turn still gets its own card; the same call in the next turn too;",
+    "Guided and Expert alike."
+   ],
+   "not_allowed": "everything else",
+   "validation": "the one above unchanged, test_denied_card_words.py with a case for the number of cards and for the stop, all of tests/assurance_acceptance, test_chat_confirmation_gate_seam.py, test_lc06_d23_claude_wire_journey.py",
+   "reviewers": "GK app, second pass, Security, each only the changed lines"
   }
  ],
  "task_counts": {
@@ -6683,8 +6715,8 @@
   "AWAITING_MERGE": 1,
   "ASSIGNED_WAITING": 6,
   "APPROVED": 1,
-  "RESERVED_CODEX": 47,
-  "BLOCKED": 36,
+  "RESERVED_CODEX": 48,
+  "BLOCKED": 35,
   "PR_SUBMITTED": 3
  },
  "batch": {
@@ -8310,10 +8342,10 @@
    "spec": ".scratch/integrated-tool-2026-12-31/issues/37-scenarios-that-store-only-differences-compare-more-than-two.md",
    "step": 3,
    "track": "Scenarios",
-   "status": "BLOCKED",
-   "platform": "none",
-   "assignment_id": null,
-   "last_update": "2026-12-31 08:40Z",
+   "status": "RESERVED_CODEX",
+   "platform": "codex",
+   "assignment_id": "CX-204-r1",
+   "last_update": "2027-01-01T15:05Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -8327,18 +8359,23 @@
     "12"
    ],
    "blocked_by_text": "11, 12",
-   "files_reserved": [],
+   "files_reserved": [
+    "pypsa-gui/backend/harness/guards.py",
+    "pypsa-gui/backend/harness/confirm.py",
+    "pypsa-gui/backend/tests/test_denied_card_words.py",
+    "pypsa-gui/backend/tests/assurance_acceptance/test_p3_required_guards.py"
+   ],
    "files_named_in_spec": [],
    "done": "",
-   "remaining": "everything",
+   "remaining": "the rest stays with Claude and waits for what the issue names",
    "done_when": "A change in the base case reaches its branches and marks them out of date.",
    "tests": "as in `Done when`; scripts/coord/prepush.sh, and the before and after table of the templates if a figure can move",
    "reviewers": "GK app, SP17, Security",
    "findings": "",
    "owner_decision": "",
-   "codex": "WAIT",
-   "codex_why": "waits for 11, 12",
-   "if_handed_on": "free to take when they are live"
+   "codex": "RESERVED",
+   "codex_why": "CX-204-r1 (A call repeated after a \"no\" still stops the turn) reserved for CODEX-C",
+   "if_handed_on": "-"
   },
   {
    "id": "38",
