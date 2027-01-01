@@ -11,7 +11,7 @@ Open [index.html](index.html) in Chromium. The mock-up uses example figures and 
 | Start a design check | In the accelerated example, the progress bar and candidate chart advance on their own. The later steps show their names, time remaining and time since the last update. The approval tells you that the real check stops if someone changes the project. The example estimate is about 3 h, with a 12 h ceiling. |
 | Review more battery space | The active check keeps its approved limits. A new approval is required to run with an extra 20 m². You can keep the original limit. |
 | Use the checked design | Inspect the labelled new battery on the harbour image. Confirm use to add it to the example project. Undo restores the previous project, including after a reload. |
-| Compare scenarios | From the harbour page or the assistant, ask **Try the battery with 2, 6 and 8 hours**. Reorder the three scenarios before approving the set once. The chart and table compare them with the unchanged 4 h base case. |
+| Compare scenarios | From the harbour page or the assistant, ask **Try the battery with 2, 6 and 8 hours**. Reorder the three scenarios before approving the set once. The chart and table compare them with the unchanged 4 h base case. The last approved comparison stays available while you edit a new draft. |
 | Open Review screens | Inspect the working, failed, stopped, deadline, project-changed and undecided states. The reviewer controls can advance an example step or simulate another editor changing the project. Guided hides the project menu. Expert adds technical detail. |
 
 The design and scenario results are illustrative. In the app, a result can be used only after the fixed design passes its independent reliability and grid checks. The mock-up uses local storage to resume from the last shown step. Undo during a later check restores the project and stops that check.
@@ -133,6 +133,40 @@ const assert = require('node:assert/strict');
     await button(p,'Approve and compare').click();
     assert.deepEqual(await p.locator('main tbody tr th').allInnerTexts(),['Base case · 4 h','Scenario · 6 h','Scenario · 2 h','Scenario · 8 h']);
     assert.equal(await p.getByRole('figure',{name:'Scenario reliability comparison'}).isVisible(),true);
+    assert.equal(await p.getByText('Base case · Example figures',{exact:true}).isVisible(),true);
+  });
+  await check('an approved scenario comparison survives an abandoned draft and reload', async p => {
+    const reviewComparison = async () => {
+      await button(p,'Compare scenarios').click();
+      await button(p,'Review what to check').click();
+    };
+    const comparedOrder = () => p.locator('main tbody tr th').allInnerTexts();
+    const previousOrder = ['Base case · 4 h','Scenario · 6 h','Scenario · 2 h','Scenario · 8 h'];
+
+    await reviewComparison();
+    await button(p,'Move 6 h earlier').click();
+    await button(p,'Approve and compare').click();
+    assert.deepEqual(await comparedOrder(),previousOrder);
+
+    await reviewComparison();
+    await button(p,'Move 8 h earlier').click();
+    await p.getByRole('radio',{name:'Side by side'}).check();
+    await p.reload();
+    assert.deepEqual(await p.locator('#scenario-approval ol li strong').allInnerTexts(),['2 h','8 h','6 h']);
+    assert.equal(await p.getByRole('radio',{name:'Side by side'}).isChecked(),true);
+    assert.equal(await button(p,'Open scenario comparison').isVisible(),true);
+    await button(p,'Back to assistant').click();
+    await p.reload();
+    assert.equal(await button(p,'Open scenario comparison').isVisible(),true);
+    await button(p,'Open scenario comparison').click();
+    assert.deepEqual(await comparedOrder(),previousOrder);
+    assert.match(await p.locator('main').innerText(),/Scenarios ran in this order: 6, 2, 8 h/);
+
+    await reviewComparison();
+    await button(p,'Move 8 h earlier').click();
+    await button(p,'Approve and compare').click();
+    await p.reload();
+    assert.deepEqual(await comparedOrder(),['Base case · 4 h','Scenario · 2 h','Scenario · 8 h','Scenario · 6 h']);
     assert.equal(await p.getByText('Base case · Example figures',{exact:true}).isVisible(),true);
   });
   await browser.close();
