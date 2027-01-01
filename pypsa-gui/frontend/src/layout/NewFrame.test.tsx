@@ -4,6 +4,8 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import toast from 'react-hot-toast'
+import { campusApi } from '../api/campusElectrical'
 import * as flowApi from '../api/flow'
 import { siteSceneApi } from '../api/siteScene'
 import { STEPS } from '../frame/steps'
@@ -117,6 +119,88 @@ describe('steps.ts', () => {
 })
 
 describe('the app in the new frame', () => {
+  it.each([false, true])('review: keeps Place and its visit across identity enrichment and rename (provisional rename: %s)', async renameFirst => {
+    useUIStore.setState({ lastProjectId: 'Demo', openTabs: [{ name: 'Demo', lastInteractedAt: 1 }] })
+    vi.spyOn(siteSceneApi, 'getAnchor').mockResolvedValue({
+      version: 1, revision: 7, anchor: { lat: 41, lng: -112, confirmed: true, source: 'manual' },
+    })
+    await renderSteps()
+    fireEvent.click(within(steps()!).getByRole('button', { name: /Place/ }))
+    const latitude = await screen.findByLabelText<HTMLInputElement>('Latitude')
+    fireEvent.change(latitude, { target: { value: '42' } })
+    if (renameFirst) {
+      act(() => useUIStore.getState().renameProject('Demo', 'Renamed'))
+      expect((await screen.findByLabelText<HTMLInputElement>('Latitude')).value).toBe('42')
+    }
+    act(() => useUIStore.getState().setLastProjectId('demo-project-id'))
+    expect(screen.getByLabelText<HTMLInputElement>('Latitude').value).toBe('42')
+    expect(useLookedAtStore.getState().visits['demo-project-id']?.place).toBeTruthy()
+    expect(useLookedAtStore.getState().visits.Demo?.place).toBeUndefined()
+    if (!renameFirst) act(() => useUIStore.getState().renameProject('Demo', 'Renamed'))
+    expect((await screen.findByLabelText<HTMLInputElement>('Latitude')).value).toBe('42')
+    expect(useLookedAtStore.getState().visits['demo-project-id']?.place).toBeTruthy()
+    expect(within(steps()!).getByRole('img', { name: 'done' })).toBeTruthy()
+    act(() => useUIStore.getState().setCurrentProject('Renamed', 'different-project-id'))
+    expect(screen.queryByRole('heading', { name: 'Where is it?' })).toBeNull()
+    expect(useLookedAtStore.getState().visits['different-project-id']?.place).toBeUndefined()
+  })
+
+  it('review: keeps the draft after leaving Place and reports a detached refusal', async () => {
+    useUIStore.setState({ lastProjectId: 'demo-project-id' })
+    vi.spyOn(siteSceneApi, 'getAnchor').mockResolvedValue({
+      version: 1, revision: 7, anchor: { lat: 41, lng: -112, confirmed: true, source: 'manual' },
+    })
+    let refuse!: (error: Error) => void
+    const put = vi.spyOn(siteSceneApi, 'putAnchor').mockImplementation(() => new Promise((_resolve, reject) => { refuse = reject }))
+    const notify = vi.spyOn(toast, 'error')
+    vi.spyOn(campusApi, 'gridCodeSetting').mockResolvedValue({
+      id: 'example', title: 'Example', source: 'default', missing: false, unreadable: null, process: null, trgc: false,
+    })
+    vi.spyOn(campusApi, 'gridCodes').mockResolvedValue({
+      shipped: { example: 'Example', other: 'Other' }, published: [], drafts: [], documents: [], extraction_available: false,
+    })
+    await renderSteps()
+    const open = (name: string | RegExp) => fireEvent.click(within(steps()!).getByRole('button', { name }))
+    open(/Place/)
+    fireEvent.change(await screen.findByLabelText('Latitude'), { target: { value: '42' } })
+    fireEvent.change(screen.getByLabelText('Longitude'), { target: { value: '-111' } })
+    fireEvent.click(screen.getByRole('button', { name: /climate and grid rules/i }))
+    await screen.findByRole('option', { name: 'Other' })
+    fireEvent.change(screen.getByLabelText('Grid code'), { target: { value: 'other' } })
+    open('Years and load')
+    open(/Place/)
+    expect((await screen.findByLabelText<HTMLInputElement>('Latitude')).value).toBe('42')
+    expect(screen.getByLabelText<HTMLInputElement>('Longitude').value).toBe('-111')
+    fireEvent.click(screen.getByRole('button', { name: /climate and grid rules/i }))
+    expect(screen.getByLabelText<HTMLSelectElement>('Grid code').value).toBe('other')
+    expect(put).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    open('Years and load')
+    await act(async () => refuse(new Error('Example connection failed')))
+    expect(notify).toHaveBeenCalledWith('The place was not saved.')
+    expect(screen.queryByRole('heading', { name: 'Where is it?' })).toBeNull()
+    open(/Place/)
+    expect((await screen.findByLabelText<HTMLInputElement>('Latitude')).value).toBe('42')
+    expect(put).toHaveBeenCalledTimes(1)
+  })
+
+  it('review: a readable template or missing anchor does not complete Place', async () => {
+    const read = vi.spyOn(siteSceneApi, 'getAnchor').mockResolvedValue({
+      version: 1, revision: 7, anchor: { lat: 41, lng: -112, confirmed: true, source: 'example' },
+    })
+    await renderSteps()
+    const place = () => within(steps()!).getByRole('button', { name: /Place/ })
+    fireEvent.click(place())
+    await screen.findByLabelText('Latitude')
+    expect(within(place()).queryByRole('img', { name: 'done' })).toBeNull()
+    expect(within(place()).getByText(/assumed/i)).toBeTruthy()
+    read.mockResolvedValue({ version: 1, revision: 0, anchor: null })
+    act(() => useUIStore.getState().setCurrentProject('Other', 'different-project-id'))
+    act(() => openStep('place', 'guided'))
+    expect(await screen.findByText('No place is set yet.')).toBeTruthy()
+    expect(within(place()).queryByRole('img', { name: 'done' })).toBeNull()
+  })
+
   it('opens the rebuilt Place through Steps and keeps the draft across modes', async () => {
     useUIStore.setState({ lastProjectId: 'demo-scenario' })
     const anchor = vi.spyOn(siteSceneApi, 'getAnchor').mockResolvedValue({
@@ -146,7 +230,7 @@ describe('the app in the new frame', () => {
     expect(anchor).toHaveBeenCalledWith('Demo')
     expect(await screen.findByText('Result out of date')).toBeTruthy()
     expect(place().getAttribute('aria-current')).toBe('step')
-    expect(within(place()).getByRole('img', { name: 'done' })).toBeTruthy()
+    expect(within(place()).queryByRole('img', { name: 'done' })).toBeNull()
     expect(useLookedAtStore.getState().visits['demo-scenario']?.place).toBeTruthy()
     expect(screen.getByText('Map: not known yet.')).toBeTruthy()
     expect(screen.getByText('Template country: not known yet.')).toBeTruthy()

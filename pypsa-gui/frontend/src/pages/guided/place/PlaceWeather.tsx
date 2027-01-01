@@ -8,13 +8,15 @@ import { Button } from '../../../ui/Button'
 import { Field } from '../../../ui/Field'
 import { placeFields as fields } from '../../../texts/fields/place'
 import { guidedPlaceText as t } from '../../../texts/pages/guidedPlace'
+import { useStepDraft } from '../shell/stepDraft'
+import { assumedWeather } from './placeProgress'
 
 export function usePlaceWeather(project: string | null, blocked: string | undefined) {
   const qc = useQueryClient()
   const key = weatherKey(project)
   const current = useQuery({ queryKey: key, queryFn: () => profilesApi.weather(project!), enabled: !!project, retry: false })
-  const [source, setSource] = useState<ProfileSource>()
-  const [year, setYear] = useState('')
+  const [source, setSource] = useStepDraft<ProfileSource | undefined>('place.weatherSource', undefined)
+  const [year, setYear] = useStepDraft('place.weatherYear', '')
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string>()
   const pending = useRef(false)
@@ -57,5 +59,5 @@ export function usePlaceWeather(project: string | null, blocked: string | undefi
       {failure && <p role="alert">{failure}</p>}
     </div>
   ) : <p role="status">{current.isError ? t.weatherReadFailed : t.readWeather}</p>
-  return { editor, dirty, busy }
+  return { editor, dirty, busy, assumed: assumedWeather(current.isSuccess ? data : undefined) }
 }

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import toast from 'react-hot-toast'
 import { getProjectFlow, type FlowFreshness } from '../../../api/flow'
 import type { GeocodeHit } from '../../../api/geocode'
 import { exampleSentence, useExampleStanding } from '../../../components/ExampleSiteNotice'
@@ -14,12 +15,12 @@ import { guidedPlaceText as t } from '../../../texts/pages/guidedPlace'
 import { Button, TextLink } from '../../../ui/Button'
 import { ClosedRow } from '../../../ui/ClosedRow'
 import { Field } from '../../../ui/Field'
-import type { SourceKind } from '../../../ui/contracts'
 import { evaluateMutation } from '../../../utils/mutationGuard'
 import { invalidateNetworkQueries } from '../../../utils/projectActions'
 import { nk } from '../../../utils/queryKeys'
 import { GuidedStep } from '../shell/GuidedStep'
 import { useLookedAt } from '../shell/lookedAt'
+import { useStepDraft, useStepDraftScope } from '../shell/stepDraft'
 import { AddressSearch } from './AddressSearch'
 import { usePlaceWeather } from './PlaceWeather'
 import { usePlaceGridCode } from './PlaceGridCode'
@@ -38,7 +39,6 @@ export interface GuidedPlaceProps {
   project: string | null
   /** Frame visit scope (project and scenario). */
   scope?: string
-  anchorSource?: SourceKind
   exampleCountry?: { name: string; contains: (position: Position) => boolean }
   map?: (position: Position | null) => ReactNode
   fill?: ReactNode
@@ -54,19 +54,19 @@ function blockedFor(project: string | null, ui: ReturnType<typeof useUIStore.get
   return evaluateMutation(ui.readOnly, ui.readOnlyReason).blockedMessage ?? undefined
 }
 
-function Place({ project, scope, anchorSource, exampleCountry, map, fill, resultOutOfDate, onBack, onNext }: GuidedPlaceProps) {
+function Place({ project, scope, exampleCountry, map, fill, resultOutOfDate, onBack, onNext }: GuidedPlaceProps) {
   const qc = useQueryClient()
   const key = nk(project, SITE_ANCHOR_ROOT)
   const anchor = useQuery({ queryKey: key, queryFn: () => siteSceneApi.getAnchor(project!), enabled: !!project, retry: false })
   const blocked = useUIStore(ui => blockedFor(project, ui))
   const grid = usePlaceGridCode(project)
   const [climateOpen, setClimateOpen] = useState(false)
-  const [draft, setDraft] = useState<Draft>()
-  const [checking, setChecking] = useState(false)
+  const [draft, setDraft] = useStepDraft<Draft | undefined>('place.coordinates', undefined)
+  const [checking, setChecking] = useStepDraft('place.checking', false)
   const [freshness, setFreshness] = useState<FlowFreshness | 'checking' | 'unavailable'>()
   const weather = usePlaceWeather(project, blocked ?? (checking ? t.saving : undefined))
   const [showErrors, setShowErrors] = useState(false)
-  const [failure, setFailure] = useState<{ message: string; reload: boolean }>()
+  const [failure, setFailure] = useStepDraft<{ message: string; reload: boolean } | undefined>('place.failure', undefined)
   const [review, setReview] = useState(false)
   const [notes, setNotes] = useState<ReturnType<typeof outcomeNote>>([])
   const inFlight = useRef(false)
@@ -76,7 +76,7 @@ function Place({ project, scope, anchorSource, exampleCountry, map, fill, result
     return () => { mounted.current = false }
   }, [])
   const readable = anchor.isSuccess
-  useLookedAt(scope ?? project ?? undefined, 'place', readable)
+  useLookedAt(scope ?? project ?? undefined, 'place', anchor.isPending ? undefined : readable)
   const server = anchor.data?.anchor
   const standing = useExampleStanding()
   const baseline = draft ? draft.base.anchor : server
@@ -95,7 +95,7 @@ function Place({ project, scope, anchorSource, exampleCountry, map, fill, result
     ? t.otherCountry(exampleCountry.name) : undefined
 
   const change = (fields: Draft['fields'], source: Draft['source']) => {
-    if (!anchor.data || blocked || inFlight.current) return
+    if (!anchor.data || blocked || checking || inFlight.current) return
     setDraft(before => ({ base: before?.base ?? anchor.data, fields: { ...before?.fields, ...fields }, source }))
     if (!failure?.reload) setFailure(undefined)
     setReview(false)
@@ -112,18 +112,16 @@ function Place({ project, scope, anchorSource, exampleCountry, map, fill, result
       const response = await qc.fetchQuery({ queryKey, queryFn: () => getProjectFlow(name), staleTime: 0, retry: false })
       if (response.deferred) {
         setFreshness('unavailable')
-        return false
+        return
       }
       setFreshness(response.sections.find(section => section.section === 'results')?.freshness ?? 'uncompared')
-      return true
     } catch {
       setFreshness('unavailable')
-      return false
     }
   }
 
   const proceed = async () => {
-    if (inFlight.current || failure?.reload || !readable || weather.dirty || weather.busy) return
+    if (checking || inFlight.current || failure?.reload || !readable || weather.dirty || weather.busy) return
     if (!hasEdit && freshness !== 'unavailable') { onNext(); return }
     if (!project || (hasEdit && blockedFor(project, useUIStore.getState()))) return
     if (changed && !valid) {
@@ -135,18 +133,19 @@ function Place({ project, scope, anchorSource, exampleCountry, map, fill, result
     setChecking(true)
     setFailure(undefined)
     setReview(false)
+    let refreshFlow = false
     try {
       if (changed) {
         const doc = await siteSceneApi.putAnchor(project, { ...position, source: draft.source, confirmed: true }, draft.base.revision)
         // Retire a GET started on the previous revision before publishing the answer.
         await qc.cancelQueries({ queryKey: key, exact: true })
         setFreshness('checking')
+        refreshFlow = true
         if (doc.site_location?.buses === 'placed' || doc.site_location?.example?.moved?.length) {
           invalidateNetworkQueries(qc, project)
         }
         if (doc.site_location?.example?.site === 'moved') void useSitesStore.getState().ensureLoaded(project, true)
         if (doc.site_location?.timezone === 'stale') {
-          await checkFreshness(project)
           setFailure({ message: t.locationChangedDuringSave, reload: true })
           return
         }
@@ -155,21 +154,22 @@ function Place({ project, scope, anchorSource, exampleCountry, map, fill, result
         setNotes(outcomeNote(doc.site_location, doc.anchor))
         setShowErrors(false)
       }
-      if ((changed || freshness === 'unavailable') && !await checkFreshness(project)) return
       if (!mounted.current || blockedFor(project, useUIStore.getState())) return
       if (grid.dirty && !await grid.save()) return
-      if (grid.dirty) void qc.invalidateQueries({ queryKey: nk(project, 'flow') })
+      refreshFlow ||= grid.dirty || freshness === 'unavailable'
       if (mounted.current && !blockedFor(project, useUIStore.getState())) onNext()
     } catch (error) {
       setFailure({ message: sceneErrorCopy(error), reload: sceneErrorWantsReload(error) })
+      if (!mounted.current) toast.error(t.detachedSaveFailed)
     } finally {
+      if (refreshFlow) void checkFreshness(project)
       inFlight.current = false
       setChecking(false)
     }
   }
 
   const reload = async () => {
-    if (inFlight.current) return
+    if (checking || inFlight.current) return
     inFlight.current = true
     setChecking(true)
     try {
@@ -191,7 +191,8 @@ function Place({ project, scope, anchorSource, exampleCountry, map, fill, result
     : failure?.reload ? t.conflictBlocked
       : !readable ? (anchor.isError ? t.readFailed : blocked ?? t.loadingPlace)
         : hasEdit ? blocked : undefined
-  const source = server ? { kind: server.source === 'example' ? 'template' as const : anchorSource ?? 'source' } : undefined
+  const source = server ? { kind: server.source === 'example' ? 'template' as const
+    : server.source === 'manual' ? 'yours' as const : 'source' as const } : undefined
   return (
     <GuidedStep title={t.title} subtitle={t.subtitle} aside={fill}
       onBack={onBack && (() => { if (!inFlight.current) onBack() })} backDisabled={checking ? t.saving : undefined}
@@ -229,7 +230,7 @@ function Place({ project, scope, anchorSource, exampleCountry, map, fill, result
       {(
         <ClosedRow title={t.climateAndGrid} open={climateOpen} onToggle={() => setClimateOpen(open => !open)}
           summary={grid.field.input.type === 'select' ? grid.field.input.options.find(option => option.id === grid.field.value)?.label : undefined}
-          assumed={grid.field.source?.kind === 'assumed' ? 1 : undefined} fault={grid.field.fault}>
+          assumed={weather.assumed + grid.assumed} fault={grid.field.fault}>
           {weather.editor}
           {!grid.unsupported && <Field {...grid.field} fault={undefined} readOnly={checking ? t.saving : blocked ?? grid.field.readOnly} />}
         </ClosedRow>
@@ -240,5 +241,6 @@ function Place({ project, scope, anchorSource, exampleCountry, map, fill, result
 }
 
 export function GuidedPlace(props: GuidedPlaceProps) {
-  return <Place key={JSON.stringify([props.project, props.scope])} {...props} />
+  const draftScope = useStepDraftScope()
+  return <Place key={draftScope ?? JSON.stringify([props.project, props.scope])} {...props} />
 }

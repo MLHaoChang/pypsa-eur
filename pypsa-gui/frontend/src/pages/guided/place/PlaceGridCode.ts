@@ -1,16 +1,17 @@
 // SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 // SPDX-License-Identifier: MIT
-import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { campusApi, errorText, GRID_CODE_SETTING_KEY } from '../../../api/campusElectrical'
 import { GRID_COMPLIANCE_KEY } from '../../../api/gridCompliance'
 import { gridCodeSourceLine } from '../../../components/GridCodeSelect'
 import { placeFields } from '../../../texts/fields/place'
 import type { FieldProps } from '../../../ui/contracts'
+import { useStepDraft } from '../shell/stepDraft'
+import { assumedGridCode } from './placeProgress'
 
 export function usePlaceGridCode(project: string | null) {
-  const [draft, setDraft] = useState<string>()
-  const [failure, setFailure] = useState<string>()
+  const [draft, setDraft] = useStepDraft<string | undefined>('place.gridCode', undefined)
+  const [failure, setFailure] = useStepDraft<string | undefined>('place.gridFailure', undefined)
   const qc = useQueryClient()
   const key = GRID_CODE_SETTING_KEY(project ?? '')
   const setting = useQuery({
@@ -63,5 +64,6 @@ export function usePlaceGridCode(project: string | null) {
     onChange: id => { setDraft(id || undefined); setFailure(undefined) },
   }
 
-  return { field, unsupported, dirty, save }
+  const assumed = assumedGridCode(setting.isSuccess ? current : undefined)
+  return { field, unsupported, dirty, save, assumed }
 }

@@ -64,7 +64,7 @@ function view(props: Partial<GuidedPlaceProps> = {}) {
   const next = vi.fn()
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(<QueryClientProvider client={qc}>
-    <GuidedPlace project="Example" anchorSource="template" {...props} onNext={next} />
+    <GuidedPlace project="Example" {...props} onNext={next} />
   </QueryClientProvider>)
   return next
 }
@@ -87,6 +87,7 @@ beforeEach(() => {
 })
 
 it('leaves the example provenance and server records alone when proceeding with defaults', async () => {
+  vi.mocked(siteSceneApi.getAnchor).mockResolvedValue({ ...original, anchor: { lat: 41, lng: -112, confirmed: true, source: 'example' } })
   const next = view()
   await waitFor(() => expect(latitude().value).toBe('41'))
   expect(screen.getAllByText('Template').length).toBeGreaterThan(0)
@@ -102,7 +103,7 @@ it('marks a server example as Template without a frame provider', async () => {
   vi.mocked(siteSceneApi.getAnchor).mockResolvedValue({
     ...original, anchor: { ...original.anchor!, source: 'example' },
   })
-  const next = view({ anchorSource: undefined })
+  const next = view()
   await waitFor(() => expect(latitude().value).toBe('41'))
   expect(screen.getAllByText('Template')).toHaveLength(2)
   fireEvent.click(screen.getByRole('button', { name: 'Use the defaults and go on' }))
@@ -145,7 +146,7 @@ it('reconfirms the saved coordinates when buses still stand at the template loca
       ...original, example: { place: 'Example place', buses: { 'Example bus': [-113, 40] } },
     })
     vi.mocked(siteSceneApi.putAnchor).mockResolvedValue({ ...saved, anchor: original.anchor })
-    const next = view({ anchorSource: undefined })
+    const next = view()
     await screen.findByText('The layout is still at the example location: Example place.')
     fireEvent.change(latitude(), { target: { value: '41.0' } })
     fireEvent.click(screen.getByRole('button', { name: 'Next' }))
@@ -279,6 +280,36 @@ it('requires both weather choices and writes them in one request', async () => {
   await waitFor(() => expect(profilesApi.saveWeather).toHaveBeenCalledExactlyOnceWith('Example', { source: 'atlite', year: 2020 }))
 })
 
+it('review: counts the assumed weather and grid choices together', async () => {
+  view()
+  expect(await screen.findByRole('button', { name: /climate and grid rules.*2 assumed/i })).toBeTruthy()
+})
+
+it.each([['manual', 'Yours'], ['geocode', 'Source'], ['example', 'Template']] as const)(
+  'review: renders stored %s provenance from a fresh read',
+  async (source, badge) => {
+    vi.mocked(siteSceneApi.getAnchor).mockResolvedValue({ ...original, anchor: { lat: 41, lng: -112, confirmed: true, source } })
+    view()
+    expect(await screen.findAllByText(badge, { exact: true })).toHaveLength(2)
+  },
+)
+
+it.each(['deferred', 'unavailable', 'pending'] as const)('review: saves grid and proceeds with %s flow', async state => {
+  if (state === 'deferred') vi.mocked(getProjectFlow).mockResolvedValue({ ...flow('fresh'), deferred: true })
+  else if (state === 'unavailable') vi.mocked(getProjectFlow).mockRejectedValue(new Error('Example offline'))
+  else vi.mocked(getProjectFlow).mockImplementation(() => new Promise(() => {}))
+  vi.mocked(campusApi.setGridCodeSetting).mockResolvedValue({ ...exampleCode, id: 'other', source: 'set' })
+  const next = view()
+  fireEvent.click(await screen.findByRole('button', { name: /climate and grid rules/i }))
+  fireEvent.change(await screen.findByLabelText('Grid code'), { target: { value: 'other' } })
+  fireEvent.change(latitude(), { target: { value: '42' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+  await waitFor(() => expect(campusApi.setGridCodeSetting).toHaveBeenCalledExactlyOnceWith('Example', 'other'))
+  expect(siteSceneApi.putAnchor).toHaveBeenCalledTimes(1)
+  expect(vi.mocked(siteSceneApi.putAnchor).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(campusApi.setGridCodeSetting).mock.invocationCallOrder[0])
+  await waitFor(() => expect(next).toHaveBeenCalledTimes(1))
+})
+
 it('checks freshness after an accepted edit without displaying the old result verdict', async () => {
   let resolve!: (value: ProjectFlow) => void
   vi.mocked(getProjectFlow).mockImplementationOnce(() => new Promise(r => { resolve = r }))
@@ -288,13 +319,13 @@ it('checks freshness after an accepted edit without displaying the old result ve
   fireEvent.click(screen.getByRole('button', { name: 'Next' }))
   expect(await screen.findByText('Checking whether the result still fits')).toBeTruthy()
   expect(screen.queryByText('Result out of date')).toBeNull()
-  expect(next).not.toHaveBeenCalled()
+  expect(next).toHaveBeenCalledTimes(1)
   await act(async () => resolve(flow('fresh')))
   expect(next).toHaveBeenCalledTimes(1)
   expect(screen.queryByText('Result out of date')).toBeNull()
 })
 
-it('retries a failed freshness read without sending the accepted coordinates again', async () => {
+it('reports a failed freshness read without blocking navigation or repeating the accepted coordinates', async () => {
   vi.mocked(getProjectFlow).mockRejectedValueOnce(new Error('Example offline')).mockResolvedValueOnce(flow('stale'))
   const next = view()
   await waitFor(() => expect(latitude().value).toBe('41'))
@@ -303,9 +334,6 @@ it('retries a failed freshness read without sending the accepted coordinates aga
   fireEvent.click(button)
   expect(await screen.findByText(/The result could not be checked/)).toBeTruthy()
   expect(screen.queryByText('Result out of date')).toBeNull()
-  expect(next).not.toHaveBeenCalled()
-  fireEvent.click(button)
-  await waitFor(() => expect(next).toHaveBeenCalledTimes(1))
-  expect(await screen.findByText('Result out of date')).toBeTruthy()
+  expect(next).toHaveBeenCalledTimes(1)
   expect(siteSceneApi.putAnchor).toHaveBeenCalledTimes(1)
 })

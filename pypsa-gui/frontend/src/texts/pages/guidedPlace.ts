@@ -16,6 +16,7 @@ export const guidedPlaceText = {
   countryUnknown: 'Template country: not known yet.',
   resultOutOfDate: 'Result out of date',
   saving: 'Saving the place…',
+  detachedSaveFailed: 'The place was not saved.',
   locationChangedDuringSave: 'Another edit changed the coordinates during this save.',
   conflictBlocked: 'Read the latest coordinates before continuing.',
   climateAndGrid: 'Climate and grid rules',
