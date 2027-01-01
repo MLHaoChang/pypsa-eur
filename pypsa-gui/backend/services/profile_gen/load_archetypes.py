@@ -594,6 +594,19 @@ def _whole(p: Mapping[str, Any], key: str, hi: int) -> int | None:
     return raw
 
 
+def _check_spread(p: Mapping[str, Any]) -> None:
+    if p["spread"] not in ("even", "random"):
+        raise InvalidArchetypeParamsError(
+            f"spread must be even or random, got {p['spread']!r:.40}")
+
+
+def _even_share(whole: np.ndarray) -> np.ndarray:
+    """For groups of ``whole`` members each, every member's place in its
+    group as a share of the span: the middle of the group's equal parts."""
+    nth = np.arange(int(whole.sum())) - np.repeat(np.cumsum(whole) - whole, whole)
+    return (nth + 0.5) / np.repeat(whole, whole)
+
+
 def _slot_arrivals(days: _Days, p: Mapping[str, Any]) -> tuple[pd.DatetimeIndex, int]:
     """``arrivals``: a list of {time, count}; each line comes every day."""
     lines = p["arrivals"]
@@ -645,13 +658,39 @@ def _window_arrivals(days: _Days, p: Mapping[str, Any], seed: int
     if p["spread"] == "random":
         share = _uniforms(seed, total)
     else:
-        # the middle of each of the day's equal parts of the window
-        nth = np.arange(total) - np.repeat(np.cumsum(whole) - whole, whole)
-        share = (nth + 0.5) / np.repeat(whole, whole)
+        share = _even_share(whole)   # over each day's window
     minutes = (start + share * length) * 60.0
     stamps = (np.repeat(days.dates.to_numpy(), whole)
               + (minutes * 60e9).astype("timedelta64[ns]"))
     return pd.DatetimeIndex(stamps), 1 if p["spread"] == "random" else 0
+
+
+def _stamp(raw: Any, timezone: str | None):
+    """A row's time as (the moment on the site's clock, the moment in UTC if
+    the row states its offset, else NaT); (NaT, NaT) when it is no time."""
+    try:
+        # A full date and time only: "today" or "06:00" would give another
+        # series on another day.
+        ts = pd.Timestamp(raw) if isinstance(raw, str) and _STAMP.fullmatch(raw) else pd.NaT
+    except (ValueError, TypeError, OverflowError):
+        ts = pd.NaT
+    if ts is pd.NaT or ts.tzinfo is None:
+        return ts, pd.NaT
+    return (ts.tz_convert(timezone or "UTC").tz_localize(None),
+            ts.tz_convert("UTC").tz_localize(None))
+
+
+def _stamp_hours(local: list, moment: list, timezone: str | None, year: int,
+                 n_hours: int) -> np.ndarray:
+    """`_stamp` results as hours of the year. A row that states its offset
+    keeps its moment (the doubled hour of daylight saving has two); the
+    site's clock only says which year it is in."""
+    hours = _year_hours(pd.DatetimeIndex(local), timezone, year, n_hours)
+    stated = pd.DatetimeIndex(moment)
+    has = ~stated.isna()
+    if has.any():
+        hours[has] = _year_hours(stated[has], None, year, n_hours)
+    return hours
 
 
 def _log_arrivals(p: Mapping[str, Any], timezone: str | None, year: int,
@@ -680,19 +719,10 @@ def _log_arrivals(p: Mapping[str, Any], timezone: str | None, year: int,
                 except InvalidArchetypeParamsError:
                     bad_km.append(k)
                     continue
-        try:
-            # A full date and time only: "today" or "06:00" would give
-            # another series on another day.
-            ts = pd.Timestamp(raw) if isinstance(raw, str) and _STAMP.fullmatch(raw) else pd.NaT
-        except (ValueError, TypeError, OverflowError):
-            ts = pd.NaT
+        ts, fixed = _stamp(raw, timezone)
         if ts is pd.NaT:
             bad.append(k)
             continue
-        fixed = pd.NaT
-        if ts.tzinfo is not None:
-            fixed = ts.tz_convert("UTC").tz_localize(None)
-            ts = ts.tz_convert(timezone or "UTC").tz_localize(None)
         if ts.year != year:
             outside.append(k)
             continue
@@ -705,14 +735,21 @@ def _log_arrivals(p: Mapping[str, Any], timezone: str | None, year: int,
             (outside, f"is not in the source year {year}")):
         if rows_at_fault:
             raise InvalidArchetypeParamsError(f"log {_rows(rows_at_fault)} {why}")
-    hours = _year_hours(pd.DatetimeIndex(local), timezone, year, n_hours)
-    # A row that states its offset keeps its moment (the doubled hour of
-    # daylight saving has two); the site's clock only says which year it is in.
-    stated = pd.DatetimeIndex(moment)
-    has = ~stated.isna()
-    if has.any():
-        hours[has] = _year_hours(stated[has], None, year, n_hours)
-    return hours, np.asarray(km, dtype=float)
+    return _stamp_hours(local, moment, timezone, year, n_hours), np.asarray(km, dtype=float)
+
+
+class _Need(NamedTuple):
+    """What a count kind gives `_count_series`: events for the generic part,
+    or (``direct``) the hourly MWh and the peak inside each hour themselves."""
+
+    counted: dict[str, Any]
+    events: Any = None
+    places: int | None = None
+    way: str = "spread"
+    seeded: bool = False
+    rows: str = ""                    # what an event is in the caller's list
+    peak_mw: np.ndarray | None = None  # per event: the power while it is supplied
+    direct: tuple[np.ndarray, np.ndarray] | None = None
 
 
 def _vehicles(p: dict[str, Any], year: int, n_hours: int):
@@ -725,9 +762,7 @@ def _vehicles(p: dict[str, Any], year: int, n_hours: int):
     if given != ["window"] and p["per_day"] is not None:
         raise InvalidArchetypeParamsError(
             "per_day goes with a window; arrivals and log carry their own numbers")
-    if p["spread"] not in ("even", "random"):
-        raise InvalidArchetypeParamsError(
-            f"spread must be even or random, got {p['spread']!r:.40}")
+    _check_spread(p)
     if given != ["window"] and p["spread"] != "even":
         raise InvalidArchetypeParamsError("spread goes with a window")
     days = _Days(year, p["holidays"])
@@ -781,14 +816,196 @@ def _vehicles(p: dict[str, Any], year: int, n_hours: int):
                "stops_per_year": int(len(hours)),
                # an exactly rounded sum: the order of the rows changes nothing
                "energy_per_stop_kwh": math.fsum(kwh) / len(kwh)}
-    return events, places, p["charging"], counted, bool(seeded), given == ["log"]
+    return _Need(counted, events, places, p["charging"], bool(seeded),
+                 "log" if given == ["log"] else "")
+
+
+#: Classes of ships a site may name.
+MAX_CLASSES = 50
+
+
+def _calls(p: Mapping[str, Any], year: int, n_hours: int, own: tuple[str, ...]):
+    """Calls at a berth, for ships and for the cranes that work them: each
+    call's hour of the year, its stay and its class's values (``own``).
+
+    ``classes`` names the ship classes ({name: {stay_h, …, per_year}}). The
+    calls are a list (``calls``: rows {time, class}, a row may state its own
+    stay_h) or each class's number a year, spread over the year evenly or at
+    random (by the recorded seed)."""
+    classes = p["classes"]
+    if not isinstance(classes, Mapping) or not 1 <= len(classes) <= MAX_CLASSES:
+        raise InvalidArchetypeParamsError(
+            f"classes must name 1 to {MAX_CLASSES} ship classes: "
+            f"{{name: {{{', '.join(('stay_h', *own))}}}}}")
+    listed = p["calls"] is not None
+    names, table = [], {k: [] for k in ("stay_h", *own, "per_year")}
+    for name, row in classes.items():
+        short = str(name)[:40]
+        allowed = {"stay_h", *own} | (set() if listed else {"per_year"})
+        if not isinstance(name, str) or not 1 <= len(name) <= 40:
+            raise InvalidArchetypeParamsError(
+                f"a class name must be 1 to 40 characters, got {short}")
+        if not isinstance(row, Mapping) or set(row) != allowed:
+            raise InvalidArchetypeParamsError(
+                f"class {short} must state {', '.join(sorted(allowed))}"
+                + (" (the list of calls gives the numbers)" if listed else ""))
+        names.append(name)
+        for key in allowed:
+            try:
+                value = _count(row, key, 1e7 if key in own or key == "per_year"
+                               else float(n_hours))
+            except InvalidArchetypeParamsError as exc:
+                raise InvalidArchetypeParamsError(f"class {short}: {exc.public}") from None
+            table[key].append(value)
+    _check_spread(p)
+    if listed:
+        if p["spread"] != "even":
+            raise InvalidArchetypeParamsError("spread goes with numbers a year, not a list")
+        rows = p["calls"]
+        if not isinstance(rows, (list, tuple)) or not rows:
+            raise InvalidArchetypeParamsError(
+                "calls must be a list of rows {time, class}")
+        if len(rows) > MAX_LOG_ROWS:
+            raise InvalidArchetypeParamsError(
+                f"the list has {len(rows)} calls; at most {MAX_LOG_ROWS} are taken")
+        local, moment, which, stay, bad, outside = [], [], [], [], [], []
+        for k, row in enumerate(rows):
+            ok = (isinstance(row, Mapping) and {"time", "class"} <= set(row)
+                  and set(row) <= {"time", "class", "stay_h"}
+                  and isinstance(row["class"], str) and row["class"] in classes)
+            ts, fixed = _stamp(row.get("time"), p["timezone"]) if ok else (pd.NaT, pd.NaT)
+            own_stay = float("nan")
+            if ok and row.get("stay_h") is not None:
+                try:
+                    own_stay = _count(row, "stay_h", float(n_hours))
+                except InvalidArchetypeParamsError:
+                    ts = pd.NaT
+            if ts is pd.NaT:
+                bad.append(k)
+                continue
+            if ts.year != year:
+                outside.append(k)
+                continue
+            local.append(ts)
+            moment.append(fixed)
+            which.append(names.index(row["class"]))
+            stay.append(own_stay)
+        for at_fault, why in (
+                (bad, "is not {time: YYYY-MM-DD HH:MM, class: one of the classes} "
+                      "(with its own stay_h above 0 if stated)"),
+                (outside, f"is not in the source year {year}")):
+            if at_fault:
+                raise InvalidArchetypeParamsError(f"calls {_rows(at_fault)} {why}")
+        which = np.asarray(which, dtype=np.int64)
+        hours = _stamp_hours(local, moment, p["timezone"], year, n_hours)
+        stay = np.where(np.isnan(stay), np.asarray(table["stay_h"])[which], stay)
+        seeded = False
+    else:
+        if sum(table["per_year"]) > MAX_EVENTS:
+            raise InvalidArchetypeParamsError(
+                f"these classes are more than {MAX_EVENTS} calls a year")
+        whole = np.floor(np.asarray(table["per_year"]) + 0.5 + 1e-9).astype(np.int64)
+        which = np.repeat(np.arange(len(names)), whole)
+        if not len(which):
+            raise InvalidArchetypeParamsError("these numbers give no call in the year")
+        seeded = p["spread"] == "random"
+        if seeded:
+            share = _uniforms(int(p["seed"]), len(which))
+        else:
+            # All calls at equal distances over the year, the classes mixed
+            # by each call's place within its class (same place: class order),
+            # so two classes never arrive in the same minute.
+            which = which[np.lexsort((which, _even_share(whole)))]
+            share = (np.arange(len(which)) + 0.5) / len(which)
+        hours = np.minimum(share * n_hours, np.nextafter(float(n_hours), 0.0))
+        stay = np.asarray(table["stay_h"])[which]
+    values = {key: np.asarray(table[key])[which] for key in own}
+    per_class = {name: int(c) for name, c in
+                 zip(names, np.bincount(which, minlength=len(names)))}
+    return hours, stay, values, per_class, seeded, "calls" if listed else ""
+
+
+def _ship_calls(p: dict[str, Any], year: int, n_hours: int):
+    """Ships at berth on shore power: each call draws its class's power for
+    its stay, less the time without shore power at both ends."""
+    for key in ("connect_h", "disconnect_h"):
+        if p[key] is None:
+            raise InvalidArchetypeParamsError(
+                f"ship calls need {key}, the time without shore power "
+                f"at the {'start' if key == 'connect_h' else 'end'} of a stay (0 if none)")
+    lead = _num(p, "connect_h", 0.0, float(n_hours))
+    tail = _num(p, "disconnect_h", 0.0, float(n_hours))
+    berths = _whole(p, "berths", MAX_EVENTS)
+    hours, stay, values, per_class, seeded, rows = _calls(p, year, n_hours, ("mw",))
+    short = stay <= lead + tail
+    if short.any():
+        raise InvalidArchetypeParamsError(
+            f"a stay must be longer than the {lead + tail:g} h without shore power"
+            + (f" (calls {_rows(np.flatnonzero(short).tolist())})" if rows else ""))
+    events = load_events.make_events(hours, stay, values["mw"] * (stay - lead - tail),
+                                     values["mw"], lead, tail)
+    return _Need({"calls_per_year": int(len(hours)), "calls_per_class": per_class},
+                 events, berths, "spread", seeded, rows)
+
+
+def _cranes(p: dict[str, Any], year: int, n_hours: int):
+    """Quay cranes working the calls: moves × kWh per move, less the part
+    fed back, over the stay. The part fed back lowers the energy, not the
+    peak: that is every crane on the call at its power."""
+    for key in ("kwh_per_move", "cranes", "crane_kw"):
+        if p[key] is None:
+            raise InvalidArchetypeParamsError(f"cranes need {key}")
+    per_move = _count(p, "kwh_per_move", 1000.0)
+    share = _num(p, "fed_back_share", 0.0, 1.0, hi_open=True)
+    cranes = _whole(p, "cranes", 1000)
+    crane_mw = cranes * _count(p, "crane_kw", 100_000.0) / 1000.0
+    berths = _whole(p, "berths", MAX_EVENTS)
+    hours, stay, values, per_class, seeded, rows = _calls(p, year, n_hours, ("moves",))
+    gross = values["moves"] * per_move / 1000.0
+    over = gross > crane_mw * stay * (1.0 + 1e-9)
+    if over.any():
+        worst = int(np.argmax(np.where(over, gross / stay, -np.inf)))
+        raise InvalidArchetypeParamsError(
+            f"the moves of a call need {gross[worst]:,.3f} MWh, and {cranes} crane(s) "
+            f"give {crane_mw * stay[worst]:,.3f} MWh in its {stay[worst]:g} h"
+            + (f" (calls {_rows(np.flatnonzero(over).tolist())})" if rows else ""))
+    events = load_events.make_events(hours, stay, gross * (1.0 - share), crane_mw)
+    counted = {"calls_per_year": int(len(hours)), "calls_per_class": per_class,
+               "moves_per_year": math.fsum(values["moves"]),
+               "notes": ["The part fed back lowers the energy, not the peak inside "
+                         "the hour: that is every crane on a call at its power."]}
+    return _Need(counted, events, berths, "spread", seeded, rows,
+                 peak_mw=np.full(len(hours), crane_mw))
+
+
+def _reefers(p: dict[str, Any], year: int, n_hours: int):
+    """Reefer plugs in use: plugs × mean kW, higher in summer; the peak
+    inside the hour is every plug at its largest kW."""
+    for key in ("plugs_in_use", "kw_per_plug", "kw_per_plug_max"):
+        if p[key] is None:
+            raise InvalidArchetypeParamsError(f"reefers need {key}")
+    plugs = _count(p, "plugs_in_use", 1e6)
+    mean_kw = _count(p, "kw_per_plug", 1000.0)
+    factor = _num(p, "summer_factor", 1.0, 5.0)
+    most_kw = _num(p, "kw_per_plug_max", 0.0, 1000.0)
+    if most_kw < mean_kw * factor * (1.0 - 1e-9):
+        raise InvalidArchetypeParamsError(
+            f"kw_per_plug_max ({most_kw:g}) is under the summer mean "
+            f"({mean_kw * factor:g} = kw_per_plug × summer_factor)")
+    doy = np.arange(n_hours) // 24 + 1.0
+    # kw_per_plug in mid-winter, × summer_factor on the peak day
+    season = 1.0 + (factor - 1.0) * 0.5 * (
+        1.0 + np.cos(_TWO_PI * (doy - _num(p, "ambient_peak_day", 1.0, 366.0)) / 365.0))
+    hourly = plugs * mean_kw / 1000.0 * season
+    return _Need({"plugs_in_use": plugs}, direct=(
+        hourly, np.full(n_hours, plugs * most_kw / 1000.0)))
 
 
 #: count kind -> (its events, its own parameter defaults). ``None`` = not stated.
 COUNT_KINDS: dict[str, tuple[Callable, dict[str, Any]]] = {
     "vehicles": (_vehicles, {
         # How they arrive: exactly one of the three.
-        "arrivals": None, "log": None, "window": None,
+        "arrivals": None, "log": None, "window": None, "holidays": [],
         "per_day": None, "spread": "even",
         "saturday_factor": 1.0, "sunday_factor": 1.0,
         "stay_h": None,
@@ -799,9 +1016,36 @@ COUNT_KINDS: dict[str, tuple[Callable, dict[str, Any]]] = {
         "places": None,          # chargers; unset = one for every vehicle
         "charging": "on_arrival",
     }),
+    "ship_calls": (_ship_calls, {
+        # {class: {mw, stay_h, per_year}}; with a list of calls no per_year
+        "classes": None, "calls": None, "spread": "even",
+        "berths": None,          # unset = a berth for every ship
+        # Hours without shore power at the start and at the end of a stay.
+        "connect_h": None, "disconnect_h": None,
+    }),
+    "cranes": (_cranes, {
+        # {class: {moves, stay_h, per_year}}: moves per call
+        "classes": None, "calls": None, "spread": "even", "berths": None,
+        "kwh_per_move": None, "fed_back_share": 0.0,
+        "cranes": None,          # cranes on one call
+        "crane_kw": None,        # one crane's power
+    }),
+    "reefers": (_reefers, {
+        "plugs_in_use": None,
+        "kw_per_plug": None,      # mean of a plug in use, in mid-winter
+        "kw_per_plug_max": None,  # the largest a plug draws
+        "summer_factor": 1.0,     # the mean on the summer peak day against mid-winter
+        # day of year of the summer peak: 200 north, 17 south (as `_AMBIENT`)
+        "ambient_peak_day": 200,
+    }),
 }
 
-_COUNT_COMMON = {"holidays": [], "timezone": None, "seed": None}
+_COUNT_COMMON = {"timezone": None, "seed": None}
+
+
+#: a mean load below this (1 mW) is no load: dividing by it gives figures that
+#: cannot be stored
+_MIN_MEAN_MW = 1e-9
 
 
 def _count_series(kind: str, params: Mapping[str, Any], year: int):
@@ -836,24 +1080,44 @@ def _count_series(kind: str, params: Mapping[str, Any], year: int):
             raise InvalidArchetypeParamsError(
                 f"timezone {zone!r:.40} is not an IANA zone") from None
     if seed is None:
-        p["seed"] = zlib.crc32(f"{kind}|{year}".encode())
+        # Ships and the cranes that work them draw the same timetable.
+        drawn = "calls" if kind in ("ship_calls", "cranes") else kind
+        p["seed"] = zlib.crc32(f"{drawn}|{year}".encode())
     idx = pd.date_range(f"{year}-01-01T00:00", f"{year}-12-31T23:00", freq="h")
-    events, places, way, counted, seeded, from_log = COUNT_KINDS[kind][0](
-        p, int(year), len(idx))
-    try:
-        out = load_events.supply(events, len(idx), places=places, way=way)
-    except load_events.EventsError as exc:
-        rows = f" (log {_rows(exc.rows)})" if exc.rows and from_log else ""
-        raise InvalidArchetypeParamsError(f"{kind}: {exc.public}{rows}") from None
-    if not seeded and seed is None:
+    need = COUNT_KINDS[kind][0](p, int(year), len(idx))
+    counted = dict(need.counted)
+    if need.direct is not None:
+        out = load_events.Supplied(*need.direct, np.zeros(0), 0, 0.0)
+        counted["energy_mwh"] = math.fsum(out.hourly_mwh)
+    else:
+        events = need.events
+        try:
+            out = load_events.supply(events, len(idx), places=need.places, way=need.way)
+            if need.peak_mw is not None:
+                # The power while supplied, whatever the energy: the same
+                # stays, each drawing its full power for its supply time.
+                window = events.stay_h - events.lead_h - events.tail_h
+                full = load_events.supply(
+                    events._replace(energy_mwh=need.peak_mw * window, max_mw=need.peak_mw),
+                    len(idx), places=need.places, way="spread")
+                out = out._replace(peak_mw=np.maximum(full.peak_mw, out.hourly_mwh))
+        except load_events.EventsError as exc:
+            rows = f" ({need.rows} {_rows(exc.rows)})" if exc.rows and need.rows else ""
+            raise InvalidArchetypeParamsError(f"{kind}: {exc.public}{rows}") from None
+        counted.update(energy_mwh=math.fsum(events.energy_mwh), waited=out.waited,
+                       leave_late=out.waited, longest_wait_h=out.longest_wait_h)
+    if not need.seeded and seed is None:
         p["seed"] = None   # no draw was made: nothing to record
-    # the mean, not the sum: it is what the series is divided by
-    if not float(out.hourly_mwh.mean()) > 0:
+    # the mean, not the sum: it is what the series is divided by, and so is the
+    # peak inside the hour, which must stay a number
+    mean = float(out.hourly_mwh.mean())
+    peak = float(np.max(out.peak_mw))
+    if not math.isfinite(mean) or not math.isfinite(peak):
+        raise InvalidArchetypeParamsError(
+            f"{kind}: these counts give a load that is not a finite number")
+    if not mean >= _MIN_MEAN_MW or not math.isfinite(peak / mean):
         raise InvalidArchetypeParamsError(f"{kind}: these counts take no energy")
-    notes = [*COUNT_NOTES, *counted.pop("notes", [])]
-    counted = {**counted, "notes": notes, "energy_mwh": math.fsum(events.energy_mwh),
-               "waited": out.waited, "leave_late": out.waited,
-               "longest_wait_h": out.longest_wait_h}
+    counted["notes"] = [*COUNT_NOTES, *counted.pop("notes", [])]
     return p, idx, out, counted
 
 
@@ -873,7 +1137,7 @@ def count_peaks(kind: str, params: Mapping[str, Any], year: int,
 
 
 #: Inputs that are rows (stored beside the series; shortened in an answer).
-_ROW_PARAMS = ("log",)
+_ROW_PARAMS = ("log", "calls")
 
 
 def answer_record(record: Mapping[str, Any]) -> Mapping[str, Any]:
