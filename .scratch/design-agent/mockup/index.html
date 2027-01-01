@@ -82,8 +82,11 @@ input[aria-invalid="true"] { border-color:var(--warn) }
 .site { display:grid; gap:5px }
 .site-image { position:relative; overflow:hidden; border-radius:15px; max-width:800px }
 .site img { display:block; width:100%; height:auto }
-.battery-outline { position:absolute; top:49%; left:58%; width:12%; height:14%; border:2px solid #166534;
-  outline:2px solid #fff; border-radius:5px; background:#86efac33 }
+.battery-outline { position:absolute; top:58%; left:52%; width:9%; height:8% }
+.battery-unit { display:block; width:100%; height:100%; transform:skewY(8deg); border:2px solid #166534;
+  outline:1px solid #fff; border-radius:3px; background:#e1ece9; box-shadow:inset -6px -5px #95a6a4 }
+.battery-unit::after { content:""; position:absolute; top:15%; right:43%; bottom:20%; width:23%;
+  border-inline:1px solid #708682 }
 .battery-outline span { position:absolute; left:50%; bottom:calc(100% + 6px); transform:translateX(-50%); white-space:nowrap;
   padding:2px 7px; background:#f0fdf4; color:#166534; border:1px solid currentColor; border-radius:5px; font-size:13px; font-weight:650 }
 progress { display:block; width:100%; height:13px; accent-color:var(--chosen) }
@@ -220,7 +223,6 @@ const initialDraft = {
   changes: 'Add batteries and move their connection', protected: 'Keep the diesel sets unchanged',
   time: 12, money: 420000
 };
-const baseScenario = 4;
 const scenarioRows = {
   2: { hours:15.8, cost:310 }, 4: { hours:9.6, cost:375 },
   6: { hours:6.4, cost:420 }, 8: { hours:5.1, cost:470 }
@@ -248,7 +250,7 @@ const beats = [
 const finishMinutes = beats.at(-1).at;
 const initial = {
   mode:'guided', theme:'light', page:'assistant', task:null, draft:initialDraft, history:[], prompt:'',
-  project:{battery:null}, undo:null, nextId:1, scenario:null
+  project:{baseBatteryHours:4,battery:null}, undo:null, nextId:1, scenario:null
 };
 const finished = {
   checked:'Checked design', missed:'Goal not reached', undecided:'Not decided', deadline:'Time ran out',
@@ -436,7 +438,7 @@ function evidenceGraph(checked, goal) {
 function sitePicture(battery = false) {
   return `<figure class="site"><div class="site-image">
     <img src="data:image/webp;base64,${harbourPicture}" width="800" height="420" alt="Illustrated harbour site with cargo cranes and the power yard">
-    ${battery ? '<div class="battery-outline"><span>New battery</span></div>' : ''}
+    ${battery ? '<div class="battery-outline"><i class="battery-unit" aria-hidden="true"></i><span>New battery</span></div>' : ''}
     </div><figcaption>Harbour site · Example layout</figcaption></figure>`;
 }
 function assistantPage() {
@@ -586,7 +588,8 @@ function otherEnd(page) {
   const reasons = {
     scope:'The approved plan is outside this example. No design was checked or applied.',
     investment:'The designs inspected are above your investment limit. No design was applied.',
-    replaced:'The earlier check stopped when you approved a new check.'
+    replaced:'The earlier check stopped when you approved a new check.',
+    undo:'Undo changed the open project. The check stopped and its result cannot be used.'
   };
   const data = task?.design;
   return `${hero(title,reasons[task?.reason] || defaultSummary,badge('Example · '+finished[page],tone))}
@@ -604,7 +607,7 @@ function historyPage() {
 function scenarioApproval() {
   const { order, mode } = state.scenario;
   return `<form class="card stack" id="scenario-approval">
-    <h2>Approve three battery scenarios</h2><p>Battery duration in the base case stays at ${baseScenario} h.</p>
+    <h2>Approve three battery scenarios</h2><p>Battery duration in the base case stays at ${state.project.baseBatteryHours} h.</p>
     <fieldset class="stack"><legend>Run the scenarios</legend>
     ${[['ordered','In the order shown'],['parallel','Side by side']].map(([value,label]) => `<label><input type="radio" name="scenario-mode" value="${value}"${mode === value ? ' checked' : ''}> ${label}</label>`).join('')}</fieldset>
     <ol class="scenario-order">${order.map((hours,index) => `<li><strong>${hours} h</strong><div class="row">
@@ -616,10 +619,11 @@ function scenarioApproval() {
 }
 function scenarioResult() {
   const { order, mode } = state.scenario;
+  const baseScenario = state.project.baseBatteryHours;
   const all = [baseScenario,...order];
   const label = hours => hours === baseScenario ? `Base case · ${hours} h` : `Scenario · ${hours} h`;
   const max = Math.max(...all.map(duration => scenarioRows[duration].hours));
-  return `${hero('Compare battery scenarios','The base case stays at 4 hours. '+(mode === 'ordered' ? 'Scenarios ran in this order: '+order.join(', ')+' h.' : 'The three scenarios ran side by side.'),badge('Example figures'))}
+  return `${hero('Compare battery scenarios',`The base case stays at ${baseScenario} hours. `+(mode === 'ordered' ? 'Scenarios ran in this order: '+order.join(', ')+' h.' : 'The three scenarios ran side by side.'),badge('Example figures'))}
     <figure class="graph" aria-label="Scenario reliability comparison">${all.map(hours => graphBar(label(hours),scenarioRows[hours].hours,max,hours === baseScenario ? 'base-bar' : '')).join('')}
     <figcaption>Hours without supply a year by battery duration. Lower is better.</figcaption></figure>
     <div class="table-wrap"><table><caption>Example comparison</caption><thead><tr><th scope="col">Scenario</th><th scope="col">Battery duration</th><th scope="col">Without supply</th><th scope="col">Investment</th></tr></thead><tbody>
@@ -697,6 +701,12 @@ function undo() {
   if (item) item.phase = 'checked';
   state.undo = null;
   restored = true;
+  if (taskIsActive()) {
+    state.task.reason = 'undo';
+    lifecycle('changed');
+    if (state.page !== 'changed') show('changed');
+    return;
+  }
   show(state.page === 'adopted' ? 'checked' : 'site-result');
 }
 const actions = {
