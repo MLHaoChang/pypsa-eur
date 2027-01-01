@@ -63,9 +63,7 @@ def missing_facts(entries: list[shelves.Entry]) -> list[dict[str, str]]:
                 issues.append({"id": entry.id, "rule": "unit", "label": figure.label})
             if numeric and not math.isfinite(figure.value):
                 issues.append({"id": entry.id, "rule": "finite", "label": figure.label})
-            if figure.value is not None and not (
-                figure.source or entry.source or figure.assumed
-            ):
+            if figure.value is not None and not figure.source:
                 issues.append({"id": entry.id, "rule": "source", "label": figure.label})
             if figure.value is None and not (
                 entry.mark == "missing"
@@ -175,6 +173,23 @@ def test_auto_populated_missing_tuple_does_not_exempt_an_unexplained_none():
     assert missing_facts([entry]) == [
         {"id": entry.id, "rule": "missing_value", "label": "Unexplained"}
     ]
+
+
+@pytest.mark.parametrize("assumed", [False, True])
+def test_each_valued_figure_needs_its_own_source(assumed):
+    entry = shelves._entry(
+        "synthetic",
+        "prices",
+        "Test",
+        "Mixed sources",
+        figures=(
+            _figure(source="source"),
+            shelves.Figure("Uncited", 1.0, unit="MW", source=None, assumed=assumed),
+        ),
+    )
+
+    assert entry.source == "source"
+    assert {issue["rule"] for issue in missing_facts([entry])} >= {"source"}
 
 
 def _assert_exception_inventory(actual, rows, *, regional=False):
