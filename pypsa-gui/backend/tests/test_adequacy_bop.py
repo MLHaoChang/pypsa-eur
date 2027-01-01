@@ -7,6 +7,7 @@ diagram gains the blocks from topology, with its before/after pinned.
 
 from __future__ import annotations
 
+import dataclasses
 import math
 
 import pytest
@@ -61,7 +62,73 @@ def test_every_row_has_a_sourced_rate_and_repair_time(kind):
     assert row.rate_source.strip() and row.repair_source.strip()
     assert row.label.strip()
     assert row.provenance == "assumed"
-    assert any(x in row.source for x in ("IEEE", "Netbeheer Nederland", "judgement"))
+    assert any(
+        x in row.source for x in ("IEEE", "Netbeheer Nederland", "Donnell", "no source")
+    )
+
+
+@pytest.mark.parametrize("kind", sorted(bop.BOP_LIBRARY))
+def test_no_row_is_better_at_its_bad_end(kind):
+    row = bop.BOP_LIBRARY[kind]
+    if row.bad is None:
+        assert not row.bad_source and bop.bad_end(kind) is None
+        return
+    assert row.bad.failures_per_year >= row.failure_rate_per_year
+    assert row.bad.hours_to_repair >= row.mttr_hours
+    assert row.bad_source.strip()
+
+
+def test_a_bad_end_better_than_the_row_is_refused():
+    row = bop.BOP_LIBRARY["mv_switchgear"]
+    for bad in (bop.End(1 / 210, 82.0), bop.End(0.001, 168.0)):
+        with pytest.raises(ValueError, match="at least as bad"):
+            dataclasses.replace(row, bad=bad)
+
+
+@pytest.mark.parametrize(
+    "kind, years, hours, per_year",
+    [
+        ("mv_switchgear", 210, 168.0, 0.80),
+        ("mv_board_per_connection", 650, 87.0, 0.134),
+        ("mv_breaker_short_circuit", 1000, 5.2, 0.005),
+        ("protection_spurious_trip", 15, 4.0, 0.267),
+        ("cooling_unit", 1, 24.0, 24.0),
+        ("mv_cable_per_km", 33.4, 168.0, 5.03),
+        ("mv_cable_termination", 1130, 451.0, 0.40),
+    ],
+)
+def test_the_bad_ends_are_those_gk_a2_chose(kind, years, hours, per_year):
+    bad = bop.bad_end(kind)
+    assert (bad.failures_per_year, bad.hours_to_repair) == (1 / years, hours)
+    # Hours a year, as in the table of the assumed ranges.
+    assert bad.failures_per_year * hours == pytest.approx(per_year, rel=6e-3, abs=5e-4)
+
+
+def test_the_two_board_rows_are_a_connection_of_a_board():
+    # Issue 01 of the integrated design, condition 9: 0.103 h a year, 0.139 at worst.
+    kinds = ("mv_board_per_connection", "mv_breaker_short_circuit")
+    rows = [bop.BOP_LIBRARY[k] for k in kinds]
+    normal = sum(x.failure_rate_per_year * x.mttr_hours for x in rows)
+    bad = sum(x.bad.failures_per_year * x.bad.hours_to_repair for x in rows)
+    assert (round(normal, 3), round(bad, 3)) == (0.103, 0.139)
+
+
+def test_a_fault_that_is_not_cleared_has_a_bad_end_too():
+    p, bad = bop.PROTECTION_FAIL_TO_TRIP_PROB, bop.PROTECTION_FAIL_TO_TRIP_PROB_BAD
+    assert (p, bad) == (0.01, 0.06)
+    assert "p. 51" in bop.PROTECTION_FAIL_TO_TRIP_BAD_SOURCE
+    assert bop.bad_end("protection_restore") == bop.End(0.0, 4.0)
+
+
+def test_a_value_of_the_user_stands_for_both_ends():
+    assert bop.bad_end("mv_switchgear", mttr_hours=24.0) == bop.End(1 / 210, 24.0)
+    assert bop.bad_end("mv_switchgear", failure_rate_per_year=0.0) == bop.End(0, 168)
+    # A row without a bad end has one once the user gives both values.
+    assert bop.bad_end("controls_scada", mttr_hours=2.0) is None
+    both = bop.bad_end("controls_scada", failure_rate_per_year=0.2, mttr_hours=2.0)
+    assert both == bop.End(0.2, 2.0)
+    with pytest.raises(ValueError):
+        bop.bad_end("mv_switchgear", failure_rate_per_year=-1.0)
 
 
 def test_the_issue_classes_are_all_in_the_library():
