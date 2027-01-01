@@ -195,11 +195,14 @@ def test_the_tab_draws_the_grids_own_units(client, install_network):
     assert _around(alone)[1] < want
 
 
-def test_the_capacity_credits_say_that_they_leave_it_out(client, install_network):
+def test_the_capacity_credits_count_it_too(client, install_network):
     res = _tab(client, install_network, _hub(), goal=200.0,
                elcc_assets=[{"kind": "generator", "name": "gen_a"}])  # fmt: skip
-    assert res["warning"].endswith("The capacity credits do not count this.")
-    assert res["elcc"][0]["name"] == "gen_a"
+    assert "apacity credits" not in res["warning"]
+    row = res["elcc"][0]
+    assert row["name"] == "gen_a"
+    # The feeder is out for 87.6 h a year whatever the fleet does.
+    assert row["baseline_lole_h"] >= 87.6 * float(_site_of(_hub()).mc_inputs.nyears)
 
 
 def _stored_site(client, install_network, session_ctx, step="h", **grid):

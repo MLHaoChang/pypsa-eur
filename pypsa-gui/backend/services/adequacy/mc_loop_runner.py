@@ -101,7 +101,6 @@ def start_mc(
         MAX_DRAWS,
         mc_warning,
         BatchStopped,
-        mc_adequacy,
         transition_probs,
     )
 
@@ -389,16 +388,20 @@ def start_mc(
             # a baseline of their own, at most MAX_DRAWS draws; injected with a
             # content key the callee recomputes (the N+1 baseline, closed with
             # CRN kept). The flag may stop this one: it is no replay.
+            from services.adequacy.elcc import baseline_key as _baseline_key
+            from services.adequacy.elcc import site_run
+            from services.adequacy.mc import MAX_DRAWS as _MAX_DRAWS
+
+            # E4-13: on the site the run above simulates.
+            on, sides, cut_off = site_shortfall.for_credits(whole)
             baseline = None
             if (assets or want_portfolio) and not stop_event.is_set():
                 try:
-                    baseline = mc_adequacy(inputs, draws=draws, seed=seed,
-                                           cov_target=cov_target, stop_event=stop_event)
+                    baseline = site_run(on, sides, draws=draws, seed=seed,
+                                        cov_target=cov_target, stop_event=stop_event)
                 except BatchStopped:
                     pass  # stopped in its first batch: the headline stays
-            from services.adequacy.elcc import baseline_key as _baseline_key
-            from services.adequacy.mc import MAX_DRAWS as _MAX_DRAWS
-            key = _baseline_key(inputs, draws=draws, seed=seed,
+            key = _baseline_key(on, areas=sides, draws=draws, seed=seed,
                                 cov_target=cov_target, max_draws=_MAX_DRAWS,
                                 batch=250)
             rows = []
@@ -410,9 +413,10 @@ def start_mc(
                     break
                 try:
                     rows.append(elcc_for_asset(
-                        inputs, kind, name, seed=seed, draws=draws,
+                        on, kind, name, seed=seed, draws=draws,
                         cov_target=cov_target, baseline=baseline,
-                        baseline_key=key, stop_event=stop_event))
+                        baseline_key=key, stop_event=stop_event,
+                        areas=sides, cut_off=cut_off))
                 except KeyError as exc:
                     # Belt-and-braces for the 404 the POST already raised
                     # synchronously: the only way to reach this is a name that
@@ -431,11 +435,11 @@ def start_mc(
             if want_portfolio and baseline is not None:
                 from services.adequacy.portfolio import portfolio_block
                 portfolio = portfolio_block(
-                    inputs, population, margin_payload=margin_payload,
+                    on, population, margin_payload=margin_payload,
                     snapshot_fingerprint=snapshot_fp, seed=seed, draws=draws,
                     cov_target=cov_target, baseline=baseline, baseline_key=key,
                     stop_event=stop_event, grid_side=grid_side,
-                    margin_missing=margin_missing)
+                    margin_missing=margin_missing, areas=sides, cut_off=cut_off)
             def goal_of(m):
                 return _goal_block(m, mc_goal["target_lole_h"], target_horizon, inputs)
 

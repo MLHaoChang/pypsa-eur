@@ -27,16 +27,20 @@ baseline".
 two different places.**
 
 1. *At the sampler.* ``mc.sample_capacity`` keys every unit's RNG substream to
-   its POSITION IN THE FULL FLEET and generates-and-discards an excluded
-   unit's path, so removing an asset does not move any other asset's draws by
-   a bit. That is what makes ``LOLE_reduced(Δ)`` monotone rather than
+   its POSITION IN THE FULL FLEET, and a removed unit keeps its place with
+   0 MW (``_without``), so removing an asset does not move any other asset's
+   draws by a bit. That is what makes ``LOLE_reduced(Δ)`` monotone rather than
    monotone-plus-noise, and it is pinned by T-CRN in ``test_adequacy_mc.py``.
 2. *At the aggregator.* **[v1.1]** ``mc.mc_adequacy``'s adaptive batching is
    CRN-HOSTILE: two evaluations that stop at different ``n_samples`` are
    averages over different sample sets, and the difference between them is
    noise of order ``1.96·sem`` — on the fixtures in the test module, several
    MW of Δ. So the baseline may adapt, and then EVERY candidate evaluation is
-   pinned to the baseline's final ``n_samples`` at the same seed.
+   pinned to the baseline's final ``n_samples`` at the same seed. The run
+   with a grid side (``mc_zonal.zonal_mc_adequacy``) batches the same way.
+
+**The site (E4-13).** Baseline and candidates run the site of the Monte Carlo
+run: ``site_shortfall.for_credits`` gives it, ``site_run`` simulates it.
 
 **Deviation from the letter of §3 [v1.1], recorded (spec > plan, and a
 deviation needs a reason, not a silent fix).** The spec writes the pinned
@@ -82,7 +86,8 @@ import hashlib
 
 import logging
 import math
-from dataclasses import replace
+from dataclasses import fields, is_dataclass, replace
+from functools import partial
 
 import numpy as np
 
@@ -260,11 +265,11 @@ def _ci_of(metrics: dict, period) -> tuple:
 
 
 def _row(*, nameplate, baseline, elcc_mw=None, status="ok", reason=None,
-         period=None):
+         period=None, cut_off=0.0):
     """The row shape, in one place so every exit builds the same nine keys
     (spec §3's eight, plus ``reason`` — spec §5 renders it for status rows).
     With ``period`` both the baseline LOLE and its interval are that
-    period's own."""
+    period's own. ``cut_off``: the hours feeders alone take on top."""
     share = None
     if elcc_mw is not None and nameplate > 0:
         share = float(elcc_mw) / float(nameplate)
@@ -274,13 +279,70 @@ def _row(*, nameplate, baseline, elcc_mw=None, status="ok", reason=None,
         "elcc_share": share,
         "status": status,
         "reason": reason,
-        "baseline_lole_h": _lole_of(baseline, period),
-        "baseline_lole_ci": _ci_of(baseline, period),
+        "baseline_lole_h": _lole_of(baseline, period) + cut_off,
+        "baseline_lole_ci": tuple(x + cut_off for x in _ci_of(baseline, period)),
     }
 
 
+def site_run(inputs, areas=(), *, stop_event, **sampling) -> dict:
+    """One simulation of the hub ``inputs`` with the grid behind it (``areas``, ``mc_zonal.GridArea``), if any.
+    ``stop_event``: None for every replay, as for ``mc.mc_adequacy``."""
+    if not areas:
+        return mc_adequacy(inputs, stop_event=stop_event, **sampling)
+    from services.adequacy.mc_zonal import ZonalInputs, zonal_mc_adequacy
+
+    return zonal_mc_adequacy(ZonalInputs(hub=inputs, areas=tuple(areas)), stop_event=stop_event, **sampling)
+
+
+def _without(inputs, exclude, exclude_storage):
+    """``inputs`` without units (by position) and stores (by position or name). A unit keeps its place with 0 MW, so
+    every other unit draws the same outages; it charges no store behind a shut connection either (``aside``)."""
+    if exclude:
+        inputs = replace(inputs, units=tuple(
+            replace(u, capacity_mw=0.0, profile=None, capacity_series=None,
+                    aside=None if u.aside is None else np.zeros_like(u.aside)) if i in exclude else u
+            for i, u in enumerate(inputs.units)))
+    if gone := {s.name for i, s in enumerate(inputs.storage) if i in exclude_storage or s.name in exclude_storage}:
+        inputs = replace(
+            inputs, storage=tuple(s for s in inputs.storage if s.name not in gone),
+            pockets=tuple(replace(p, stores=tuple(x for x in p.stores if x not in gone)) for p in inputs.pockets))
+    return inputs
+
+
+def _places(inputs, mw: dict) -> dict:
+    """Pocket name -> the share of the firm block that stands there, as the removed assets do with their ``mw`` by
+    name. The rest is at the hub."""
+    inside = {p.name: sum(mw.get(x, 0.0) for x in (*p.units, *p.stores)) for p in inputs.pockets}
+    return {name: x / sum(mw.values()) for name, x in inside.items() if x > 0.0}
+
+
+def _sizes_of(inputs, exclude, exclude_storage) -> dict:
+    """MW by name of the units and stores that go."""
+    mw = {u.name: unit_nameplate_mw(u) for i, u in enumerate(inputs.units) if i in exclude}
+    return mw | {s.name: float(s.p_nom_mw) for i, s in enumerate(inputs.storage)
+                 if i in exclude_storage or s.name in exclude_storage}
+
+
+def cut_off_in(inputs, cut_off, period=None) -> float:
+    """Hours that the feeders counted in closed form take in ``period`` (None: in all). ``cut_off``: per snapshot
+    (``site_shortfall.for_credits``)."""
+    if cut_off is None:
+        return 0.0
+    return float(cut_off.sum() if period is None else cut_off[slice(*_period_slice(inputs, period))].sum())
+
+
+def _with_firm(inputs, mw: float, places: dict):
+    """``inputs`` with a block of ``mw`` that never fails, in the pockets of ``places`` and at the hub."""
+    if mw == 0.0:
+        return inputs
+    pockets = inputs.pockets
+    if places:
+        pockets = tuple(replace(p, firm=mw * places.get(p.name, 0.0)) for p in pockets)
+    return replace(inputs, residual=np.ascontiguousarray(inputs.residual - mw), pockets=pockets)
+
+
 def baseline_key(inputs, *, draws, seed, cov_target, max_draws, batch,
-                 sim_kwargs=None) -> str:
+                 sim_kwargs=None, areas=()) -> str:
     """
     sha256 over EVERYTHING the baseline evaluation depends on (Phase 12c,
     plan v3.1 A7): every unit (name, capacity, q, MTTR, profile bytes), every
@@ -347,6 +409,8 @@ def baseline_key(inputs, *, draws, seed, cov_target, max_draws, batch,
     # DC COH 28 (GK A C3): the sampled pockets, only when there are any, so
     # a key without pockets is the key it always was.
     for p in getattr(inputs, "pockets", ()) or ():
+        if p.firm:
+            h.update(f"\x1bfirm\x1f{float(p.firm)!r}".encode())  # repr-ok: key
         h.update(f"\x1b{p.name!r}\x1f{tuple(p.feeders)!r}\x1f"  # repr-ok: key
                  f"{tuple(p.units)!r}\x1f{tuple(p.stores)!r}\x1f".encode())  # repr-ok: key
         h.update(np.ascontiguousarray(p.load, dtype=np.float64).tobytes())
@@ -369,12 +433,18 @@ def baseline_key(inputs, *, draws, seed, cov_target, max_draws, batch,
         h.update(b"\x19")
         h.update(np.ascontiguousarray(step_h, dtype=np.float64).tobytes())
     h.update(relief_key(inputs))
+    # E4-13: the grid behind the import, only when it is simulated.
+    for a in areas:
+        h.update(b"\x16")
+        h.update(_area_bytes(a))
     # E4-10: and where the hours stand for the year, each set of units out.
     for share, out in getattr(inputs, "planned_states", ()) or ():
         h.update(f"\x18{float(share)!r}".encode())  # repr-ok: hash key material
         for i, m in out:
             h.update(f"\x1a{int(i)}\x1f{len(m)}\x1f".encode())
             h.update(np.packbits(np.asarray(m, dtype=bool)).tobytes())
+    if year := getattr(inputs, "planned_year", ()):  # E4-35: and their order
+        h.update(f"\x15{tuple(int(x) for x in year)}".encode())
     h.update(f"\x1d{int(draws)}\x1f{seed!r}\x1f{float(cov_target)!r}\x1f"
              f"{int(max_draws)}\x1f{int(batch)}".encode())
     for k in sorted(sim_kwargs or {}):
@@ -382,6 +452,17 @@ def baseline_key(inputs, *, draws, seed, cov_target, max_draws, batch,
         v = sorted(v) if isinstance(v, (set, frozenset)) else v
         h.update(f"\x1f{k}={v!r}".encode())
     return h.hexdigest()
+
+
+def _area_bytes(x) -> bytes:
+    """Everything in a ``mc_zonal.GridArea``, its units and stores included."""
+    if isinstance(x, np.ndarray):
+        return repr((x.dtype.str, x.shape)).encode() + np.ascontiguousarray(x).tobytes()  # repr-ok: hash key
+    if is_dataclass(x):
+        return b"\x15".join(f.name.encode() + b"\x1f" + _area_bytes(getattr(x, f.name)) for f in fields(x))
+    if isinstance(x, (tuple, list)):
+        return b"(" + b"\x1e".join(map(_area_bytes, x)) + b")"
+    return repr(x).encode()  # repr-ok: hash key material
 
 
 # `elcc_of_removal` takes a kwarg named `baseline_key`, which would shadow
@@ -419,7 +500,8 @@ def elcc_of_removal(inputs, *, nameplate_mw, seed, draws, reduced=None,
                     tol_mw=None, cov_target: float = 0.05,
                     max_draws: int = MAX_DRAWS, batch: int = 250,
                     period=None, baseline=None, baseline_key=None,
-                    _zero_probe=None, stop_event=None, **sim_kwargs) -> dict:
+                    _zero_probe=None, stop_event=None, areas=(), cut_off=None,
+                    member_mw=None, **sim_kwargs) -> dict:
     """
     The credit of an arbitrary REMOVAL, expressed as firm MW (spec §3).
 
@@ -427,8 +509,15 @@ def elcc_of_removal(inputs, *, nameplate_mw, seed, draws, reduced=None,
     residual the system faces once the asset is gone (defaults to ``inputs``;
     only must-take VRE needs a different one, because un-netting its profile
     changes the residual rather than the fleet). ``exclude`` /
-    ``exclude_storage`` are ``mc.simulate``'s removal semantics, forwarded
-    unchanged.
+    ``exclude_storage`` name the units and stores that go; a unit keeps its
+    place with 0 MW, so every other unit draws the same outages.
+
+    **The site (E4-13).** ``inputs`` with its pockets, ``areas`` and
+    ``cut_off`` come from ``site_shortfall.for_credits``: the credit is priced
+    on the shortfall the run shows. The firm block stands where the asset
+    stood: behind a drawn feeder it carries that load, and the rest leaves
+    through the feeder with its limits. ``member_mw``: MW by name that split
+    the block of several assets over their places (default: their sizes).
 
     This is the entry point for anything that is not a single named asset —
     notably a PORTFOLIO removal, which is what makes ELCC's non-additivity
@@ -445,8 +534,8 @@ def elcc_of_removal(inputs, *, nameplate_mw, seed, draws, reduced=None,
     100.00; with six units instead of five, 100 + 100 = 200 against 100.
     ``elcc_for_asset`` is this function plus name resolution.
 
-    ``sim_kwargs`` (e.g. ``initial_soc_frac``) reaches ``mc.simulate`` through
-    ``mc_adequacy`` and is applied IDENTICALLY to the baseline and to every
+    ``sim_kwargs`` (e.g. ``initial_soc_frac``) reaches the simulation through
+    ``site_run`` and is applied IDENTICALLY to the baseline and to every
     candidate — an ELCC run at a different initial SoC than its own baseline
     would price the free initial cycle rather than the asset (plan review
     finding 5).
@@ -458,8 +547,7 @@ def elcc_of_removal(inputs, *, nameplate_mw, seed, draws, reduced=None,
     and SoC restart at the boundary), and CRN holds per period, so
     ``LOLE_P(Δ)`` is the same monotone step function the horizon predicate
     rests on. ``baseline`` / ``baseline_key``: a caller that already ran the
-    identical ``mc_adequacy`` (the ``/mc`` worker, whose headline metrics
-    ARE this baseline) passes it in with ``baseline_key(...)``; the key is
+    identical ``site_run`` (the ``/mc`` worker, once for all assets) passes it in with ``baseline_key(...)``; the key is
     recomputed here and a mismatch raises, so the CRN replay can never run
     against a baseline from another sample set. ``_zero_probe``: the
     Δ = 0 evaluation, shareable across periods since one call returns every
@@ -476,7 +564,7 @@ def elcc_of_removal(inputs, *, nameplate_mw, seed, draws, reduced=None,
     if baseline is not None:
         expected = baseline_key_for(inputs, draws=draws, seed=seed,
                                     cov_target=cov_target, max_draws=max_draws,
-                                    batch=batch, sim_kwargs=sim_kwargs)
+                                    batch=batch, sim_kwargs=sim_kwargs, areas=areas)
         if baseline_key != expected:
             raise ValueError(
                 "elcc_of_removal: the injected baseline's key does not match "
@@ -486,19 +574,31 @@ def elcc_of_removal(inputs, *, nameplate_mw, seed, draws, reduced=None,
         # stop_event is NEVER forwarded: this call and every probe below
         # replay one batch sequence, and a truncated replay breaks CRN
         # (mc_adequacy's own note). An abort is honoured between PROBES.
-        baseline = mc_adequacy(inputs, draws=draws, seed=seed,
-                               cov_target=cov_target, max_draws=max_draws,
-                               batch=batch, stop_event=None, **sim_kwargs)
+        baseline = site_run(inputs, areas, draws=draws, seed=seed,
+                            cov_target=cov_target, max_draws=max_draws,
+                            batch=batch, stop_event=None, **sim_kwargs)
+    row = partial(_row, nameplate=nameplate, baseline=baseline, period=period,
+                  cut_off=cut_off_in(inputs, cut_off, period))
     lole_base = _lole_of(baseline, period)
     n_fixed = int(baseline["n_samples"])
     floor = baseline["resolution_floor_h"]
-    if period is not None:
+    if period is not None or cut_off is not None:
         # The period's own floor: its smallest positive weight over the
-        # sample count — `resolution_floor_h`'s definition, restricted.
-        start, end = _period_slice(inputs, period)
-        w = np.asarray(inputs.weights, dtype=np.float64)[start:end]
+        # sample count — `resolution_floor_h`'s definition, restricted. A
+        # step counts whole there: that feeders cut a part of it off makes
+        # nothing finer that the draws can tell apart.
+        w = np.asarray(inputs.weights, dtype=np.float64)
+        w = w if cut_off is None else w + cut_off
+        if period is not None:
+            w = w[slice(*_period_slice(inputs, period))]
         w_pos = w[w > 0]
         floor = (float(w_pos.min()) / n_fixed) if (w_pos.size and n_fixed) else None
+
+    if cut_off is not None:
+        left = np.asarray(inputs.weights, dtype=np.float64)
+        if not (left if period is None else left[slice(*_period_slice(inputs, period))]).any():
+            return row(status="unidentifiable",
+                       reason="feeders alone cut a load off in every hour here, so no asset changes the shortfall")
 
     # ── honest refusal 1: nothing to hold constant (spec §3) ────────────────
     # Compared against the RESOLUTION FLOOR, not against zero. A baseline of
@@ -509,16 +609,17 @@ def elcc_of_removal(inputs, *, nameplate_mw, seed, draws, reduced=None,
     refuse_at = float(floor) if floor is not None else 0.0
     if lole_base <= refuse_at:
         shown = "unknown" if floor is None else f"{refuse_at:.4g} h"
-        return _row(
-            nameplate=nameplate, baseline=baseline, status="unidentifiable",
-            period=period,
-            reason=(f"baseline LOLE {lole_base:.4g} h is at or below the "
+        aside = "" if cut_off is None else "beside the hours that feeders alone take, the "
+        return row(
+            status="unidentifiable",
+            reason=(aside + f"baseline LOLE {lole_base:.4g} h is at or below the "
                     f"resolution floor ({shown}) at {n_fixed} draws — no "
                     "shortfall to hold constant, so no credit is "
                     "identifiable; raise the draw count or study a tighter "
                     "system"))
 
-    reduced_inputs = inputs if reduced is None else reduced
+    reduced_inputs = _without(inputs if reduced is None else reduced, exclude, exclude_storage)
+    places = _places(inputs, member_mw or _sizes_of(inputs, exclude, exclude_storage))
 
     def metrics_at(delta_mw: float) -> dict:
         """One candidate evaluation, PINNED to the baseline's sample set.
@@ -529,11 +630,10 @@ def elcc_of_removal(inputs, *, nameplate_mw, seed, draws, reduced=None,
         ``seed`` is the caller's, unmodified, on every single call — that is
         the CRN contract in one line.
         """
-        return mc_adequacy(reduced_inputs, draws=draws, seed=seed,
-                           cov_target=_NEVER_CONVERGE, max_draws=n_fixed,
-                           batch=batch, exclude=exclude,
-                           exclude_storage=exclude_storage, stop_event=None,
-                           extra_firm_mw=float(delta_mw), **sim_kwargs)
+        return site_run(_with_firm(reduced_inputs, float(delta_mw), places), areas,
+                        draws=draws, seed=seed, cov_target=_NEVER_CONVERGE,
+                        max_draws=n_fixed, batch=batch, stop_event=None,
+                        **sim_kwargs)
 
     def lole_at(delta_mw: float) -> float:
         return _lole_of(metrics_at(delta_mw), period)
@@ -546,14 +646,12 @@ def elcc_of_removal(inputs, *, nameplate_mw, seed, draws, reduced=None,
     # through `_zero_probe`: one Δ = 0 call carries every period's LOLE.
     zero = _zero_probe if _zero_probe is not None else metrics_at(0.0)
     if _lole_of(zero, period) <= lole_base:
-        return _row(nameplate=nameplate, baseline=baseline, elcc_mw=0.0,
-                    period=period)
+        return row(elcc_mw=0.0)
 
     # ── the bracket [0, nameplate]; NEVER extrapolate past it (spec §3) ─────
     if lole_at(nameplate) > lole_base:
-        return _row(
-            nameplate=nameplate, baseline=baseline, status="not_bracketed",
-            period=period,
+        return row(
+            status="not_bracketed",
             reason=(f"a firm block of {nameplate:.4g} MW — the asset's full "
                     "nameplate — does not restore the baseline LOLE of "
                     f"{lole_base:.4g} h; v1 rejects exceedance rather than "
@@ -575,9 +673,8 @@ def elcc_of_removal(inputs, *, nameplate_mw, seed, draws, reduced=None,
         # between PROBES, each of which is a complete evaluation: the flag
         # must not reach `mc_adequacy` itself (see its note).
         if stop_event is not None and stop_event.is_set():
-            return _row(
-                nameplate=nameplate, baseline=baseline, status="aborted",
-                period=period,
+            return row(
+                status="aborted",
                 reason=(f"the study was stopped mid-bisection: the credit is "
                         f"between {lo:.4g} and {hi:.4g} MW, and only the upper "
                         "end has been shown to restore the baseline LOLE"))
@@ -590,7 +687,7 @@ def elcc_of_removal(inputs, *, nameplate_mw, seed, draws, reduced=None,
     if steps >= _MAX_BISECTION_STEPS:                       # pragma: no cover
         logger.warning("adequacy ELCC: bisection hit its step guard at "
                        "tol %.4g MW on a %.4g MW bracket", tol, nameplate)
-    return _row(nameplate=nameplate, baseline=baseline, elcc_mw=hi, period=period)
+    return row(elcc_mw=hi)
 
 
 def _refuse_unsampled_link(inputs, name: str) -> None:
@@ -631,10 +728,9 @@ def _resolve(inputs, kind: str, name: str):
     statement about how the asset entered the model in the first place:
 
     * ``generator`` — an occurrence-bearing unit in the sampled fleet. Removal
-      is EXCLUSION BY POSITION, so its substream is still consumed and every
-      other unit's draws are untouched (mc §2.3).
-    * ``storage_unit`` — removal from the dispatch, by name (``mc.simulate``
-      accepts names or indices for exactly this reason).
+      is BY POSITION: ``_without`` leaves it there with 0 MW, so every other
+      unit's draws are untouched (mc §2.3).
+    * ``storage_unit`` — removal from the dispatch, by name.
     * ``vre`` — must-take, already NETTED OUT of the residual by
       ``fleet_and_residual``. Removal is un-netting: ``residual += profile``,
       where the profile is the contribution (profile × capacity) that

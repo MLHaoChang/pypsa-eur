@@ -315,6 +315,9 @@ class PocketSpec:
     #: Chains ``(names of feeders and outlets, q, mttr_hours)``: in every draw
     #: these Links are out together at some time, for ``rare_outages``.
     certain: tuple = ()
+    #: MW of a firm block at the pocket's buses, for the capacity credits
+    #: (``elcc``); it can be more than the load, then the rest leaves.
+    firm: float = 0.0
 
     def __post_init__(self):
         # GK A C5: the units' own chain check for every feeder, and a load
@@ -2471,7 +2474,7 @@ class _PocketRun:
         self.export: list = []
         for k, p in enumerate(self.pockets):
             carried = self._carried(k, h)
-            gap = float(p.load[h]) - self.own_t[k][h].astype(np.float64)
+            gap = float(p.load[h]) - p.firm - self.own_t[k][h].astype(np.float64)
             short = gap > np.where(carried <= 0.0, 0.0, carried + SHORTFALL_TOL)
             back, arrives = self._back(k, h)
             sent = np.minimum(np.maximum(-gap, 0.0), back)
@@ -2507,7 +2510,7 @@ class _PocketRun:
         """MW pocket ``k`` takes from the hub with nothing failed; below 0, what
         arrives there of its surplus (E4-28)."""
         p = self.pockets[k]
-        gap = float(p.load[h]) - float(self.own_full[k][h])
+        gap = float(p.load[h]) - p.firm - float(self.own_full[k][h])
         if gap >= 0.0 or not p.back_mw:
             return gap
         back = [float(mw[h]) for mw in p.back_mw]
@@ -2522,7 +2525,7 @@ class _PocketRun:
         Each for itself: one that takes more now hides none that takes less."""
         for k, p in enumerate(self.pockets):
             net = self._as_built(k, h)
-            gap = float(p.load[h]) - float(self.own_full[k][h])
+            gap = float(p.load[h]) - p.firm - float(self.own_full[k][h])
             whole = whole + (net - gap) + np.where(
                 self.alone[k], np.minimum(self.carried[k] - net, 0.0), 0.0)
         return whole

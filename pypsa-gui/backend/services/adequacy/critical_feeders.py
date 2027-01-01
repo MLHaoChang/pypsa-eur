@@ -941,11 +941,9 @@ def name_partial_feeders(rows: list[dict], pockets: list[Pocket]) -> None:
                 r["partial"] = "in_service" if 0 in short else "feeder_out"
 
 
-def pocket_terms(
-    pockets: list[Pocket], w: np.ndarray, sl=slice(None)
-) -> tuple[float, float]:
-    """(P, E): expected weighted hours with any pocket short, and the
-    expected energy the pockets lose, over the snapshots in ``sl``."""
+def cut_share(pockets: list[Pocket], w: np.ndarray, sl=slice(None)) -> tuple:
+    """Per snapshot in ``sl`` the probability that any pocket is short, and
+    the expected energy the pockets lose there, weighted with ``w``."""
     none_cut = np.ones_like(w[sl], dtype=float)
     parts = np.zeros_like(none_cut)
     energy = 0.0
@@ -959,7 +957,16 @@ def pocket_terms(
         else:
             none_cut *= 1.0 - u
     none_cut *= 1.0 - np.minimum(parts, 1.0)
-    return float(np.sum((1.0 - none_cut) * w[sl])), energy
+    return 1.0 - none_cut, energy
+
+
+def pocket_terms(
+    pockets: list[Pocket], w: np.ndarray, sl=slice(None)
+) -> tuple[float, float]:
+    """(P, E): expected weighted hours with any pocket short, and the
+    expected energy the pockets lose, over the snapshots in ``sl``."""
+    share, energy = cut_share(pockets, w, sl)
+    return float(np.sum(share * w[sl])), energy
 
 
 def _union(lole: float, p: float, h: float) -> float:

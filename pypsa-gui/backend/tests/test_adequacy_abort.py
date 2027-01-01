@@ -683,6 +683,8 @@ def test_F1j_no_replay_call_site_can_forward_the_stop_flag():
     ALLOWED_BY_FILE = {
         "services/adequacy/mc_loop_runner.py": ("start_mc",),
         "services/adequacy/site_shortfall.py": ("draw",),
+        # Hands on what its callers give it, and they are checked here too.
+        "services/adequacy/elcc.py": ("site_run",),
     }
 
     offenders: list[str] = []
@@ -695,7 +697,7 @@ def test_F1j_no_replay_call_site_can_forward_the_stop_flag():
             if isinstance(child, ast.Call):
                 fn = child.func
                 name = getattr(fn, "id", None) or getattr(fn, "attr", None)
-                if name == "mc_adequacy":
+                if name in ("mc_adequacy", "site_run"):
                     where = f"{rel}:{child.lineno} ({'.'.join(chain) or '<module>'})"
                     kw = {k.arg for k in child.keywords if k.arg}
                     if "stop_event" not in kw:
@@ -727,7 +729,7 @@ def test_F1j_no_replay_call_site_can_forward_the_stop_flag():
             and node.name in names
             and any(isinstance(c, ast.Call)
                     and (getattr(c.func, "id", None)
-                         or getattr(c.func, "attr", None)) == "mc_adequacy"
+                         or getattr(c.func, "attr", None)) in ("mc_adequacy", "site_run")
                     for c in ast.walk(node))
         }
         assert seen == set(names), (

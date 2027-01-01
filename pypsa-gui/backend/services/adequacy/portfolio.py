@@ -13,7 +13,7 @@ Populations, capacity rules and refusals are the load-bearing part:
 * **One population** (A3): the generators the membership walk admits whose
   ``p_max_pu`` COLUMN is informative (``copt.series_is_informative``), for
   BOTH halves — must-take farms (``kind="vre"``, un-netted from the residual)
-  and profiled occurrence units (``kind="generator"``, excluded by position).
+  and profiled occurrence units (``kind="generator"``, set to 0 MW in place).
   A must-take with only a static value or no column stays an ELCC candidate
   on its own but is not in the portfolio; storage is out of scope.
 * **Two capacity rules, and the rule for their disagreement** (A4): the
@@ -355,7 +355,8 @@ def member_contributions(inputs, members) -> np.ndarray:
 def elcc_of_portfolio(inputs, members, *, seed, draws, cov_target: float = 0.05,
                       baseline=None, baseline_key=None, tol_mw=None,
                       max_draws: int | None = None, batch: int = 250,
-                      stop_event=None, **sim_kwargs) -> list[dict]:
+                      stop_event=None, areas=(), cut_off=None,
+                      **sim_kwargs) -> list[dict]:
     """
     One row per period label of ``inputs.periods``: the last-in credit of the
     whole group, priced against that period's LOLE (plan §3.2). The removal
@@ -389,17 +390,18 @@ def elcc_of_portfolio(inputs, members, *, seed, draws, cov_target: float = 0.05,
     # probe shared by every period: a single evaluation carries every
     # period's LOLE (A6 — the cost is n_periods × ~10 full evaluations plus
     # this baseline, and nothing is evaluated twice).
-    from services.adequacy.elcc import _NEVER_CONVERGE, baseline_key as _key
-    from services.adequacy.mc import MAX_DRAWS, mc_adequacy
+    from services.adequacy.elcc import _NEVER_CONVERGE, _without, cut_off_in, site_run, baseline_key as _key
+    from services.adequacy.mc import MAX_DRAWS
     max_draws = MAX_DRAWS if max_draws is None else int(max_draws)
     if baseline is None:
         # stop_event is NEVER forwarded into mc_adequacy from here — see
         # its note: this baseline and every probe replay one batch sequence.
-        baseline = mc_adequacy(inputs, draws=draws, seed=seed, cov_target=cov_target,
-                               max_draws=max_draws, batch=batch, stop_event=None,
-                               **sim_kwargs)
+        baseline = site_run(inputs, areas, draws=draws, seed=seed, cov_target=cov_target,
+                            max_draws=max_draws, batch=batch, stop_event=None,
+                            **sim_kwargs)
         baseline_key = _key(inputs, draws=draws, seed=seed, cov_target=cov_target,
-                            max_draws=max_draws, batch=batch, sim_kwargs=sim_kwargs)
+                            max_draws=max_draws, batch=batch, sim_kwargs=sim_kwargs,
+                            areas=areas)
     n_fixed = int(baseline["n_samples"])
     # Phase 12e (shipped-code review, finding 6): BEFORE the shared Δ = 0
     # probe, not only between periods. That probe is a full `n_fixed`-draw
@@ -408,10 +410,10 @@ def elcc_of_portfolio(inputs, members, *, seed, draws, cov_target: float = 0.05,
     # simulation with zero periods priced.
     if stop_event is not None and stop_event.is_set():
         return []
-    zero_probe = mc_adequacy(
-        reduced, draws=draws, seed=seed, cov_target=_NEVER_CONVERGE,
-        max_draws=n_fixed, batch=batch, exclude=frozenset(exclude),
-        extra_firm_mw=0.0, stop_event=None, **sim_kwargs)
+    zero_probe = site_run(
+        _without(reduced, frozenset(exclude), frozenset()), areas, draws=draws, seed=seed,
+        cov_target=_NEVER_CONVERGE, max_draws=n_fixed, batch=batch, stop_event=None,
+        **sim_kwargs)
 
     rows: list[dict] = []
     for label, start, end in inputs.periods:
@@ -423,22 +425,25 @@ def elcc_of_portfolio(inputs, members, *, seed, draws, cov_target: float = 0.05,
         nameplate = float(np.max(total[start:end], initial=0.0)) if end > start else 0.0
         if not math.isfinite(nameplate) or nameplate <= 0.0:
             from services.adequacy.elcc import _lole_of
+            always = cut_off_in(inputs, cut_off, label)
             rows.append({"period": str(label), "nameplate_mw": 0.0, "elcc_mw": None,
                          "elcc_share": None, "status": "no_contribution",
                          "reason": ("the group is available nowhere in this period "
                                     "(its summed availability is zero every hour), so "
                                     "removing it changes nothing and there is no "
                                     "credit to price"),
-                         "baseline_lole_h": _lole_of(baseline, label),
-                         "baseline_lole_ci": tuple(float(v) for v in baseline["lole_ci"])})
+                         "baseline_lole_h": _lole_of(baseline, label) + always,
+                         "baseline_lole_ci": tuple(float(v) + always for v in baseline["lole_ci"])})
             continue
+        sizes = {m.name: float(x[start:end].max()) for m, x in zip(members, contrib)}
         row = elcc_of_removal(
             inputs, reduced=reduced, exclude=frozenset(exclude),
             nameplate_mw=nameplate, seed=seed, draws=draws,
             cov_target=cov_target, tol_mw=tol_mw, period=label,
             baseline=baseline, baseline_key=baseline_key,
             max_draws=max_draws, batch=batch, stop_event=stop_event,
-            _zero_probe=zero_probe, **sim_kwargs)
+            _zero_probe=zero_probe, areas=areas, cut_off=cut_off, member_mw=sizes,
+            **sim_kwargs)
         rows.append({"period": str(label), **row})
     return rows
 
