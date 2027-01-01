@@ -209,7 +209,8 @@ MAX_PAGE_SIZE = 1000
 MAX_PAGE_CHARS = 3000
 
 
-def _paginate(rows: list[dict], offset: int, limit: int | None) -> dict:
+def _paginate(rows: list[dict], offset: int, limit: int | None, *,
+              max_chars: int = MAX_PAGE_CHARS) -> dict:
     """
     Wrap `rows` in the page envelope shared by the list-shaped read tools.
 
@@ -244,7 +245,7 @@ def _paginate(rows: list[dict], offset: int, limit: int | None) -> dict:
         # Always take the first row even if it alone busts the budget:
         # returning an empty page would leave `offset` unable to advance and
         # the agent looping forever on a row it can never get past.
-        if page and used + cost > MAX_PAGE_CHARS:
+        if page and used + cost > max_chars:
             break
         page.append(row)
         used += cost
@@ -295,7 +296,37 @@ def list_components(
         raise HTTPException(400, f"Unknown component_class: {component_class!r}")
     else:
         attr = _GENERIC_CRUD_ATTRS[component_class]
-    return _paginate(_get_component(component_class, attr), offset, limit)
+    rows = _get_component(component_class, attr)
+    out = _paginate(rows, offset, limit)
+    # On the first page only: repeating it would take rows from every later page.
+    if offset == 0 and out["returned"] < len(rows):
+        brief = _whole_class_brief(rows)
+        if brief is not None:
+            # The brief's room comes out of the page's, so the two together
+            # stay under `_truncate_result`'s limit.
+            out = _paginate(rows, offset, limit,
+                            max_chars=MAX_PAGE_CHARS - len(json.dumps(brief, default=str)))
+            out["whole_class_brief"] = brief
+    return out
+
+
+# ALT-06: a generator row is about 1,000 characters, so a page holds three and
+# a seven-generator site takes three calls. A model that read two of them
+# answered "there is no buildable gas engine". A cut page therefore also
+# carries one short line per row of the WHOLE class: what it is, how large it
+# is and, once solved, how large it was built.
+BRIEF_FIELDS = ("carrier", "p_nom", "p_nom_extendable", "p_nom_max", "p_nom_opt",
+                "s_nom", "s_nom_extendable", "s_nom_max", "s_nom_opt",
+                "e_nom", "e_nom_extendable", "e_nom_max", "e_nom_opt", "p_set", "v_nom")
+MAX_BRIEF_CHARS = 1200
+
+
+def _whole_class_brief(rows: list[dict]) -> list[dict] | None:
+    """One short row per component of the class, or None when that does not
+    fit in MAX_BRIEF_CHARS (a wide class keeps its whole page instead)."""
+    brief = [{"name": row.get("name"),
+              **{k: row[k] for k in BRIEF_FIELDS if row.get(k) is not None}} for row in rows]
+    return brief if len(json.dumps(brief, default=str)) <= MAX_BRIEF_CHARS else None
 
 
 # How many islands `diagnose_network` describes in full, and how many buses
