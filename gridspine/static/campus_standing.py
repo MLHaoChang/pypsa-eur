@@ -151,9 +151,15 @@ def added_note(before: dict, bus: str, added: dict, built) -> str:
     )
     released = [f for f, n in added.items() if n < 0]
     freed = -sum(added[f] for f in released)
-    if freed:
+    reused = min(freed, sum(added[f] for f in new))
+    if 0 < reused < freed:
         said.append(
-            f"{freed} bay{'' if freed == 1 else 's'} of replaced equipment {'is' if freed == 1 else 'are'} used again (from {names(released)})"
+            f"{reused} of {freed} available bays of replaced equipment "
+            f"{'is' if reused == 1 else 'are'} used again (available from {names(released)})"
+        )
+    elif reused:
+        said.append(
+            f"{reused} bay{'' if reused == 1 else 's'} of replaced equipment {'is' if reused == 1 else 'are'} used again (from {names(released)})"
         )
     unknown = [f for f in new if f in not_said(before, bus, built)]
     if unknown:
