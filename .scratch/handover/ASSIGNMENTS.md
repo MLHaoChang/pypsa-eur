@@ -41,7 +41,7 @@ In work: 1. Waiting in the queue: 16.
 | CX-095-r1 | The time limit on the search for invalid characters measures the search, not the garbage collector | 113 | RELEASED | live on master since 2026-12-31T20:27:19Z |
 | CX-123-r1 | A switchgear board that exists is charged only for the bays a design adds (replaces #3336) | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-124-r1 | The campus study checks that the site lasts the outage asked (replaces #3594) | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
-| CX-158-r1 | A failed tool server keeps its first reason | - | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
+| CX-158-r1 | A failed tool server keeps its first reason | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 
 ## CODEX-B: Codex (`gridspine-codex-b`)
 

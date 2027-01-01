@@ -5198,9 +5198,9 @@
     "pypsa-gui/backend/tests/test_harness_mcp_client.py",
     "doc/release-notes.d/codex-cx-158-mcp-first-reason.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T10:02Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T10:03:33Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-A: check, then ACK or BLOCKED",
    "team": "CODEX-A",
    "session": "gridspine-pilot-root",
@@ -5211,7 +5211,8 @@
    ],
    "not_allowed": "everything else",
    "validation": "one new test with a waiter that wakes late, without a sleep, shown to fail on today's line; the test file ten times",
-   "reviewers": "GK app, Security with second pass"
+   "reviewers": "GK app, Security with second pass",
+   "offer": "posted"
   }
  ],
  "task_counts": {
