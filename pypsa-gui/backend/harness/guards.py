@@ -30,8 +30,9 @@ the key resets both. At `budget.NO_PROGRESS_PER_TURN` or
 dispatch with `no_progress_stop`.
 
 A call the user declined at its card (ALT-02) is refused on the same key for
-the rest of the turn, before any card, with `confirmation_denied` again: one
-no is enough. The next turn asks again.
+the rest of the turn, before any card. A repeated refusal counts as a failure
+and returns `confirmation_denied` until the no-progress stop takes precedence.
+The next turn clears the card denial.
 """
 
 from __future__ import annotations
@@ -405,14 +406,14 @@ def no_progress(
     """Refuse a call whose key already failed up to the bound. Returns True
     when it refused (nothing was dispatched)."""
     key = _key(tu)
-    if key in session.turn_declined:
-        # ALT-02: the user said no to exactly this call in this turn. It gets
-        # no second card; a changed call, or the next turn, is asked again.
-        yield from denied(tu.get("id"), key[0], DECLINED, DECLINED_AGAIN, collector)
-        return True
     turn = session.turn_no_progress.get(key, 0)
     run = session.run_no_progress.get(key, 0)
     if turn + 1 < budget.NO_PROGRESS_PER_TURN and run + 1 < budget.NO_PROGRESS_PER_RUN:
+        if key in session.turn_declined:
+            # ALT-02: one denial suppresses further cards for this call this turn.
+            yield from denied(tu.get("id"), key[0], DECLINED, DECLINED_AGAIN, collector)
+            _count(session, key, failing=True)
+            return True
         return False
     message = (
         f"{key[0]!r} failed {max(turn, run)} times on these exact arguments; it was "
