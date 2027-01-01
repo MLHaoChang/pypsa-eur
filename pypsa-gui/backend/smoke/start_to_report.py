@@ -26,23 +26,15 @@ LOCAL_TEXT = "[no model in this run]"
 TABLE_ID = "smoke_saved_result"
 TABLE_HEADERS = ("Saved solve result", "Value")
 PROVIDERS = (
-    "ANTHROPIC",
-    "OPENAI",
-    "MOONSHOT",
-    "DASHSCOPE",
-    "XAI",
-    "OLLAMA",
-    "LM_STUDIO",
-    "PYPSA_GUI_OPENAI",
-    "PYPSA_GUI_LLM",
-    "GRIDSPINE",
-    "SMOKE_PROVIDER",
-)
-ADDRESS_NAMES = frozenset(
+    "ANTHROPIC OPENAI MOONSHOT DASHSCOPE XAI OLLAMA LM_STUDIO "
+    "PYPSA_GUI_OPENAI PYPSA_GUI_LLM GRIDSPINE SMOKE_PROVIDER"
+).split()
+ADDRESS_NAMES = {
     f"{provider}_{suffix}"
     for provider in PROVIDERS
     for suffix in ("BASE_URL", "ENDPOINT", "URL")
-) | {"LIVEKIT_URL", "OPENAI_API_BASE"}
+} | {"LIVEKIT_URL", "OPENAI_API_BASE"}
+SKIP_REASON = "earlier stage did not pass"
 
 
 class StageStop(Exception):
@@ -63,27 +55,17 @@ def _row(stage, verdict, reason, seconds=0.0):
 def run_stages(actions, publish=lambda _rows: None):
     rows = []
     for stage in STAGES:
-        start = time.monotonic()
         if rows and rows[-1]["verdict"] != "ok":
-            rows.append(_row(stage, "skipped", "earlier stage did not pass"))
+            rows.append(_row(stage, "skipped", SKIP_REASON))
         else:
+            start = time.monotonic()
             try:
-                reason = actions[stage]()
+                verdict, reason = "ok", actions[stage]()
             except StageStop as exc:
-                rows.append(
-                    _row(stage, exc.verdict, str(exc), time.monotonic() - start)
-                )
+                verdict, reason = exc.verdict, str(exc)
             except Exception as exc:
-                rows.append(
-                    _row(
-                        stage,
-                        "failed",
-                        f"{type(exc).__name__}: {exc}",
-                        time.monotonic() - start,
-                    )
-                )
-            else:
-                rows.append(_row(stage, "ok", reason, time.monotonic() - start))
+                verdict, reason = "failed", f"{type(exc).__name__}: {exc}"
+            rows.append(_row(stage, verdict, reason, time.monotonic() - start))
         publish(rows)
     return rows
 
@@ -161,59 +143,45 @@ def child_environment(directory):
         if name in os.environ
     }
     dirs = {
-        key: str(directory / value)
-        for key, value in {
-            "HOME": "runtime",
-            "PYPSAGUI_APP_DATA_DIR": "app-data",
-            "PROJECTS_ROOT": "projects",
-            "LEGACY_ROOT": "legacy",
-            "FLAT_PROJECTS_ROOT": "flat",
-            "XDG_CACHE_HOME": "cache",
-            "MPLCONFIGDIR": "matplotlib",
-            "TMPDIR": "tmp",
-        }.items()
+        "HOME": "runtime",
+        "PYPSAGUI_APP_DATA_DIR": "app-data",
+        "PROJECTS_ROOT": "projects",
+        "LEGACY_ROOT": "legacy",
+        "FLAT_PROJECTS_ROOT": "flat",
+        "XDG_CACHE_HOME": "cache",
+        "MPLCONFIGDIR": "matplotlib",
+        "TMPDIR": "tmp",
     }
-    for path in dirs.values():
-        Path(path).mkdir()
-    env.update(dirs)
+    for name, folder in dirs.items():
+        path = directory / folder
+        path.mkdir()
+        env[name] = str(path)
+    single = "OPENBLAS_NUM_THREADS MKL_NUM_THREADS OMP_NUM_THREADS NUMEXPR_NUM_THREADS POLARS_MAX_THREADS"
+    env.update(dict.fromkeys(single.split(), "1"))
     env.update(
-        dict.fromkeys(
-            (
-                "OPENBLAS_NUM_THREADS",
-                "MKL_NUM_THREADS",
-                "OMP_NUM_THREADS",
-                "NUMEXPR_NUM_THREADS",
-                "POLARS_MAX_THREADS",
-                "GRIDSPINE_WORKERS",
-                "PYTHONDONTWRITEBYTECODE",
-                "PYTHON_DOTENV_DISABLED",
-            ),
-            "1",
-        )
-    )
-    env.update(
-        {
-            "DATABASE_URL": "sqlite+pysqlite:///:memory:",
-            "SECRET_KEY": "smoke-fixture-key-for-isolated-in-memory-database",
-            "PYTHONPATH": os.pathsep.join(map(str, (BACKEND, BACKEND.parents[1]))),
-            "SMOKE_STAGE_JOURNAL": str(directory / "stages.json"),
-        }
+        GRIDSPINE_WORKERS="1",
+        PYTHONDONTWRITEBYTECODE="1",
+        PYTHON_DOTENV_DISABLED="1",
+        DATABASE_URL="sqlite+pysqlite:///:memory:",
+        SECRET_KEY="smoke-fixture-key-for-isolated-in-memory-database",
+        PYTHONPATH=os.pathsep.join((str(BACKEND), str(BACKEND.parents[1]))),
+        SMOKE_STAGE_JOURNAL=str(directory / "stages.json"),
     )
     return env
 
 
 def install_offline_guard():
+    """Reject external sockets opened through Python's socket module."""
+    lookups = {
+        "socket.getaddrinfo",
+        "socket.gethostbyname",
+        "socket.gethostbyaddr",
+        "socket.getnameinfo",
+    }
+
     def deny_network(event, args):
-        if (
-            event == "socket.__new__"
-            and args[1] != socket.AF_UNIX
-            or event
-            in {
-                "socket.getaddrinfo",
-                "socket.gethostbyname",
-                "socket.gethostbyaddr",
-                "socket.getnameinfo",
-            }
+        if event in lookups or (
+            event == "socket.__new__" and args[1] != socket.AF_UNIX
         ):
             raise PermissionError("network is disabled for this smoke run")
 
@@ -242,14 +210,15 @@ def launch_child(command, *, env, stdout):
 
 
 def _finish_failure(rows, reason, seconds=0.0, verdict="failed"):
-    # A worker can die after it writes the final verdict but before clean exit.
-    if len(rows) == len(STAGES):
-        rows.pop()
-    stage = STAGES[len(rows)]
-    rows.append(_row(stage, verdict, reason, seconds))
-    for skipped in STAGES[len(rows) :]:
-        rows.append(_row(skipped, "skipped", "earlier stage did not pass"))
-    return rows
+    for index, row in enumerate(rows):
+        if row["verdict"] in {"refused", "failed"}:
+            rows = rows[: index + 1]
+            break
+    else:
+        # An incomplete worker can die even after logging the last stage as ok.
+        rows = rows[: len(STAGES) - 1]
+        rows.append(_row(STAGES[len(rows)], verdict, reason, seconds))
+    return rows + [_row(stage, "skipped", SKIP_REASON) for stage in STAGES[len(rows) :]]
 
 
 def run_in_child(template, directory):
@@ -420,10 +389,8 @@ class Journey:
 
     @staticmethod
     def _figures(ctx):
-        from dataclasses import asdict
-
         from routers.simulation import _compute_run_objective
-        from services.results.lost_load import lost_load_payload
+        from services.results.lost_load import compute_lost_load
 
         n, state = ctx.network, ctx.solver_state
         if state["status"] != "completed":
@@ -433,13 +400,14 @@ class Journey:
         cost = _compute_run_objective(n, config)
         if cost is None or not math.isfinite(cost):
             raise ValueError("the saved solve has no finite total system cost")
-        lost_load = lost_load_payload(
-            n, state.get("last_lost_load"), lambda: asdict(config)
-        )
+        captured = compute_lost_load(n, state.get("last_lost_load"), None, None)
+        missed_load = (captured or {}).get("total_mwh")
+        if config.voll > 0 and missed_load is None:
+            raise ValueError("the saved solve has no finite missed load capture")
         figures = {
             "Solve status": state["condition"],
             "Total system cost (EUR)": float(cost),
-            "Missed load (MWh)": lost_load["total_mwh"],
+            "Missed load (MWh)": missed_load,
         }
         for component, frame, field, unit in (
             ("Generator", n.generators, "p_nom_opt", "MW"),
@@ -568,24 +536,16 @@ def _worker(template):
         pending.write_text(json.dumps(rows), encoding="utf-8")
         pending.replace(journal)
 
-    # A handled stage failure still exits the worker cleanly. The CLI owns its verdict.
-    run_stages(
-        dict(
-            zip(
-                STAGES,
-                (
-                    journey.project_from_template,
-                    journey.preflight,
-                    journey.solve,
-                    journey.readback,
-                    journey.report,
-                    journey.checks,
-                ),
-                strict=True,
-            )
-        ),
-        publish,
-    )
+    # The CLI owns the verdict. The worker exits cleanly on handled stage failures.
+    actions = {
+        "project": journey.project_from_template,
+        "preflight": journey.preflight,
+        "solve": journey.solve,
+        "readback": journey.readback,
+        "report": journey.report,
+        "checks": journey.checks,
+    }
+    run_stages(actions, publish)
 
 
 def _render(template, rows, as_json):
@@ -601,7 +561,7 @@ def _render(template, rows, as_json):
             )
     else:
         print(
-            f"Unknown template {template!r}. Available: {', '.join(TEMPLATES)}.",
+            f"Unknown template {template}. Available: {', '.join(TEMPLATES)}.",
             file=sys.stderr,
         )
 
