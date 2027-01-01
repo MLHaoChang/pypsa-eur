@@ -332,6 +332,3 @@ def check_project_write(request: Request) -> None:
 
     with db_session.SessionLocal() as db:
         require_project_write(request, db)
-
-
-_CX137_MANIFEST_PROBE = {"error_kind": "cx137_manifest_probe"}
