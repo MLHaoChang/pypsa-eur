@@ -255,31 +255,64 @@ def test_metered_responses_completion_settles_with_responses_usage(tmp_path):
     assert wrapper.reported[0]["cache_read_input_tokens"] == 3
 
 
-def test_paid_cli_stops_before_building_a_provider_during_the_hold(monkeypatch, capsys):
+@pytest.mark.parametrize(
+    ("provider", "model"),
+    [("anthropic", "gpt-6-luna"), ("openai", None), ("openai", "gpt-6.1-sol")],
+)
+def test_paid_cli_holds_other_providers_and_models(
+    monkeypatch, capsys, provider, model
+):
     import sys
-    from tools import run_assistant_live
+
+    from tools import run_assistant_live as runner
 
     def unexpected(*args, **kwargs):
-        pytest.fail("a provider was built during the paid-run hold")
+        pytest.fail("a disabled paid run reached the spend ledger or provider")
 
-    monkeypatch.setattr(run_assistant_live, "_live_provider", unexpected)
+    args = ["run_assistant_live.py", "--provider", provider]
+    if model is not None:
+        args += ["--model", model]
+    monkeypatch.setattr(runner, "_read_scenarios", lambda: [{"id": "offline"}])
+    monkeypatch.setattr(runner, "Ledger", unexpected)
+    monkeypatch.setattr(runner, "_live_profile", unexpected)
+    monkeypatch.setattr(sys, "argv", args)
+    with pytest.raises(SystemExit) as refused:
+        runner.main()
+    assert refused.value.code == 2
+    assert "Paid assistant runs are on hold" in capsys.readouterr().err
+
+
+def test_paid_openai_luna_requires_the_initialized_spend_file(
+    monkeypatch, tmp_path, capsys
+):
+    import sys
+
+    from tools import run_assistant_live as runner
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("missing spend file reached provider setup")
+
+    monkeypatch.setattr(runner, "_read_scenarios", lambda: [{"id": "offline"}])
+    monkeypatch.setattr(runner, "_live_profile", unexpected)
+    monkeypatch.setenv("ASSISTANT_LIVE_SPEND", str(tmp_path / "spend.json"))
     monkeypatch.setattr(
         sys,
         "argv",
         [
             "run_assistant_live.py",
+            "--team",
+            "offline-A",
             "--provider",
             "openai",
-            "--cap-usd",
-            "1",
-            "--only",
-            "e-mg-site",
+            "--model",
+            "gpt-6-luna",
         ],
     )
     with pytest.raises(SystemExit) as refused:
-        run_assistant_live.main()
+        runner.main()
     assert refused.value.code == 2
-    assert "Paid assistant runs are on hold" in capsys.readouterr().err
+    assert "an initialized spend file is required" in capsys.readouterr().err
+    assert not (tmp_path / "spend.json").exists()
 
 
 def test_runner_re_raises_cap_swallowed_by_harness_error_frame(tmp_path):
