@@ -2424,7 +2424,7 @@ In work: 0. Waiting in the queue: 22.
   - An undecided result is never treated as reached.
   - At most one margin attempt per run; cancelling works during it.
   - On tree 7de2ec37: the one-year microgrid goes on by itself (CODEX-D's figures: 1.950768 h at 0.94 %, goal 3 h); the staged one stops as undecided.
-- **Allowed files:** `pypsa-gui/backend/services/run_profiles.py`, `pypsa-gui/backend/harness/run_loops.py`, `pypsa-gui/backend/services/run_gates.py`, `pypsa-gui/backend/tests/test_run_profile_adds_equipment.py`, `doc/release-notes.d/codex-cx-156-guided-adds-equipment.md`
+- **Allowed files:** `pypsa-gui/backend/services/run_profiles.py`, `pypsa-gui/backend/harness/run_loops.py`, `pypsa-gui/backend/services/run_gates.py`, `pypsa-gui/backend/tests/test_run_profile_adds_equipment.py`, `doc/release-notes.d/codex-cx-156-guided-adds-equipment.md`, `pypsa-gui/backend/harness/continuation.py`, `pypsa-gui/backend/services/run_envelope.py`, `pypsa-gui/backend/services/adequacy/margin_loop_runner.py`, `pypsa-gui/frontend/src/components/runMonitor/RunMonitor.tsx`, `pypsa-gui/frontend/src/components/runMonitor/runWords.ts`
 - **Not allowed:** everything else. No template, goal, failure rate or price changes here. CODEX-D edits `test_run_profile_microgrid.py` in its join of #3385 too: put your cases in the new file where you can.
 - **Branch and base:** `codex/cx-156-guided-adds-equipment` from `1bd6e6a07307a74e3e87d003f3e33f897d01c488`
 - **Depends on:** nothing
