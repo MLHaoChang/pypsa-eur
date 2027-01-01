@@ -4119,9 +4119,9 @@
     "pypsa-gui/frontend/src/pages/reports/ReportJobStrip.test.tsx",
     "doc/release-notes.d/codex-cx-126-tests-for-deciding-files.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T03:07Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T03:08:34Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-D: check, then ACK or BLOCKED",
    "team": "CODEX-D",
    "session": "gridspine-codex-d",
@@ -4135,7 +4135,8 @@
    ],
    "not_allowed": "everything else; the five source files are read only. ",
    "validation": "the five files. Commands from `pypsa-gui/frontend`: `npx vitest run` with the five paths, and the type check.",
-   "reviewers": "GK app, second pass. The coordinator calls them."
+   "reviewers": "GK app, second pass. The coordinator calls them.",
+   "offer": "posted"
   },
   {
    "id": "CX-127-r1",
@@ -4152,9 +4153,9 @@
     "pypsa-gui/backend/tests/test_scenario_runs_plan.py",
     "doc/release-notes.d/codex-cx-127-scenario-runs-plan.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T03:07Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T03:08:39Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-D: check, then ACK or BLOCKED",
    "team": "CODEX-D",
    "session": "gridspine-codex-d",
@@ -4169,7 +4170,8 @@
    ],
    "not_allowed": "everything else. Above all `services/solve_queue.py`, `services/study_chain/bundle*.py`, `services/scenario_table/**` (CX-001), `services/run_slots.py` (CX-002), `services/finding_kinds.py` (CX-011), `services/flow_service.py`.",
    "validation": "written first; the points above; a tree of three levels; a loop in the tree is refused. Mutants: \"a blocked scenario empties `start`\", \"up to date is started again\", \"the estimate sums all runs\". Commands: `VALIDATION.md`.",
-   "reviewers": "GK app, second pass."
+   "reviewers": "GK app, second pass.",
+   "offer": "posted"
   },
   {
    "id": "CX-128-r1",
@@ -4186,9 +4188,9 @@
     ".scratch/integrated-tool-2026-12-31/research/land-of-many-units.md",
     "doc/release-notes.d/codex-cx-128-land-of-many-units.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T03:07Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T03:08:43Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-D: check, then ACK or BLOCKED",
    "team": "CODEX-D",
    "session": "gridspine-codex-d",
@@ -4203,7 +4205,8 @@
    ],
    "not_allowed": "everything else. All of `site3d/` is read only besides your two files. ",
    "validation": "the above, written first. Mutants: \"rows rounded down\", \"side building left out\", \"capped at 120\", \"unknown template gives 0\". One test names the entries whose land falls today, so that it speaks up when the repair is connected. Command from `pypsa-gui/frontend`: `npx vitest run src/site3d/landOfUnits.test.ts src/site3d/templates.test.ts` and the type check.",
-   "reviewers": "GK app, second pass. The coordinator calls them. The table goes to the owner before the calculation is connected."
+   "reviewers": "GK app, second pass. The coordinator calls them. The table goes to the owner before the calculation is connected.",
+   "offer": "posted"
   },
   {
    "id": "CX-129-r1",
@@ -4219,9 +4222,9 @@
     "pypsa-gui/backend/tests/test_owed_study_records.py",
     "doc/release-notes.d/codex-cx-129-owed-tests.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T03:07Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T03:08:48Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-D: check, then ACK or BLOCKED",
    "team": "CODEX-D",
    "session": "gridspine-codex-d",
@@ -4235,7 +4238,8 @@
    ],
    "not_allowed": "everything else. Shared by many and never in a package: the tool catalogue and its inventories (`harness/catalogue*`, `services/chat_tools*.py`, `services/not_via_chat.d`), route lists, generated API types, schema snapshots, migrations, dependency files. If a check asks you to change one: BLOCKED, with its name.",
    "validation": "each new test turns red with one planted fault; the fault and the result stand in the PR text.",
-   "reviewers": "GK app, GK A2 (1, 2, 5), GK GridSpine (3, 4, 6), second pass."
+   "reviewers": "GK app, GK A2 (1, 2, 5), GK GridSpine (3, 4, 6), second pass.",
+   "offer": "posted"
   }
  ],
  "task_counts": {
