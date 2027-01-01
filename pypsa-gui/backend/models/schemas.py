@@ -12,6 +12,7 @@ from services.adequacy import assumed_ranges as _ranges
 from services.adequacy.mc import MAX_DRAWS as _MC_MAX_DRAWS
 from services.adequacy.occurrence import VALID_BASES
 from services.asset_schema.new_unit_defaults import class_default as _new
+from services.asset_schema.new_unit_defaults import storage_unit_defaults as _new_storage_unit
 from services.project_settings import POC_XR_MAX
 
 # Frontend Edit-card UX sends `null` for blanked optional bounds (so the
@@ -574,6 +575,15 @@ class StorageUnitCreate(_AssumedRange):
     relief_failure_on_demand: float | None = None
     relief_source: str | None = None
 
+    @model_validator(mode="after")
+    def _a_new_battery_gets_the_battery_s_values(self):
+        """A battery (by its carrier, `new_unit_defaults.is_battery`) gets 4 h and the library's efficiency for
+        what the request left out, read now. The fields stay unset, so an edit (`exclude_unset`) never sends them."""
+        for column, value in _new_storage_unit(self.carrier).items():
+            if column not in self.model_fields_set:
+                self.__dict__[column] = value
+        return self
+
 
 class StoreCreate(_AssumedRange):
     # extra='allow' lets an attribute the model does not declare survive
@@ -1093,6 +1103,14 @@ class ExcelImportSummary(ImportSummary):
     """/api/io/import/excel: the summary, and what the reader could not read or assumed (an ImportReport)."""
 
     report: dict
+    #: the storage units' empty cells that were filled, in sentences (also in the report's warnings)
+    notes: list[str] = []
+
+
+class CsvImportSummary(ImportSummary):
+    """/api/io/import/csv: the summary, and the storage units' empty cells that were filled, in sentences."""
+
+    notes: list[str] = []
 
 
 class MatpowerImportSummary(ImportSummary):

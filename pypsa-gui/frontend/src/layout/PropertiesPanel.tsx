@@ -1307,6 +1307,10 @@ function AddForm({ bus, type, onClose }: { bus: string; type: AddType; onClose: 
   const carrierOpts = (carriers as Carrier[]).map(c => c.name)
   const allCarrierOpts = carrierValue && !carrierOpts.includes(carrierValue)
     ? [carrierValue, ...carrierOpts] : carrierOpts
+  // The duration is left to the backend, which knows whether the carrier makes the unit a battery, so the line under
+  // the field names both.
+  const battery = newUnit?.battery
+  const otherHours = newUnit?.defaults.max_hours
 
   const mut = useMutation({
     mutationFn: async () => {
@@ -1376,7 +1380,12 @@ function AddForm({ bus, type, onClose }: { bus: string; type: AddType; onClose: 
       {type === 'Generator' && inp('Running cost (€/MWh)', 'mc', '0', 'number')}
       {type === 'Generator' && inp('Yearly capital cost (€/MW/yr)', 'cc', '0', 'number')}
       {type === 'Load' && inp('Demand (MW)', 'p_set', '0', 'number')}
-      {type === 'StorageUnit' && inp('Max hours (h)', 'max_hours', hint('max_hours'), 'number')}
+      {type === 'StorageUnit' && inp('Max hours (h)', 'max_hours', undefined, 'number')}
+      {type === 'StorageUnit' && battery && (
+        <p className="-mt-1 mb-1.5 text-[10px] text-muted">
+          Left empty: {String(battery.values.max_hours)} h for a battery, {String(otherHours)} h for other storage.
+        </p>
+      )}
       {type === 'Store' && inp('Energy capacity (MWh)', 'e_nom', '0', 'number')}
       {type === 'Line' && (
         <>

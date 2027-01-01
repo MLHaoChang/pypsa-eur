@@ -1929,6 +1929,7 @@ def _read_file(fmt: str, data: bytes, *, filename=None, export: bool = False):
     import pypsa
 
     from routers.io import _map_csv_folder, _unescape_formula
+    from services import new_unit_fill
     from services.adequacy.eh_columns import normalise_eh_columns
     from services.upload_guard import safe_extract
 
@@ -1938,6 +1939,9 @@ def _read_file(fmt: str, data: bytes, *, filename=None, export: bool = False):
             safe_extract(archive, folder)
         _map_csv_folder(folder, _unescape_formula)
         n.import_from_csv_folder(folder)
+        if not export:
+            # As the import route does: a storage unit's empty cells hold what a new unit gets in the app.
+            new_unit_fill.fill(n, new_unit_fill.empty_cells_csv(folder))
     if not export:
         normalise_eh_columns(n)
     return n

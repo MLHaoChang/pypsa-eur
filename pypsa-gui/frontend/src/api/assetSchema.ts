@@ -61,6 +61,11 @@ export interface NewUnitDefaults {
   form: Record<string, Record<string, number | boolean>>
   /** Another way of adding (`quick_add`, `connect`) -> its fallbacks that are not the class's. */
   ways: Record<string, Record<string, number | boolean>>
+  /**
+   * StorageUnit only: what the backend writes in place of `defaults` when the new unit is a battery, and the
+   * carriers by which a view can tell without the backend's rule (the bus's electricity carriers).
+   */
+  battery?: { carriers: string[]; values: Record<string, number> }
 }
 
 export interface AssetSchema {

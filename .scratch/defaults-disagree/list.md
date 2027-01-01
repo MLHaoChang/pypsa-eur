@@ -76,3 +76,38 @@ The initial charge is in MWh, not a share, and has no effect while cyclic is on.
   commitment) are not known to the assistant: it adds a Link with efficiency 1.0.
 - Templates write their batteries' duration and efficiency themselves (0.25 to 6 h; 0.938 to 0.95, read in
   `project_templates/`, not run); none reads a default.
+
+## After PR 2 (the owner's answers: 4 hours everywhere, efficiency from the library, saved projects unchanged)
+
+A new battery, with nothing entered:
+
+| Way | max_hours | efficiency (store, dispatch) | cyclic | initial charge |
+| --- | --- | --- | --- | --- |
+| Assistant | 4 | from the library (0.96, 0.96 today) | on | 0.5 MWh |
+| Quick add | 4 | same | on | 0.5 MWh |
+| Form | 4 | same | on | 0.5 MWh |
+| File, empty cells of a column the file has | 4 | same | on | 0.5 MWh |
+| File, column missing | 1 | 1.0, 1.0 | off | 0 |
+
+- The efficiency is read when the unit is made: the square root of the library's row
+  `battery.round_trip_efficiency` (0.9216 today, AC to AC, inverter there and back), so charging and discharging
+  together give the library's figure. The unit's entry says which pack and row it came from.
+- What counts as a battery: the carrier is one the app's battery rules name (battery, Li-ion, BESS and the like), or
+  it is empty or an electricity carrier of the bus (AC, DC, electricity), which is what the quick add sends. Any
+  other carrier (hydro, H2, PHS, air, flywheel, heat) keeps 6 h and 0.9, 0.9, or the form's value for that type.
+- A file: only an empty cell of a column the file has is filled, by the unit's carrier; a cell with a value, 0
+  included, is never touched. A column the file lacks keeps the engine's value, because the engine's own export
+  leaves a column out when every unit holds the engine's default; the import report says for how many units and how
+  to get the app's values. The report lists every filled cell.
+- A saved project, a template and an edit of an existing unit are not touched.
+- The initial charge still reads in MWh. Reading it in % of the capacity is task 89 part 3 (order
+  `89-part-3-initial-charge-in-percent.md` on `claude/merge-batches-list`; a first version is on the branch
+  `claude/initial-charge-in-percent`), to be built with the unit's card in the new design.
+
+Still open, not changed:
+
+- A new unit's initial charge is 0.5 MWh, which reads as 1.25 % of a 10 MW, 4 h battery; it has no effect while
+  cyclic is on (the start value of a new unit). It looks like it was meant as a half.
+- The quick add and the connect dialogs label a line's r and x "pu", but the value is stored in ohm: at 110 kV the
+  line is about 120 times stiffer than the label says (found by the GK A2 review of PR 1).
+- The other points of "Found beside the list" above.
