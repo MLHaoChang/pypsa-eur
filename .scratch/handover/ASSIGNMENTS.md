@@ -172,7 +172,7 @@ In work: 0. Waiting in the queue: 40.
 
 ## CODEX-D: Codex (`gridspine-codex-d`)
 
-In work: 0. Waiting in the queue: 25.
+In work: 0. Waiting in the queue: 28.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -205,6 +205,9 @@ In work: 0. Waiting in the queue: 25.
 | CX-180-r1 | Measure the three ways of planning years on every site in stages | 94 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-181-r1 | Which yearly limits each way of planning years accepts today, and proof that one stage is one year | 95 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-182-r1 | With a look ahead: which hours are exact and which stand for a year, checked by hand | 96 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
+| CX-183-r1 | N-1, running without the grid and the load flow after the plan: what each way of planning years does today | 96 | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
+| CX-184-r1 | Port with shore power and truck charging: the parts as data, and one day worked out by hand | 69 | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
+| CX-185-r1 | One command takes a template from a new project to a written report, with no paid service | 72 | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
 
 ## Details
 
@@ -2950,3 +2953,42 @@ In work: 0. Waiting in the queue: 25.
 - **Depends on:** nothing
 - **Tests and mutants:** the whole way with a made-up reader: 5 rows, confirm 2, reject 1; read again; second list replaces one; history shows both; undo; undo of the undo. both faults in the middle (file written, database refuses; the reverse); a damaged stored file; a removed upload (the values stay, "file no longer there"). other organisation, project the user can't open, unknown row, a row decided twice, 501 rows, names with `../` and markup. plant: "value taken from the request", "old version accepted", "undo deletes".
 - **Reviewers outside Codex:** Security (text first, then the exact head), GK app, second pass
+
+### CX-183-r1: N-1, running without the grid and the load flow after the plan: what each way of planning years does today
+
+- **Team:** CODEX-D, session `gridspine-codex-d`
+- **Specification:** on `claude/merge-batches-list`: `.scratch/integrated-tool-2026-12-31/solve-years.md` and `issues/96-*.md`; this text wins where code has moved, `issues/98-*.md`
+- **Accepted when:**
+  - 25 cells asserted, none skipped; the table prints readable in the test id.
+- **Allowed files:** `pypsa-gui/backend/tests/test_n1_island_load_flow_by_way.py`, `doc/release-notes.d/codex-cx-183-n1-island-load-flow-by-way.md`
+- **Not allowed:** everything else. No product code, no engine figure, no library value, no gate file. A fault a test shows: strict expected failure with the reason, named in the HANDOFF; repair nothing.
+- **Branch and base:** `codex/cx-183-n1-island-load-flow-by-way` from `2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f`
+- **Depends on:** nothing
+- **Tests and mutants:** as above. Plant: "island refusal dropped for `myopic`"; "load flow error turned into a warning"; "scope read as `current_period` by default".
+- **Reviewers outside Codex:** GK A2, second pass; GridSpine questions go to GK A2.
+
+### CX-184-r1: Port with shore power and truck charging: the parts as data, and one day worked out by hand
+
+- **Team:** CODEX-D, session `gridspine-codex-d`
+- **Specification:** on `claude/merge-batches-list`: `.scratch/integrated-tool-2026-12-31/issues/69-*.md`, `71-*.md`
+- **Accepted when:**
+  - Both hand figures stand in the docstrings with every step, and the solves meet them.
+- **Allowed files:** `pypsa-gui/backend/tests/fixtures/new_templates/port_shore_power.json`, `pypsa-gui/backend/tests/fixtures/new_templates/truck_charging.json`, `pypsa-gui/backend/tests/new_template_parts.py`, `pypsa-gui/backend/tests/test_new_template_parts_by_hand.py`, `doc/release-notes.d/codex-cx-184-new-template-parts-by-hand.md`
+- **Not allowed:** everything else. No product code, no engine figure, no library value, no gate file. A fault a test shows: strict expected failure with the reason, named in the HANDOFF; repair nothing.
+- **Branch and base:** `codex/cx-184-new-template-parts-by-hand` from `2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f`
+- **Depends on:** nothing
+- **Tests and mutants:** as above. Plant: "efficiency applied twice to the battery"; "the berth's zero hours filled with the mean"; "a number without a figures entry accepted".
+- **Reviewers outside Codex:** GK A2 (figures), Finance questions to GK A2, second pass.
+
+### CX-185-r1: One command takes a template from a new project to a written report, with no paid service
+
+- **Team:** CODEX-D, session `gridspine-codex-d`
+- **Specification:** on `claude/merge-batches-list`: `.scratch/integrated-tool-2026-12-31/issues/72-*.md`, `73-*.md`; `plan.md` rule 11
+- **Accepted when:**
+  - With the network cut off the script gives the same verdicts.
+- **Allowed files:** `pypsa-gui/backend/smoke/start_to_report.py`, `pypsa-gui/backend/tests/test_start_to_report.py`, `.scratch/proof-runs/README.md`, `.scratch/proof-runs/first-run.md`, `doc/release-notes.d/codex-cx-185-start-to-report-script.md`
+- **Not allowed:** everything else. No product code, no engine figure, no library value, no gate file. A fault a test shows: strict expected failure with the reason, named in the HANDOFF; repair nothing.
+- **Branch and base:** `codex/cx-185-start-to-report-script` from `2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f`
+- **Depends on:** nothing
+- **Tests and mutants:** stand-in stage functions, no solve. the order and the `skipped` rule; exit codes; the key variables gone from the child; a differing figure caught. Plant: "a failed stage followed by `ok` gives exit 0"; "figure compared after rounding both to 0 digits"; "key variable passed on".
+- **Reviewers outside Codex:** GK app, GK A2 (figures), Security (no key, no outside address), second pass.

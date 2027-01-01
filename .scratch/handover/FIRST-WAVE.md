@@ -1,6 +1,6 @@
 # First packages for Codex
 
-Written by `tools/register.py` on 01 January 2027, 13:41 UTC. Codex is an additional team; Claude stays the coordinator, gives out the work and merges (`CODEX-TEAM.md`).
+Written by `tools/register.py` on 01 January 2027, 13:42 UTC. Codex is an additional team; Claude stays the coordinator, gives out the work and merges (`CODEX-TEAM.md`).
 
 **The first two packages are CX-001-r1 (task 105 part 1) and CX-002-r1 (task 106 part 1).** Both are reserved and start with Codex's ACK. The candidates below come later and only by an OFFER; being on this list is no permission. W1, W7 and W8 stay with Claude.
 
@@ -216,9 +216,7 @@ All of it is Claude's. Also: the branches without a pull request in `TASK-REGIST
 - **63** Expert: studies and Calculate: 60, 52
 - **64** Expert: results: 60, 53
 - **65** Expert: planning to dynamics: 63
-- **69** New template: Port with shore power and e-methanol: 27, 33, 34, 36
 - **71** New template: Truck charging: 27, 33, 34, 36
-- **72** Proof: every template from start to report in both modes: 48, 52, 58, 64, 39, 41
 - **73** Proof: blank project, imported model, workbook, diagram, desktop: 72, 49
 - **74** Proof: the whole job by chat only: 72, 66
 - **79** The assistant in the library: 24, 78

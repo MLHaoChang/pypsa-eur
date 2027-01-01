@@ -1,6 +1,6 @@
 # Task register
 
-Written by `tools/register.py` on 01 January 2027, 13:41 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `2d2dd9cac88a`.
+Written by `tools/register.py` on 01 January 2027, 13:42 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `2d2dd9cac88a`.
 
 **112 tasks**, and 107 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
@@ -186,6 +186,9 @@ Written by `tools/register.py` on 01 January 2027, 13:41 UTC; don't edit by hand
 | CX-190-r1 | 115 rules from a grid code | `codex/cx-190-library-rule-values` | `pypsa-gui/backend/services/library/rule_values.py`, `pypsa-gui/backend/tests/test_library_rule_values.py`, `doc/release-notes.d/cx-190-library-rule-values.md` | OFFERED |
 | CX-192-r1 | 115 what kind of document | `codex/cx-192-library-document-facts` | `pypsa-gui/backend/services/library/document_facts.py`, `pypsa-gui/backend/tests/test_library_document_facts.py`, `doc/release-notes.d/cx-192-library-document-facts.md` | OFFERED |
 | CX-191-r1 | 115 proposals, confirm, history, undo | `codex/cx-191-library-findings-confirmed` | `pypsa-gui/backend/services/library/file_findings.py`, `pypsa-gui/backend/services/library/own_figures.py`, `pypsa-gui/backend/routers/library_findings.py`, `pypsa-gui/backend/tests/test_library_file_findings.py`, `pypsa-gui/backend/tests/test_library_own_figures.py`, `pypsa-gui/backend/tests/test_library_findings_routes.py`, `doc/release-notes.d/cx-191-library-findings-confirmed.md` | OFFERED |
+| CX-183-r1 | 96 with 98: what runs in which way today | `codex/cx-183-n1-island-load-flow-by-way` | `pypsa-gui/backend/tests/test_n1_island_load_flow_by_way.py`, `doc/release-notes.d/codex-cx-183-n1-island-load-flow-by-way.md` | RESERVED_CODEX |
+| CX-184-r1 | 69 the parts as data, before the template | `codex/cx-184-new-template-parts-by-hand` | `pypsa-gui/backend/tests/fixtures/new_templates/port_shore_power.json`, `pypsa-gui/backend/tests/fixtures/new_templates/truck_charging.json`, `pypsa-gui/backend/tests/new_template_parts.py`, `pypsa-gui/backend/tests/test_new_template_parts_by_hand.py`, `doc/release-notes.d/codex-cx-184-new-template-parts-by-hand.md` | RESERVED_CODEX |
+| CX-185-r1 | 72 the script, first three templates | `codex/cx-185-start-to-report-script` | `pypsa-gui/backend/smoke/start_to_report.py`, `pypsa-gui/backend/tests/test_start_to_report.py`, `.scratch/proof-runs/README.md`, `.scratch/proof-runs/first-run.md`, `doc/release-notes.d/codex-cx-185-start-to-report-script.md` | RESERVED_CODEX |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 
@@ -196,7 +199,7 @@ Written by `tools/register.py` on 01 January 2027, 13:41 UTC; don't edit by hand
 | Status | Tasks | Meaning |
 |---|---|---|
 | UNASSIGNED_READY | 0 | nobody has it, can start |
-| RESERVED_CODEX | 43 | given to Codex, not acknowledged yet |
+| RESERVED_CODEX | 45 | given to Codex, not acknowledged yet |
 | ASSIGNED_WAITING | 6 | given to someone, not started |
 | IN_DEVELOPMENT | 10 | being built |
 | UNPUBLISHED_WORK | 0 | being built, code not on GitHub yet |
@@ -207,10 +210,10 @@ Written by `tools/register.py` on 01 January 2027, 13:41 UTC; don't edit by hand
 | AWAITING_CI | 1 | tests are running |
 | AWAITING_MERGE | 1 | approved and planned for the next batch |
 | MERGED | 1 | live on master |
-| BLOCKED | 40 | waits for other work, nobody has started |
+| BLOCKED | 38 | waits for other work, nobody has started |
 | OWNER_DECISION | 0 | waits for the owner |
 
-## RESERVED_CODEX (43)
+## RESERVED_CODEX (45)
 
 | No. | Task | Platform | Who | Change | Waits for | Still to do | Codex | If it is handed on |
 |---|---|---|---|---|---|---|---|---|
@@ -237,7 +240,9 @@ Written by `tools/register.py` on 01 January 2027, 13:41 UTC; don't edit by hand
 | [66](../../.scratch/integrated-tool-2026-12-31/issues/66-explain-this-result-and-how-do-i-reach-the-goal.md) | Explain this result, and how do I reach the goal? | codex CX-174-r1 | - | - | 24, 31, 53 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-174-r1 (Which calculated designs reach the goal, and what each adds) reserved for CODEX-C | - |
 | [67](../../.scratch/integrated-tool-2026-12-31/issues/67-start-from-a-brief.md) | Start from a brief | codex CX-175-r1 | - | - | 24, 49 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-175-r1 (Read the quantities out of a project brief, each with its sentence) reserved for CODEX-C | - |
 | [68](../../.scratch/integrated-tool-2026-12-31/issues/68-a-second-look-at-the-finished-study.md) | A second look at the finished study | codex CX-176-r1 | - | - | 58, 66 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-176-r1 (A second look at a finished design: what could overturn the answer) reserved for CODEX-C | - |
+| [69](../../.scratch/integrated-tool-2026-12-31/issues/69-new-template-port-with-shore-power-and-e-methanol.md) | New template: Port with shore power and e-methanol | codex CX-184-r1 | - | - | 27, 33, 34, 36 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-184-r1 (Port with shore power and truck charging: the parts as data, and one day worked out by hand) reserved for CODEX-D | - |
 | [70](../../.scratch/integrated-tool-2026-12-31/issues/70-new-template-industrial-plant.md) | New template: Industrial plant | codex CX-028-r1 | - | - | 27, 33, 34, 36 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-147-r1 (steam in tonnes per hour, energy and let-down between two pressures) reserved for CODEX-D | - |
+| [72](../../.scratch/integrated-tool-2026-12-31/issues/72-proof-every-template-from-start-to-report-in-both-modes.md) | Proof: every template from start to report in both modes | codex CX-185-r1 | - | - | 48, 52, 58, 64, 39, 41 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-185-r1 (One command takes a template from a new project to a written report, with no paid service) reserved for CODEX-D | - |
 | [75](../../.scratch/integrated-tool-2026-12-31/issues/75-comparison-with-outside-tools-and-published-cases.md) | Comparison with outside tools and published cases | codex CX-171-r1 | - | - | 72 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-172-r1 (The load flow of one cable against the closed formula, in both engines) reserved for CODEX-C | - |
 | [78](../../.scratch/integrated-tool-2026-12-31/issues/78-library-pages-in-the-new-design.md) | Library pages in the new design | codex CX-052-r1 | - | - | 14, 76 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-119-r1 (The assistant reads the Library: shelves, search and what fits the site) reserved for CODEX-C | - |
 | [82](../../.scratch/integrated-tool-2026-12-31/issues/82-fuel-on-site-and-the-next-delivery-count.md) | Fuel on site and the next delivery count | codex CX-071-r1 | `zD1vRTvW` | `claude/fuel-tank-runs-empty-join`, `claude/fuel-tank-in-simulation` | #3324, #3352, #3594 | everything; #3324 (approved) and #3594 (no review yet) must be live first | RESERVED: CX-153-r1 (Fuel on site: days without a delivery, shortest month, one long outage by hand) reserved for CODEX-C | free to take when #3324 and #3594 are live |
@@ -246,7 +251,7 @@ Written by `tools/register.py` on 01 January 2027, 13:41 UTC; don't edit by hand
 | [90](../../.scratch/integrated-tool-2026-12-31/issues/90-electrolyser-and-synthesis-as-real-machines.md) | Electrolyser and synthesis as real machines | codex CX-024-r1 | - | - | 25, 76 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-149-r1 (an electrolyser with smallest load, standby, part load and stack change) reserved for CODEX-D | - |
 | [91](../../.scratch/integrated-tool-2026-12-31/issues/91-wind-and-solar-with-battery-as-a-lender-reads-it.md) | Wind and solar with battery, as a lender reads it | codex CX-020-r1 | - | - | 25 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-146-r1 (a poor year's yield (P90) and the debt it carries) reserved for CODEX-D | - |
 | [95](../../.scratch/integrated-tool-2026-12-31/issues/95-stage-by-stage-every-yearly-limit-and-goal-works.md) | Stage by stage: every yearly limit and goal works | codex CX-181-r1 | - | - | 93, 03, 25 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-181-r1 (Which yearly limits each way of planning years accepts today, and proof that one stage is one year) reserved for CODEX-D | - |
-| [96](../../.scratch/integrated-tool-2026-12-31/issues/96-with-a-look-ahead-limits-n-1-and-running-without-the-grid.md) | With a look ahead: limits, N-1 and running without the grid | codex CX-182-r1 | - | - | 95 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-182-r1 (With a look ahead: which hours are exact and which stand for a year, checked by hand) reserved for CODEX-D | - |
+| [96](../../.scratch/integrated-tool-2026-12-31/issues/96-with-a-look-ahead-limits-n-1-and-running-without-the-grid.md) | With a look ahead: limits, N-1 and running without the grid | codex CX-182-r1 | - | - | 95 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-183-r1 (N-1, running without the grid and the load flow after the plan: what each way of planning years does today) reserved for CODEX-D | - |
 | [97](../../.scratch/integrated-tool-2026-12-31/issues/97-the-reliability-loop-and-the-sizing-loop-follow-the-way.md) | The reliability loop and the sizing loop follow the way | codex CX-072-r1 | - | - | 95, 29 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-072-r1 (The sizing loop solves a site in stages, with the cost of every stage) reserved for CODEX-A | - |
 | [101](../../.scratch/integrated-tool-2026-12-31/issues/101-one-check-before-a-run-every-engine-in-the-one-list.md) | One check before a run: every engine in the one list | codex CX-010-r1 | - | - | - | part 1: new files; part 2 after the open PRs in flow_service.py | RESERVED: CX-010-r1 (Engine checks as items of the one list) reserved for CODEX-C | part 1: later candidate for Codex, by OFFER only |
 | [102](../../.scratch/integrated-tool-2026-12-31/issues/102-an-unusual-value-is-confirmed-before-the-run.md) | An unusual value is confirmed before the run | codex CX-011-r1 | - | - | 101 | everything; the owner has decided: one button confirms all | RESERVED: CX-011-r1 (Kinds of findings and the confirmation rule) reserved for CODEX-C | after 101 |
@@ -327,7 +332,7 @@ Written by `tools/register.py` on 01 January 2027, 13:41 UTC; don't edit by hand
 |---|---|---|---|---|---|---|---|---|
 | [01](../../.scratch/integrated-tool-2026-12-31/issues/01-plan-specs-function-list-and-owner-decisions-on-master.md) | Plan, specs, function list and owner decisions on master | claude | `EycvVWxS` | [#3597](https://github.com/MLHaoChang/pypsa-eur/pull/3597) | - | - | WAIT: finished | nothing to do |
 
-## BLOCKED (40)
+## BLOCKED (38)
 
 | No. | Task | Platform | Who | Change | Waits for | Still to do | Codex | If it is handed on |
 |---|---|---|---|---|---|---|---|---|
@@ -361,9 +366,7 @@ Written by `tools/register.py` on 01 January 2027, 13:41 UTC; don't edit by hand
 | [63](../../.scratch/integrated-tool-2026-12-31/issues/63-expert-studies-and-calculate.md) | Expert: studies and Calculate | none | - | - | 60, 52 | everything | WAIT: waits for 60, 52 | free to take when they are live |
 | [64](../../.scratch/integrated-tool-2026-12-31/issues/64-expert-results.md) | Expert: results | none | - | - | 60, 53 | everything | WAIT: waits for 60, 53 | free to take when they are live |
 | [65](../../.scratch/integrated-tool-2026-12-31/issues/65-expert-planning-to-dynamics.md) | Expert: planning to dynamics | none | - | - | 63 | everything | WAIT: waits for 63 | free to take when they are live |
-| [69](../../.scratch/integrated-tool-2026-12-31/issues/69-new-template-port-with-shore-power-and-e-methanol.md) | New template: Port with shore power and e-methanol | none | - | - | 27, 33, 34, 36 | everything | WAIT: waits for 27, 33, 34, 36 | free to take when they are live |
 | [71](../../.scratch/integrated-tool-2026-12-31/issues/71-new-template-truck-charging.md) | New template: Truck charging | none | - | - | 27, 33, 34, 36 | everything | WAIT: waits for 27, 33, 34, 36 | free to take when they are live |
-| [72](../../.scratch/integrated-tool-2026-12-31/issues/72-proof-every-template-from-start-to-report-in-both-modes.md) | Proof: every template from start to report in both modes | none | - | - | 48, 52, 58, 64, 39, 41 | everything | WAIT: waits for 48, 52, 58, 64, 39, 41 | free to take when they are live |
 | [73](../../.scratch/integrated-tool-2026-12-31/issues/73-proof-blank-project-imported-model-workbook-diagram-desktop.md) | Proof: blank project, imported model, workbook, diagram, desktop | none | - | - | 72, 49 | everything | WAIT: waits for 72, 49 | free to take when they are live |
 | [74](../../.scratch/integrated-tool-2026-12-31/issues/74-proof-the-whole-job-by-chat-only.md) | Proof: the whole job by chat only | none | - | - | 72, 66 | everything | WAIT: waits for 72, 66 | free to take when they are live |
 | [79](../../.scratch/integrated-tool-2026-12-31/issues/79-the-assistant-in-the-library.md) | The assistant in the library | none | - | - | 24, 78 | everything | WAIT: waits for 24, 78 | free to take when they are live |
