@@ -1,8 +1,4 @@
-"""Bounded, read-only draw.io single-line diagram reader and proposal builder.
-
-This module accepts bytes and returns plain data. It never opens a path, follows
-links, executes embedded content, changes a project, or creates model parts.
-"""
+"""Read draw.io bytes and propose parts without altering a project."""
 
 from __future__ import annotations
 
@@ -11,9 +7,13 @@ import html.parser
 import io
 import json
 import math
+import string
+import unicodedata
 import urllib.parse
 import zlib
 from dataclasses import dataclass, replace
+from decimal import Decimal, InvalidOperation
+from itertools import islice
 from typing import Any
 
 from defusedxml import ElementTree as DET
@@ -79,30 +79,20 @@ class _PlainText(html.parser.HTMLParser):
         self.parts.append(data)
 
 
-def _clean(value: object, limit: int) -> str:
-    if not isinstance(value, str):
-        return ""
-    out: list[str] = []
-    for ch in value:
-        code = ord(ch)
-        if 0xD800 <= code <= 0xDFFF:
-            continue
-        if code < 32 and ch not in "\n\t":
-            continue
-        out.append(ch)
-        if len(out) >= limit:
-            break
-    return "".join(out).strip()
+def _clean(value: str, limit: int) -> str:
+    readable = (
+        ch
+        for ch in value
+        if ch in "\n\t" or unicodedata.category(ch) not in {"Cc", "Cs"}
+    )
+    return "".join(islice(readable, limit)).strip()
 
 
 def _label(value: str) -> str:
     parser = _PlainText()
-    try:
-        parser.feed(value)
-        parser.close()
-        return _clean("".join(parser.parts), MAX_TEXT_CHARS)
-    except Exception:
-        return _clean(value, MAX_TEXT_CHARS)
+    parser.feed(value)
+    parser.close()
+    return _clean("".join(parser.parts), MAX_TEXT_CHARS)
 
 
 def _local(tag: str) -> str:
@@ -127,7 +117,6 @@ def _xml_document(data: bytes) -> list[tuple[str, bytes]]:
     pages: list[tuple[str, bytes]] = []
     parts = 0
     depth = 0
-    inside_diagram = False
     for event, elem in DET.iterparse(
         io.BytesIO(data), events=("start", "end"), forbid_dtd=True
     ):
@@ -138,10 +127,8 @@ def _xml_document(data: bytes) -> list[tuple[str, bytes]]:
                 raise DiagramFileError(REFUSAL)
             if depth == 1 and tag != "mxfile":
                 raise DiagramFileError(REFUSAL)
-            if tag == "diagram":
-                if depth != 2:
-                    raise DiagramFileError(REFUSAL)
-                inside_diagram = True
+            if tag == "diagram" and depth != 2:
+                raise DiagramFileError(REFUSAL)
             if tag == "mxCell":
                 parts += 1
                 if parts > MAX_PARTS:
@@ -159,8 +146,7 @@ def _xml_document(data: bytes) -> list[tuple[str, bytes]]:
             pages.append((name or f"Page {len(pages) + 1}", raw))
             if len(pages) > MAX_PAGES:
                 raise DiagramFileError(REFUSAL)
-            inside_diagram = False
-        if not inside_diagram:
+        if depth <= 1:
             elem.clear()
     if not pages:
         raise DiagramFileError(REFUSAL)
@@ -176,6 +162,12 @@ def _inflate(raw: bytes, total: int) -> bytes:
     return urllib.parse.unquote_to_bytes(escaped.decode("ascii"))
 
 
+def _identifier(value: str) -> str:
+    if value != _clean(value, MAX_NAME_CHARS):
+        raise DiagramFileError(REFUSAL)
+    return value
+
+
 def _page(
     data: bytes, page_name: str, total: int, prior_parts: int = 0
 ) -> tuple[Page, int, int]:
@@ -187,39 +179,51 @@ def _page(
     data.decode("utf-8")
     shapes: list[Shape] = []
     lines: list[Line] = []
-    parts = 0
-    depth = 0
+    parts = prior_parts
+    layers = {"", "0", "1"}
+    stack = []
     for event, elem in DET.iterparse(
         io.BytesIO(data), events=("start", "end"), forbid_dtd=True
     ):
         tag = _local(elem.tag)
         if event == "start":
-            depth += 1
-            if depth > MAX_XML_DEPTH:
-                raise DiagramFileError(REFUSAL)
-            if depth == 1 and tag != "mxGraphModel":
-                raise DiagramFileError(REFUSAL)
-            if depth == 2 and tag != "root":
+            stack.append((tag, elem.attrib))
+            depth = len(stack)
+            if depth > MAX_XML_DEPTH or (
+                depth <= 2 and tag != ("mxGraphModel", "root")[depth - 1]
+            ):
                 raise DiagramFileError(REFUSAL)
             continue
-        depth -= 1
+        stack.pop()
         if tag != "mxCell":
             continue
         parts += 1
-        if prior_parts + parts > MAX_PARTS:
+        if parts > MAX_PARTS:
             raise DiagramFileError(REFUSAL)
-        ident = _clean(elem.attrib.get("id", ""), MAX_NAME_CHARS)
-        if not ident or ident in ("0", "1"):
+        kind, wrapper = stack[-1]
+        attrs = elem.attrib
+        if kind.lower() in {"object", "userobject"}:
+            attrs = attrs | wrapper
+        ident = _identifier(attrs.get("id", ""))
+        parent = _identifier(attrs.get("parent", ""))
+        if not ident or ident in {"0", "1"}:
             elem.clear()
             continue
-        attrs = elem.attrib
-        text = _label(attrs.get("value", ""))
+        text = _label(attrs.get("label", attrs.get("value", "")))
         style = _clean(attrs.get("style", ""), MAX_TEXT_CHARS)
         if attrs.get("edge") == "1":
             source, target = (
-                _clean(attrs.get(k, ""), MAX_NAME_CHARS) for k in ("source", "target")
+                _identifier(attrs.get(k, "")) for k in ("source", "target")
             )
-            lines.append(Line(ident, source, target, text, style))
+            arrow = next(
+                (
+                    item.partition("=")[2]
+                    for item in style.split(";")
+                    if item.startswith("endArrow=")
+                ),
+                "",
+            )
+            lines.append(Line(ident, source, target, text, arrow))
         elif attrs.get("vertex") == "1":
             geom = next((x.attrib for x in elem if _local(x.tag) == "mxGeometry"), {})
             measures = [
@@ -231,8 +235,9 @@ def _page(
                 and max(abs(x), abs(y), w, h) <= 1e9
                 and min(w, h) >= 0
             )
-            parent = _clean(attrs.get("parent", ""), MAX_NAME_CHARS)
             shapes.append(Shape(ident, text, style, x, y, w, h, "", parent, valid))
+        elif parent == "0":
+            layers.add(ident)
         elem.clear()
     by_id = {shape.id: shape for shape in shapes}
     if len({line.id for line in lines} | by_id.keys()) != len(lines) + len(shapes):
@@ -241,7 +246,7 @@ def _page(
     for shape in shapes:
         chain, seen, node = [shape], {shape.id}, shape
         valid = shape.valid_geometry
-        while node.parent not in ("", "0", "1"):
+        while node.parent not in layers:
             parent = by_id.get(node.parent)
             if parent is None or parent.id in seen or len(chain) >= MAX_DEPTH:
                 valid = False
@@ -274,19 +279,19 @@ def read_drawing(blob: bytes, filename: str = "diagram.drawio") -> Drawing:
         suffix = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
         if suffix not in {"drawio", "xml"}:
             raise DiagramFileError(REFUSAL)
-        raw_pages = _xml_document(blob)
         pages: list[Page] = []
-        total = 0
-        parts = 0
-        for name, body in raw_pages:
-            page, total, page_parts = _page(body, name, total, parts)
-            parts += page_parts
+        total = parts = 0
+        for name, body in _xml_document(blob):
+            page, total, parts = _page(body, name, total, parts)
             pages.append(page)
         return Drawing(tuple(pages))
     except DiagramFileError:
         raise
     except Exception:
         raise DiagramFileError(REFUSAL) from None
+
+
+_WORD_SEPARATORS = str.maketrans(dict.fromkeys(string.punctuation, " "))
 
 
 def _kind(text: str, style: str) -> tuple[str, str, list[str]]:
@@ -299,10 +304,15 @@ def _kind(text: str, style: str) -> tuple[str, str, list[str]]:
     kinds = (
         "busbar transformer line load generator solar wind battery grid switch".split()
     )
-    for source, evidence in ((text, "text"), (style, "shape name")):
-        lower = source.lower()
-        hits = {kind for kind in kinds if kind in lower}
-        hits.update(kind for alias, kind in aliases.items() if alias in lower)
+    names = " ".join(
+        item.removeprefix("shape=")
+        for item in style.split(";")
+        if "=" not in item or item.startswith("shape=")
+    )
+    for source, evidence in ((text, "text"), (names, "shape name")):
+        words = source.lower().translate(_WORD_SEPARATORS).split()
+        hits = set(kinds).intersection(words)
+        hits.update(kind for alias, kind in aliases.items() if alias in words)
         if len(hits) == 1:
             return hits.pop(), evidence, []
         if hits:
@@ -318,7 +328,7 @@ _QUANTITIES = dict(
 
 def _number_end(text: str, start: int) -> int:
     end = start
-    while end < len(text) and (text[end].isdigit() or text[end] in ".,"):
+    while end < len(text) and (text[end].isdecimal() or text[end] in ".,eE+-"):
         end += 1
     return end if any(ch.isdigit() for ch in text[start:end]) else start
 
@@ -333,7 +343,7 @@ def _values(text: str, ident: str, place: str) -> list[dict[str, str]]:
     """Read explicit numeric values with units and retain their original spelling."""
     out: list[dict[str, str]] = []
     index = 0
-    while index < len(text) and len(out) < 32:
+    while index < len(text):
         start = index
         digits = start + int(text[start] in "+-")
         index = _number_end(text, digits)
@@ -343,19 +353,24 @@ def _values(text: str, ident: str, place: str) -> list[dict[str, str]]:
         value = text[start:index]
         index = _space_end(text, index)
         separator = text[index : index + 1].lower()
-        if separator in ("x", "/"):
+        if separator in ("x", "×", "/"):
             next_start = _space_end(text, index + 1)
             index = _number_end(text, next_start)
             if index == next_start:
                 index = start + 1
                 continue
-            joiner = " x " if separator == "x" else "/"
+            joiner = "/" if separator == "/" else " x "
             value += joiner + text[next_start:index]
         unit_start = index = _space_end(text, index)
         while index < len(text) and text[index].isalpha():
             index += 1
         unit = text[unit_start:index]
         if unit.lower() not in _UNITS:
+            continue
+        try:
+            for part in value.replace(" x ", "/").split("/"):
+                Decimal(part.replace(",", "."))
+        except InvalidOperation:
             continue
         quote = text[max(0, start - 24) : index + 24].strip()
         quantity = _QUANTITIES.get(unit.lower(), "capacity")
@@ -372,14 +387,13 @@ def _values(text: str, ident: str, place: str) -> list[dict[str, str]]:
     return out
 
 
-def _place(page: str, shape: Shape | None, ident: str) -> str:
-    name = shape.text if shape and shape.text else ident
-    suffix = f" in '{shape.inside}'" if shape and shape.inside else ""
-    return (
-        f"Page {page}, box '{_clean(name, MAX_NAME_CHARS)}'{suffix}"
-        if shape
-        else f"Page {page}, line '{_clean(ident, MAX_NAME_CHARS)}'"
-    )
+def _place(page: str, ident: str, shape: Shape | None = None) -> str:
+    title = page if page.lower().startswith("page ") else f"Page {page}"
+    if shape is None:
+        return f"{title}, line '{ident}'"
+    name = _clean(shape.text or ident, MAX_NAME_CHARS)
+    inside = f" in '{shape.inside}'" if shape.inside else ""
+    return f"{title}, box '{name}'{inside}"
 
 
 def _bounded_result(result: dict[str, Any]) -> dict[str, Any]:
@@ -409,19 +423,24 @@ def _bounded_result(result: dict[str, Any]) -> dict[str, Any]:
 def propose(drawing: Drawing, page: int = 0) -> dict[str, Any]:
     """Return conservative unit, connection and written-value suggestions."""
     try:
-        if (
-            not isinstance(drawing, Drawing)
-            or isinstance(page, bool)
-            or not isinstance(page, int)
-        ):
+        if not isinstance(drawing, Drawing) or type(page) is not int:
             raise DiagramFileError(REFUSAL)
         if not 0 <= page < len(drawing.pages):
             raise DiagramFileError(REFUSAL)
         selected = drawing.pages[page]
         shapes = {shape.id: shape for shape in selected.shapes}
         result = dict(units=[], connections=[], values=[], open=[])
+        omitted_values = 0
+
+        def add_values(text, ident, place):
+            nonlocal omitted_values
+            entries = _values(text, ident, place)
+            keep = max(0, MAX_LIST - len(result["values"]))
+            result["values"].extend(entries[:keep])
+            omitted_values += max(0, len(entries) - keep)
+
         for shape in selected.shapes:
-            place = _place(selected.name, shape, shape.id)
+            place = _place(selected.name, shape.id, shape)
             if not shape.valid_geometry:
                 result["open"].append(
                     {"id": shape.id, "place": place, "reason": "invalid geometry"}
@@ -433,15 +452,15 @@ def propose(drawing: Drawing, page: int = 0) -> dict[str, Any]:
             if options:
                 item["candidates"] = options
             result["units"].append(item)
-            result["values"].extend(_values(shape.text, shape.id, place))
+            add_values(shape.text, shape.id, place)
         lines = {line.id: line for line in selected.lines}
         adjacency = {ident: set() for ident in lines}
         valid_shapes = {
             ident for ident, shape in shapes.items() if shape.valid_geometry
         }
         for ident, line in lines.items():
-            place = _place(selected.name, None, ident)
-            result["values"].extend(_values(line.text, ident, place))
+            place = _place(selected.name, ident)
+            add_values(line.text, ident, place)
             for end in (line.source, line.target):
                 if end in lines:
                     adjacency[ident].add(end)
@@ -450,15 +469,13 @@ def propose(drawing: Drawing, page: int = 0) -> dict[str, Any]:
         for start in sorted(lines):
             if start in seen:
                 continue
-            stack, component = [start], []
+            stack, component = [start], {start}
             seen.add(start)
             while stack:
-                current = stack.pop()
-                component.append(current)
-                for neighbour in sorted(adjacency[current]):
-                    if neighbour not in seen:
-                        seen.add(neighbour)
-                        stack.append(neighbour)
+                neighbours = adjacency[stack.pop()] - seen
+                component.update(neighbours)
+                seen.update(neighbours)
+                stack.extend(neighbours)
             ends = {
                 end
                 for ident in component
@@ -466,27 +483,21 @@ def propose(drawing: Drawing, page: int = 0) -> dict[str, Any]:
             }
             anchors = sorted(ends & valid_shapes)
             valid_component = not (ends - adjacency.keys() - valid_shapes)
-            place = _place(selected.name, None, start)
+            place = _place(selected.name, start)
             if not valid_component or len(anchors) != 2:
                 reason = (
                     "loose, missing, or unresolved junction endpoint"
                     if not valid_component or len(anchors) < 2
                     else "junction has more than two candidate endpoints"
                 )
-                for ident in component:
-                    result["open"].append(
-                        {
-                            "id": ident,
-                            "place": _place(selected.name, None, ident),
-                            "reason": reason,
-                        }
-                    )
+                result["open"].extend(
+                    dict(id=ident, place=_place(selected.name, ident), reason=reason)
+                    for ident in sorted(component)
+                )
                 continue
             left, right = anchors
-            why = (
-                "draw.io endpoint IDs"
-                if len(component) == 1
-                else "draw.io line junction"
+            why = "draw.io " + (
+                "endpoint IDs" if len(component) == 1 else "line junction"
             )
             result["connections"].append(
                 {
@@ -494,14 +505,16 @@ def propose(drawing: Drawing, page: int = 0) -> dict[str, Any]:
                     "to": right,
                     "why": why,
                     "place": place,
-                    "lines": component[:64],
+                    "lines": sorted(component)[:64],
                 }
             )
             if len(component) > 64:
-                reason = (
-                    f"{len(component) - 64} joined line IDs omitted by output limit"
-                )
+                skipped = len(component) - 64
+                reason = f"{skipped} joined line IDs omitted by output limit"
                 result["open"].append(dict(place=place, reason=reason))
+        if omitted_values:
+            reason = f"Output limit omitted {omitted_values} values"
+            result["open"].insert(0, dict(reason=reason))
         return _bounded_result(result)
     except DiagramFileError:
         raise
