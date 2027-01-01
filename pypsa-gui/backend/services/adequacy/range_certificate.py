@@ -674,7 +674,6 @@ def _stages(found: ranges.Bracket, bad, good, judged: dict, undecided: str) -> d
         judged["verdict"],
         undecided=undecided,
         ends_settle=found.proven and found.cause != "no_bad_end",
-        named=_period(judged),
     )
 
 
