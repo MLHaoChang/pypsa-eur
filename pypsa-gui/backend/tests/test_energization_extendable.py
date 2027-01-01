@@ -659,8 +659,14 @@ SOLVES = {
         "services/solver/co2_cap.py",
         "unreachable",
     ): 1,  # the solved model again, its rows still in it
-    ("services/ac_pf_service.py", "_flow_and_capture"): 2,  # staged or unstaged AC flow keeps the LP's link dispatch
-    ("services/solver/pf_stages.py", "solve"): 1,  # passes the caller's AC flow to pf_parts per period, with its setpoints
+    (
+        "services/ac_pf_service.py",
+        "_flow_and_capture",
+    ): 2,  # staged or unstaged AC flow keeps the LP's link dispatch
+    (
+        "services/solver/pf_stages.py",
+        "solve",
+    ): 1,  # passes the caller's AC flow to pf_parts per period, with its setpoints
     # Under every solve above: linopy's own, whose model already holds the schedule's rows.
     ("services/solver/module_stages.py", "install"): 2,
     ("services/solver/module_stages.py", "solve"): 1,
