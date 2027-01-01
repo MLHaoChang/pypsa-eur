@@ -102,6 +102,8 @@ it('does not offer an off-grid example for a grid-connected microgrid', async ()
   expect(screen.queryByRole('button', { name: 'Take the example' })).toBeNull()
   await user.click(within(choice).getByRole('radio', { name: 'No' }))
   expect(screen.getByRole('button', { name: 'Take the example' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Build it myself' })).toBeNull()
+  expect(screen.getByText('Not available yet for a site without a grid.')).toBeTruthy()
 })
 
 it('validates own-site input and sends the exact existing site request body', async () => {
@@ -151,10 +153,33 @@ it('shows the shared loading and failure states when site settings need to be re
     expect(pending.querySelector('[data-placeholder="form"]')).toBeTruthy()
     expect(getForm).toHaveBeenCalledTimes(1)
     rejectSettings(new Error('Site settings are offline'))
-    expect((await screen.findByRole('alert')).textContent).toContain('Site settings are offline')
+    const failure = await screen.findByRole('alert')
+    expect(failure.textContent).toContain('Site settings are offline')
+    expect(failure.textContent).toContain('The site settings could not be read')
     await user.click(screen.getByRole('button', { name: 'Try again' }))
     expect(await screen.findByRole('textbox', { name: 'Peak load in stage 1' })).toBeTruthy()
     expect(getForm).toHaveBeenCalledTimes(2)
+  } finally {
+    getForm.mockRestore()
+  }
+})
+
+
+it.each([
+  ['Industrial plant', 'industrial', '8', 'industrial plant'],
+  ['Data centre', 'other', '5', 'other site'],
+  ['Truck charging depot', 'other', '5', 'other site'],
+  ['Mining concentrator', 'other', '5', 'other site'],
+])('uses a fitting own-site preset for %s', async (kind, type, load, preset) => {
+  const getForm = vi.spyOn(projectsApi, 'getSiteTemplateForm').mockResolvedValue(siteForm as SiteForm)
+  try {
+    show()
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: kind }))
+    await user.click(screen.getByRole('button', { name: 'Build it myself' }))
+    expect((await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Kind of own site' })).value).toBe(type)
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Peak load in stage 1' }).value).toBe(load)
+    expect(screen.getByText(`These are starting values for an ${preset}. Change them to yours.`)).toBeTruthy()
   } finally {
     getForm.mockRestore()
   }
