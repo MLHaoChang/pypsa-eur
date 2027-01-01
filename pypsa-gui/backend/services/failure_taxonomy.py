@@ -226,6 +226,15 @@ def _constraint_hints() -> list[dict]:
         return []
 
 
+def saved_run(meta: dict) -> dict:
+    """What ``meta``, saved with a project, holds of its last run: the numbers and the text, None for one that is none."""
+    from services.adequacy.eh_review import _stored_text
+    from services.adequacy.lole_verdict import finite
+
+    out = {k: finite(meta[k]) for k in ("objective", "solve_time") if k in meta}
+    return out | ({"condition": _stored_text(meta["condition"], 200) or None} if "condition" in meta else {})
+
+
 def saved_run_status(condition: str | None, objective) -> str:
     """How the last run of an opened project ended, from what was saved with it. A run that found no plan is saved
     with its condition and without an objective, beside the results of the run before it (E1-62)."""
@@ -238,7 +247,6 @@ def saved_run_status(condition: str | None, objective) -> str:
 
 def opened_run(network, meta: dict, has_results: bool) -> dict:
     """The run state of a project just opened: ``meta`` as saved with it, ``has_results`` as its network reads."""
-    from services.adequacy.eh_review import _stored_text
     from services.solver import earlier_results, partial_dispatch, solve_rules
 
     out = {"status": "idle", "condition": None, "objective": None, "solve_time": None, "last_failure": None}
@@ -246,8 +254,8 @@ def opened_run(network, meta: dict, has_results: bool) -> dict:
         out.update(status="failed", condition=RESULTS_FOR_SOME_HOURS)
         out["last_failure"] = classify_failure("failed", RESULTS_FOR_SOME_HOURS)
     elif has_results:
-        out.update({k: meta.get(k) for k in ("objective", "solve_time")})
-        out["condition"] = _stored_text(meta.get("condition"), 200) or "optimal"
+        out.update(saved_run(meta))
+        out["condition"] = out["condition"] or "optimal"
         out["status"] = saved_run_status(out["condition"], out["objective"])
         if out["status"] == "failed" and (card := classify_failure("failed", out["condition"])):
             out["last_failure"] = card
