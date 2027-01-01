@@ -9,8 +9,8 @@ from __future__ import annotations
 
 import datetime as dt
 import time
-from types import SimpleNamespace
 import uuid
+from types import SimpleNamespace
 
 import pandas as pd
 import pytest

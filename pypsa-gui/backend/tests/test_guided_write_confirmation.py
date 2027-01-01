@@ -129,9 +129,8 @@ def _run(session, client, ui_context, decisions, *, observe=None):
             with session._lock:
                 if session.pending_confirmations:
                     token = next(iter(session.pending_confirmations))
-            if token is None:
-                if done.wait(0.02):
-                    break
+            if token is None and done.wait(0.02):
+                break
         assert token, "no confirmation card appeared"
         if observe:
             seen_while_pending.append(observe())

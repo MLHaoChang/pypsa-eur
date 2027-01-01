@@ -27,7 +27,7 @@ def test_native_foreground_completion_is_retained_with_activity_closed(client, o
 
     def solver(config, network, lock, stop, logs, **kwargs):
         started.set()
-        assert release.wait(THREAD_TIMEOUT_SECONDS)
+        assert release.wait(10)
         return 'warning', 'fixture failure'
 
     monkeypatch.setattr(activity_history, 'remember', observed)
@@ -69,7 +69,7 @@ def running(ctx, owner, family='foreground', terminal='completed', publish=True)
     key = {'foreground': None, 'study': 'fmea_sweep', 'report': 'report_job'}[family]
 
     def work():
-        assert release.wait(THREAD_TIMEOUT_SECONDS)
+        assert release.wait(10)
         with ctx.solver_state_lock:
             record = ctx.solver_state if key is None else ctx.solver_state.get(key)
             if publish and record.get('thread') is worker:
@@ -283,7 +283,7 @@ def test_weak_context_loss_retires_observation_without_stopping_worker(client, o
     from services.project_context import ProjectContext
     ctx, owner, _ = origin
     release = threading.Event()
-    worker = threading.Thread(target=lambda: release.wait(THREAD_TIMEOUT_SECONDS))
+    worker = threading.Thread(target=lambda: release.wait(10))
     worker.start()
     try:
         orphan = ProjectContext(network=pypsa.Network(), project_uuid=ctx.project_uuid)
