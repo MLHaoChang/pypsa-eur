@@ -324,6 +324,8 @@ class ChatSession:
     # fingerprint), this turn and across the session's turns.
     turn_no_progress: dict = field(default_factory=dict)
     run_no_progress: dict = field(default_factory=dict)
+    # ALT-02: the calls the user declined at a card this turn, same key.
+    turn_declined: set = field(default_factory=set)
     # LC-10 — components that successful tool calls named, newest last, as
     # (project key, class, name): the "discussed last" rung. Keyed by project
     # so a switch, by a tool or another tab, never carries a name across.

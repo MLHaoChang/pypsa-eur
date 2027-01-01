@@ -28,6 +28,10 @@ kept per turn and per run (on the ChatSession, across turns); a success on
 the key resets both. At `budget.NO_PROGRESS_PER_TURN` or
 `budget.NO_PROGRESS_PER_RUN` the next identical call is refused before
 dispatch with `no_progress_stop`.
+
+A call the user declined at its card (ALT-02) is refused on the same key for
+the rest of the turn, before any card, with `confirmation_denied` again: one
+no is enough. The next turn asks again.
 """
 
 from __future__ import annotations
@@ -49,6 +53,12 @@ EFFECT_TIERS = frozenset({"write", "destructive"})
 GUARD_FAILED = "required_guard_failed"
 ARGS_CHANGED = "confirmation_args_changed"
 NO_PROGRESS = "no_progress_stop"
+DECLINED = "confirmation_denied"
+DECLINED_AGAIN = (
+    "The user declined this exact call at its confirmation card earlier in this turn. "
+    "It was not shown again and nothing was changed. No limit of the app caused this. "
+    "Tell the user it was not applied because they declined."
+)
 # Literals for tests/test_tool_error_kind_manifest.py, which reads every kind.
 _KINDS = (
     {"error_kind": "required_guard_failed"},
@@ -376,6 +386,7 @@ def lock_refusal(tool_name: str, args: Any) -> tuple[str, str] | None:
 def start_turn(session: Any) -> None:
     """A new turn: the per-turn counts start again; the per-run ones stay."""
     session.turn_no_progress = {}
+    session.turn_declined = set()
 
 
 def _key(tu: dict[str, Any]) -> tuple[str, str]:
@@ -394,6 +405,11 @@ def no_progress(
     """Refuse a call whose key already failed up to the bound. Returns True
     when it refused (nothing was dispatched)."""
     key = _key(tu)
+    if key in session.turn_declined:
+        # ALT-02: the user said no to exactly this call in this turn. It gets
+        # no second card; a changed call, or the next turn, is asked again.
+        yield from denied(tu.get("id"), key[0], DECLINED, DECLINED_AGAIN, collector)
+        return True
     turn = session.turn_no_progress.get(key, 0)
     run = session.run_no_progress.get(key, 0)
     if turn + 1 < budget.NO_PROGRESS_PER_TURN and run + 1 < budget.NO_PROGRESS_PER_RUN:
@@ -432,6 +448,13 @@ def observed(
         frame = next(dispatch)
         while True:
             event, data = frame
+            if (
+                event == "tool_error"
+                and isinstance(data, dict)
+                and data.get("tool_use_id") == tool_use_id
+                and data.get("error_kind") == DECLINED
+            ):
+                session.turn_declined.add(_key(tu))
             # A tool_error always pairs an is_error result, read below; a
             # result frame can still carry an outcome failed/denied.
             if (
