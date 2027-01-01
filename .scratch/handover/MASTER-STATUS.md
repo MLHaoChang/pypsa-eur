@@ -6,20 +6,20 @@ The line shows which tool drives. It changes only after the owner has said so in
 
 <!-- generated: begin -->
 
-Read from GitHub on 31 December 2026, 15:11 UTC by `tools/handover.py`.
+Read from GitHub on 01 January 2027, 03:09 UTC by `tools/handover.py`.
 
-- **master:** `11a351138116580265388b1fa4ebd81fef2e6556`
-- **Open pull requests:** 127, and 17 old drafts
-- **Batches open:** [#3687](https://github.com/MLHaoChang/pypsa-eur/pull/3687) Merge batch 89: a realistic example site per template @d4767d86f3; [#3686](https://github.com/MLHaoChang/pypsa-eur/pull/3686) Merge batch 88: hours weigh what they last, planned stops of units, clearer words @1235a84108
+- **master:** `bab0341b5ee4b11cf852d72d3122dcadedf04776`
+- **Open pull requests:** 118, and 17 old drafts
+- **Batches open:** [#3762](https://github.com/MLHaoChang/pypsa-eur/pull/3762) Merge batch 97: campus costs, comparison site losses, project checks and undo @a1c24d961d; [#3758](https://github.com/MLHaoChang/pypsa-eur/pull/3758) Merge batch 96: growth over years, reports, workbooks and documents @19eae0e811
 - **Last landings on master:**
+  - 01 Jan 02:42Z [#3752](https://github.com/MLHaoChang/pypsa-eur/pull/3752) (bab0341b5e)
+  - 01 Jan 00:04Z [#3743](https://github.com/MLHaoChang/pypsa-eur/pull/3743) (951c152ff7)
+  - 31 Dec 23:58Z [#3739](https://github.com/MLHaoChang/pypsa-eur/pull/3739) (c8aecf96ee)
+  - 31 Dec 20:27Z [#3726](https://github.com/MLHaoChang/pypsa-eur/pull/3726) (0a0a2c9c35)
+  - 31 Dec 17:45Z [#3697](https://github.com/MLHaoChang/pypsa-eur/pull/3697) (c0985aa59a)
+  - 31 Dec 15:35Z [#3687](https://github.com/MLHaoChang/pypsa-eur/pull/3687) (6811403487)
+  - 31 Dec 15:12Z [#3686](https://github.com/MLHaoChang/pypsa-eur/pull/3686) (05fac5e497)
   - 31 Dec 11:59Z [#3646](https://github.com/MLHaoChang/pypsa-eur/pull/3646) (11a3511381)
-  - 31 Dec 07:06Z [#3599](https://github.com/MLHaoChang/pypsa-eur/pull/3599) (20b89ef806)
-  - 31 Dec 03:52Z [#3596](https://github.com/MLHaoChang/pypsa-eur/pull/3596) (01dbd662b0)
-  - 31 Dec 02:43Z [#3595](https://github.com/MLHaoChang/pypsa-eur/pull/3595) (afd1f0c6f1)
-  - 31 Dec 02:03Z [#3592](https://github.com/MLHaoChang/pypsa-eur/pull/3592) (cf449f89f5)
-  - 30 Dec 23:18Z [#3590](https://github.com/MLHaoChang/pypsa-eur/pull/3590) (bea8550df8)
-  - 30 Dec 23:13Z [#3589](https://github.com/MLHaoChang/pypsa-eur/pull/3589) (919ebc2c3f)
-  - 30 Dec 19:32Z [#3584](https://github.com/MLHaoChang/pypsa-eur/pull/3584) (30abbcc6f0)
 
 <!-- generated: end -->
 
