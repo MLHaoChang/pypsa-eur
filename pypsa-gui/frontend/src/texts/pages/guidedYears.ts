@@ -3,6 +3,7 @@
 export const guidedYearsText = {
   title: 'Which years, and how much load?',
   years: 'Planning years',
+  chart: (carrier: string, unit: string) => `Load by planning year for ${carrier} (${unit})`,
   table: 'Load in each planning year',
   loadColumn: 'Load',
   share: (value: number) => `${value}% of load`,

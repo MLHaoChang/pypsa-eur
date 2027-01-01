@@ -56,6 +56,8 @@ it('writes one carrier map and reads the saved factor back while individual load
   const { user, onOpenLoad } = open()
   const total = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Total electricity, 2035, MW' })
   expect(total.value).toBe('12.5')
+  const chart = screen.getByRole('figure', { name: 'Load by planning year for electricity (MW)' })
+  expect(within(chart).getByText('12.5 MW')).toBeTruthy()
   const row = screen.getByRole<HTMLInputElement>('textbox', { name: 'Example IT, 2035, MW' })
   expect(row.readOnly).toBe(true)
   await user.click(screen.getByRole('button', { name: 'Example IT' }))
@@ -69,6 +71,7 @@ it('writes one carrier map and reads the saved factor back while individual load
   }))
   expect(networkApi.setInvestmentPeriods).not.toHaveBeenCalled()
   await waitFor(() => expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Example IT, 2035, MW' }).value).toBe('6'))
+  expect(within(chart).queryByText('12.5 MW')).toBeNull()
 })
 
 it('announces affected values before removal and leaves the table when the server refuses', async () => {

@@ -14,6 +14,7 @@ import { blockerMessage } from '../../../utils/blockerMessage'
 import { GuidedStep } from '../shell/GuidedStep'
 import { useLookedAt } from '../shell/lookedAt'
 import { useStepDraft } from '../shell/stepDraft'
+import { LoadChart } from './LoadChart'
 import { groupLabel, LoadInput, LoadTable, shownLoad } from './LoadTable'
 import { useYearsData } from './useYearsData'
 import { changeYears, type YearsLoadEdit, yearTotals } from './yearsLoad'
@@ -116,6 +117,7 @@ export function GuidedYears({ onNext, onBack, onOpenLoad, onCalculationSettings,
       </section>
       {table.rows.length ? <>
         <p>{words.loadedBasis} {words.displayPrecision}</p>
+        {years.length > 0 && <LoadChart table={table} />}
         <LoadTable table={table} data={data} disabled={readonlyReason} onOpenLoad={onOpenLoad}
           onLock={changeLocks}
           onCommit={(group, year, value, rowId) => apply({ kind: 'amount', group, year, value, locks, rowId })} />
