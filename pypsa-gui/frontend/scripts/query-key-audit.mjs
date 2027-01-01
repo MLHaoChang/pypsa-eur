@@ -110,8 +110,33 @@ function scan(srcRoot) {
   }
   function isReactHookCall(call, hookName) {
     const ex = call.expression
-    const name = ts.isPropertyAccessExpression(ex) ? ex.name.text : ts.isIdentifier(ex) ? ex.text : ''
-    return name === hookName && isReactDeclaration(declarationOf(ts.isPropertyAccessExpression(ex) ? ex.name : ex))
+    const target = ts.isPropertyAccessExpression(ex) ? ex.name : ts.isIdentifier(ex) ? ex : null
+    const decl = target && declarationOf(target)
+    const canonicalName = decl?.name && ts.isIdentifier(decl.name) ? decl.name.text : ''
+    return canonicalName === hookName && isReactDeclaration(decl)
+  }
+  function staticallyUndefined(expr, seen = new Set()) {
+    expr = unwrap(expr)
+    if (!expr) return false
+    if (ts.isIdentifier(expr) && expr.text === 'undefined') {
+      const decl = declarationOf(expr)
+      return !decl || decl.getSourceFile().isDeclarationFile
+    }
+    if (ts.isVoidExpression(expr)) {
+      const value = sourceValue(expr.expression, checker)
+      return value.static && value.value === 0
+    }
+    if (ts.isIdentifier(expr)) {
+      const decl = declarationOf(expr)
+      if (!decl || seen.has(decl) || !ts.isVariableDeclaration(decl) || !decl.initializer
+        || !(ts.getCombinedNodeFlags(decl) & ts.NodeFlags.Const)) return false
+      seen.add(decl)
+      return staticallyUndefined(decl.initializer, seen)
+    }
+    return false
+  }
+  function noEffectDependencyList(call) {
+    return call.arguments.length < 2 || staticallyUndefined(call.arguments[1])
   }
   function isClient(node) {
     const decl = declarationOf(node)
@@ -157,9 +182,13 @@ function scan(srcRoot) {
     if (!expr || depth > 8) return null
     if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) return [expr.text]
     if (ts.isTemplateExpression(expr)) {
-      let value = expr.head.text
-      for (const span of expr.templateSpans) value += '{}' + span.literal.text
-      return [value]
+      let values = [expr.head.text]
+      for (const span of expr.templateSpans) {
+        const parts = bindingUrls(span.expression, false, depth + 1, seen)
+        if (!parts) return null
+        values = values.flatMap(a => parts.map(b => a + b)).map(value => value + span.literal.text)
+      }
+      return values
     }
     if (ts.isBinaryExpression(expr) && expr.operatorToken.kind === ts.SyntaxKind.PlusToken) {
       const left = bindingUrls(expr.left, false, depth + 1, seen)
@@ -182,6 +211,9 @@ function scan(srcRoot) {
       return ['{}']
     }
     if (ts.isCallExpression(expr)) {
+      const callee = ts.isIdentifier(expr.expression) ? expr.expression.text
+        : ts.isPropertyAccessExpression(expr.expression) ? expr.expression.name.text : ''
+      if (['encodeURIComponent', 'encodeURI', 'String', 'Number'].includes(callee)) return ['{}']
       const fn = functionValue(expr.expression)
       const returned = fn && returnedExpression(fn)
       return returned ? bindingUrls(returned, false, depth + 1, seen) : null
@@ -229,6 +261,15 @@ function scan(srcRoot) {
       if (decl && ts.isVariableDeclaration(decl)) queries = unwrap(decl.initializer)
     }
     if (queries && ts.isArrayLiteralExpression(queries)) return queries.elements.map(node => ({ options: node, node }))
+    if (queries && ts.isCallExpression(queries) && ts.isPropertyAccessExpression(queries.expression)
+      && queries.expression.name.text === 'map') {
+      const mapper = unwrap(queries.arguments[0])
+      const template = mapper && (ts.isArrowFunction(mapper) || ts.isFunctionExpression(mapper))
+        ? unwrap(returnedExpression(mapper)) : null
+      if (template && ts.isObjectLiteralExpression(template)) {
+        return [{ options: template, node: template, cardinality: 'unknown', unresolved: 'mapped query collection cardinality is not statically known' }]
+      }
+    }
     return [{ options: null, node: call, unresolved: 'useQueries query list is not statically resolvable' }]
   }
   function keyInfo(opts) {
@@ -355,6 +396,7 @@ function scan(srcRoot) {
             keyThroughNk: key.scoped, urls, staleTime: stale.value,
             refetchInterval: interval.value, enabled: enabled.value,
           }
+          if (entry.cardinality) place.collectionCardinality = entry.cardinality
           places.push({ ...place, _query: node, _rangeNode: entry.node, _keyExpr: key.expr, _intervalExpr: interval.expr, _enabledExpr: enabled.expr })
           if (entry.unresolved) addUnresolved(sf, entry.node, entry.unresolved)
           if (!key.root) addUnresolved(sf, key.expr ?? entry.node, 'query key root is not statically resolvable')
@@ -437,9 +479,9 @@ function scan(srcRoot) {
   for (const sf of program.getSourceFiles()) {
     if (sf.isDeclarationFile || !files.includes(sf.fileName)) continue
     const visit = node => {
-      if (ts.isCallExpression(node) && isReactHookCall(node, 'useEffect') && node.arguments.length < 2) {
-        const effect = unwrap(node.arguments[0])
-        if (effect && (ts.isArrowFunction(effect) || ts.isFunctionExpression(effect))) visitEffect(effect)
+      if (ts.isCallExpression(node) && isReactHookCall(node, 'useEffect') && noEffectDependencyList(node)) {
+        const effect = functionValue(node.arguments[0])
+        if (effect) visitEffect(effect)
       }
       ts.forEachChild(node, visit)
     }
@@ -476,9 +518,11 @@ function scan(srcRoot) {
 // and API binding traversal runs against this temporary source tree.
 const SELF_TEST_SOURCE = `
 import { useQuery, useQuery as rq, useQueries, useInfiniteQuery, QueryClient } from '@tanstack/react-query'
-import { useEffect } from 'react'
+import { useEffect, useEffect as runEffect } from 'react'
 import { nk as networkKey } from './utils/queryKeys'
+import { seriesApi } from './api/profiles'
 declare const projectId: string
+declare const attrs: string[]
 const queryClient = new QueryClient()
 const sharedA = useQuery({ queryKey: ['alpha'], queryFn: () => fetch('/api/shared') })
 const sharedB = useQuery({ queryKey: ['beta'], queryFn: () => fetch('/api/shared') })
@@ -495,6 +539,12 @@ const infinite = useInfiniteQuery({ queryKey: ['infinite'], queryFn: () => fetch
 queryClient.prefetchQuery({ queryKey: ['prefetch'], queryFn: () => fetch('/api/prefetch') })
 queryClient.fetchQuery({ queryKey: ['genuine-client'], queryFn: () => fetch('/api/genuine-client') })
 const unscoped = useQuery({ queryKey: ['manual-project'], queryFn: () => fetch(\`/api/projects/\${projectId}/summary\`) })
+const mapped = useQueries({ queries: attrs.map(attribute => ({
+  queryKey: ['mapped-series', projectId, attribute],
+  queryFn: () => seriesApi.current(projectId, 'generators', attribute, 'G1'),
+  enabled: !!projectId,
+  staleTime: 30_000,
+})) })
 const nkAlias = networkKey(projectId, 'nk-alias')
 useQuery({ queryKey: nkAlias, queryFn: () => fetch(\`/api/projects/\${projectId}/nk-alias\`) })
 const keyAlias = ['constant-key-alias'] as const
@@ -515,6 +565,11 @@ function DirectRequest() {
 const ArrowPage = () => { void fetch('/api/render'); return null }
 const getSummary = () => fetch('/api/effect-helper')
 function EffectPage() { useEffect(() => { void getSummary() }); return null }
+const namedEffect = () => fetch('/api/named-effect')
+function NamedEffect() { useEffect(namedEffect); return null }
+function AliasedEffect() { runEffect(() => fetch('/api/aliased-effect')); return null }
+function UndefinedDeps() { useEffect(() => fetch('/api/undefined-deps'), undefined); return null }
+function ArrayDeps() { useEffect(() => fetch('/api/array-deps'), []); return null }
 const HandlerPage = () => { const onClick = () => fetch('/api/deferred-handler'); return null }
 function DeferredEffect() { useEffect(() => { setTimeout(() => fetch('/api/nested-deferred')) }); return null }
 `
@@ -532,13 +587,20 @@ function selfTest() {
     writeFileSync(join(src, 'utils', 'queryKeys.ts'), 'export function nk(_project: string | null, root: string, ...rest: unknown[]) { return [root, _project, ...rest] }\n')
     writeFileSync(join(src, 'node_modules', '@tanstack', 'react-query', 'index.ts'), `export function useQuery(options: any): any { return options }\nexport function useQueries(options: any): any { return options }\nexport function useInfiniteQuery(options: any): any { return options }\nexport class QueryClient { prefetchQuery(options: any): any { return options } fetchQuery(options: any): any { return options } }\n`)
     writeFileSync(join(src, 'node_modules', 'react', 'index.ts'), 'export function useEffect(callback: () => void, deps?: unknown[]): void { void callback; void deps }\n')
+    mkdirSync(join(src, 'api'), { recursive: true })
+    writeFileSync(join(src, 'api', 'client.ts'), 'export const client = { get(url: string, options?: unknown): unknown { return { url, options } } }\n')
+    writeFileSync(join(src, 'api', 'profiles.ts'), "import { client } from './client'\nconst projectPath = (project: string) => `/projects/${encodeURIComponent(project)}/profiles`\nexport const seriesApi = { current: (project: string, componentType: string, attribute: string, component: string) => client.get(`${projectPath(project)}/current`, { params: { componentType, attribute, component } }) }\n")
     const result = scan(src)
     const actual = result.findings.map(f => f.kind).sort()
     if (JSON.stringify(actual) !== JSON.stringify(EXPECTED_SELF_TEST_FINDINGS)) {
       throw new Error(`self-test expected exactly ${EXPECTED_SELF_TEST_FINDINGS.join(', ')}; got ${actual.join(', ') || '(none)'}; unresolved=${JSON.stringify(result.not_resolved)}; queries=${JSON.stringify(result.queries)}`)
     }
+    const mapped = result.queries.find(p => p.file === 'fixture.tsx' && p.api === 'useQueries' && p.keyRoot === 'mapped-series')
+    if (!mapped || mapped.urls[0] !== '/api/projects/{}/profiles/current' || mapped.enabled !== '!!projectId' || mapped.staleTime !== '30000'
+      || mapped.collectionCardinality !== 'unknown' || !result.not_resolved.some(p => p.file === 'fixture.tsx' && p.reason.includes('cardinality')))
+      throw new Error(`self-test did not retain the mapped query template fields and unresolved cardinality: ${JSON.stringify(mapped)}`)
     const totalPlaces = result.findings.reduce((n, f) => n + f.places.length, 0)
-    if (totalPlaces !== 12) throw new Error(`self-test expected 12 finding places including reviewer controls, got ${totalPlaces}`)
+    if (totalPlaces !== 16) throw new Error(`self-test expected 16 finding places including reviewer controls, got ${totalPlaces}`)
     const pollPlaces = result.findings.find(f => f.kind === 'rapid_or_unbounded_poll')?.places ?? []
     const pollRoots = pollPlaces.map(p => p.keyRoot).sort()
     if (JSON.stringify(pollRoots) !== JSON.stringify(['enabled-true-negative', 'mismatch', 'rapid'])) {
@@ -563,7 +625,9 @@ function selfTest() {
     }
     const outside = result.findings.find(f => f.kind === 'request_outside_react_query')?.places ?? []
     const outsideUrls = outside.flatMap(p => p.urls).sort()
-    if (JSON.stringify(outsideUrls) !== JSON.stringify(['/api/direct', '/api/effect-helper', '/api/render'])) throw new Error(`self-test outside-query reachability mismatch: ${outsideUrls.join(', ')}`)
+    if (JSON.stringify(outsideUrls) !== JSON.stringify(['/api/aliased-effect', '/api/direct', '/api/effect-helper', '/api/named-effect', '/api/render', '/api/undefined-deps'])) {
+      throw new Error(`self-test outside-query reachability mismatch: ${outsideUrls.join(', ')}`)
+    }
     const cycle = result.queries.find(p => p.keyRoot === 'cycle')
     const following = result.queries.find(p => p.keyRoot === 'after-cycle')
     if (!cycle || cycle.urls.length || !result.not_resolved.some(p => p.line === cycle.line && p.reason.includes('queryFn'))
