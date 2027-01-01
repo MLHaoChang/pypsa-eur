@@ -39,7 +39,7 @@ class CoolingPart:
 
     name: str
     mw: float
-    on_ups_s: float
+    backup_power_s: float
     restart_s: Range | None
 
     def __post_init__(self):
@@ -47,7 +47,9 @@ class CoolingPart:
             raise CoolingGapError("part name must not be empty")
         object.__setattr__(self, "mw", _nonnegative(self.mw, f"{self.name}: MW"))
         object.__setattr__(
-            self, "on_ups_s", _nonnegative(self.on_ups_s, f"{self.name}: UPS time")
+            self,
+            "backup_power_s",
+            _nonnegative(self.backup_power_s, f"{self.name}: backup power time"),
         )
         if self.restart_s is not None and not isinstance(self.restart_s, Range):
             raise CoolingGapError(f"{self.name}: restart must be a Range or None")
@@ -97,16 +99,18 @@ def gap(part: CoolingPart, supply_s: float) -> Gap:
     has unknown gap unless its UPS bridges supply.
     """
     supply = _supply(supply_s)
-    stopped = min(part.on_ups_s, supply)
-    if part.on_ups_s >= supply:
-        return Gap(0.0, 0.0, 0.0, stopped, supply, "UPS bridges until supply returns")
+    stopped = min(part.backup_power_s, supply)
+    if part.backup_power_s >= supply:
+        return Gap(
+            0.0, 0.0, 0.0, stopped, supply, "backup power bridges until supply returns"
+        )
     if part.restart_s is None:
         return Gap(None, None, None, stopped, None, "restart time not set")
     restart = part.restart_s
     return Gap(
-        supply - part.on_ups_s + restart.value,
-        supply - part.on_ups_s + restart.low,
-        supply - part.on_ups_s + restart.high,
+        supply - part.backup_power_s + restart.value,
+        supply - part.backup_power_s + restart.low,
+        supply - part.backup_power_s + restart.high,
         stopped,
         supply + restart.value,
         "restart after supply returns",
@@ -180,7 +184,7 @@ def return_steps(
     supply = _supply(supply_s)
     steps = []
     for part in parts:
-        if part.on_ups_s >= supply or part.restart_s is None:
+        if part.backup_power_s >= supply or part.restart_s is None:
             continue
         steps.append((supply + part.restart_s.value, part.mw))
     return sorted(steps)
