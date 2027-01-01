@@ -6,7 +6,7 @@
 Open [index.html](index.html) in Chromium. Follow **What may be built?**, **Prices and contracts**, then **What if?** for the example. It tries battery duration, gas price and battery investment one at a time and opens the comparison on annual cost. All estimates and results are illustrative.
 
 - **Values and approval.** Guided places **Also try…** alongside six values on the equipment and price pages (39–40), with navigation above the page. **What if?** shows the fixed base first and lets you set the priority and how many cases run together. Skip runs just the base case.
-- **Expert.** The value menu and the scenario table offer lists, a from/to/step range and a two-value combination. They show the count before adding against the 24-scenario cap. Ranges skip the fixed base value.
+- **Expert.** The value menu and **+ Value** on the Scenarios page (65) offer lists, a range and a two-value combination. The case matrix shows the fixed base, changes in bold and inherited values in gray. It follows scenario priority as you add cases in place, within the 24-scenario cap.
 - **Calculation and comparison.** Page 91 supplies **What is different**, the dashed base line, and a comparison by goal and difference from the base case. **What matters most** ranks the largest absolute change among current results and shows the values tried. A single varied value prompts you to try a second. Combined settings rank together.
 - **Assistant.** Try “What if gas costs 90?” or “try the battery from 2 to 8 in steps of 2”. The right panel contains the proposal, order and single approval (90); the result context follows page 51. Abandoning a proposal preserves the working list and last comparison.
 
