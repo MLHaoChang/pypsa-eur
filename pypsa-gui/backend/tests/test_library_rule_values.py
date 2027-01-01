@@ -270,3 +270,84 @@ def test_optional_gridspine_keeps_page_helpers_available(monkeypatch):
             assert "grid" in str(exc).lower()
         else:
             raise AssertionError("comparison must disclose the missing optional engine")
+
+
+def test_context_and_exact_bound_numeric_matrix():
+    accepted = [
+        ("4.2 voltage shall remain at .9 pu for 10 s", "voltage", 0.9),
+        ("4.2 At 50 Hz the voltage must stay at 0.9 pu for 10 s", "voltage", 0.9),
+        ("4.2 voltage ride-through is 0.85 pu for 150 ms", "voltage", 0.85),
+        ("4.2 power factor must be .95", "power_factor", 0.95),
+        ("4.2 At 95% efficiency, voltage must stay at .9 pu for 10 s", "voltage", 0.9),
+    ]
+    for text, group, value in accepted:
+        rows = from_pages([text], {})["candidates"]
+        assert len(rows) == 1, text
+        assert (rows[0]["group"], rows[0]["value"]) == (group, value), text
+    rejected = [
+        "4.2 THD must not exceed 2,5 %",
+        "4.2 voltage must stay within ±10% for 10 s",
+        "4.2 voltage must stay at -0.9 pu for 10 s",
+        "4.2 efficiency must exceed 95% for 10 s",
+        "4.2 nominal frequency is 50 Hz for 10 s",
+        "4.2 voltage shall be 0.9 to 1,1 pu for 10 s",
+        "4.2 voltage shall be 0.9−1.1 pu for 10 s",
+        "4.2 voltage shall be 0.9 pu to 1.1 for 10 s",
+        "4.2 power factor shall be .95 to .98",
+    ]
+    for text in rejected:
+        result = from_pages([text], {})
+        assert not result["candidates"] and len(result["left_out"]) == 1, text
+    assert edition("Grid Code 2026\nIt will be in force from 2027")["status"] is None
+
+
+def test_template_fills_are_not_new_code_statements_and_quote_page_is_honest():
+    old = {"rvc_limit_pct": lim(value=3)}
+    profile = {
+        "rvc_limit_pct": lim(
+            value=3, source="assumed", clause="not stated; template value"
+        ),
+        "voltage_bands": [
+            lim(
+                kv_min=0,
+                kv_max=110,
+                v_min=0.9,
+                v_max=1.1,
+                clause="not stated; template value",
+                source="assumed",
+            )
+        ],
+        "thd_limit_pct": lim(value=2, source="extracted", page=5, quote="THD limit 2%"),
+    }
+    wrapped = {
+        "profile": profile,
+        "review": {
+            "filled_from_template": ["rvc_limit_pct", "voltage_bands"],
+            "limits": {"thd_limit_pct": {"quote_found": False, "found_on_page": 12}},
+        },
+    }
+    before = deepcopy(wrapped)
+    rows = diff(old, wrapped)
+    fills = [r for r in rows if r["group"] != "thd_limit_pct"]
+    assert len(fills) == 2
+    assert all(
+        r["state"] == "gone" and r["value"] is None and r["clause"] is None
+        for r in fills
+    )
+    assert all(any("template" in note for note in r["notes"]) for r in fills)
+    cited = next(r for r in rows if r["group"] == "thd_limit_pct")
+    assert cited["state"] == "quote_not_found" and cited["found_on_page"] == 12
+    assert cited["place"]["page"] == 5 and any(
+        "claimed" in note for note in cited["notes"]
+    )
+    wrapped["review"]["limits"]["thd_limit_pct"] = {
+        "quote_found": True,
+        "found_on_page": 6,
+    }
+    row = next(r for r in diff(old, wrapped) if r["group"] == "thd_limit_pct")
+    assert row["state"] == "not_confirmed" and row["found_on_page"] == 6
+    assert row["place"]["page"] == 5 and any("claimed" in note for note in row["notes"])
+    wrapped["review"]["limits"]["thd_limit_pct"] = before["review"]["limits"][
+        "thd_limit_pct"
+    ]
+    assert wrapped == before

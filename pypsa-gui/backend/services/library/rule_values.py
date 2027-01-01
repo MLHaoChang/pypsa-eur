@@ -10,7 +10,7 @@ import re
 from copy import deepcopy
 from decimal import Decimal
 
-from services.document_values import normal, numbers
+from services.document_values import normal
 
 _META = {
     "clause",
@@ -23,6 +23,8 @@ _META = {
     "file",
     "sha256",
     "quote_found",
+    "found_on_page",
+    "filled_from_template",
 }
 _NON_LIMITS = {"title", "document", "name", "notes", "process"}
 
@@ -43,14 +45,23 @@ def _profile(value):
     if not isinstance(value.get("profile"), dict):
         return value
     profile = deepcopy(value["profile"])
-    checks = (value.get("review") or {}).get("limits") or {}
+    review = value.get("review") or {}
+    checks = review.get("limits") or {}
+    fills = review.get("filled_from_template") or []
+
+    def annotate(path, item, parent=None):
+        check = checks.get(path) or {}
+        for key in ("quote_found", "found_on_page"):
+            if key in check:
+                item[key] = check[key]
+        if path in fills or parent in fills:
+            item["filled_from_template"] = True
+
     for index, item in enumerate(profile.get("voltage_bands") or []):
-        check = checks.get(f"voltage_bands[{index}]") or {}
-        if "quote_found" in check:
-            item["quote_found"] = check["quote_found"]
+        annotate(f"voltage_bands[{index}]", item, "voltage_bands")
     for key, item in profile.items():
-        if isinstance(item, dict) and "quote_found" in (checks.get(key) or {}):
-            item["quote_found"] = checks[key]["quote_found"]
+        if isinstance(item, dict):
+            annotate(key, item)
     return profile
 
 
@@ -213,9 +224,14 @@ def differences(old, new, *, old_edition, new_edition):
         row.update(old_edition=deepcopy(old_edition), new_edition=deepcopy(new_edition))
         comparable = False
         a = b = None
-        if previous:
+        if previous and not previous[1].get("filled_from_template"):
             row.update(now=deepcopy(previous[2]), now_known=True)
-        if current and previous:
+        if (
+            current
+            and previous
+            and not current[1].get("filled_from_template")
+            and not previous[1].get("filled_from_template")
+        ):
             old_unit = _unit(key, previous[1])
             comparable = unit == old_unit or (
                 key == "voltage_bands" and {unit, old_unit} == {"%", "pu"}
@@ -232,9 +248,26 @@ def differences(old, new, *, old_edition, new_edition):
             current and item.get("source") == "extracted" and not item.get("confirmed")
         ):
             state = "not_confirmed"
+        if current and item.get("filled_from_template"):
+            state = "gone"
         row.update(state=state, change=_direction(key, a, b, comparable))
+        if item.get("filled_from_template"):
+            row.update(value=None, clause=None, quote=None, filled_from_template=True)
+            row["place"].update(text=None, page=None)
+            row["notes"].append(
+                "not stated in the edition; filled from template, not source evidence"
+            )
         if "quote_found" in item:
             row["quote_found"] = item["quote_found"]
+        if "found_on_page" in item:
+            found, claimed = item["found_on_page"], item.get("page")
+            row["found_on_page"] = found
+            if found is not None and found != claimed:
+                row["notes"].append(
+                    f"quote found on file page {found}; claimed file page {claimed}"
+                )
+            elif item.get("quote_found") is False:
+                row["notes"].append(f"quote not found on claimed file page {claimed}")
         if not row["clause"]:
             row["notes"].append("clause not stated")
         if previous and previous[1].get("source") == "assumed":
@@ -247,54 +280,88 @@ def differences(old, new, *, old_edition, new_edition):
 
 _CLAUSE = re.compile(r"^\s*(?:clause\s+)?(\d+(?:\.\d+)+|\d+[.)])\s+", re.I)
 _TIME = re.compile(
-    r"\b(?:unlimited|continuous|\d+(?:\.\d+)?\s*(?:s|seconds?|min|minutes?|hours?|h))\b",
+    r"\b(?:unlimited|continuous|\d+(?:\.\d+)?\s*(?:ms|milliseconds?|s|seconds?|min|minutes?|hours?|h))\b",
     re.I,
 )
 
 
+# One bounded decimal grammar shared by electrical endpoints and power factor.
+# Decimal commas, signs and partial/malformed boundaries are conservatively omitted.
 _NUMBER = r"(?:\d+(?:\.\d+)?|\.\d+)"
+_UNIT = r"(?:Hz|p\.u\.|pu|%)"
 _MEASUREMENT = re.compile(
-    rf"(?P<first>{_NUMBER})\s*(?P<first_unit>Hz|p\.u\.|pu|%)?\s*"
+    rf"(?<![\w.,+−±-])(?P<first>{_NUMBER})\s*(?P<first_unit>{_UNIT})?\s*"
     rf"(?:(?:to|[-–—])\s*(?P<second>{_NUMBER})\s*)?"
-    r"(?P<unit>Hz|p\.u\.|pu|%)(?!\w)",
+    rf"(?P<unit>{_UNIT})(?!\w)",
     re.I,
 )
 _POWER_FACTOR = re.compile(r"\b(?:cos\s*(?:phi|φ)|power factor)\b", re.I)
+_QUANTITIES = {
+    "distortion": re.compile(r"\b(?:THD|distortion|harmonic)\b", re.I),
+    "voltage": re.compile(r"\bvoltage\b", re.I),
+    "frequency": re.compile(r"\bfrequency\b", re.I),
+}
+_UNITS = {"distortion": {"%"}, "voltage": {"pu", "p.u.", "%"}, "frequency": {"hz"}}
+_PF_VALUE = re.compile(
+    rf"^\s*(?:(?:shall|must|be|is|at|of|minimum|not|less|than)\s+)*"
+    rf"(?P<first>{_NUMBER})(?![\w.,])"
+    rf"(?:\s+under.excited\s+to\s+(?P<second>{_NUMBER})(?![\w.,])\s+over.excited)?",
+    re.I,
+)
 
 
 def _line_value(body):
-    """Bind electrical numbers to their units, rather than preceding durations."""
-    distortion = bool(re.search(r"\b(?:THD|distortion|harmonic)\b", body, re.I))
+    """Choose a quantity context, then parse only its explicitly bound endpoints.
+
+    The offer's bare Hz range with unlimited duration is itself a complete
+    withstand interval. Otherwise a named supported quantity is required.
+    Unsupported signs/decimal commas are left for review, never parsed in part.
+    """
+    if re.search(r"±|(?<!\w)[+−-]\s*(?:\d|\.\d)|\d\s*,\s*\d", body) or re.search(
+        r"\bnominal\s+frequency\b", body, re.I
+    ):
+        return None
     pf = _POWER_FACTOR.search(body)
     if pf:
-        tail = body[pf.end() :]
-        nums = numbers(tail, ".")
-        count = (
-            2 if re.search(r"under.excited.*\bto\b.*over.excited", tail, re.I) else 1
-        )
-        selected = nums[:count]
-        if selected and all(
-            n["value"] is not None and not n.get("plusminus") for n in selected
-        ):
-            return "power_factor", None, [float(n["value"]) for n in selected]
-    for match in _MEASUREMENT.finditer(body):
+        match = _PF_VALUE.match(body[pf.end() :])
+        if match:
+            if not match["second"] and re.search(r"\bto\b", body[pf.end() :], re.I):
+                return None
+            tokens = [match["first"]] + ([match["second"]] if match["second"] else [])
+            return "power_factor", None, [float(Decimal(token)) for token in tokens]
+        return None
+    contexts = [key for key, pattern in _QUANTITIES.items() if pattern.search(body)]
+    if len(contexts) > 1:
+        return None  # More than one named quantity needs a shorter cited clause.
+    context = contexts[0] if contexts else None
+    if context != "distortion" and not _TIME.search(body):
+        return None
+    scope = body[_QUANTITIES[context].search(body).end() :] if context else body
+    for match in _MEASUREMENT.finditer(scope):
         unit = match["unit"].lower()
         if match["first_unit"] and match["first_unit"].lower() != unit:
             continue
-        if distortion:
-            if unit != "%":
+        group = context
+        if group is None:
+            if not (
+                unit == "hz"
+                and match["second"]
+                and re.search(r"\bunlimited\b", body, re.I)
+            ):
                 continue
-            group = "distortion"
-        elif not _TIME.search(body):
+            group = "frequency"
+        if unit not in _UNITS[group]:
             continue
-        else:
-            group = "frequency" if unit == "hz" else "voltage"
-        unit = "Hz" if unit == "hz" else "pu" if unit in {"pu", "p.u."} else "%"
-        selected = [match["first"]] + ([match["second"]] if match["second"] else [])
-        # Reuse the document number parser for each explicitly unit-bound endpoint.
-        values = [numbers(token, ".")[0]["value"] for token in selected]
-        if all(value is not None for value in values):
-            return group, unit, [float(value) for value in values]
+        # Do not turn one end of an unsupported range into a scalar proposal.
+        if re.match(r"\s*(?:to|[+−–—-])\s*(?=[.\d])", scope[match.end() :], re.I):
+            return None
+        tokens = [match["first"]] + ([match["second"]] if match["second"] else [])
+        values = [float(Decimal(token)) for token in tokens]
+        return (
+            group,
+            "Hz" if unit == "hz" else "pu" if unit in {"pu", "p.u."} else "%",
+            values,
+        )
     return None
 
 
@@ -367,7 +434,7 @@ def edition(text):
             "in force"
             if re.search(r"\bin force\b", text, re.I)
             and not re.search(
-                r"\bnot\s+(?:yet\s+)?in force\b|\bin force\s+(?:until|if|when)\b",
+                r"\bnot\s+(?:yet\s+)?in force\b|\bin force\s+(?:until|if|when)\b|\bwill\s+be\s+in force\b",
                 text,
                 re.I,
             )
