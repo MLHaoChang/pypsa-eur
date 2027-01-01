@@ -85,8 +85,8 @@
   "form": {
    "battery": {
     "max_hours": 4.0,
-    "efficiency_store": 0.95,
-    "efficiency_dispatch": 0.95
+    "efficiency_store": 0.5,
+    "efficiency_dispatch": 0.5
    },
    "psh": {
     "efficiency_store": 0.95,
@@ -108,7 +108,19 @@
     "efficiency_dispatch": 0.95
    }
   },
-  "ways": {}
+  "ways": {},
+  "battery": {
+   "carriers": [
+    "AC",
+    "DC",
+    "electricity"
+   ],
+   "values": {
+    "max_hours": 4.0,
+    "efficiency_store": 0.5,
+    "efficiency_dispatch": 0.5
+   }
+  }
  },
  "Store": {
   "defaults": {},

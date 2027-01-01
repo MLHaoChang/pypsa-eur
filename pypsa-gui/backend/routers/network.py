@@ -454,7 +454,19 @@ def get_storage_units():
 @router.post("/storage_units", status_code=201)
 def create_storage_unit(su: StorageUnitCreate, cost_basis: CostBasisHeader = None):
     unset_lazy = STORAGE_UNIT_LAZY_COLUMNS - su.model_fields_set
-    return _create_component("StorageUnit", "storage_units", su.name, su.model_dump(exclude={"name"} | unset_lazy), cost_basis)
+    values = su.model_dump(exclude={"name"} | unset_lazy)
+    out = _create_component("StorageUnit", "storage_units", su.name, values, cost_basis)
+    # A new battery's efficiency is the library's (new_unit_defaults.BATTERY): the unit says so, with the pack and
+    # the row, until the user enters one. The value is written now; a later library change does not move it.
+    stamps = new_unit_defaults.library_stamps(su.carrier, values)
+    if stamps:
+        from services.asset_schema import provenance
+
+        with PyPSAService.get_lock():
+            n = PyPSAService.get_network()
+            for column, source in stamps.items():
+                provenance.record(n, "StorageUnit", su.name, column, status="default", source=source)
+    return out
 
 
 @router.put("/storage_units/{name}")
