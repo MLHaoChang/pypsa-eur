@@ -54,8 +54,8 @@ def _current_figures(client):
     return figures
 
 
-def _workbook_run(client):
-    response = client.get(WORKBOOK, params={"views": "capex"})
+def _workbook_run(client, *, stored=False):
+    response = client.get(WORKBOOK, params={"views": "capex", "stored": stored})
     assert response.status_code == 200, response.text
     return response.headers["X-Workbook-Run-Id"]
 
@@ -89,7 +89,8 @@ def test_a_stopped_solve_serves_the_earlier_run_after_rollback(
     assert (after.state, after.solved) == ("current", earlier.solved)
     _ok(client.get("/api/projects/Hub"))
     assert _current_figures(client) == figures
-    assert _workbook_run(client) == run_id
+    # Identify the stored export independently of the failed attempt's lifecycle.
+    assert _workbook_run(client, stored=True) == run_id
 
 
 @pytest.mark.parametrize("options, word", STOPS, ids=["time", "iterations"])
@@ -109,15 +110,22 @@ def test_a_first_stopped_solve_serves_no_figures(
 
 @pytest.mark.parametrize("options, word", STOPS, ids=["time", "iterations"])
 def test_a_stopped_solve_with_a_failed_rollback_withholds_results(
-    client, hub, row, session_ctx, monkeypatch, options, word
+    client, hub, row, session_ctx, monkeypatch, caplog, options, word
 ):
     _current_figures(client)
+    failure = "cannot restore the earlier dispatch"
 
     def broken_put_back(_watch):
-        raise RuntimeError("cannot restore the earlier dispatch")
+        raise RuntimeError(failure)
 
     monkeypatch.setattr(partial_dispatch.Watch, "put_back", broken_put_back)
-    _stop(client, options, word)
+    state = solve(client, solver_options=options)
+    assert f"Termination condition: {word}" in caplog.text
+    assert (state["status"], state["condition"], state["objective"]) == (
+        "failed",
+        failure,
+        None,
+    ), state
     assert_results_withheld(client, session_ctx(client).network)
     save(client)
     after = judged(row)
