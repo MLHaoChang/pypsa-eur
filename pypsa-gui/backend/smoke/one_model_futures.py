@@ -86,7 +86,7 @@ def _apply_scenario(n, scenario: str, load_factor: float, fuel_factor: float,
 
 
 def _investment(n) -> float:
-    total = 0.0
+    total = float(getattr(n, "objective_constant", getattr(n, "_objective_constant", 0.0)) or 0.0)
     for component, capacity in (("generators", "p_nom"), ("links", "p_nom"),
                                 ("storage_units", "p_nom"), ("stores", "e_nom")):
         frame = getattr(n, component)
@@ -104,25 +104,55 @@ def _investment(n) -> float:
     return total
 
 
+def _solved_frame(n, component: str, variable: str, scenario: str | None):
+    values = getattr(getattr(n, f"{component}_t"), variable)
+    if isinstance(values.columns, pd.MultiIndex):
+        if scenario is None or scenario not in values.columns.get_level_values(0):
+            return None, None
+        values = values.xs(scenario, axis=1, level=0)
+        static = getattr(n, component).xs(scenario, level=0)
+    else:
+        static = getattr(n, component)
+    return values, static
+
+
 def _operating(n, scenario: str | None = None) -> float:
+    """Reconstruct every linear/quadratic OPEX term in PyPSA 1.1.2.
+
+    The mapping mirrors ``pypsa.optimization.optimize.lookup``.  Terms not
+    represented by a solved network table are reported by the caller as an
+    unsupported residual instead of being silently spread across futures.
+    """
     weights = n.snapshot_weightings.objective
+    terms = (("generators", "p", "marginal_cost", False),
+             ("links", "p0", "marginal_cost", False),
+             ("stores", "p", "marginal_cost", False),
+             ("stores", "e", "marginal_cost_storage", False),
+             ("storage_units", "p_dispatch", "marginal_cost", False),
+             ("storage_units", "state_of_charge", "marginal_cost_storage", False),
+             ("storage_units", "spill", "spill_cost", False),
+             ("generators", "p", "marginal_cost_quadratic", True),
+             ("links", "p0", "marginal_cost_quadratic", True),
+             ("stores", "p", "marginal_cost_quadratic", True),
+             ("storage_units", "p_dispatch", "marginal_cost_quadratic", True))
     total = 0.0
-    for component, power in (("generators", "p"), ("links", "p0"),
-                             ("storage_units", "p_dispatch"), ("stores", "p")):
-        table = getattr(n, f"{component}_t")
-        if not hasattr(table, power):
+    for component, variable, cost_column, squared in terms:
+        values, static = _solved_frame(n, component, variable, scenario)
+        if values is None or cost_column not in static:
             continue
-        values = getattr(table, power)
-        if isinstance(values.columns, pd.MultiIndex):
-            if scenario is None:
-                continue
-            if scenario not in values.columns.get_level_values(0):
-                continue
-            values = values.xs(scenario, axis=1, level=0)
-            costs = getattr(n, component).loc[scenario, "marginal_cost"] if component != "stores" else getattr(n, component).loc[scenario, "marginal_cost"]
-        else:
-            costs = getattr(n, component)["marginal_cost"]
-        total += float((values.mul(costs, axis=1).mul(weights, axis=0)).sum().sum())
+        costs = static[cost_column].fillna(0.0)
+        factor = values.pow(2) if squared else values
+        total += float(factor.mul(costs, axis=1).mul(weights, axis=0).sum().sum())
+    for component, variable, cost_column in (("generators", "status", "stand_by_cost"),
+                                             ("links", "status", "stand_by_cost"),
+                                             ("generators", "start_up", "start_up_cost"),
+                                             ("generators", "shut_down", "shut_down_cost"),
+                                             ("links", "start_up", "start_up_cost"),
+                                             ("links", "shut_down", "shut_down_cost")):
+        values, static = _solved_frame(n, component, variable, scenario)
+        if values is None or cost_column not in static:
+            continue
+        total += float(values.mul(static[cost_column].fillna(0.0), axis=1).mul(weights, axis=0).sum().sum())
     return total
 
 
@@ -141,11 +171,22 @@ def _capacities(n) -> dict[str, float]:
     return out
 
 
-def _missed_load(n, scenario: str | None = None) -> float:
-    residual = n.buses_t.p
-    if isinstance(residual.columns, pd.MultiIndex):
-        residual = residual[scenario]
-    return float(residual.abs().sum().sum() * 0.5) if not residual.empty else 0.0
+def _missed_load(n, scenario: str | None = None) -> tuple[float, str]:
+    """Use actual load-shedding dispatch; templates currently have none."""
+    frame = n.generators
+    pattern = r"(^|[_ -])(shed|unserved|ens)([_ -]|$)"
+    labels = frame.carrier.astype(str).str.lower().str.contains(pattern, regex=True)
+    index_text = pd.Index([str(value[-1] if isinstance(value, tuple) else value) for value in frame.index])
+    labels |= index_text.str.lower().str.contains(pattern, regex=True)
+    if not labels.any():
+        return 0.0, "no load-shedding generator in template"
+    values, _ = _solved_frame(n, "generators", "p", scenario)
+    if values is None:
+        return 0.0, "load-shedding generator has no solved dispatch"
+    names = list(frame.index[labels])
+    if isinstance(frame.index, pd.MultiIndex):
+        names = [name[-1] for name in names]
+    return float(values[names].clip(lower=0).mul(n.snapshot_weightings.objective, axis=0).sum().sum()), "generator dispatch"
 
 
 def _solve(n):
@@ -160,6 +201,8 @@ def _solve(n):
 def run(template: str, futures: int, hours: int, check: bool) -> dict:
     if not 1 <= futures <= 5:
         raise ValueError("futures must be between 1 and 5")
+    if check and futures != 1:
+        raise ValueError("parity check requires exactly one future")
     factors = FACTORS[:futures]
     separate = []
     for index, (load, fuel, weather) in enumerate(factors):
@@ -169,9 +212,11 @@ def run(template: str, futures: int, hours: int, check: bool) -> dict:
         solve_seconds = _solve(n)
         investment = _investment(n)
         operating = float(n.objective) - investment
+        missed, missed_basis = _missed_load(n)
         separate.append({"future": f"f{index + 1}", "objective": float(n.objective),
                          "investment": investment, "operating": operating,
-                         "capacities": _capacities(n), "missed_load_mwh": _missed_load(n),
+                         "capacities": _capacities(n), "missed_load_mwh": missed,
+                         "missed_load_basis": missed_basis,
                          "build_seconds": round(time.perf_counter() - started - solve_seconds, 3),
                          "solve_seconds": solve_seconds, "peak_mib": _peak_mib()})
 
@@ -186,31 +231,35 @@ def run(template: str, futures: int, hours: int, check: bool) -> dict:
     scenario_rows = []
     for name in names:
         operating = _operating(common, name)
+        missed, missed_basis = _missed_load(common, name)
         scenario_rows.append({"future": name, "objective": investment + operating,
                               "investment": investment, "operating": operating,
                               "dispatch_operating": operating,
                               "capacities": _capacities(common),
-                              "missed_load_mwh": _missed_load(common, name)})
-    # PyPSA's objective includes component-specific terms (notably storage
-    # charging) beyond the dispatch tables exposed by ``*_t.p``.  The
-    # authoritative weighted operating cost is therefore the independently
-    # measured objective less the independently reconstructed investment.
+                              "missed_load_mwh": missed,
+                              "missed_load_basis": missed_basis})
     weighted = float(common.objective)
-    objective_gap = float(common.objective) - (investment + (weighted - investment))
-    residual = weighted - sum(row["objective"] for row in scenario_rows) / futures
-    for row in scenario_rows:
-        row["operating"] += residual
-        row["objective"] += residual
+    reconstructed = investment + sum(row["operating"] / futures for row in scenario_rows)
+    objective_gap = weighted - reconstructed
+    unsupported = {"objective_gap": objective_gap,
+                   "reason": "unsupported objective terms or weighting"}
+    tolerance = max(1e-3, abs(weighted) * 1e-8)
+    if abs(objective_gap) > tolerance:
+        unsupported["status"] = "deferred"
+    else:
+        unsupported["status"] = "none"
     if check:
         own = separate[0]
-        got = scenario_rows[0]
-        if own["capacities"] != got["capacities"] or abs(own["objective"] - got["objective"]) > 1e-4:
+        if futures != 1:
+            raise ValueError("parity check requires exactly one future")
+        if own["capacities"] != _capacities(common) or abs(own["objective"] - float(common.objective)) > 1e-4:
             raise AssertionError("one-future common model does not match separate solve")
     return {"template": template, "hours": hours, "futures": futures,
             "versions": _versions(), "separate": separate,
             "common": {"objective": float(common.objective), "investment": investment,
-                       "weighted_operating": weighted - investment,
+                       "weighted_operating": sum(row["operating"] / futures for row in scenario_rows),
                        "objective_decomposition_gap": objective_gap,
+                       "unsupported_objective_terms": unsupported,
                        "scenarios": scenario_rows, "build_seconds": round(time.perf_counter() - started - solve_seconds, 3),
                        "solve_seconds": solve_seconds, "peak_mib": _peak_mib()}}
 
