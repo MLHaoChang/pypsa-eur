@@ -44,6 +44,8 @@ import { CARRIER_CATALOG_NAMES } from '../utils/carrierCatalog'
 import { vintageCloneToast, saveFailedToast } from '../utils/toasts'
 import VintagePeriodBoundsModal from '../components/VintagePeriodBoundsModal'
 import { useAssetSchema } from '../hooks/useAssetSchema'
+import { newUnitFallback } from '../api/assetSchema'
+import { NEW_UNIT_DEFAULTS_FAILED, useNewUnitDefaultsState } from '../hooks/useNewUnitDefaults'
 import { useAssetProvenance } from '../hooks/useAssetProvenance'
 import { buildPatch, cardCostClaim, omitDerived, seedForm } from '../utils/assetForm'
 import { AssetFieldsEdit, assetReadoutItems, fieldHelp, fieldUnit, schemaFields } from './properties/AssetFields'
@@ -1288,6 +1290,15 @@ function AddForm({ bus, type, onClose }: { bus: string; type: AddType; onClose: 
   const { data: carriers = [] } = useQuery({ queryKey: nk(currentProject, 'carriers'), queryFn: networkApi.getCarriers })
   const f = (k: string) => fields[k] ?? ''
   const set = (k: string, v: string) => setFields(p => ({ ...p, [k]: v }))
+  // What an empty input falls back to is the backend's (`new_unit_defaults.py`); this form holds no number of
+  // its own. Left out of the request, a column gets the class's default.
+  const { data: newUnits, failed: newUnitsFailed, retry: retryNewUnits } = useNewUnitDefaultsState()
+  const newUnit = type ? newUnits?.[type] : undefined
+  const fallback = (k: string) => {
+    const v = newUnitFallback(newUnit, 'quick_add', k)
+    return typeof v === 'number' ? v : undefined
+  }
+  const hint = (k: string) => { const v = fallback(k); return v === undefined ? undefined : String(v) }
 
   // Default carrier to the bus's own carrier so H₂ buses get H₂ by default
   const busObj = (buses as Bus[]).find(b => b.name === bus)
@@ -1301,6 +1312,10 @@ function AddForm({ bus, type, onClose }: { bus: string; type: AddType; onClose: 
     mutationFn: async () => {
       const name = f('name')
       if (!name) throw new Error('Name required')
+      if (!newUnit) {
+        if (newUnitsFailed) retryNewUnits()
+        throw new Error(newUnitsFailed ? `${NEW_UNIT_DEFAULTS_FAILED} Try again.` : 'Still loading; try again in a moment')
+      }
       const proj = useUIStore.getState().currentProject
       if (type === 'Generator') {
         await networkApi.createGenerator({ name, bus, carrier: carrierValue, p_nom: parseFloat(f('p_nom')) || 0, marginal_cost: parseFloat(f('mc')) || 0, capital_cost: parseFloat(f('cc')) || 0 } as Partial<Generator>)
@@ -1311,7 +1326,7 @@ function AddForm({ bus, type, onClose }: { bus: string; type: AddType; onClose: 
         return qc.invalidateQueries({ queryKey: nk(proj, 'loads') })
       }
       if (type === 'StorageUnit') {
-        await networkApi.createStorageUnit({ name, bus, carrier: carrierValue, p_nom: parseFloat(f('p_nom')) || 0, max_hours: parseFloat(f('max_hours')) || 6 } as Partial<StorageUnit>)
+        await networkApi.createStorageUnit({ name, bus, carrier: carrierValue, p_nom: parseFloat(f('p_nom')) || 0, max_hours: parseFloat(f('max_hours')) || undefined } as Partial<StorageUnit>)
         return qc.invalidateQueries({ queryKey: nk(proj, 'storage_units') })
       }
       if (type === 'Store') {
@@ -1321,7 +1336,7 @@ function AddForm({ bus, type, onClose }: { bus: string; type: AddType; onClose: 
       if (type === 'Line') {
         const bus1 = f('bus1')
         if (!bus1) throw new Error('Target bus required')
-        await networkApi.createLine({ name, bus0: bus, bus1, s_nom: parseFloat(f('s_nom')) || 100, length: parseFloat(f('length')) || 1, r: parseFloat(f('r')) || 0.01, x: parseFloat(f('x')) || 0.1 } as Partial<Line>)
+        await networkApi.createLine({ name, bus0: bus, bus1, s_nom: parseFloat(f('s_nom')) || fallback('s_nom'), length: parseFloat(f('length')) || fallback('length'), r: parseFloat(f('r')) || fallback('r'), x: parseFloat(f('x')) || fallback('x') } as Partial<Line>)
         return qc.invalidateQueries({ queryKey: nk(proj, 'lines') })
       }
     },
@@ -1361,7 +1376,7 @@ function AddForm({ bus, type, onClose }: { bus: string; type: AddType; onClose: 
       {type === 'Generator' && inp('Running cost (€/MWh)', 'mc', '0', 'number')}
       {type === 'Generator' && inp('Yearly capital cost (€/MW/yr)', 'cc', '0', 'number')}
       {type === 'Load' && inp('Demand (MW)', 'p_set', '0', 'number')}
-      {type === 'StorageUnit' && inp('Max hours (h)', 'max_hours', '6', 'number')}
+      {type === 'StorageUnit' && inp('Max hours (h)', 'max_hours', hint('max_hours'), 'number')}
       {type === 'Store' && inp('Energy capacity (MWh)', 'e_nom', '0', 'number')}
       {type === 'Line' && (
         <>
@@ -1372,10 +1387,10 @@ function AddForm({ bus, type, onClose }: { bus: string; type: AddType; onClose: 
               {(buses as Bus[]).filter((b: Bus) => b.name !== bus).map((b: Bus) => <option key={b.name} value={b.name}>{b.name}</option>)}
             </select>
           </label>
-          {inp('Rating (MW)', 's_nom', '100', 'number')}
-          {inp('Length (km)', 'length', '1', 'number')}
-          {inp('R (pu)', 'r', '0.01', 'number')}
-          {inp('X (pu)', 'x', '0.1', 'number')}
+          {inp('Rating (MW)', 's_nom', hint('s_nom'), 'number')}
+          {inp('Length (km)', 'length', hint('length'), 'number')}
+          {inp('R (pu)', 'r', hint('r'), 'number')}
+          {inp('X (pu)', 'x', hint('x'), 'number')}
         </>
       )}
       <button onClick={() => mut.mutate()} disabled={mut.isPending}

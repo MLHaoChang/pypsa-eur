@@ -11,6 +11,7 @@ from models.process_unit import RELIEF_COLUMNS
 from services.adequacy import assumed_ranges as _ranges
 from services.adequacy.mc import MAX_DRAWS as _MC_MAX_DRAWS
 from services.adequacy.occurrence import VALID_BASES
+from services.asset_schema.new_unit_defaults import class_default as _new
 from services.project_settings import POC_XR_MAX
 
 # Frontend Edit-card UX sends `null` for blanked optional bounds (so the
@@ -143,7 +144,7 @@ class BusCreate(BaseModel):
     x: float = 0.0
     y: float = 0.0
     country: str = ""
-    unit: str = "MW"
+    unit: str = _new("Bus", "unit")
     control: str = "PQ"
     sub_network: str = ""
     # Load-flow voltage set point and band, per unit; written only when sent (expert-catalogue 10).
@@ -200,10 +201,10 @@ class LineCreate(BaseModel):
     mttr_hours: MttrHours | None = None
     bus0: str
     bus1: str
-    length: Finite = 1.0
+    length: Finite = _new("Line", "length")
     type: str = ""
     r: Finite = 0.0
-    x: Finite = 0.01
+    x: Finite = _new("Line", "x")
     b: Finite = 0.0
     g: Finite = 0.0
     s_max_pu: Finite = 1.0
@@ -223,7 +224,7 @@ class LineCreate(BaseModel):
     # to be set per-asset whenever overnight_cost is.
     discount_rate: float | None = None
     terrain_factor: Finite = 1.0
-    carrier: str = "AC"
+    carrier: str = _new("Line", "carrier")
     # S1c-2: the investment typed per MVA and km (GUI columns, services/asset_schema). When priced, the
     # cost columns are derived from it times `length` over the line's `lifetime`, and re-derived whenever
     # the length changes.
@@ -527,12 +528,13 @@ class StorageUnitCreate(_AssumedRange):
     p_nom_extendable: bool = False
     p_nom_min: Finite = 0.0
     p_nom_max: _NoneToPosInf = Field(default=float("inf"))
-    max_hours: Finite = 6.0
-    efficiency_store: Finite = 0.9
-    efficiency_dispatch: Finite = 0.9
+    # What a new unit gets when nothing is entered is held in one place (`_new`); never a literal here.
+    max_hours: Finite = _new("StorageUnit", "max_hours")
+    efficiency_store: Finite = _new("StorageUnit", "efficiency_store")
+    efficiency_dispatch: Finite = _new("StorageUnit", "efficiency_dispatch")
     standing_loss: Finite = 0.0
-    cyclic_state_of_charge: bool = True
-    state_of_charge_initial: Finite = 0.5
+    cyclic_state_of_charge: bool = _new("StorageUnit", "cyclic_state_of_charge")
+    state_of_charge_initial: Finite = _new("StorageUnit", "state_of_charge_initial")
     # Exogenous energy input to the storage SoC equation (MW). Constant value
     # set here; time-varying inflows go through `storage_units_t.inflow` via
     # the generic /timeseries upload endpoint. Required to model hydro
@@ -651,7 +653,7 @@ class TransformerCreate(BaseModel):
     type: str = ""
     s_nom: Finite = 0.0
     r: Finite = 0.0
-    x: Finite = 0.1
+    x: Finite = _new("Transformer", "x")
     tap_ratio: Finite = 1.0
     tap_side: int = 0
     tap_position: int = 0
