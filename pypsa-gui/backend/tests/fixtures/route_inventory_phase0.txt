@@ -158,6 +158,9 @@ GET     /api/library/series                                                     
 POST    /api/library/series                                                        -> put_series_api_library_series_post
 POST    /api/library/series/upload                                                 -> upload_series_api_library_series_upload_post
 GET     /api/library/series/{name}                                                 -> get_series_api_library_series__name__get
+GET     /api/library/shelves                                                       -> read_shelves_api_library_shelves_get
+GET     /api/library/shelves/fit/{project_id}                                      -> fit_shelves_api_library_shelves_fit__project_id__get
+GET     /api/library/shelves/search                                                -> search_shelves_api_library_shelves_search_get
 POST    /api/library_reference/preview                                             -> preview_library_reference_api_library_reference_preview_post
 GET     /api/local-settings                                                        -> get_local_settings_api_local_settings_get
 PUT     /api/local-settings/anthropic-key                                          -> put_anthropic_key_api_local_settings_anthropic_key_put
