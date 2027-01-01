@@ -61,7 +61,7 @@ export const startNewText = {
     industrial: 'These are starting values of an industrial plant. Change them to yours.',
     other: 'These are starting values for the Other site preset. Change them to yours.',
   },
-  noOffGridSite: 'Not available yet for a site without a grid.',
+  noOffGridSite: 'Not yet available for a site without a grid.',
   load: (stage: number) => `Peak load in stage ${stage}`,
   year: (stage: number) => `Year for stage ${stage}`,
   addStage: 'Add stage',
