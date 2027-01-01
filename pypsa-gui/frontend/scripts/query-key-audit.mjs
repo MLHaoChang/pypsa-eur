@@ -50,12 +50,17 @@ function sourceValue(expr, checker, seen = new Set()) {
     const vals = expr.elements.map(e => sourceValue(e, checker, seen))
     return { value: vals.map(v => v.value), static: vals.every(v => v.static) }
   }
-  if (ts.isIdentifier(expr)) {
-    let sym = checker.getSymbolAtLocation(expr)
+  if (ts.isIdentifier(expr) || ts.isPropertyAccessExpression(expr)) {
+    const target = ts.isPropertyAccessExpression(expr) ? expr.name : expr
+    let sym = checker.getSymbolAtLocation(target)
     if (sym && sym.flags & ts.SymbolFlags.Alias) sym = checker.getAliasedSymbol(sym)
     const decl = sym?.valueDeclaration ?? sym?.declarations?.[0]
     if (decl && !seen.has(decl) && ts.isVariableDeclaration(decl) && decl.initializer
       && (ts.getCombinedNodeFlags(decl) & ts.NodeFlags.Const)) {
+      seen.add(decl)
+      return sourceValue(decl.initializer, checker, seen)
+    }
+    if (decl && !seen.has(decl) && ts.isPropertyAssignment(decl)) {
       seen.add(decl)
       return sourceValue(decl.initializer, checker, seen)
     }
@@ -89,6 +94,25 @@ function scan(srcRoot) {
     const decl = declarationOf(node)
     return !decl || decl.getSourceFile().isDeclarationFile
   }
+  function packageDeclaration(decl, packageName) {
+    if (!decl) return false
+    const path = resolve(decl.getSourceFile().fileName).split(sep).join('/')
+    return path.includes(`/node_modules/${packageName}/`) || path.includes(`/node_modules/.pnpm/${packageName.replace('/', '+')}@`)
+  }
+  function isReactQueryDeclaration(decl) {
+    return packageDeclaration(decl, '@tanstack/react-query') || packageDeclaration(decl, '@tanstack/query-core')
+  }
+  function isReactDeclaration(decl) {
+    if (packageDeclaration(decl, 'react')) return true
+    if (!decl) return false
+    const path = resolve(decl.getSourceFile().fileName).split(sep).join('/')
+    return path.includes('/node_modules/@types/react/') || path.includes('/node_modules/.pnpm/@types+react@')
+  }
+  function isReactHookCall(call, hookName) {
+    const ex = call.expression
+    const name = ts.isPropertyAccessExpression(ex) ? ex.name.text : ts.isIdentifier(ex) ? ex.text : ''
+    return name === hookName && isReactDeclaration(declarationOf(ts.isPropertyAccessExpression(ex) ? ex.name : ex))
+  }
   function isClient(node) {
     const decl = declarationOf(node)
     return !!decl && resolve(decl.getSourceFile().fileName) === resolve(join(srcRoot, 'api', 'client.ts'))
@@ -105,15 +129,16 @@ function scan(srcRoot) {
     }
     return null
   }
-  function functionValue(expr) {
+  function functionValue(expr, seen = new Set()) {
     expr = unwrap(expr)
     if (expr && (ts.isArrowFunction(expr) || ts.isFunctionExpression(expr) || ts.isFunctionDeclaration(expr) || ts.isMethodDeclaration(expr))) return expr
     if (!expr || !(ts.isIdentifier(expr) || ts.isPropertyAccessExpression(expr))) return null
     const target = ts.isPropertyAccessExpression(expr) ? expr.name : expr
     const decl = declarationOf(target)
-    if (!decl) return null
+    if (!decl || seen.has(decl)) return null
+    seen.add(decl)
     if (ts.isFunctionDeclaration(decl) || ts.isMethodDeclaration(decl)) return decl
-    if ((ts.isVariableDeclaration(decl) || ts.isPropertyAssignment(decl)) && decl.initializer) return functionValue(decl.initializer)
+    if ((ts.isVariableDeclaration(decl) || ts.isPropertyAssignment(decl)) && decl.initializer) return functionValue(decl.initializer, seen)
     return null
   }
   function returnedExpression(fn) {
@@ -189,8 +214,12 @@ function scan(srcRoot) {
 
   function queryName(call) {
     const ex = call.expression
-    const name = ts.isPropertyAccessExpression(ex) ? ex.name.text : ts.isIdentifier(ex) ? ex.text : ''
-    return QUERY_APIS.has(name) ? name : null
+    const target = ts.isPropertyAccessExpression(ex) ? ex.name : ts.isIdentifier(ex) ? ex : null
+    if (!target) return null
+    const decl = declarationOf(target)
+    const name = decl?.name && ts.isIdentifier(decl.name) ? decl.name.text : ''
+    if (!QUERY_APIS.has(name)) return null
+    return isReactQueryDeclaration(decl) ? name : null
   }
   function queryEntries(call, name) {
     if (name !== 'useQueries') return [{ options: call.arguments[0], node: call }]
@@ -206,10 +235,24 @@ function scan(srcRoot) {
     const keyProp = property(opts, 'queryKey')
     const expr = keyProp?.initializer
     if (!expr) return { root: null, scoped: false, expr: null }
-    const e = unwrap(expr)
-    if (ts.isCallExpression(e) && ts.isIdentifier(e.expression) && e.expression.text === 'nk') {
+    let e = unwrap(expr)
+    const aliases = new Set()
+    while (ts.isIdentifier(e)) {
+      const decl = declarationOf(e)
+      if (!decl || aliases.has(decl) || !ts.isVariableDeclaration(decl) || !decl.initializer
+        || !(ts.getCombinedNodeFlags(decl) & ts.NodeFlags.Const)) break
+      aliases.add(decl)
+      e = unwrap(decl.initializer)
+    }
+    if (ts.isCallExpression(e) && (ts.isIdentifier(e.expression) || ts.isPropertyAccessExpression(e.expression))) {
+      const calleeDecl = declarationOf(ts.isPropertyAccessExpression(e.expression) ? e.expression.name : e.expression)
+      const isNk = calleeDecl && resolve(calleeDecl.getSourceFile().fileName) === resolve(join(srcRoot, 'utils', 'queryKeys.ts'))
+        && ((ts.isFunctionDeclaration(calleeDecl) && calleeDecl.name?.text === 'nk')
+          || (ts.isVariableDeclaration(calleeDecl) && calleeDecl.name.getText() === 'nk'))
+      if (isNk) {
       const root = sourceValue(e.arguments[1], checker)
       return { root: root.static ? String(root.value) : null, scoped: true, expr }
+      }
     }
     const arr = ts.isArrayLiteralExpression(e) ? e : null
     const root = arr?.elements[0] ? sourceValue(arr.elements[0], checker) : { static: false }
@@ -247,20 +290,48 @@ function scan(srcRoot) {
     }
     return [...new Set(out)].sort()
   }
-  function intervalCanStop(expr) {
+  function intervalResultLeaves(expr) {
     expr = unwrap(expr)
-    if (expr && (ts.isArrowFunction(expr) || ts.isFunctionExpression(expr))) {
-      let falseReturn = false
-      const hasFalse = n => n?.kind === ts.SyntaxKind.FalseKeyword
-      const visit = n => {
-        if (ts.isReturnStatement(n) && hasFalse(n.expression)) falseReturn = true
-        if (ts.isConditionalExpression(n) && (hasFalse(n.whenTrue) || hasFalse(n.whenFalse))) falseReturn = true
-        ts.forEachChild(n, visit)
+    if (!expr) return []
+    if (!(ts.isArrowFunction(expr) || ts.isFunctionExpression(expr))) expr = functionValue(expr)
+    if (!expr || !(ts.isArrowFunction(expr) || ts.isFunctionExpression(expr) || ts.isFunctionDeclaration(expr) || ts.isMethodDeclaration(expr))) return []
+    const returns = []
+    if (!ts.isBlock(expr.body)) returns.push(expr.body)
+    else {
+      const visit = node => {
+        if (ts.isReturnStatement(node)) { if (node.expression) returns.push(node.expression); return }
+        if (node !== expr.body && ts.isFunctionLike(node)) return
+        ts.forEachChild(node, visit)
       }
       visit(expr.body)
-      return falseReturn
     }
-    return false
+    const leaves = []
+    const split = node => {
+      node = unwrap(node)
+      if (node && ts.isConditionalExpression(node)) { split(node.whenTrue); split(node.whenFalse) }
+      else if (node) leaves.push(node)
+    }
+    returns.forEach(split)
+    return leaves
+  }
+  function intervalCanStop(expr) {
+    return intervalResultLeaves(expr).some(leaf => {
+      const value = sourceValue(leaf, checker)
+      return value.static && value.value === false
+    })
+  }
+  function intervalHasFastResult(expr) {
+    return intervalResultLeaves(expr).some(leaf => {
+      const value = sourceValue(leaf, checker)
+      return value.static && typeof value.value === 'number' && value.value < 2000
+    })
+  }
+  function intervalHasUnknownResult(expr) {
+    const unwrapped = unwrap(expr)
+    const fn = unwrapped && (ts.isArrowFunction(unwrapped) || ts.isFunctionExpression(unwrapped)) ? unwrapped : functionValue(unwrapped)
+    if (!fn) return false
+    const leaves = intervalResultLeaves(fn)
+    return !leaves.length || leaves.some(leaf => !sourceValue(leaf, checker).static)
   }
   function optionValue(opts, name) {
     const init = property(opts, name)?.initializer
@@ -290,12 +361,13 @@ function scan(srcRoot) {
           if (!urls.length) addUnresolved(sf, entry.node, 'query request URL is not statically resolved')
           if (interval.expr) {
             const iv = sourceValue(interval.expr, checker)
-            const low = iv.static && typeof iv.value === 'number' && iv.value < 2000
+            const low = (iv.static && typeof iv.value === 'number' && iv.value < 2000) || intervalHasFastResult(interval.expr)
             const enabledValue = enabled.expr ? sourceValue(enabled.expr, checker) : { static: false }
             const enabledCanStop = !!enabled.expr && !(enabledValue.static && enabledValue.value === true)
             const stopped = enabledCanStop || intervalCanStop(interval.expr)
             const disabled = iv.static && iv.value === false
             if (!disabled && (low || !stopped)) places[places.length - 1]._pollFinding = true
+            if (intervalHasUnknownResult(interval.expr)) addUnresolved(sf, interval.expr, 'refetchInterval callback result is not statically resolved')
           }
           for (const url of urls) {
             if (/\/projects?\/\{\}/.test(url) && !key.scoped) places[places.length - 1]._projectFinding = true
@@ -337,29 +409,52 @@ function scan(srcRoot) {
 
   const queryRanges = places.map(p => ({ sf: p._rangeNode.getSourceFile(), start: p._rangeNode.getStart(), end: p._rangeNode.end }))
   const outsidePlaces = []
+  const directRequestNodes = new Map(directRequests.map(r => [r.node, r]))
+  const effectRequestNodes = new Set()
+  function functionName(fn) {
+    if (fn.name && ts.isIdentifier(fn.name)) return fn.name.text
+    const parent = fn.parent
+    if (ts.isVariableDeclaration(parent) && ts.isIdentifier(parent.name)) return parent.name.text
+    if (ts.isPropertyAssignment(parent) && parent.name && ts.isIdentifier(parent.name)) return parent.name.text
+    return ''
+  }
+  function visitEffect(fn, visited = new Set()) {
+    if (!fn?.body || visited.has(fn)) return
+    visited.add(fn)
+    const walk = node => {
+      if (node !== fn && ts.isFunctionLike(node)) return
+      if (ts.isCallExpression(node)) {
+        if (apiBindingsByCall.has(node)) effectRequestNodes.add(node)
+        else {
+          const target = functionValue(node.expression)
+          if (target && files.includes(target.getSourceFile().fileName)) visitEffect(target, visited)
+        }
+      }
+      ts.forEachChild(node, walk)
+    }
+    walk(fn.body)
+  }
+  for (const sf of program.getSourceFiles()) {
+    if (sf.isDeclarationFile || !files.includes(sf.fileName)) continue
+    const visit = node => {
+      if (ts.isCallExpression(node) && isReactHookCall(node, 'useEffect') && node.arguments.length < 2) {
+        const effect = unwrap(node.arguments[0])
+        if (effect && (ts.isArrowFunction(effect) || ts.isFunctionExpression(effect))) visitEffect(effect)
+      }
+      ts.forEachChild(node, visit)
+    }
+    visit(sf)
+  }
   for (const request of directRequests) {
     if (!request.url || !request.url.startsWith('/api')) continue
     const sf = request.sf
     const insideQuery = queryRanges.some(r => r.sf === sf && request.node.getStart() >= r.start && request.node.end <= r.end)
     if (insideQuery) continue
-    let componentOrEffect = false
-    for (let n = request.node.parent; n; n = n.parent) {
-      if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === 'useEffect') {
-        if (n.arguments.length < 2) componentOrEffect = true
-        break
-      }
-      if (ts.isFunctionLike(n)) {
-        const parentCall = n.parent
-        if (ts.isCallExpression(parentCall) && ts.isIdentifier(parentCall.expression) && parentCall.expression.text === 'useEffect') {
-          if (parentCall.arguments.length < 2) componentOrEffect = true
-          break
-        }
-        const nm = n.name?.getText()
-        if (nm && /^[A-Z]/.test(nm)) componentOrEffect = true
-        break
-      }
-    }
-    if (componentOrEffect) {
+    let owner = null
+    for (let n = request.node.parent; n; n = n.parent) if (ts.isFunctionLike(n)) { owner = n; break }
+    const componentOrEffect = !!owner && /^[A-Z]/.test(functionName(owner))
+    const reachedFromEffect = effectRequestNodes.has(request.node)
+    if (componentOrEffect || reachedFromEffect) {
       const place = { file: rel(sf), line: lineOf(sf, request.node), api: 'direct request', keyRoot: null, keyThroughNk: false,
         urls: [request.url], staleTime: '(not applicable)', refetchInterval: '(not applicable)', enabled: '(not applicable)' }
       outsidePlaces.push(place)
@@ -377,15 +472,14 @@ function scan(srcRoot) {
   }
 }
 
-// Exactly one invented example of each acceptance finding. The same scanner
+// Invented acceptance cases and reviewer boundary controls. The same scanner
 // and API binding traversal runs against this temporary source tree.
 const SELF_TEST_SOURCE = `
-declare function useQuery(options: any): any
-declare function useQueries(options: any): any
-declare function useInfiniteQuery(options: any): any
-declare function useEffect(callback: () => void, deps?: unknown[]): void
-declare const queryClient: { prefetchQuery(options: any): any; fetchQuery(options: any): any }
+import { useQuery, useQuery as rq, useQueries, useInfiniteQuery, QueryClient } from '@tanstack/react-query'
+import { useEffect } from 'react'
+import { nk as networkKey } from './utils/queryKeys'
 declare const projectId: string
+const queryClient = new QueryClient()
 const sharedA = useQuery({ queryKey: ['alpha'], queryFn: () => fetch('/api/shared') })
 const sharedB = useQuery({ queryKey: ['beta'], queryFn: () => fetch('/api/shared') })
 const staleA = useQuery({ queryKey: ['drift'], staleTime: 100, queryFn: () => fetch('/api/stale-a') })
@@ -394,15 +488,35 @@ const rapid = useQuery({ queryKey: ['rapid'], refetchInterval: 1000, enabled: tr
 const enabledTrueIsNotAStop = useQuery({ queryKey: ['enabled-true-negative'], refetchInterval: 3000, enabled: true, queryFn: () => fetch('/api/enabled-true') })
 const enabledGuardStops = useQuery({ queryKey: ['enabled-guard-negative'], refetchInterval: 3000, enabled: Boolean(projectId), queryFn: () => fetch('/api/enabled-guard') })
 const falseReturnStops = useQuery({ queryKey: ['false-return-negative'], refetchInterval: () => projectId ? 3000 : false, queryFn: () => fetch('/api/false-return') })
+const mismatchPoll = { confirmMs: 1000, idleMs: 5000 }
+const mismatch = useQuery({ queryKey: ['mismatch'], refetchInterval: () => projectId ? mismatchPoll.confirmMs : mismatchPoll.idleMs, queryFn: () => fetch('/api/mismatch') })
 const batch = useQueries({ queries: [{ queryKey: ['batch'], queryFn: () => fetch('/api/batch') }] })
 const infinite = useInfiniteQuery({ queryKey: ['infinite'], queryFn: () => fetch('/api/infinite') })
 queryClient.prefetchQuery({ queryKey: ['prefetch'], queryFn: () => fetch('/api/prefetch') })
-queryClient.fetchQuery({ queryKey: ['fetch-query'], queryFn: () => fetch('/api/fetch-query') })
+queryClient.fetchQuery({ queryKey: ['genuine-client'], queryFn: () => fetch('/api/genuine-client') })
 const unscoped = useQuery({ queryKey: ['manual-project'], queryFn: () => fetch(\`/api/projects/\${projectId}/summary\`) })
+const nkAlias = networkKey(projectId, 'nk-alias')
+useQuery({ queryKey: nkAlias, queryFn: () => fetch(\`/api/projects/\${projectId}/nk-alias\`) })
+const keyAlias = ['constant-key-alias'] as const
+useQuery({ queryKey: keyAlias, queryFn: () => fetch('/api/key-alias') })
+function nk(_project: string, root: string) { return [root] }
+useQuery({ queryKey: nk(projectId, 'fake-nk'), queryFn: () => fetch(\`/api/projects/\${projectId}/fake-nk\`) })
+const unrelated = { fetchQuery(options: unknown) { return options } }
+unrelated.fetchQuery({ queryKey: ['lookalike'], queryFn: () => fetch('/api/not-react-query') })
+rq({ queryKey: ['aliased-query'], queryFn: () => fetch('/api/aliased-query') })
+const first = second
+const second = first
+useQuery({ queryKey: ['cycle'], queryFn: first })
+useQuery({ queryKey: ['after-cycle'], queryFn: () => fetch('/api/after-cycle') })
 function DirectRequest() {
   useEffect(() => { void fetch('/api/direct') })
   return null
 }
+const ArrowPage = () => { void fetch('/api/render'); return null }
+const getSummary = () => fetch('/api/effect-helper')
+function EffectPage() { useEffect(() => { void getSummary() }); return null }
+const HandlerPage = () => { const onClick = () => fetch('/api/deferred-handler'); return null }
+function DeferredEffect() { useEffect(() => { setTimeout(() => fetch('/api/nested-deferred')) }); return null }
 `
 const EXPECTED_SELF_TEST_FINDINGS = [...FINDING_KINDS].sort()
 
@@ -411,18 +525,24 @@ function selfTest() {
   try {
     const src = join(root, 'src')
     mkdirSync(src, { recursive: true })
+    mkdirSync(join(src, 'utils'), { recursive: true })
+    mkdirSync(join(src, 'node_modules', '@tanstack', 'react-query'), { recursive: true })
+    mkdirSync(join(src, 'node_modules', 'react'), { recursive: true })
     writeFileSync(join(src, 'fixture.tsx'), SELF_TEST_SOURCE)
+    writeFileSync(join(src, 'utils', 'queryKeys.ts'), 'export function nk(_project: string | null, root: string, ...rest: unknown[]) { return [root, _project, ...rest] }\n')
+    writeFileSync(join(src, 'node_modules', '@tanstack', 'react-query', 'index.ts'), `export function useQuery(options: any): any { return options }\nexport function useQueries(options: any): any { return options }\nexport function useInfiniteQuery(options: any): any { return options }\nexport class QueryClient { prefetchQuery(options: any): any { return options } fetchQuery(options: any): any { return options } }\n`)
+    writeFileSync(join(src, 'node_modules', 'react', 'index.ts'), 'export function useEffect(callback: () => void, deps?: unknown[]): void { void callback; void deps }\n')
     const result = scan(src)
     const actual = result.findings.map(f => f.kind).sort()
     if (JSON.stringify(actual) !== JSON.stringify(EXPECTED_SELF_TEST_FINDINGS)) {
       throw new Error(`self-test expected exactly ${EXPECTED_SELF_TEST_FINDINGS.join(', ')}; got ${actual.join(', ') || '(none)'}; unresolved=${JSON.stringify(result.not_resolved)}; queries=${JSON.stringify(result.queries)}`)
     }
     const totalPlaces = result.findings.reduce((n, f) => n + f.places.length, 0)
-    if (totalPlaces !== 8) throw new Error(`self-test expected 8 finding places including the enabled:true negative control, got ${totalPlaces}`)
+    if (totalPlaces !== 12) throw new Error(`self-test expected 12 finding places including reviewer controls, got ${totalPlaces}`)
     const pollPlaces = result.findings.find(f => f.kind === 'rapid_or_unbounded_poll')?.places ?? []
     const pollRoots = pollPlaces.map(p => p.keyRoot).sort()
-    if (JSON.stringify(pollRoots) !== JSON.stringify(['enabled-true-negative', 'rapid'])) {
-      throw new Error(`self-test polling boundary mismatch; expected only rapid and enabled:true, got ${pollRoots.join(', ')}`)
+    if (JSON.stringify(pollRoots) !== JSON.stringify(['enabled-true-negative', 'mismatch', 'rapid'])) {
+      throw new Error(`self-test polling boundary mismatch; expected rapid, enabled:true, and mismatch confirm interval, got ${pollRoots.join(', ')}`)
     }
     if (result.findings.some(f => f.places.some(p => ['enabled-guard-negative', 'false-return-negative'].includes(p.keyRoot)))) {
       throw new Error('self-test incorrectly flagged an enabled guard or false-return stop condition')
@@ -430,7 +550,25 @@ function selfTest() {
     for (const apiName of ['useQueries', 'useInfiniteQuery', 'prefetchQuery', 'fetchQuery']) {
       if (!result.queries.some(p => p.api === apiName && p.urls.length === 1)) throw new Error(`self-test did not resolve ${apiName}`)
     }
-    process.stdout.write('self-test passed: exactly five finding kinds across eight expected places, including poll boundary controls\n')
+    const aliasedKey = result.queries.find(p => p.urls.includes('/api/projects/{}/nk-alias'))
+    if (!aliasedKey || aliasedKey.keyRoot !== 'nk-alias' || !aliasedKey.keyThroughNk) throw new Error('self-test did not resolve the imported nk alias and const key alias')
+    if (!result.queries.some(p => p.urls.includes('/api/key-alias') && p.keyRoot === 'constant-key-alias')) throw new Error('self-test did not resolve a const query-key alias')
+    if (!result.queries.some(p => p.api === 'useQuery' && p.keyRoot === 'aliased-query')) throw new Error('self-test did not recognize the React Query hook import alias')
+    if (!result.queries.some(p => p.api === 'fetchQuery' && p.keyRoot === 'genuine-client') || result.queries.some(p => p.keyRoot === 'lookalike')) {
+      throw new Error(`self-test did not distinguish QueryClient.fetchQuery from an unrelated object method: ${JSON.stringify(result.queries.filter(p => p.api === 'fetchQuery' || p.keyRoot === 'lookalike'))}`)
+    }
+    const fakeNk = result.queries.find(p => p.urls.includes('/api/projects/{}/fake-nk'))
+    if (!fakeNk || fakeNk.keyRoot !== null || fakeNk.keyThroughNk || !result.not_resolved.some(p => p.line === fakeNk.line && p.reason.includes('query key root'))) {
+      throw new Error('self-test trusted a local fake nk or failed to preserve its unresolved root')
+    }
+    const outside = result.findings.find(f => f.kind === 'request_outside_react_query')?.places ?? []
+    const outsideUrls = outside.flatMap(p => p.urls).sort()
+    if (JSON.stringify(outsideUrls) !== JSON.stringify(['/api/direct', '/api/effect-helper', '/api/render'])) throw new Error(`self-test outside-query reachability mismatch: ${outsideUrls.join(', ')}`)
+    const cycle = result.queries.find(p => p.keyRoot === 'cycle')
+    const following = result.queries.find(p => p.keyRoot === 'after-cycle')
+    if (!cycle || cycle.urls.length || !result.not_resolved.some(p => p.line === cycle.line && p.reason.includes('queryFn'))
+      || !following?.urls.includes('/api/after-cycle')) throw new Error('self-test cycle recovery did not preserve unresolved cycle and following valid query')
+    process.stdout.write('self-test passed: five acceptance findings plus reviewer alias, reachability, polling, and cycle controls\n')
   } finally { rmSync(root, { recursive: true, force: true }) }
 }
 
