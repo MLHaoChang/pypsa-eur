@@ -87,6 +87,7 @@ def start_fmea_sweep(
         raise HTTPException(422, voll_refusal("the contingency sweep"))
     lock = PyPSAService.get_lock()
     from services.adequacy.engine_revision import battery_note_field
+    from services.adequacy import study_rules
     from services.adequacy.grid_connection import SWEEP_NOTE
 
     scenarios = list(getattr(body, "scenarios", None) or [])
@@ -96,6 +97,8 @@ def start_fmea_sweep(
                     "base_restored": None, "base_restore_status": None,
                     "network_revision": preflight_revision,
                     "solve_source": solve_source,
+                    # The one rule this record is made under; the others read it as before.
+                    study_rules.KEY: [study_rules.SWEEP_BUS_BY_NAME],
                     "started_at": time.time(), "thread": None,
                     "stop_event": stop_event, **battery_note_field(n, SWEEP_NOTE)}
 

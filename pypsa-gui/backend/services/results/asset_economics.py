@@ -988,9 +988,7 @@ def compute_asset_economics(n, cfg, *, result_df, price_limit: str | None = None
     from services.results.economics_caveats import interior_optimum_notes
     from services.solver.capex_budget import result_notes
     from services.period_utils import assumed_life_notes
-    from services.adequacy import planned_stops
-    # Task 83: planned stops of process units that this plan does not hold.
-    reading_notes = result_notes(n) + planned_stops.result_notes(n) + assumed_life_notes(n) + interior_optimum_notes(n, {
+    reading_notes = result_notes(n) + assumed_life_notes(n) + interior_optimum_notes(n, {
         "Generator": [r["name"] for r in gen_rows],
         "StorageUnit": [r["name"] for r in su_rows],
         "Store": [r["name"] for r in store_rows],

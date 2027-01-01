@@ -105,6 +105,7 @@ import { ChatAnnouncer } from './ChatAnnouncer'
 import { useChatAnnouncer } from '../store/chatAnnouncer'
 import { useRunChatLine } from './runStatus/runChatLine'
 import { RunEstimateLine } from './runStatus/RunEstimateLine'
+import { pressed } from '../frame/keys'
 export { guidedCardSummary } from './ConfirmationCard'
 
 // Phase D — extensions accepted by the file picker / drag-drop overlay.
@@ -3551,8 +3552,7 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
   // still comes first, so a literal "j" never toggles a panel.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey)) return
-      if (e.key !== 'j' && e.key !== 'J') return
+      if (!pressed(e, 'assistant')) return
       e.preventDefault()
       const ui = useUIStore.getState()
       ui.setAssistantDockOpen(!ui.assistantDockOpen)

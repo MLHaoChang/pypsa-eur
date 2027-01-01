@@ -75,19 +75,10 @@ def captured_only() -> tuple[str, ...]:
     return (CC_FILE,)
 
 
-def plan_files() -> tuple[str, ...]:
-    """Files a plan reads from the folder of its solve that are no sidecar: the
-    maintenance windows, the planned stops of process units. Their part of the
-    exact input fingerprint (`planned_stops.fingerprint_part`) is what a
-    write-back compares, so they are not in the sidecars' sha256."""
-    from services.adequacy.ram_inputs import MW_FILE
-    return (MW_FILE,)
-
-
 def solve_inputs() -> tuple[str, ...]:
     """Every file a capture holds (C6b): the hydrate set, the sidecars and the
     files only a capture takes."""
-    return HYDRATE_FILES + sidecars() + captured_only() + plan_files()
+    return HYDRATE_FILES + sidecars() + captured_only()
 
 
 @contextlib.contextmanager
@@ -176,7 +167,7 @@ def capture(ctx, project_dir, solver_config_json: str | None) -> dict:
         identity = current(ctx, project_dir)
         (tmp / "metadata.json").write_text(json.dumps({"network_revision": identity["network_revision"]}))
         src = pathlib.Path(project_dir)
-        for name in sidecars() + captured_only() + plan_files():
+        for name in sidecars() + captured_only():
             path = _source(src, name)
             if path is not None:
                 (tmp / name).parent.mkdir(parents=True, exist_ok=True)

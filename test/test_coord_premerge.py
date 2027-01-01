@@ -39,7 +39,31 @@ def commit(repo, files, msg):
 
 @pytest.fixture
 def repos(tmp_path):
-    """A remote with master and a PR branch forked from it, plus a clone."""
+    """
+    A remote with master and a PR branch forked from it, plus a clone.
+
+    Master loads every module of the app's folders, so a new file there counts as used
+    (ONE-READER-1); ``bare_repos`` is the same without that.
+    """
+    return make_repos(tmp_path, LOADS_EVERYTHING)
+
+
+@pytest.fixture
+def bare_repos(tmp_path):
+    return make_repos(tmp_path, {})
+
+
+LOADS_EVERYTHING = {
+    f"{folder}/loads_all.{ext}": text
+    for folder, ext, text in [
+        ("gridspine", "py", "pkgutil.walk_packages(path)\n"),
+        ("pypsa-gui/backend/services", "py", "pkgutil.walk_packages(path)\n"),
+        ("pypsa-gui/frontend/src", "ts", "import.meta.glob('./**/*.ts')\n"),
+    ]
+}
+
+
+def make_repos(tmp_path, seed):
     remote = tmp_path / "remote"
     remote.mkdir()
     git(remote, "init", "-q", "-b", "master")
@@ -47,7 +71,7 @@ def repos(tmp_path):
     git(remote, "config", "user.name", "t")
     commit(
         remote,
-        {"a.py": "a\n", "b.py": "b\n", "docs/superpowers/OPEN-ITEMS.md": "x\n"},
+        {"a.py": "a\n", "b.py": "b\n", "docs/superpowers/OPEN-ITEMS.md": "x\n", **seed},
         "init",
     )
     git(remote, "branch", "pr")
@@ -2378,3 +2402,195 @@ def test_a_file_the_pr_edits_and_master_moves_away_is_an_overlap(repos):
     res = run(clone)
     section = res.stdout.split("== files changed on both sides")[1].split("\n== ")[0]
     assert "gridspine/a.py" in section, res.stdout
+
+
+SERVICES = "pypsa-gui/backend/services/adequacy"
+
+
+@pytest.mark.parametrize(
+    "files, on_master, unread",
+    [
+        ({f"{SERVICES}/fresh.py": "x = 1\n"}, {}, True),
+        (
+            {f"{SERVICES}/fresh.py": "x = 1\n", "test/test_fresh.py": "fresh\n"},
+            {"docs/x.md": "fresh\n"},
+            True,
+        ),
+        (
+            {
+                f"{SERVICES}/fresh.py": "x = 1\n",
+                f"{SERVICES}/two.py": "from . import fresh\n",
+            },
+            {},
+            True,  # named by a file of the same change
+        ),
+        # Each condition off.
+        (
+            {"pypsa-gui/frontend/src/components/Fresh.ts": "declare global {}\n"},
+            {},
+            False,
+        ),
+        ({f"{SERVICES}/fresh.py": "K = 'sk-abcdefgh1234'\n"}, {}, False),
+        ({"pypsa-gui/backend/services/fresh.py": "x = 1\n"}, {}, False),
+        ({f"{SERVICES}/zqpkg/__init__.py": "x = 1\n"}, {}, False),
+        ({f"{SERVICES}/__init__.py": "x = 1\n"}, {}, False),
+        (
+            {"pypsa-gui/frontend/src/components/fresh.d.ts": "declare const x: 1\n"},
+            {},
+            False,
+        ),
+        ({f"{SERVICES}/fresh.py": "import os\nX = os.environ\n"}, {}, False),
+        ({f"{SERVICES}/fresh.py": "@router.get('/x')\ndef x(): pass\n"}, {}, False),
+        (
+            {
+                "pypsa-gui/frontend/src/components/Fresh.tsx": "export const x = () => fetch('/x')\n"
+            },
+            {},
+            False,
+        ),
+        ({"pypsa-gui/frontend/src/pages/Fresh.tsx": "export const x = 1\n"}, {}, True),
+        ({f"{SERVICES}/fresh.py": "x = 1\n", "a.py": "changed = 1\n"}, {}, False),
+        ({"pypsa-gui/backend/routers/fresh.py": "x = 1\n"}, {}, False),
+        ({f"{SERVICES}/fresh.json": "{}\n"}, {}, False),
+        ({f"{SERVICES}/fresh.py": "import subprocess\n"}, {}, False),
+        (
+            {f"{SERVICES}/fresh.py": "x = 1\n", "scripts/coord/x.py": "x = 1\n"},
+            {},
+            False,
+        ),
+        (
+            {f"{SERVICES}/fresh.py": "x = 1\n"},
+            {"u.py": "from services import fresh\n"},
+            False,
+        ),
+        (
+            {f"{SERVICES}/fresh.py": "x = 1\n"},
+            {"u.py": "from .fresh import x\n"},
+            False,
+        ),
+        (
+            {f"{SERVICES}/fresh.py": "x = 1\n"},
+            {"u.py": 'importlib.import_module("services.fresh")\n'},
+            False,
+        ),
+        ({f"{SERVICES}/fresh.py": "x = 1\n"}, {"u.py": 'PARTS = ["fresh"]\n'}, False),
+        (
+            {f"{SERVICES}/plug/fresh.py": "x = 1\n"},
+            {"u.py": 'importlib.import_module(f"services.plug.{name}")\n'},
+            False,
+        ),
+        (
+            {"pypsa-gui/frontend/src/lib/Fresh.ts": "export const x = 1\n"},
+            {"pypsa-gui/frontend/src/u.ts": "import { x } from './lib/Fresh'\n"},
+            False,
+        ),
+    ],
+)
+def test_one_reader_for_a_new_part_that_nothing_uses(
+    bare_repos, files, on_master, unread
+):
+    remote, clone = bare_repos
+    if on_master:
+        commit(remote, on_master, "there before")
+    publish_pr(remote, files)
+    res = run(clone, comments=[], PREMERGE_WAIVE="", PREMERGE_TEMPLATE_SYNC="skip")
+    assert ("SECOND PASS OK missing" not in res.stdout) is unread, res.stdout
+    assert ("new part that nothing uses (ONE-READER-1)" in res.stdout) is unread
+
+
+def test_a_batch_that_uses_the_new_part_asks_the_second_reader(bare_repos):
+    remote, clone = bare_repos
+    publish_pr(remote, {f"{SERVICES}/fresh.py": "x = 1\n"})
+    git(remote, "checkout", "-q", "-b", "claude/batch-x", "master")
+    batch = commit(remote, {"u.py": "from services import fresh\n"}, "connects")
+    git(remote, "checkout", "-q", "master")
+    git(clone, "fetch", "-q", "origin", "claude/batch-x")
+    res = run(clone, comments=[], PREMERGE_WAIVE="", PREMERGE_TREE=batch)
+    assert "SECOND PASS OK missing" in res.stdout, res.stdout
+
+
+def test_an_executable_part_keeps_the_second_reader(bare_repos):
+    remote, clone = bare_repos
+    git(remote, "checkout", "-q", "pr")
+    part = remote / SERVICES / "fresh.py"
+    part.parent.mkdir(parents=True, exist_ok=True)
+    part.write_text("x = 1\n")
+    part.chmod(0o755)
+    git(remote, "add", "-A")
+    git(remote, "commit", "-q", "-m", "pr")
+    git(remote, "update-ref", "refs/pull/7/head", git(remote, "rev-parse", "HEAD"))
+    git(remote, "checkout", "-q", "master")
+    res = run(clone, comments=[], PREMERGE_WAIVE="", PREMERGE_TEMPLATE_SYNC="skip")
+    assert "SECOND PASS OK missing" in res.stdout, res.stdout
+
+
+def test_a_changed_file_that_nothing_names_keeps_the_second_reader(bare_repos):
+    remote, clone = bare_repos
+    commit(remote, {f"{SERVICES}/old.py": "x = 1\n"}, "there before")
+    git(remote, "branch", "-f", "pr", "master")
+    publish_pr(remote, {f"{SERVICES}/old.py": "x = 2\n"})
+    res = run(clone, comments=[], PREMERGE_WAIVE="", PREMERGE_TEMPLATE_SYNC="skip")
+    assert "SECOND PASS OK missing" in res.stdout, res.stdout
+
+
+def test_a_failed_search_is_not_read_as_nothing_found(monkeypatch):
+    sys.path.insert(0, str(Path(__file__).parents[1] / "scripts/coord"))
+    import gate_files
+
+    monkeypatch.setattr(
+        gate_files.subprocess,
+        "run",
+        lambda cmd, **kw: subprocess.CompletedProcess(cmd, 128, "", "boom"),
+    )
+    with pytest.raises(RuntimeError):
+        gate_files.naming("HEAD", ["fresh"])
+
+
+def test_a_batch_is_the_tree_its_members_are_checked_for(monkeypatch):
+    sys.path.insert(0, str(Path(__file__).parents[1] / "scripts/coord"))
+    import batch_check
+
+    envs = []
+    monkeypatch.setattr(
+        batch_check.subprocess,
+        "run",
+        lambda cmd, **kw: (
+            envs.append(kw["env"]) or subprocess.CompletedProcess(cmd, 0, "")
+        ),
+    )
+    assert batch_check.reviewed({"number": 1, "head": {"sha": "a"}}, "", "tree9")
+    assert envs[0]["PREMERGE_TREE"] == "tree9"
+
+
+def test_a_second_pass_not_ok_still_blocks_a_new_part(bare_repos):
+    remote, clone = bare_repos
+    head = publish_pr(remote, {f"{SERVICES}/fresh.py": "x = 1\n"})
+    notes = [f"GK OK @{head}: checked", f"SECOND PASS NOT OK @{head}: no"]
+    res = run(clone, comments=notes, PREMERGE_WAIVE="")
+    assert "SECOND PASS NOT OK" in res.stdout and res.returncode == 1, res.stdout
+
+
+def test_a_held_part_with_one_reader_needs_no_row_of_its_own(monkeypatch):
+    """``UNREAD`` rows name files, not reviewers (HOLDS, ONE-READER-1)."""
+    sys.path.insert(0, str(Path(__file__).parents[1] / "scripts/coord"))
+    import batch_check
+
+    rows = "GK\tf.py\nUNREAD\tf.py\n"
+    note = [
+        {
+            "user": {"login": batch_check.REPO.split("/")[0]},
+            "body": "GK OK @abc1234: ok",
+        }
+    ]
+    seen = []
+    monkeypatch.delenv("PREMERGE_REVIEWER_LOGINS", raising=False)
+    monkeypatch.setattr(batch_check, "own_comparison", lambda *a: ["a", "b"])
+    monkeypatch.setattr(batch_check, "gh_pages", lambda path: note)
+    monkeypatch.setattr(batch_check, "verdicts", lambda *a: [("GK", "OK", "abc1234")])
+    monkeypatch.setattr(
+        batch_check.subprocess,
+        "run",
+        lambda cmd, **kw: seen.append(cmd) or subprocess.CompletedProcess(cmd, 0, rows),
+    )
+    assert batch_check.reviews_at(1, "abc1234", "m", "tree9") == ("GK", None)
+    assert seen[0][-1] == "tree9"

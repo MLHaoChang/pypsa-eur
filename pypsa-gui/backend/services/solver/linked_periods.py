@@ -40,6 +40,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from services.period_utils import stage_count
+
 MARKER = "linked_days"
 COMPONENTS = (
     # component, SOC variable, cyclic flag, initial SOC
@@ -59,7 +61,7 @@ def apply_linked_days(n, result, keep=None) -> None:
     timesteps, when they are `n`'s own snapshots)."""
     if getattr(result, "mode", None) != "monthly_linked":
         raise ValueError("apply_linked_days needs a monthly_linked aggregation")
-    if isinstance(n.snapshots, pd.MultiIndex):
+    if stage_count(n):
         raise ValueError("linked representative days solve one investment period")
     keep = pd.Index(result.snapshots.get_level_values(-1) if keep is None else keep)
     if len(keep) != len(result.snapshots):
@@ -125,7 +127,7 @@ def add_linked_storage_constraints(n, snapshots) -> None:
     lay = layout(n)
     if lay is None:
         return
-    if getattr(n, "_multi_invest", False) or isinstance(n.snapshots, pd.MultiIndex):
+    if getattr(n, "_multi_invest", False) or stage_count(n):
         raise ValueError("linked representative days solve one investment period")
     sns = pd.Index(snapshots)
     if len(sns) != len(n.snapshots):

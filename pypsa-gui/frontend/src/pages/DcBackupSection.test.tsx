@@ -169,6 +169,24 @@ describe('DcBackupSection', () => {
     expect(screen.queryByTestId('dc-backup-not-assessable')).toBeNull()
   })
 
+  it('names the window a verdict is for and what the other periods gave', async () => {
+    results.getEhTemplate.mockResolvedValue(meta('genset'))
+    const w = { first: '2030-01-01 00:00:00', period: 2030, hours: 4, snapshots: 4, energy_mwh: 40 }
+    campus.assessDcBackup.mockResolvedValue(assessment({ proofs: {
+      genset: { ...proof('fail'), window: w, other_windows: [
+        { period: 2040, window_first: '2030-01-01 00:00:00', verdict: 'pass', window_unserved_mwh: 0 },
+        { period: 2050, window_first: '2030-01-01 00:00:00', verdict: 'pass', window_unserved_mwh: 0, no_critical_load: true },
+      ] },
+      bess: proof('pass'),
+    } }))
+    const user = userEvent.setup()
+    renderIt()
+    await user.click(await screen.findByTestId('dc-backup-assess'))
+    expect(text(await screen.findByTestId('dc-backup-windows-genset'))).toBe(
+      'Gensets: the verdict is for the window from 1 Jan 00:00 (period 2030). Also tried: 1 Jan 00:00 (period 2040) passes; no critical load in 2050.')
+    expect(screen.queryByTestId('dc-backup-windows-bess')).toBeNull()
+  })
+
   it('says nothing about the build on a genset-built project', async () => {
     const user = userEvent.setup()
     results.getEhTemplate.mockResolvedValue(meta('bess'))

@@ -72,6 +72,8 @@ class MembersRequest(BaseModel):
     # Optional role per user id (project-viewer-role 01). A member with no
     # entry keeps the stored role; a new member defaults to editor.
     roles: dict[str, Literal["editor", "viewer"]] = {}
+    # An empty snapshot means the page saw no members. Older clients omit it.
+    read_roles: dict[str, Literal["editor", "viewer"]] = {}
 
 
 # The FLAT legacy store: <root>/<display-name>/network.nc. Distinct from
@@ -2988,23 +2990,28 @@ def save_project(
     # `project_uuid` instead would treat a name-only binding as unbound and
     # move the pointer on a Save-a-Copy, which must never rebind.
     was_unbound = PyPSAService.get_active_context().loaded_project is None
-    result = _save_context(
-        PyPSAService.get_active_context(),
-        name,
-        project_row=project,
-        objective=objective,
-        force=force,
-        expect=expect,
-        rebind=rebind,
-        replace_results=replace_results,
-        save_wait=5,  # a request holds a worker thread and can be repeated
-        parent_project_override=parent_project_override,
-        scenario_description_override=scenario_description_override,
-        apply_overrides=apply_overrides,
-        storage_dir=storage_dir,
-        db=db,
-        user=user,
-    )
+    from services import dirty_state
+
+    # A copy under another name leaves the open project's own file as it was.
+    own_file = rebind or was_unbound or ctx.loaded_project == name
+    with dirty_state.keeping_undo(ctx) if own_file and not clear_undo else contextlib.nullcontext():
+        result = _save_context(
+            PyPSAService.get_active_context(),
+            name,
+            project_row=project,
+            objective=objective,
+            force=force,
+            expect=expect,
+            rebind=rebind,
+            replace_results=replace_results,
+            save_wait=5,  # a request holds a worker thread and can be repeated
+            parent_project_override=parent_project_override,
+            scenario_description_override=scenario_description_override,
+            apply_overrides=apply_overrides,
+            storage_dir=storage_dir,
+            db=db,
+            user=user,
+        )
     # Step 0b: if this save CLAIMED or REBOUND the context (a draft becoming a
     # real project, or Save-As), the session is now looking at that project —
     # move its pointer to match. Without this the context is re-keyed from the
@@ -3022,7 +3029,7 @@ def save_project(
     # the undo stack so revert can't roll back across the checkpoint. Autosave
     # passes clear_undo=false to keep the in-memory revert history intact.
     if clear_undo:
-        from services import dirty_state, undo_service
+        from services import undo_service
         undo_service.clear()
         dirty_state.clear()  # memory and disk now agree
     return result
@@ -4765,10 +4772,12 @@ def load_project(
         # the load is refused instead. The study check above reads the caller's
         # own context, not this one.
         PyPSAService.refuse_if_study_running("load a project", ctx=displaced)
+        from services import dirty_state
+
         # Before the save, so an edit during it counts as moved (`_moved_since`).
         kept_mark = _edit_mark(displaced)
         results_unsaved = displaced.results_unsaved
-        unsaved = results_unsaved or len(displaced.undo.stack) > 0
+        unsaved = dirty_state.unsaved(displaced)
         if not unsaved and _solver_in_flight_ctx(displaced):
             raise HTTPException(409, {
                 "error_kind": "solver_in_flight",
@@ -6528,14 +6537,25 @@ def put_project_members(
         user_ids = [_uuid.UUID(str(uid)) for uid in body.user_ids]
     except (ValueError, TypeError) as exc:
         raise HTTPException(400, "user_ids must be valid UUID strings") from exc
-    try:
-        roles = {_uuid.UUID(str(uid)): role for uid, role in body.roles.items()}
-    except (ValueError, TypeError) as exc:
-        raise HTTPException(400, "roles keys must be valid UUID strings") from exc
-    if len(roles) != len(body.roles):
-        raise HTTPException(400, "roles names the same user more than once")
 
-    return project_registry.set_root_members(db, user, project, user_ids, roles)
+    def parse_roles(
+        field: str, entries: dict[str, Literal["editor", "viewer"]]
+    ) -> dict[_uuid.UUID, str]:
+        try:
+            parsed = {_uuid.UUID(uid): role for uid, role in entries.items()}
+        except ValueError as exc:
+            raise HTTPException(400, f"{field} keys must be valid UUID strings") from exc
+        if len(parsed) != len(entries):
+            raise HTTPException(400, f"{field} names the same user more than once")
+        return parsed
+
+    roles = parse_roles("roles", body.roles)
+    read_roles = (
+        parse_roles("read_roles", body.read_roles) if "read_roles" in body.model_fields_set else None
+    )
+    return project_registry.set_root_members(
+        db, user, project, user_ids, roles, read_roles=read_roles
+    )
 
 
 @router.get("/{name}/statistics")

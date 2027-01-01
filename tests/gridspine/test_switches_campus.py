@@ -250,6 +250,7 @@ GATE = "calls the gate, itself or through build_campus"
 BUILT = "takes a net or a built campus; the gate refuses to build one with switches"
 GRID = "reads the grid's model or a results file, never a campus file"
 DRAFT = "writes a campus file and reads none"
+FEEDERS = "counts a bus's feeders; its callers refuse switches or say that their bays are not counted"
 OWN_DRAFT = (
     "reads only the campus it has drafted itself, and a draft writes no switches"
 )
@@ -282,7 +283,9 @@ HOW = {
     "gridspine/ranking/campus.py": GATE,
     "gridspine/readback/results.py": GRID,
     "gridspine/schema/refusal.py": TEXT,
+    "gridspine/static/branch_years.py": BUILT,
     "gridspine/static/cable_r.py": BUILT,
+    "gridspine/static/campus_bays.py": FEEDERS,
     "gridspine/static/campus_compliance.py": BUILT,
     "gridspine/static/campus_flow.py": BUILT,
     "gridspine/static/campus_hours.py": RESULT,
@@ -361,6 +364,7 @@ def _calls(tree, *names):
 RAW = {
     "gridspine/drivers/campus_study.py": {
         "_compliance_not_judged",
+        "_run_campus_spec",  # behind its own gate
         "invest_campus",
         "rate_campus",
         "size_campus",
@@ -379,7 +383,6 @@ RAW = {
     "gridspine/static/campus_invest.py": {
         "_add_candidates",
         "_apply",
-        "_bays",
         "_cable_candidates",
         "_cable_need",
         "_investment",
@@ -402,7 +405,7 @@ RAW = {
         "start_milp_job",  # "cables" is the name of an argument: the usable current
     },
     "pypsa-gui/backend/services/equipment_schedule.py": {
-        "_bays",
+        "_compensation_bus",
         "_transformers",
     },
 }

@@ -9,6 +9,7 @@ the apply. State is injected so this module never imports ``routers.*``.
 from __future__ import annotations
 
 import contextvars as _contextvars
+import json
 import logging
 import math
 import threading as _threading
@@ -21,6 +22,7 @@ from pydantic import ConfigDict, StrictInt
 
 from models.schemas import Finite as _Finite
 from services.adequacy import study_rules
+from services.period_utils import stage_count
 from services.pypsa_service import PyPSAService
 
 logger = logging.getLogger("pypsa_gui.results")
@@ -41,9 +43,7 @@ def _digests(project_dir) -> dict[str, str]:
     return solve_capture.sidecar_hashes(project_dir)
 
 
-def _snapshot_sidecars(
-    project_dir, *, plan_files: bool = True
-) -> tuple[str | None, dict[str, str] | None]:
+def _snapshot_sidecars(project_dir) -> tuple[str | None, dict[str, str] | None]:
     """A private temporary copy of the project's solve sidecars and their
     digests, or (None, None) for a project with no directory (unsaved)."""
     import pathlib
@@ -55,10 +55,7 @@ def _snapshot_sidecars(
     if not project_dir:
         return None, None
     snap = pathlib.Path(tempfile.mkdtemp(prefix="pypsa-front-inputs-"))
-    # The planned stops too: a solve of the copy has them or says it does not.
-    for name in solve_capture.sidecars() + (
-        solve_capture.plan_files() if plan_files else ()
-    ):
+    for name in solve_capture.sidecars():
         src = solve_capture._source(pathlib.Path(project_dir), name)
         if src is not None:
             (snap / name).parent.mkdir(parents=True, exist_ok=True)
@@ -95,23 +92,27 @@ def sidecars_changed(project_dir, basis) -> bool | None:
 
 # The EH study's freshness basis (template-e2e 59, GK A A1): the solve
 # sidecars' digests, except the campus file, which a solve reads only for its
-# `campus.f_hz` (`solver.island.campus_f_hz`); its entry is that effective
-# value, so a campus redraft that keeps the frequency leaves the study current.
+# `campus.f_hz` and the steady limits it holds differently from the settings
+# (`solver.island.with_campus`); its entry is those effective
+# values, so a campus redraft that keeps the frequency leaves the study current.
 STUDY_BASIS_UNREADABLE = "unreadable"
 
 
 def study_basis(project_dir) -> dict[str, str]:
     """The inputs an EH study read from ``project_dir``: the sidecars' sha256,
-    with the campus file's entry replaced by ``f_hz=<campus_f_hz>``, or
+    with the campus file's entry replaced by ``f_hz=<campus_f_hz>`` and the
+    steady limits it holds differently from the settings, if any, or
     ``STUDY_BASIS_UNREADABLE`` when that cannot be read. No campus file and a
     file stating 50 Hz are the same input."""
     from services.campus_electrical_service import CAMPUS_FILE, SUBDIR
-    from services.solver.island import campus_f_hz
+    from services.solver.island import campus_f_hz, two_values_in
 
     basis = dict(_digests(project_dir))
     campus = f"{SUBDIR}/{CAMPUS_FILE}"
     try:
         basis[campus] = f"f_hz={float(campus_f_hz(project_dir))}"
+        if two := two_values_in(project_dir):
+            basis[campus] += f" two_values={json.dumps(two, sort_keys=True)}"
     except Exception:  # noqa: BLE001 — any refusal: the input is not known
         basis[campus] = STUDY_BASIS_UNREADABLE
     return basis
@@ -240,6 +241,7 @@ def start_front(body: FrontRequest, *, solver_state: dict, publish_study):
         import shutil
 
         from services.adequacy.ram_inputs import (
+            maintenance_note,
             mw_note_field,
             not_modelled_note,
             note_field,
@@ -249,15 +251,8 @@ def start_front(body: FrontRequest, *, solver_state: dict, publish_study):
         try:
             dirty_state.capture(record, study_ctx, lock=lock)
             snap, digests = _snapshot_sidecars(project_dir)
-            from services.adequacy import planned_stops
-
-            record["planned_stops_read"] = planned_stops.read_now(n, snap)
             cc_note = not_modelled_note(project_dir)
-            from services.adequacy.redundancy import _detach_solver_model
-
-            with lock:
-                _detach_solver_model(n)
-                mw_note = planned_stops.study_note(n, project_dir)
+            mw_note = maintenance_note(project_dir)
             res = run_front_study(
                 n, lock, cfg, stop_event=stop_event, storage_dir=snap, **kw
             )
@@ -312,7 +307,6 @@ def _apply_rows(
 ) -> dict:
     """``{component_class: [{"name", "updates"}]}`` for the point, or the
     refusal, before any write (no partial apply)."""
-    import pandas as pd
 
     from services import dirty_state
     from services.adequacy.sweep import _CAPACITY_ATTRS
@@ -358,7 +352,7 @@ def _apply_rows(
     caps = p["point"].get("capacities") or {}
 
     n = PyPSAService.get_network()
-    if isinstance(n.snapshots, pd.MultiIndex):
+    if stage_count(n):
         raise HTTPException(
             422,
             "a front point holds one size per asset; applying it to a "

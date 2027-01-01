@@ -495,7 +495,6 @@ JOB_KEYS = {
     "inputs",
     "fingerprint",
     "sidecar_digests",
-    "planned_stops_read",
 }
 #: The polled row's keys: the sheet itself never travels on the poll (GK A 10a-7).
 ROW_KEYS = {

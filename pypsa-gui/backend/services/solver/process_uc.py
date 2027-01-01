@@ -585,13 +585,11 @@ def _solve_window(m, sns, multi, cfg, solver_options, kw) -> tuple[str, str, flo
     # operating cost of the window (capex is a constant, not a decision).
     # The ramp rows are the unit's own, so the check has them as the plan does (E1-32). A link the plan sized holds
     # its connection schedule by a row, not in p_max_pu (E8-12): it needs it here too.
-    # Planned stops (task 83): ``m`` has the plan's masked series; the rows hold its units off in a stop.
-    from services.adequacy import planned_stops
     from services.adequacy.energization import wrap_lp
 
     common = dict(snapshots=sns, solver_name=cfg.solver_name, solver_options=solver_options,
                   transmission_losses=bool(getattr(cfg, "transmission_losses", False)),
-                  include_objective_constant=False, extra_functionality=committable_ramp.wrap_lp(m, planned_stops.wrap_lp(m, wrap_lp(m, None))), **kw)
+                  include_objective_constant=False, extra_functionality=committable_ramp.wrap_lp(m, wrap_lp(m, None)), **kw)
     # Multi-period: one period's snapshots with multi_investment_periods, so PyPSA applies
     # build_year and lifetime (an asset not active in the period has no capacity). No
     # single-period retry: it would make every asset active; a failure is "unverified".
@@ -863,12 +861,8 @@ def binary_check(n, cfg, *, solver_options: dict | None = None, solve=None) -> d
 _WORKER: dict = {}
 
 
-def _init_worker(path: str, cfg, opts: dict, left: float, token: str) -> None:
+def _init_worker(path: str, cfg, opts: dict, left: float) -> None:
     import pypsa
-
-    from services.adequacy import planned_stops
-
-    planned_stops.adopt_token(token)  # the planned stops placed on the plan are read in this process too
 
     run_deadline.begin(left)  # the process ends with the check, and shares the end of its run
     _WORKER.update(n=pypsa.Network(path), cfg=cfg, opts=opts)
@@ -888,7 +882,6 @@ def _solve_in_workers(n, cfg, solver_options: dict, slots: list, workers: int) -
     """``_period_row`` of each window in ``slots``, in order, on ``workers`` fresh processes. Each worker reads the
     solved network once from a temporary NetCDF export (a Network does not pickle); an abort's KeyboardInterrupt
     stops them all."""
-    from services.adequacy import planned_stops
     from services.pypsa_service import PyPSAService
 
     with tempfile.TemporaryDirectory(prefix="uc-check-") as tmp:
@@ -897,8 +890,7 @@ def _solve_in_workers(n, cfg, solver_options: dict, slots: list, workers: int) -
         with PyPSAService.get_netcdf_io_lock():
             plan.export_to_netcdf(path)
         pool = ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context("spawn"),
-                                   initializer=_init_worker, initargs=(path, cfg, solver_options, run_deadline.left(),
-                                             planned_stops.process_token()))
+                                   initializer=_init_worker, initargs=(path, cfg, solver_options, run_deadline.left()))
         try:
             futures = [pool.submit(_row_in_worker, slot) for slot in slots]
             pending = set(futures)

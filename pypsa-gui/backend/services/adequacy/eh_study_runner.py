@@ -665,9 +665,6 @@ def start_eh_study(
         (template-e2e 12), so an edit is in both the copy and the revision or
         in neither. The mutation lock is held here: no ``lock=``."""
         dirty_state.capture(record, study_ctx)
-        from services.adequacy import planned_stops
-
-        record["planned_stops_read"] = planned_stops.read_now(live, record["project_dir"])
         record[RECORD_KEY] = ends_used(live)
         chain_record.read_inputs()
         if cap_mw is not None:

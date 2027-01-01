@@ -1098,13 +1098,6 @@ def _walk_digests(ctx, forms, recipes=None, island=True, topology=None):
     if part is not None:
         both("island-rows/1")
         both(part)
-    # Task 83: the plan takes a process unit out in its planned stops, which are stored beside the network.
-    # Appended only when a saved window names a process unit, so a plan from before reads out of date only then.
-    from services.adequacy import planned_stops as _stops
-    part = _stops.fingerprint_part(n, getattr(ctx, "storage_dir", None))
-    if part is not None:
-        both("planned-stops/1")
-        both(part)
     # Grid audit 01: a run solved before `inactive_parts` kept a switched-off line or transformer in its
     # loops, so its flows and cost may be wrong. The mark makes such a run out of date; appended only when
     # a passive branch is switched off (`active` itself is hashed above).
@@ -1427,9 +1420,7 @@ def _record_solve_inputs(network, config):
         ctx = PyPSAService.build_context()
         ctx.network = network
         ctx.solver_state["solver_config"] = config
-    from services.adequacy import planned_stops
-
-    with planned_stops.as_read(network), one_input_walk():  # issue 225: the two reads, and nothing between them
+    with one_input_walk():  # issue 225: the two reads, and nothing between them
         plain_digest = _network_input_fingerprint(ctx)
         exact_digest = _network_input_fingerprint(ctx, exact=True)
     network.meta.pop("assistant_edit_kept_run", None)  # this solve's dispatch matches its inputs again

@@ -547,7 +547,6 @@ POLLED_ON_MASTER = {
     "error": None,
     "fingerprint": None,
     "inputs": None,
-    "planned_stops_read": None,
     "progress": {"A": "queued", "B": "queued"},
     "rows": [
         {

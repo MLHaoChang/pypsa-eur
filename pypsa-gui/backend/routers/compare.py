@@ -923,9 +923,6 @@ def post_intent_comparison(
     from services.adequacy.front_runner import _snapshot_sidecars
 
     snap, digests = _snapshot_sidecars(project.directory)
-    from services.adequacy import planned_stops
-
-    stops_read = planned_stops.read_now(network, snap)
 
     def work(stop, on_progress):
         try:
@@ -939,8 +936,7 @@ def post_intent_comparison(
     started = False
     try:
         out = intent_jobs.start(project.uuid, body.intents, work, inputs=used, fingerprint=fingerprint,
-                                sidecar_digests=digests, bess_sources_sha256=stage4_sha256, request=request,
-                                planned_stops_read=stops_read)
+                                sidecar_digests=digests, bess_sources_sha256=stage4_sha256, request=request)
         started = True
         return out
     except intent_jobs.JobBusy as exc:
@@ -992,7 +988,7 @@ def get_bess_requirement(intent: str | None = None, project: AuthorizedProject =
         raise HTTPException(404, f"Project '{project.name}' not found")
     out["sidecars_changed"] = _sidecars_changed(project.directory, out)
     out["out_of_date"], out["could_not_check"] = _bess_currency(project, row, out)
-    for k in ("fingerprint", "sidecar_digests", "bess_sources_sha256", "request", "planned_stops_read"):
+    for k in ("fingerprint", "sidecar_digests", "bess_sources_sha256", "request"):
         out.pop(k)
     return out
 
@@ -1097,13 +1093,10 @@ def _inputs_sha256_now(project: AuthorizedProject, row, network, request: dict) 
 
 
 def _sidecars_changed(directory, record: dict) -> bool | None:
-    """C#18: whether a solve sidecar or a planned stop the comparison read has changed in the project since it
-    started (neither save changes the saved network). None when that cannot be read."""
-    from services.adequacy import planned_stops
+    """C#18: whether a solve sidecar the comparison read has changed in the project since it started (an island
+    save does not change the saved network). None when that cannot be read."""
     from services.adequacy.front_runner import sidecars_changed
 
-    if planned_stops.moved(directory, record.get("planned_stops_read")):
-        return True
     return sidecars_changed(directory, record.get("sidecar_digests"))
 
 
@@ -1148,8 +1141,8 @@ def post_intent_comparison_choose(
     if record is not None and record.get("sidecar_digests") is None and project.directory:
         raise HTTPException(409, "This comparison predates the island check: run it again, then pick a row.")
     if record is not None and _sidecars_changed(project.directory, record) is not False:
-        raise HTTPException(409, "The island settings, grid limits or planned stops changed since the comparison "
-                                 "ran, or cannot be read: run the comparison again, then pick a row.")
+        raise HTTPException(409, "The island settings or grid limits changed since the comparison ran, or cannot "
+                                 "be read: run the comparison again, then pick a row.")
     try:
         return chosen_sheet.choose(project.directory, record, body.intent)
     except chosen_sheet.ChooseRefusal as exc:

@@ -644,7 +644,7 @@ def note_field(note: str | None) -> dict:
 MW_NOT_MODELLED = "maintenance windows stored, not modelled here"
 
 
-def maintenance_note(project_dir, without=frozenset()) -> str | None:
+def maintenance_note(project_dir) -> str | None:
     """``not_modelled_note`` for the maintenance windows (DC chain 72 PR 2b):
     None for no project folder, no file or no windows; "N maintenance
     windows stored, not modelled here" otherwise, counts only (no component
@@ -655,9 +655,7 @@ def maintenance_note(project_dir, without=frozenset()) -> str | None:
         stored = load_windows(project_dir)
     except RamInputError:
         return f"{MW_NOT_MODELLED} (the saved windows cannot be read)"
-    # ``without``: units whose windows the view does count (task 83: the
-    # process units, in a study that solves the plan).
-    n = sum(w.component not in without for w in stored.windows)
+    n = len(stored.windows)
     if not n:
         return None
     return f"{n} maintenance window{'' if n == 1 else 's'} stored, not modelled here"
@@ -670,8 +668,6 @@ def mw_note_field(note: str | None) -> dict:
 
 _MW_NOTE_RE = re.compile(
     r"^(\d+ maintenance windows?|maintenance windows) stored, not modelled here"
-    # Task 83: the plan's own lines, where no other window is stored.
-    r"|^(Planned stops of process units are not in this plan|The saved planned stops cannot be read)"
 )
 
 
