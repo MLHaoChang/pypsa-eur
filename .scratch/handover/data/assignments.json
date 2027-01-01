@@ -5640,6 +5640,36 @@
    "validation": "each new test turns red with one planted fault; the fault and the result stand in the PR text.",
    "reviewers": "GK app, GK A2 (1, 2, 5), GK GridSpine (3, 4, 6), second pass.",
    "offer": "posted"
+  },
+  {
+   "id": "CX-130-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 0,
+   "part": "test time limit",
+   "title": "The long template calculation test has room on a slow machine",
+   "branch": "codex/cx-130-template-test-time-limit",
+   "files": [
+    "pypsa-gui/backend/tests/test_energy_hub_templates_e2e.py",
+    "doc/release-notes.d/codex-cx-130-template-test-time-limit.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T03:44Z",
+   "start": "queue",
+   "next": "CODEX-D: check, then ACK or BLOCKED",
+   "team": "CODEX-D",
+   "session": "gridspine-codex-d",
+   "base": "bab0341b5ee4b11cf852d72d3122dcadedf04776",
+   "specification": "none; this offer is complete",
+   "acceptance": [
+    "No other limit, no figure and no expectation in the file changes.",
+    "With the limit set to one second by hand the message names address, time and last state.",
+    "The job's own limit in CI is longer than the new one: look it up in the workflow (read only) and name it in the PR text. If it isn't, answer BLOCKED with the number."
+   ],
+   "not_allowed": "everything else.",
+   "validation": "one template case of the file, and the one-second check by hand.",
+   "reviewers": "GK app. The coordinator calls them."
   }
  ]
 }

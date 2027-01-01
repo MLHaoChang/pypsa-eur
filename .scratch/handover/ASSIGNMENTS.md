@@ -137,7 +137,7 @@ In work: 0. Waiting in the queue: 32.
 
 ## CODEX-D: Codex (`gridspine-codex-d`)
 
-In work: 0. Waiting in the queue: 5.
+In work: 0. Waiting in the queue: 6.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -146,6 +146,7 @@ In work: 0. Waiting in the queue: 5.
 | CX-127-r1 | What "calculate all" starts, skips and shows once | 107 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-128-r1 | The land a unit type needs never falls when more units are built: the calculation beside the drawing, with a table old and new | 6 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-129-r1 | Eight tests that reviewers still ask for | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
+| CX-130-r1 | The long template calculation test has room on a slow machine | - | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
 
 ## Details
 
@@ -2016,3 +2017,18 @@ In work: 0. Waiting in the queue: 5.
 - **Depends on:** nothing
 - **Tests and mutants:** each new test turns red with one planted fault; the fault and the result stand in the PR text.
 - **Reviewers outside Codex:** GK app, GK A2 (1, 2, 5), GK GridSpine (3, 4, 6), second pass.
+
+### CX-130-r1: The long template calculation test has room on a slow machine
+
+- **Team:** CODEX-D, session `gridspine-codex-d`
+- **Specification:** none; this offer is complete
+- **Accepted when:**
+  - No other limit, no figure and no expectation in the file changes.
+  - With the limit set to one second by hand the message names address, time and last state.
+  - The job's own limit in CI is longer than the new one: look it up in the workflow (read only) and name it in the PR text. If it isn't, answer BLOCKED with the number.
+- **Allowed files:** `pypsa-gui/backend/tests/test_energy_hub_templates_e2e.py`, `doc/release-notes.d/codex-cx-130-template-test-time-limit.md`
+- **Not allowed:** everything else.
+- **Branch and base:** `codex/cx-130-template-test-time-limit` from `bab0341b5ee4b11cf852d72d3122dcadedf04776`
+- **Depends on:** nothing
+- **Tests and mutants:** one template case of the file, and the one-second check by hand.
+- **Reviewers outside Codex:** GK app. The coordinator calls them.
