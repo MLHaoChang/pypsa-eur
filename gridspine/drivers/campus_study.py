@@ -1909,15 +1909,17 @@ def invest_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriter
     out["compliance"] = _compliance_not_judged(run_dir, out["compliance"])
     _reactive_not_judged(run_dir, out)
     _bays_as_drawn(run_dir, out["investment"])
-    _write_text_atomic(run_dir / INVESTMENT_CSV, out["investment"].to_csv(index=False))
-    _write_text_atomic(run_dir / COST_CSV, out["cost"].to_csv(index=False))
-    _write_text_atomic(run_dir / INVESTED_YAML, yaml.safe_dump(out["spec"], sort_keys=False))
     demands = _load_demands(run_dir)
+    # before the first file, so that a stop here leaves none; the joint choice is written also after a stop
     out["compliance"] = _mark_invested(hourly, spec, out["spec"], withhold(withhold_leading(out["compliance"], demands),
-                                                                           branch_differences(run_dir)), should_stop)
+                                                                           branch_differences(run_dir)),
+                                       None if method == "milp" else should_stop)
     if left := leading_left_out(demands):
         # Beside ``band_distance``: it was measured without these loads' reactive power.
         out["scope"]["leading_left_out"] = left
+    _write_text_atomic(run_dir / INVESTMENT_CSV, out["investment"].to_csv(index=False))
+    _write_text_atomic(run_dir / COST_CSV, out["cost"].to_csv(index=False))
+    _write_text_atomic(run_dir / INVESTED_YAML, yaml.safe_dump(out["spec"], sort_keys=False))
     _write_text_atomic(run_dir / COMPLIANCE_INVESTED_CSV, out["compliance"].to_csv(index=False))
     _write_text_atomic(run_dir / INVEST_HISTORY_CSV, out["history"].to_csv(index=False))
     _write_text_atomic(run_dir / INVEST_DISPATCH_CSV, out["dispatch"].to_csv(index=False))

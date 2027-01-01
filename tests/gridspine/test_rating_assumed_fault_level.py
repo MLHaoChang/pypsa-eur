@@ -697,8 +697,16 @@ def test_the_stages_hand_their_stop_to_the_search(tmp_path, monkeypatch):
     ):
         inside.clear()
         (run / written).unlink()
+        # which processes ran is not a result
+        before = {
+            f: f.stat().st_mtime_ns for f in run.iterdir() if f.name != cs.WORKERS_JSON
+        }
         with pytest.raises(Stopped):
             stage(run, should_stop=lambda: bool(inside))
-        assert len(inside) == 1 and not (run / written).exists()
+        assert len(inside) == 1
+        after = {
+            f: f.stat().st_mtime_ns for f in run.iterdir() if f.name != cs.WORKERS_JSON
+        }
+        assert after == before, f"{stage.__name__} wrote a file before it stopped"
         if stage is not cs.invest_campus:
             stage(run)
