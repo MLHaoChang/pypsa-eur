@@ -125,6 +125,8 @@ ALLOWED: dict[str, tuple[int, str]] = {
                                    "year); `annualise` scales by 8760 / those hours, and so does the "
                                    "note on short-lived battery cells its cycles — units"),
     "results/asset_economics.py": (1, "capacity factor = energy / (8760 × p_nom × years) — a unit"),
+    "results/starts_flags.py": (1, "_modelled_years converts summed objective weights in hours to years "
+                                   "at 8760 h/yr when the plan has no investment periods — a unit"),
     "serialization.py": (1, "prose about payload size"),
     "solver/load_smoothing.py": (1, "DC chain 07: each 06 high-res window covers one hour (len × resolution "
                                     "= 3600 s is checked beside it), so windows one hour apart are adjacent "

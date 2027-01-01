@@ -245,7 +245,7 @@ def test_a_unit_built_later_runs_in_its_own_stages_only(strategy, beside):
 
 
 def test_process_units_are_planned_as_without_the_unit():
-    """One on/off unit beside the process units makes their plan on/off; a switched-off one does not count."""
+    """Switched-off units preserve the default real-starts plan and the option to relax the process units."""
 
     def planned(off):
         n = _process_net()
@@ -286,7 +286,12 @@ def test_process_units_are_planned_as_without_the_unit():
         return n
 
     without, with_off = planned(False), planned(True)
-    assert process_uc.planning_uc_mode(with_off, SolverConfig()) == "linearised"
+    for n in (without, with_off):
+        assert process_uc.planning_uc_mode(n, SolverConfig()) == "binary"
+        assert (
+            process_uc.planning_uc_mode(n, SolverConfig(process_uc="relaxed"))
+            == "linearised"
+        )
     assert list(process_uc.process_committable(with_off)) == ["hb"]
     assert process_uc.other_committable(with_off) == (0, 0)
     assert process_uc.committable_counts(with_off) == (0, 1)

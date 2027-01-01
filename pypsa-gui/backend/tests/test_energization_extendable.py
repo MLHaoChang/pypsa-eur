@@ -619,11 +619,15 @@ SOLVES = {
     (
         "services/solver_service.py",
         "run_simulation",
-    ): 4,  # build_lp_chain: SCLOPF, rolling; a power flow; and held_reserves.solve, around _solve_once below
+    ): 4,  # build_lp_chain: SCLOPF, rolling; a power flow; and held_reserves.solve around the full solve
     (
         "services/solver_service.py",
-        "_solve_once",
-    ): 1,  # build_lp_chain: full, once per round of sized rings
+        "_optimize",
+    ): 1,  # build_lp_chain: the full solve, including each real-start or relaxed attempt
+    (
+        "services/solver_service.py",
+        "_held_or_not",
+    ): 1,  # holds or releases reserves around that same full solve
     (
         "services/solver/myopic.py",
         "_run_myopic_foresight",
@@ -654,6 +658,10 @@ SOLVES = {
         "services/adequacy/sizing_loop_runner.py",
         "solve",
     ): 1,  # build_lp_chain in _prepare
+    (
+        "services/adequacy/sizing_loop_runner.py",
+        "solve_once",
+    ): 1,  # same _prepare for the direct solve of a sizing round
     ("project_templates/_build.py", "_verify_feasible"): 1,  # wrap_lp in it
     (
         "services/solver/co2_cap.py",
@@ -663,6 +671,9 @@ SOLVES = {
     # Under every solve above: linopy's own, whose model already holds the schedule's rows.
     ("services/solver/module_stages.py", "install"): 2,
     ("services/solver/module_stages.py", "solve"): 1,
+    ("services/solver/real_starts.py", "_with_sizes"): 1,  # only the size bounds change
+    ("services/solver/real_starts.py", "price_with_fixed_starts"): 1,  # only whole variables are fixed
+    ("services/solver/real_starts.py", "_assign"): 3,  # solution, duals and post-processing; no new solve
     # The solve it is given: one of the calls above.
     ("services/solver/built_rings.py", "_run"): 1,
     ("services/solver/built_rings.py", "__init__"): 1,

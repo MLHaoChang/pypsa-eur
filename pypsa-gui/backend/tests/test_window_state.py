@@ -541,16 +541,18 @@ def test_which_stored_plans_read_out_of_date(kind, unit, cfg, reached):
 @pytest.mark.parametrize(
     "process, periods, uc, reached",
     [
-        (True, True, "auto", True),
-        (True, False, "auto", False),  # checked from the first hour on
+        (True, True, "relaxed", True),
+        (True, False, "relaxed", False),  # checked from the first hour on
+        (True, True, "auto", False),  # normally planned with real starts
         (True, True, "binary", False),  # no relaxed plan, no check
-        (False, True, "auto", False),
+        (False, True, "relaxed", False),
     ],
 )
 def test_which_stored_checks_of_process_units_read_out_of_date(
     process, periods, uc, reached
 ):
-    """The plan was solved in one piece; the check after it solves each period on its own."""
+    """A relaxed plan checks each period on its own; a legacy automatic plan needs a new solve."""
+    from services.solver import solve_rules
     from services.solver_service import SolverConfig
 
     n = _net([8.0] * 4, {}, kind="Link", modules=1, periods=periods)
@@ -559,6 +561,12 @@ def test_which_stored_checks_of_process_units_read_out_of_date(
     assert not window_state.touches(n, cfg)
     n.links.loc["u0", "start_up_cost"] = 1.0
     assert window_state.touches(n, cfg) is reached
+    rules = solve_rules.touching(n, cfg)
+    assert ("real_starts" in rules) is (uc == "auto")
+    if uc == "auto":
+        # Before real starts, an automatic plan had a relaxed check. The new rule makes the whole run stale.
+        legacy = {name: version for name, version in rules.items() if name != "real_starts"}
+        assert solve_rules.missing(legacy, n, cfg) == ("real_starts",)
 
 
 @pytest.mark.live_solve

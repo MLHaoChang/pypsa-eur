@@ -994,6 +994,7 @@ SETTINGS: tuple[Setting, ...] = (
 #: Body fields of the settings routes that are server-owned, each with its reason (spec §3.5).
 NOT_OFFERED_SETTINGS: dict[str, str] = {
     f"{SOLVER_CONFIG} load_scalers_derived": "engine-internal: the server derives it from the growth rate; a sent value is dropped.",
+    f"{SOLVER_CONFIG} mip_gap_chosen": "a companion flag, set by the precision control to distinguish an explicitly chosen 1% gap from the automatic gap.",
     # REAL-RATE-1: "nominal" only marks a project from before it.
     f"{SOLVER_CONFIG} annuity_rate_basis": "not a free choice: a new project sizes at the real rate, and an older one gets a button on the rates card to change to it.",
     # DC chain 10 (DC-CHAIN-D5): the linked-day time base of the sizing loop's reduced rounds. Its Expert
