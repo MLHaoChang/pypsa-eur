@@ -503,6 +503,7 @@ ROW_KEYS = {
     "outcome",
     "verdict",
     "cost_eur",
+    "cost_basis",
     "assets",
     "transformer_mva",
     "cost_rule",
