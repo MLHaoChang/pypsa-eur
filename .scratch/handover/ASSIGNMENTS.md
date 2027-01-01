@@ -96,7 +96,7 @@ In work: 0. Waiting in the queue: 26.
 
 ## CODEX-C: Codex (`gridspine-codex-c`)
 
-In work: 0. Waiting in the queue: 30.
+In work: 0. Waiting in the queue: 33.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -156,6 +156,9 @@ In work: 0. Waiting in the queue: 30.
 | CX-171-r1 | The least-cost plant mix against a case solved by hand | 75 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-172-r1 | The load flow of one cable against the closed formula, in both engines | 75 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-173-r1 | Every value in the library keeps its unit, its source and its money year | 77 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-174-r1 | Which calculated designs reach the goal, and what each adds | 66 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-176-r1 | A second look at a finished design: what could overturn the answer | 68 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-177-r1 | From "fuel minus and plus 20 %, with and without the second battery" to scenarios | 111 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
 
 ## CODEX-D: Codex (`gridspine-codex-d`)
 
@@ -2677,4 +2680,56 @@ In work: 0. Waiting in the queue: 22.
 - **Branch and base:** `codex/cx-173-library-facts` from `2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f`
 - **Depends on:** nothing
 - **Tests and mutants:** the whole shipped library; each regional pack; for every rule one made-up entry that breaks it and one that just passes (value equal to low; zero as a value; text as a value); a stale exception. For each rule above, break it once on purpose in your copy and see its test fail. List the breaks and the unusual inputs you tried in the HANDOFF. gridspine must be importable for the equipment types (repository root on the path). If something here is unclear, take the smaller way that invents no figure, and say so in the HANDOFF; don't wait for us.
+- **Reviewers outside Codex:** GK A2, one reading
+
+### CX-174-r1: Which calculated designs reach the goal, and what each adds
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** this offer
+- **Accepted when:**
+  - Reached or not is read from `goal_state` and `target_states` of each set, never judged anew (a figure can look good and be undecided).
+  - Only figures in the stored result; nothing between two sets is estimated.
+  - A missing price: "at least", and no difference in money. A lifetime cost whose ranges overlap: "not clear which is cheaper".
+  - A set that doesn't serve its load, wasn't solved or breaks a rule is never a way. Not judged is not reached.
+  - No goal: None. Goal not reachable: `reached` empty, `nearly` by `contracts.closer` (2480), and it says the goal isn't reached.
+  - A rule "at least" and a rule "at most" are both read the right way round. No upgrades at all can be a way.
+- **Allowed files:** `pypsa-gui/backend/services/integrated_design/ways.py`, `pypsa-gui/backend/tests/test_integrated_design_ways.py`, `doc/release-notes.d/cx-174-ways-to-the-goal.md`
+- **Not allowed:** everything else
+- **Branch and base:** `codex/cx-174-ways-to-the-goal` from `2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f`
+- **Depends on:** nothing
+- **Tests and mutants:** build results with `result`, `rows`, `upgrade` of `tests/test_integrated_design_contracts.py` (130-190), and the worked examples used in `tests/test_integrated_design_curve.py`; every shipped example gives an answer or None without an error. by hand: three sets at 10, 12 and 15 million, goal at most 3 h, figures 4, 3 and 1 h: the chosen one is 12; the other way costs 3 million more; nearly: 10 million, 1 h too much. 3 h against "at most 3" reaches it. a missing price, an overlapping range, two periods of which one misses, a share in percent, a name with markup in it. For each rule above, break it once on purpose in your copy and see its test fail. List the breaks and the unusual inputs you tried in the HANDOFF.
+- **Reviewers outside Codex:** GK A2, one reading
+
+### CX-176-r1: A second look at a finished design: what could overturn the answer
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** this offer
+- **Accepted when:**
+  - No doubt without a figure or a statement in the stored result. No doubt is worded as a fault of the design, and none changes the verdict.
+  - Nothing found: `doubts` is empty and `looked_at` says what was looked at. Never "the result is right".
+  - A kind that can't be judged because a figure is missing says so in `looked_at`; it isn't 0.
+  - Limit 0: `near_limit` needs the figure itself to be 0; no division. Both directions of a limit. A check with two limits uses the nearer one.
+  - What `words.view` (1281) already says is repeated in its words, not in new ones. `services/results/plausibility.py` looks at the hourly solution: don't repeat its rules.
+- **Allowed files:** `pypsa-gui/backend/services/integrated_design/second_look.py`, `pypsa-gui/backend/tests/test_integrated_design_second_look.py`, `doc/release-notes.d/cx-176-second-look.md`
+- **Not allowed:** everything else
+- **Branch and base:** `codex/cx-176-second-look` from `2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f`
+- **Depends on:** nothing
+- **Tests and mutants:** results built with the helpers of `tests/test_integrated_design_contracts.py` (130-190) and the examples of `tests/test_integrated_design_curve.py`. each kind once present and once just absent: limit 3 h, figure 2.86 h (4.7 % to spare: near) and 2.84 h (5.3 %: not near); second design at 5.0 % more: named, at 5.1 %: not. a result without goal, one with the goal not reached, one with everything missing; every shipped example runs; a name with markup in it stays text. For each rule above, break it once on purpose in your copy and see its test fail. List the breaks and the unusual inputs you tried in the HANDOFF. The 5 % is our proposal and stands in one place. Connecting it to the page is task 68. If something here is unclear, take the smaller way that invents no figure, and say so in the HANDOFF; don't wait for us.
+- **Reviewers outside Codex:** GK A2, one reading
+
+### CX-177-r1: From "fuel minus and plus 20 %, with and without the second battery" to scenarios
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** this offer
+- **Accepted when:**
+  - The given table isn't changed. Nothing is run, stored or priced.
+  - More than `most`: refused with the count ("3 x 4 x 3 = 36 scenarios; at most 24"), before any column is built. Count with whole numbers first: twenty changes with ten options each are refused at once.
+  - Two changes to the same row, an empty list of options, two options with the same name or the same value, a percent that isn't finite: refused, each in a sentence that names it.
+  - A percent below -100 is refused for a percent change. 0 % equals the base and is dropped with a note.
+  - The same request gives the same names in the same order.
+- **Allowed files:** `pypsa-gui/backend/services/scenario_ask.py`, `pypsa-gui/backend/tests/test_scenario_ask.py`, `doc/release-notes.d/cx-177-scenario-ask.md`
+- **Not allowed:** everything else
+- **Branch and base:** `codex/cx-177-scenario-ask` from `2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f`
+- **Depends on:** nothing
+- **Tests and mutants:** the request in the title, all combinations, base options included: fuel -20, base, +20 and battery with, without: 3 x 2 = 6, less the base = 5 scenarios, with these five names. One by one: 3. `Table.resolve` (from the module) on a small base gives 80 and 120 for a fuel price of 100. a taken name; a row that is there; a class change beside a unit change of the same attribute (the unit wins: say it in a note); the limit at 24 and 25; a table read back from its stored form. For each rule above, break it once on purpose in your copy and see its test fail. List the breaks and the unusual inputs you tried in the HANDOFF. How a battery is switched off is the caller's choice of attribute and value; look how `network_inputs` in the module names inputs and use such a one in the test. Connecting it to the assistant is task 111. If something here is unclear, take the smaller way that invents no figure, and say so in the HANDOFF; don't wait for us.
 - **Reviewers outside Codex:** GK A2, one reading

@@ -1,6 +1,6 @@
 # First packages for Codex
 
-Written by `tools/register.py` on 01 January 2027, 13:21 UTC. Codex is an additional team; Claude stays the coordinator, gives out the work and merges (`CODEX-TEAM.md`).
+Written by `tools/register.py` on 01 January 2027, 13:22 UTC. Codex is an additional team; Claude stays the coordinator, gives out the work and merges (`CODEX-TEAM.md`).
 
 **The first two packages are CX-001-r1 (task 105 part 1) and CX-002-r1 (task 106 part 1).** Both are reserved and start with Codex's ACK. The candidates below come later and only by an OFFER; being on this list is no permission. W1, W7 and W8 stay with Claude.
 
@@ -218,9 +218,7 @@ All of it is Claude's. Also: the branches without a pull request in `TASK-REGIST
 - **63** Expert: studies and Calculate: 60, 52
 - **64** Expert: results: 60, 53
 - **65** Expert: planning to dynamics: 63
-- **66** Explain this result, and how do I reach the goal?: 24, 31, 53
 - **67** Start from a brief: 24, 49
-- **68** A second look at the finished study: 58, 66
 - **69** New template: Port with shore power and e-methanol: 27, 33, 34, 36
 - **71** New template: Truck charging: 27, 33, 34, 36
 - **72** Proof: every template from start to report in both modes: 48, 52, 58, 64, 39, 41
@@ -233,7 +231,6 @@ All of it is Claude's. Also: the branches without a pull request in `TASK-REGIST
 - **98** Load flow after a stage-by-stage plan: 26
 - **99** The integrated design plans in each of the three ways: 30, 97
 - **100** The result says how the years were planned, and no figure is missing: 93
-- **111** The assistant makes, calculates and compares scenarios: 23, 24, 105, 107, 109
 
 ### Need the owner
 

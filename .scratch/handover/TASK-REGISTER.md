@@ -1,6 +1,6 @@
 # Task register
 
-Written by `tools/register.py` on 01 January 2027, 13:21 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `2d2dd9cac88a`.
+Written by `tools/register.py` on 01 January 2027, 13:22 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `2d2dd9cac88a`.
 
 **112 tasks**, and 106 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
@@ -170,6 +170,9 @@ Written by `tools/register.py` on 01 January 2027, 13:21 UTC; don't edit by hand
 | CX-171-r1 | 75 one case by hand | `codex/cx-171-two-plants-by-hand` | `pypsa-gui/backend/tests/outside_comparison/test_two_plants_by_hand.py`, `pypsa-gui/backend/tests/outside_comparison/published/two_plants.json` | OFFERED |
 | CX-172-r1 | 75 one case by hand | `codex/cx-172-two-bus-flow` | `pypsa-gui/backend/tests/outside_comparison/test_two_bus_flow.py`, `pypsa-gui/backend/tests/outside_comparison/published/two_bus_flow.json`, `tests/gridspine/test_two_bus_flow_by_hand.py` | OFFERED |
 | CX-173-r1 | 77 guard for library values | `codex/cx-173-library-facts` | `pypsa-gui/backend/tests/test_library_values_have_their_facts.py`, `pypsa-gui/backend/tests/fixtures/library_values_without_facts.json` | OFFERED |
+| CX-174-r1 | 66 ways to reach the goal | `codex/cx-174-ways-to-the-goal` | `pypsa-gui/backend/services/integrated_design/ways.py`, `pypsa-gui/backend/tests/test_integrated_design_ways.py`, `doc/release-notes.d/cx-174-ways-to-the-goal.md` | RESERVED_CODEX |
+| CX-176-r1 | 68 doubts in a finished design | `codex/cx-176-second-look` | `pypsa-gui/backend/services/integrated_design/second_look.py`, `pypsa-gui/backend/tests/test_integrated_design_second_look.py`, `doc/release-notes.d/cx-176-second-look.md` | RESERVED_CODEX |
+| CX-177-r1 | 111 scenarios from a request | `codex/cx-177-scenario-ask` | `pypsa-gui/backend/services/scenario_ask.py`, `pypsa-gui/backend/tests/test_scenario_ask.py`, `doc/release-notes.d/cx-177-scenario-ask.md` | RESERVED_CODEX |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 
@@ -180,7 +183,7 @@ Written by `tools/register.py` on 01 January 2027, 13:21 UTC; don't edit by hand
 | Status | Tasks | Meaning |
 |---|---|---|
 | UNASSIGNED_READY | 0 | nobody has it, can start |
-| RESERVED_CODEX | 35 | given to Codex, not acknowledged yet |
+| RESERVED_CODEX | 38 | given to Codex, not acknowledged yet |
 | ASSIGNED_WAITING | 6 | given to someone, not started |
 | IN_DEVELOPMENT | 10 | being built |
 | UNPUBLISHED_WORK | 0 | being built, code not on GitHub yet |
@@ -191,10 +194,10 @@ Written by `tools/register.py` on 01 January 2027, 13:21 UTC; don't edit by hand
 | AWAITING_CI | 1 | tests are running |
 | AWAITING_MERGE | 1 | approved and planned for the next batch |
 | MERGED | 1 | live on master |
-| BLOCKED | 48 | waits for other work, nobody has started |
+| BLOCKED | 45 | waits for other work, nobody has started |
 | OWNER_DECISION | 0 | waits for the owner |
 
-## RESERVED_CODEX (35)
+## RESERVED_CODEX (38)
 
 | No. | Task | Platform | Who | Change | Waits for | Still to do | Codex | If it is handed on |
 |---|---|---|---|---|---|---|---|---|
@@ -216,6 +219,8 @@ Written by `tools/register.py` on 01 January 2027, 13:21 UTC; don't edit by hand
 | [50](../../.scratch/integrated-tool-2026-12-31/issues/50-guided-steps-9-and-10-goal-outages-maintenance.md) | Guided steps 9 and 10: goal, outages, maintenance | codex CX-101-r1 | - | - | 14, 29 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-103-r1 (Guided 8b: when is it serviced, and what fails together) reserved for CODEX-B | - |
 | [58](../../.scratch/integrated-tool-2026-12-31/issues/58-reports-and-the-result-workbook.md) | Reports and the result workbook | codex CX-055-r1 | - | - | 53, 37 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-117-r1 (A report's versions come from the files that exist) reserved for CODEX-C | - |
 | [59](../../.scratch/integrated-tool-2026-12-31/issues/59-files-for-the-grid-operator.md) | Files for the grid operator | codex CX-026-r1 | - | - | 56 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-140-r1 (does the exported grid file hold the design it says it holds?) reserved for CODEX-D | - |
+| [66](../../.scratch/integrated-tool-2026-12-31/issues/66-explain-this-result-and-how-do-i-reach-the-goal.md) | Explain this result, and how do I reach the goal? | codex CX-174-r1 | - | - | 24, 31, 53 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-174-r1 (Which calculated designs reach the goal, and what each adds) reserved for CODEX-C | - |
+| [68](../../.scratch/integrated-tool-2026-12-31/issues/68-a-second-look-at-the-finished-study.md) | A second look at the finished study | codex CX-176-r1 | - | - | 58, 66 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-176-r1 (A second look at a finished design: what could overturn the answer) reserved for CODEX-C | - |
 | [70](../../.scratch/integrated-tool-2026-12-31/issues/70-new-template-industrial-plant.md) | New template: Industrial plant | codex CX-028-r1 | - | - | 27, 33, 34, 36 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-147-r1 (steam in tonnes per hour, energy and let-down between two pressures) reserved for CODEX-D | - |
 | [75](../../.scratch/integrated-tool-2026-12-31/issues/75-comparison-with-outside-tools-and-published-cases.md) | Comparison with outside tools and published cases | codex CX-171-r1 | - | - | 72 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-172-r1 (The load flow of one cable against the closed formula, in both engines) reserved for CODEX-C | - |
 | [78](../../.scratch/integrated-tool-2026-12-31/issues/78-library-pages-in-the-new-design.md) | Library pages in the new design | codex CX-052-r1 | - | - | 14, 76 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-119-r1 (The assistant reads the Library: shelves, search and what fits the site) reserved for CODEX-C | - |
@@ -232,6 +237,7 @@ Written by `tools/register.py` on 01 January 2027, 13:21 UTC; don't edit by hand
 | [108](../../.scratch/integrated-tool-2026-12-31/issues/108-a-scenario-does-not-calculate-again-what-its-change-cannot-reach.md) | A scenario doesn't calculate again what its change can't reach | codex CX-013-r1 | - | - | 28, 37, 107 | the rest of the task stays with Claude and waits for what the issue names | RESERVED: CX-144-r1 (Which stages a scenario can take from its parent) reserved for CODEX-D | - |
 | [109](../../.scratch/integrated-tool-2026-12-31/issues/109-compare-every-scenario-table-charts-differences-export.md) | Compare every scenario: table, charts, differences to the base, export | codex CX-014-r1 | - | - | 12 | the rest of the task stays with Claude and waits for what the issue names | RESERVED: CX-014-r1 (Compare any number of results, with differences to the base) reserved for CODEX-C | - |
 | [110](../../.scratch/integrated-tool-2026-12-31/issues/110-pages-the-scenario-table-also-as-scenario-calculate-all.md) | Pages: the scenario table, "also as scenario", calculate all | codex CX-041-r1 | - | - | 14, 43, 105, 107, 109 | everything; also after 14, 43, 105, 107, 109 | RESERVED: CX-098-r1 (Project pages 4: the scenario table: rows are what differs, columns the scenarios) reserved for CODEX-B | after the yes and its blockers |
+| [111](../../.scratch/integrated-tool-2026-12-31/issues/111-the-assistant-makes-calculates-and-compares-scenarios.md) | The assistant makes, calculates and compares scenarios | codex CX-177-r1 | - | - | 23, 24, 105, 107, 109 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-177-r1 (From "fuel minus and plus 20 %, with and without the second battery" to scenarios) reserved for CODEX-C | - |
 | [112](../../.scratch/integrated-tool-2026-12-31/issues/112-one-design-for-several-futures-as-one-model.md) | One design for several futures, as one model: check and prototype | codex CX-015-r1 | - | - | 104, 25 | the rest of the task stays with Claude and waits for what the issue names | RESERVED: CX-154-r1 (One design for several futures as one model: prototype and note) reserved for CODEX-C | - |
 
 ## ASSIGNED_WAITING (6)
@@ -303,7 +309,7 @@ Written by `tools/register.py` on 01 January 2027, 13:21 UTC; don't edit by hand
 |---|---|---|---|---|---|---|---|---|
 | [01](../../.scratch/integrated-tool-2026-12-31/issues/01-plan-specs-function-list-and-owner-decisions-on-master.md) | Plan, specs, function list and owner decisions on master | claude | `EycvVWxS` | [#3597](https://github.com/MLHaoChang/pypsa-eur/pull/3597) | - | - | WAIT: finished | nothing to do |
 
-## BLOCKED (48)
+## BLOCKED (45)
 
 | No. | Task | Platform | Who | Change | Waits for | Still to do | Codex | If it is handed on |
 |---|---|---|---|---|---|---|---|---|
@@ -339,9 +345,7 @@ Written by `tools/register.py` on 01 January 2027, 13:21 UTC; don't edit by hand
 | [63](../../.scratch/integrated-tool-2026-12-31/issues/63-expert-studies-and-calculate.md) | Expert: studies and Calculate | none | - | - | 60, 52 | everything | WAIT: waits for 60, 52 | free to take when they are live |
 | [64](../../.scratch/integrated-tool-2026-12-31/issues/64-expert-results.md) | Expert: results | none | - | - | 60, 53 | everything | WAIT: waits for 60, 53 | free to take when they are live |
 | [65](../../.scratch/integrated-tool-2026-12-31/issues/65-expert-planning-to-dynamics.md) | Expert: planning to dynamics | none | - | - | 63 | everything | WAIT: waits for 63 | free to take when they are live |
-| [66](../../.scratch/integrated-tool-2026-12-31/issues/66-explain-this-result-and-how-do-i-reach-the-goal.md) | Explain this result, and how do I reach the goal? | none | - | - | 24, 31, 53 | everything | WAIT: waits for 24, 31, 53 | free to take when they are live |
 | [67](../../.scratch/integrated-tool-2026-12-31/issues/67-start-from-a-brief.md) | Start from a brief | none | - | - | 24, 49 | everything | WAIT: waits for 24, 49 | free to take when they are live |
-| [68](../../.scratch/integrated-tool-2026-12-31/issues/68-a-second-look-at-the-finished-study.md) | A second look at the finished study | none | - | - | 58, 66 | everything | WAIT: waits for 58, 66 | free to take when they are live |
 | [69](../../.scratch/integrated-tool-2026-12-31/issues/69-new-template-port-with-shore-power-and-e-methanol.md) | New template: Port with shore power and e-methanol | none | - | - | 27, 33, 34, 36 | everything | WAIT: waits for 27, 33, 34, 36 | free to take when they are live |
 | [71](../../.scratch/integrated-tool-2026-12-31/issues/71-new-template-truck-charging.md) | New template: Truck charging | none | - | - | 27, 33, 34, 36 | everything | WAIT: waits for 27, 33, 34, 36 | free to take when they are live |
 | [72](../../.scratch/integrated-tool-2026-12-31/issues/72-proof-every-template-from-start-to-report-in-both-modes.md) | Proof: every template from start to report in both modes | none | - | - | 48, 52, 58, 64, 39, 41 | everything | WAIT: waits for 48, 52, 58, 64, 39, 41 | free to take when they are live |
@@ -354,7 +358,6 @@ Written by `tools/register.py` on 01 January 2027, 13:21 UTC; don't edit by hand
 | [98](../../.scratch/integrated-tool-2026-12-31/issues/98-load-flow-after-a-stage-by-stage-plan.md) | Load flow after a stage-by-stage plan | none | - | - | 26 | everything | WAIT: waits for 26 | free to take when they are live |
 | [99](../../.scratch/integrated-tool-2026-12-31/issues/99-the-integrated-design-plans-in-each-of-the-three-ways.md) | The integrated design plans in each of the three ways | none | - | - | 30, 97 | everything | WAIT: waits for 30, 97 | free to take when they are live |
 | [100](../../.scratch/integrated-tool-2026-12-31/issues/100-the-result-says-how-the-years-were-planned.md) | The result says how the years were planned, and no figure is missing | none | - | - | 93 | everything | WAIT: waits for 93 | free to take when they are live |
-| [111](../../.scratch/integrated-tool-2026-12-31/issues/111-the-assistant-makes-calculates-and-compares-scenarios.md) | The assistant makes, calculates and compares scenarios | none | - | - | 23, 24, 105, 107, 109 | everything | WAIT: waits for 23, 24, 105, 107, 109 | free to take when they are live |
 
 ## Branches without a pull request, in work
 
