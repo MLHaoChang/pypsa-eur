@@ -55,7 +55,6 @@ _ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?)?\Z"
 
 
 # The checks live in xlsx_safe, shared with the DGS workbook reader (GK A2 X5).
-_check_zip = X.check_zip
 _declared_within_limits = X.declared_within_limits
 _capped = X.capped
 
@@ -66,10 +65,11 @@ class _Sheets:
     def __init__(self, path: pathlib.Path):
         import openpyxl
 
-        _check_zip(path)
+        formula_cells = X.check_xlsx(path, formulas=True)
         try:
-            formulas = openpyxl.load_workbook(path, read_only=True, data_only=False)
-            values = openpyxl.load_workbook(path, read_only=True, data_only=True)
+            values = openpyxl.load_workbook(
+                path, read_only=True, data_only=True, keep_links=False
+            )
         except L.ImportFormatError:
             raise
         except Exception as exc:  # noqa: BLE001 - any parser failure is one refusal
@@ -93,22 +93,12 @@ class _Sheets:
                 if declared > L.LIMITS["workbook_cells"]:
                     raise L.ImportLimitError("workbook_cells", declared)
                 values[name].reset_dimensions()
-                formulas[name].reset_dimensions()
-            cells = scanned = 0
+            cells = 0
             for name in self.names:
-                f_cells: set[tuple[int, int]] = set()
-                for r, row in _capped(formulas[name].iter_rows()):
-                    scanned += len(row)
-                    if scanned > L.LIMITS["cells"]:
-                        raise L.ImportLimitError("cells", scanned)
-                    # The formula pass reads each sheet before the value pass, so its
-                    # running count across sheets is the one to hold (ticket 04).
-                    if scanned > L.LIMITS["workbook_cells"]:
-                        raise L.ImportLimitError("workbook_cells", scanned)
-                    for c, cell in enumerate(row, start=1):
-                        if getattr(cell, "data_type", None) == "f":
-                            f_cells.add((r, c))
-                self.formula_cells[name] = f_cells
+                sheet = values[name]
+                self.formula_cells[name] = formula_cells.get(
+                    sheet._worksheet_path.lstrip("/"), set()
+                )
                 rows = []
                 for r, row in _capped(values[name].iter_rows(values_only=True)):
                     cells += len(row)
@@ -126,7 +116,6 @@ class _Sheets:
                 "The file is not a readable Excel workbook."
             ) from exc
         finally:
-            formulas.close()
             values.close()
 
     def cell(self, sheet: str, r: int, c: int) -> Any:
