@@ -165,9 +165,9 @@ In work: 0. Waiting in the queue: 39.
 | CX-178-r1 | The comparison of many scenarios as a sheet in the workbook | 58 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-175-r1 | Read the quantities out of a project brief, each with its sentence | 67 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-179-r1 | What is in a set of files for the grid operator, and what is missing | 59 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
-| CX-189-r1 | Prices and technical values from a report or a table, beside the library's value | 115 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
-| CX-190-r1 | Rules from a grid code with clause and edition, beside the edition the library has | 115 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
-| CX-192-r1 | What is this file: a price report, a data sheet, a grid code, or a scan nobody can read | 115 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-189-r1 | Prices and technical values from a report or a table, beside the library's value | 115 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-190-r1 | Rules from a grid code with clause and edition, beside the edition the library has | 115 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-192-r1 | What is this file: a price report, a data sheet, a grid code, or a scan nobody can read | 115 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 
 ## CODEX-D: Codex (`gridspine-codex-d`)
 

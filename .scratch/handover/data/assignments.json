@@ -7633,9 +7633,9 @@
     "pypsa-gui/backend/tests/test_library_file_values.py",
     "doc/release-notes.d/cx-189-library-file-values.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T13:38Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T13:39:40Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -7650,7 +7650,8 @@
    ],
    "not_allowed": "everything else",
    "validation": "by hand: \"Battery storage, 0.24 M€/MWh, prices of 2024\" against 280,000 EUR/MWh of 2024: 240,000, `replaces`, minus 14.3 %. The same in USD: `not_comparable`, no percentage. \"Gas engine 650 €/kW\" gives 650,000 EUR/MW; 88 % gives 0.88; \"1.250\" without a mark is left out. a table with three technologies and two years each; a header without a unit; an empty cell; a text in a number column; two pages that disagree; an unknown technology; a name that fits two entries; markup in a name; the shipped pack as `entries`. plant: \"currency ignored\", \"first of two entries taken\", \"range becomes its middle\".",
-   "reviewers": "GK A2, one reading"
+   "reviewers": "GK A2, one reading",
+   "offer": "posted"
   },
   {
    "id": "CX-190-r1",
@@ -7666,9 +7667,9 @@
     "pypsa-gui/backend/tests/test_library_rule_values.py",
     "doc/release-notes.d/cx-190-library-rule-values.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T13:38Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T13:39:44Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -7682,7 +7683,8 @@
    ],
    "not_allowed": "everything else",
    "validation": "by hand: voltage 0.90 to 1.10 pu becomes 0.85 to 1.10: one row, `replaces`, tighter for the unit. THD 3 % to 2 %: tighter. Same values in another order: all `same`. a curve with a point more; a band split in two; a limit gone; a limit with source `assumed` on either side; the four shipped profiles against themselves (no difference) and against each other (no error). lines: \"47.5 Hz to 51.5 Hz, unlimited\", \"cos phi 0.95 under-excited to 0.95 over-excited\", a contents page, a figure's caption, an order hidden in the text. plant: \"bands compared by place\", \"gone read as 0\", \"draft shown as in force\".",
-   "reviewers": "GK A2, one reading"
+   "reviewers": "GK A2, one reading",
+   "offer": "posted"
   },
   {
    "id": "CX-192-r1",
@@ -7698,9 +7700,9 @@
     "pypsa-gui/backend/tests/test_library_document_facts.py",
     "doc/release-notes.d/cx-192-library-document-facts.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T13:38Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T13:39:49Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -7716,7 +7718,8 @@
    ],
    "not_allowed": "everything else",
    "validation": "short made-up texts of each kind in the test (none copied from a real report); one that is half data sheet, half price list; an empty file; only pictures; a table of 8,760 rows with a time column. \"Edition 2026, prices of 2024\": release 2026, money 2024. \"Published 2026\" alone: money year empty. German number writing; years in page footers; a contents page; a publisher named on every page; control signs and markup in the title; a file named \"gridcode.pdf\" with prices in it. plant: \"release year used as money year\", \"file name decides\", \"one of two currencies chosen\".",
-   "reviewers": "GK app, one reading"
+   "reviewers": "GK app, one reading",
+   "offer": "posted"
   }
  ]
 }
