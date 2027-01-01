@@ -227,6 +227,109 @@ it('does not write in view only or imply that profiled loads have a known coinci
   expect(simulationApi.updateSolverConfig).not.toHaveBeenCalled()
 })
 
+function hourlyProfile(rows: number, bus = 'Example bus') {
+  return { has_profile: true, section: 'electricity', bus, rows, start: null, end: null, mean: 0, peak: 0, sum: 0 } as const
+}
+
+it('shows Hospital template peaks with the applicable factor and keeps them read-only', async () => {
+  // These bus, load, and profile rows come from the shipped eh_microgrid template.
+  const hospital = { ...load('hospital_load', 0), bus: 'hospital', active: true, p_set_peak: 1.7 }
+  const residential = { ...load('residential', 0), bus: 'island', active: true, p_set_peak: 7.5 }
+  vi.mocked(networkApi.getLoads).mockResolvedValue([residential, hospital])
+  vi.mocked(networkApi.getBuses).mockResolvedValue([hospital.bus, residential.bus].map(name => ({
+    name, carrier: 'AC', unit: '', v_nom: 11, x: 0, y: 0, country: '', control: 'PQ', sub_network: '',
+  })))
+  const profile = { ...hourlyProfile(168), start: '2030-07-01T00:00:00', end: '2030-07-07T23:00:00' }
+  vi.mocked(networkApi.getLoadProfiles).mockResolvedValue({
+    hospital_load: { ...profile, bus: hospital.bus, mean: 1.5, peak: 1.7, sum: 252 },
+    residential: { ...profile, bus: residential.bus, mean: 4.818165014, peak: 7.5, sum: 809.451722352 },
+  })
+  vi.mocked(simulationApi.getSolverConfig).mockResolvedValue({
+    ...config, load_scalers_by_carrier: { electrical: { 2035: 2, 2040: 0 } },
+  })
+  const { user } = open()
+  const peak = await screen.findByRole<HTMLInputElement>('textbox', { name: 'hospital_load, 2035, MW' })
+  const row = peak.closest('tr')!
+  expect(within(row).getByText('Highest load')).toBeTruthy()
+  expect(within(row).getByText('1.7 MW')).toBeTruthy()
+  expect(peak.value).toBe('3.4')
+  expect(peak.readOnly).toBe(true)
+  expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'hospital_load, 2040, MW' }).value).toBe('0')
+
+  const total = screen.getByRole<HTMLInputElement>('textbox', { name: 'Total electricity, 2035, MW' })
+  const totalRow = total.closest('tr')!
+  expect(total.value).toBe('18.4')
+  expect(total.readOnly).toBe(true)
+  expect(within(totalRow).getByText('9.2 MW')).toBeTruthy()
+  expect(within(totalRow).getByText(/highest loads may occur at different times/i)).toBeTruthy()
+  expect(within(row).queryByText(/% of load/)).toBeNull()
+  const chart = screen.getByRole('figure', { name: 'Load by planning year for electricity (MW)' })
+  expect(within(chart).getByText('18.4 MW (sum of highest loads)')).toBeTruthy()
+  expect(within(chart).getAllByText('hospital_load (highest load)')).toHaveLength(periods.length)
+  expect(chart.querySelectorAll('[data-bar-part]')).toHaveLength(2 * periods.length)
+  await user.type(peak, '4{Enter}')
+  await user.type(total, '20{Enter}')
+  expect(simulationApi.updateSolverConfig).not.toHaveBeenCalled()
+  expect(peak.value).toBe('3.4')
+  expect(total.value).toBe('18.4')
+})
+
+it.each([
+  { supplied: 0, rows: 4, shown: '0', today: '0 MW' },
+  { supplied: undefined, rows: 4, shown: '', today: 'Has hourly values' },
+  { supplied: null, rows: 4, shown: '', today: 'Has hourly values' },
+  { supplied: Infinity, rows: 4, shown: '', today: 'Has hourly values' },
+  { supplied: 0, rows: 0, shown: '', today: 'Has hourly values' },
+])('distinguishes true zero from unavailable hourly peaks ($supplied, $rows samples)', async ({ supplied, rows, shown, today }) => {
+  vi.mocked(networkApi.getLoads).mockResolvedValue([{ ...load('Example IT', 0), p_set_peak: supplied }])
+  vi.mocked(networkApi.getLoadProfiles).mockResolvedValue({ 'Example IT': hourlyProfile(rows) })
+  open()
+  const row = (await screen.findByRole('button', { name: 'Example IT' })).closest('tr')!
+  const input = within(row).getByRole<HTMLInputElement>('textbox', { name: 'Example IT, 2035, MW' })
+  expect(input.value).toBe(shown)
+  expect(input.readOnly).toBe(true)
+  expect(within(row).getByText(today)).toBeTruthy()
+  const chart = screen.getByRole('figure', { name: 'Load by planning year for electricity (MW)' })
+  if (shown) {
+    expect(chart.querySelectorAll('[data-bar-value]')).toHaveLength(periods.length)
+  } else {
+    expect(input.placeholder).toBe('Has hourly values')
+    expect(chart.querySelector('[data-bar-value]')).toBeNull()
+    expect(within(chart).getAllByText('Has hourly values')).toHaveLength(periods.length)
+    expect(within(chart).queryByText('Not set')).toBeNull()
+  }
+})
+
+it('does not introduce a partial stack when one known hourly peak has no matching figure', async () => {
+  vi.mocked(networkApi.getLoads).mockResolvedValue([
+    { ...load('Example IT', 0), p_set_peak: 3 }, { ...load('Example cooling', 0), p_set_peak: null },
+  ])
+  vi.mocked(networkApi.getLoadProfiles).mockResolvedValue({ 'Example IT': hourlyProfile(4), 'Example cooling': hourlyProfile(4) })
+  open()
+  const row = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Example IT, 2030, MW' })
+  expect(row.value).toBe('3')
+  const total = screen.getByRole<HTMLInputElement>('textbox', { name: 'Total electricity, 2030, MW' })
+  expect(total.value).toBe('')
+  expect(total.placeholder).toBe('Has hourly values')
+  const chart = screen.getByRole('figure', { name: 'Load by planning year for electricity (MW)' })
+  expect(chart.querySelector('[data-bar-value], [data-bar-part]')).toBeNull()
+})
+
+it('keeps an hourly switched-off peak out of a constant-only editable total', async () => {
+  const off = { ...load('Example cooling', 0), p_set_peak: 20, active: false }
+  vi.mocked(networkApi.getLoads).mockResolvedValue([load('Example IT', 3), off])
+  vi.mocked(networkApi.getLoadProfiles).mockResolvedValue({
+    'Example IT': { has_profile: false, section: 'electricity', bus: 'Example bus' }, 'Example cooling': hourlyProfile(4),
+  })
+  open()
+  const total = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Total electricity, 2030, MW' })
+  expect(total.value).toBe('3')
+  expect(total.readOnly).toBe(false)
+  expect(screen.getByText('Switched off')).toBeTruthy()
+  expect(screen.queryByText('Highest load')).toBeNull()
+  expect(screen.queryByText(/highest loads may occur/i)).toBeNull()
+})
+
 
 it('keeps uncommitted year and load inputs when the same guided step remounts', async () => {
   const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
