@@ -268,7 +268,11 @@ def test_nesting_is_rejected_without_recursing_through_input():
         first(b"Name,Value\nA,1", "example.csv", fields={"Generator": nested})
 
 
-@pytest.mark.parametrize("blob", [b"", b"random bytes", workbook([["A", "B"]])[:-20]])
+@pytest.mark.parametrize(
+    "blob",
+    [b"", b"random bytes", workbook([["A", "B"]])[:-20]],
+    ids=["empty", "random bytes", "cut off"],
+)
 def test_one_safe_refusal_for_invalid_or_damaged_file(blob):
     with pytest.raises(scanner.WorkbookScanError) as error:
         first(blob, "/secret/example.xlsx")
