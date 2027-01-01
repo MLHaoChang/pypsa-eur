@@ -907,3 +907,32 @@ def test_same_dtype_series_retains_changed_samples(dtype, left, right):
     assert not F._series_same(
         pd.Series([left], dtype=dtype), pd.Series([right], dtype=dtype)
     )
+
+
+@pytest.mark.parametrize(
+    ("field", "before", "after"),
+    [
+        ("p_nom_extendable", False, True),
+        ("committable", True, False),
+        ("active", True, False),
+    ],
+)
+def test_network_confirmation_preserves_boolean_fields_from_both_tables(
+    field, before, after
+):
+    imported, current = pypsa.Network(), pypsa.Network()
+    for network, state in ((imported, after), (current, before)):
+        network.add("Bus", "bus")
+        network.add("Generator", "generator", bus="bus", **{field: state})
+
+    found = F.from_networks(
+        imported,
+        current,
+        {"filename": "example.nc", "sha256": "d" * 64},
+        typed={("Generator", "generator", field)},
+    )
+
+    row = next(item for item in found.values if item.target["field"] == field)
+    assert row.value is after and row.now is before
+    assert (row.state, row.ticked, row.now_known) == ("replaces_typed", False, True)
+    assert json.loads(json.dumps(row.to_dict(), allow_nan=False))["value"] is after
