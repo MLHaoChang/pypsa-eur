@@ -105,6 +105,8 @@ export function noPointReason(r: FrontierRow): string {
   if (noPlanFor(r)) return 'no plan with the supply you allow meets this target'
   if (r.status === 'cost_not_established') return `a plan was found, but not its full cost${why ? `: ${why}` : ''}`
   if (r.status === 'no_report') return 'a plan was found, but its report is missing'
+  const stopped = stopWords(r.status)
+  if (stopped) return `no result: the solve ${stopped}`
   if (r.status.includes('infeasible_or_unbounded')) {
     return 'not solved: the solver found no plan, and did not prove that none exists'
   }
@@ -205,8 +207,9 @@ export function FrontierPanel({ goalMwh }: {
   )
   const okRows = rows.filter(r => r.status === 'ok' && r.point)
   const noPlan = rows.filter(noPlanFor)
-  // Any other ending (a limit, an error) says nothing about the target (E8-10).
-  const unsolved = rows.filter(r => r.status !== 'ok' && !noPlanFor(r))
+  // A stopped or unproven solve gives no answer. A plan with missing cost or report still answers the target.
+  const unsolved = rows.filter(r => r.status !== 'ok' && r.status !== 'cost_not_established'
+    && r.status !== 'no_report' && !noPlanFor(r))
   const knee = payload?.knee
   const kneePt = knee != null && okRows[knee]?.point
     ? { ens: okRows[knee].point!.achieved_ens_mwh,

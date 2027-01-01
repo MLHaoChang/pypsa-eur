@@ -48,7 +48,11 @@ describe('noPointReason', () => {
     expect(why('operational_window_failed: window 2: infeasible')).toMatch(/^no plan with the supply/)
     expect(why('infeasible_or_unbounded'))
       .toBe('not solved: the solver found no plan, and did not prove that none exists')
-    expect(why('time_limit')).toBe('not solved (time limit), so it is open whether a plan meets this target')
+    expect(why('time_limit')).toBe('no result: the solve hit the time limit')
+    expect(why('terminated_by_limit (gap 0.31)')).toBe(
+      'no result: the solve stopped at a solver limit, and the cheapest plan may cost up to 31 % less than the one it had found',
+    )
+    expect(why('terminated_by_limit (gap 1)')).toBe('no result: the solve stopped at a solver limit')
     expect(why('no_report')).toBe('a plan was found, but its report is missing')
   })
 })
@@ -151,7 +155,7 @@ describe('a target without figures', () => {
     expect(await screen.findByText('no plan with the supply you allow meets this target')).toBeTruthy()
     expect(screen.getByText('a plan was found, but not its full cost: a fee has no year')).toBeTruthy()
     expect(screen.getByText('a plan was found, but its report is missing')).toBeTruthy()
-    expect(screen.getByText('not solved (time limit), so it is open whether a plan meets this target')).toBeTruthy()
+    expect(screen.getByText('no result: the solve hit the time limit')).toBeTruthy()
     expect(screen.getByText(/meets 1 of these targets/)).toBeTruthy()
     cleanup()
     vi.clearAllMocks()
@@ -204,8 +208,8 @@ describe('FrontierPanel — targets without a result (E8-10)', () => {
       '1 target has no result. That says nothing about whether a plan can meet it.' + LIMIT)
   })
 
-  it('counts several, and leaves out a proven one', async () => {
-    expect(await shown('time_limit', 'no_report', 'infeasible')).toBe(
+  it('counts stopped and unproven targets, excluding known answers and incomplete reports', async () => {
+    expect(await shown('time_limit', 'infeasible_or_unbounded', 'no_report', 'cost_not_established', 'infeasible')).toBe(
       '2 targets have no result. That says nothing about whether a plan can meet them.' + LIMIT)
   })
 
