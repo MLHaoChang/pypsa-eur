@@ -26,22 +26,25 @@ def test_tool_is_registered_with_read_only_actions_and_routes():
         ("GET", "/api/library/shelves/fit/{project_id}"),
     }
     assert spec.ORDER == 2026123102
+    assert len(tool["description"].split()) <= 60
+    assert len(json.dumps(tool, separators=(",", ":"))) <= 900
 
 
-def test_tool_is_discoverable_for_library_shelf_and_equipment_requests(monkeypatch):
-    from types import SimpleNamespace
+@pytest.mark.parametrize(
+    "goal",
+    [
+        "What does the Library say about electrolysers?",
+        "Find a transformer in the Library.",
+        "List the Library shelves.",
+    ],
+)
+def test_tool_is_discoverable_for_library_shelf_and_equipment_requests(goal):
+    from services import assistant_tools
 
-    from harness.catalogue import TOOLS
-    from harness.providers import wiring
-    from services import assistant_tools, chat_tools
-
-    session = SimpleNamespace(toolset="all", discovered_tools=())
-    monkeypatch.setattr(chat_tools, "chat_session", lambda: session)
-    monkeypatch.setattr(wiring, "_tools_payload", lambda: TOOLS)
-
-    for goal in ("Library shelf", "electrolyser", "Library transformer"):
-        result = assistant_tools.find_capabilities(goal, limit=8)
-        assert "read_library_shelves" in {item["name"] for item in result["items"]}
+    result = assistant_tools.find_capabilities(goal)
+    items = {item["name"]: item for item in result["items"]}
+    assert items["read_library_shelves"]["eligible_for_project"]
+    assert items["read_library_shelves"]["in_current_toolset"]
 
 
 def test_unreadable_entry_row_is_marked_missing():
