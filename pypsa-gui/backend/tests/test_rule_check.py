@@ -480,7 +480,10 @@ import rule_check
 class Gate:
     def set_child(self, pid):
         if pid:
-            Path({str(registration)!r}).write_text(str(pid))
+            marker = Path({str(registration)!r})
+            temporary = marker.with_suffix('.tmp')
+            temporary.write_text(str(pid))
+            temporary.replace(marker)
             time.sleep(60)
 rule_check._run_group([sys.executable, {str(target)!r}], Path({str(tmp_path)!r}), 60, lock=Gate())
 """
