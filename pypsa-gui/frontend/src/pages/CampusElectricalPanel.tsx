@@ -35,7 +35,7 @@ import { SiteTypeSelect } from '../components/reliabilityGoal/SiteTypeSelect'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { parseDocument } from 'yaml'
 import CampusFileForm from './CampusFileForm'
-import { setInDocument } from './campusFileForm'
+import { setInDocument } from './campusFormData'
 import { num } from './campusNumbers'
 import { LoadPfLines, LoadPfSummary } from './LoadPfChecks'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -1110,6 +1110,12 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
           {state.stale && state.grid_code_changed && ' '}
           {state.grid_code_changed && GRID_CODE_CHANGED}
         </p>
+      )}
+      {(r.branch_years ?? []).length > 0 && (
+        <div data-testid="campus-branch-years" role="status"
+             className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2">
+          {(r.branch_years ?? []).map(note => <p key={note}>{note}</p>)}
+        </div>
       )}
       {r.not_calculated && (
         <p data-testid="campus-not-calculated" role="status" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2">
