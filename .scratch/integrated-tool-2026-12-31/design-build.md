@@ -184,3 +184,4 @@ GK app, 31 December 15:50Z: ask only for about 20 cards on the screen at a time;
 
 - "Delete all" also removes a scenario that was added after the question was drawn, without naming it. Today's page does the same. It needs a small server change: the request names the scenarios the user was shown, and the server refuses when there are more.
 - The "Later" points about `onOpened`, slow creates and undo steps are on #3753; the rest are on #3755. Read both before mounting.
+- "Save it as a project first" (a network from a file, #3753): the first save checks the name and writes in two steps, so two clients can claim the same name at once. Today's app has the same gap. Before the page is switched on, the save route gets a create-only option (one step, 409 when the name is taken, as #3731 does for the empty project). Package for CODEX-C; Security reads it.

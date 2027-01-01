@@ -25,7 +25,12 @@ One place at a time; the other teams go on.
 
 1. The owner names the new team and gives it access.
 2. The old team takes no new package. It finishes what is in review, and pushes the rest with a STATE. What can't be finished: WITHDRAW, then an OFFER with the next revision that names the branch to go on from.
-3. In `data/teams.json`, for that place: `who`, `lead` (the name the new team writes as `Session:`), and the old lead into `earlier_leads`, so that its messages can still be read. Run `tools/assignments.py` and push.
+3. In `data/teams.json`, for that place: `who`, `lead` (the name the new team writes as `Session:`), place the old lead in `earlier_leads`, and set `lead_since` to the cutover UTC timestamp (format `YYYY-MM-DDTHH:MM:SSZ`). Set the cutover after the old lead has saved its work and stopped claiming packages. Historical messages stay readable. Assignment updates at or after the cutover require the current lead session. Run `tools/assignments.py` and push.
 4. The first two or three packages are small ones from the queue. The usual reviews and the full test show the quality; there is no other entry test.
-5. An offer that is waiting stays valid. Nobody sends it again.
+5. An offer that is waiting stays valid. The new lead runs full resume and may ACK it. An assignment already held by the old lead needs the next revision unless the old lead completes it before cutover.
 6. The owner ends the old team's access once its last pull request is live.
+
+
+## Adding a team place
+
+The owner approves access for the new team. The coordinator adds a unique `CODEX-<ID>` row to `data/teams.json`. Use uppercase letters or digits in the ID, with hyphens between segments if needed. Use a unique session name, including across historical leads. Create the new team's private `state/<team-lowercase>` branch with STATE.md. Configure its own checkpoint schedule and cursor, and add it to any owner dashboards with explicit team lists. Run full resume for the new ID before the first offer. Record assignments under the new team ID and regenerate ASSIGNMENTS.md when assigning work. Existing team IDs, branches and PR verdicts stay in place.

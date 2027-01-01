@@ -24,12 +24,14 @@ def silent(now, limit, skip=""):
     for page in range(1, 6):
         got = api(f"{R}/issues/1/comments?since={since}&per_page=100&page={page}") or []
         for c in got:
-            m = re.search(r"Sender:\W*(CODEX-[A-Z])\b", c["body"])
+            m = re.search(r"Sender:\W*(CODEX-[A-Z0-9]+(?:-[A-Z0-9]+)*)(?![\w-])", c["body"])
             if m: talk[m[1]] = max(talk.get(m[1], since), c["created_at"])
         if len(got) < 100: break
+    skipped_teams = {team.strip().upper() for team in skip.split(",")}
+    skipped_teams |= {f"CODEX-{team}" for team in skipped_teams if len(team) == 1}
     out = []
     for t in channel.TEAMS:
-        if t[-1] in skip: continue
+        if t in skipped_teams: continue
         f = api(f"{R}/contents/STATE.md?ref=state/{t.lower()}")
         if f and base64.b64decode(f["content"]).decode(errors="replace").lstrip("# \n").upper().startswith("IDLE"): continue
         c = api(f"{R}/commits?sha=state/{t.lower()}&per_page=1") if f else None

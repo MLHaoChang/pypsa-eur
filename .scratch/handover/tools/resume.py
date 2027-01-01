@@ -1,6 +1,6 @@
 """Where does each Codex assignment stand? Rebuilt from GitHub alone: channel, register, branch, pull request.
 
-resume.py --for CODEX-A|CODEX-B|CODEX-C|Codex|Claude [--channel OWNER/REPO#N]     only reads; needs a signed-in gh
+resume.py --for TEAM|Codex|Claude [--channel OWNER/REPO#N]     only reads; needs a signed-in gh
 
 For each open assignment: who holds it, the branch's head on GitHub, the pull request, the verdicts on exactly that
 head and on older ones, the last message, and the next step. Verdict lines are read like the merge check reads them;
@@ -63,7 +63,9 @@ def next_step(state, head, pr, now, side):
 
 def register_revision():
     path = Path(HERE).parent / "data" / "assignments.json"
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    digest = hashlib.sha256(path.read_bytes())
+    digest.update(json.dumps(channel.TEAM_LIST, sort_keys=True).encode())
+    return digest.hexdigest()
 
 
 def load_cursor(path, side, issue, register_commit):
@@ -111,7 +113,7 @@ def main():
         sys.exit(f"--for takes Claude, Codex or one of {', '.join(channel.TEAMS)}")
     side = a.side.upper()
     if a.quick and side not in channel.TEAMS:
-        p.error("--quick requires --for CODEX-A, CODEX-B or CODEX-C")
+        p.error("--quick requires --for with a registered team")
     register_commit = None
     anchor = None
     try:

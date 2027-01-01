@@ -1,6 +1,6 @@
 """Read the private coordination issue: what is new for one side, and where each assignment stands. Only reads.
 
-channel.py --issue OWNER/REPO#N [--for Claude|CODEX-A|CODEX-B|CODEX-C|Codex] [--since ISO-TIME] [--watch SECONDS]
+channel.py --issue OWNER/REPO#N [--for Claude|TEAM|Codex] [--since ISO-TIME] [--watch SECONDS]
 channel.py --file comments.json ...        (the same from a saved answer, without a network)
 
 "Codex" means all Codex teams. A comment's sender line says who wrote it; the account is the same for both sides, so it proves nothing.
@@ -32,8 +32,12 @@ NAMED_FROM = "2026-12-31T09:15:00Z"  # before this there was one team, and nobod
 
 def teams_in(text):
     """The teams a text names, by team or by the session that leads it. Unknown ones come back too."""
-    found = set(re.findall(r"CODEX-[A-Z]\b", text.upper()))
-    return found | {t for t, row in TEAM_LIST.items() if any(s.lower() in text.lower() for s in (row["lead"], *row["earlier_leads"]))}
+    found = set(re.findall(r"(?<![\w-])CODEX-[A-Z0-9]+(?:-[A-Z0-9]+)*(?![\w-])", text.upper()))
+    for team, row in TEAM_LIST.items():
+        aliases = (row["lead"], *row["earlier_leads"])
+        if any(re.search(rf"(?<![\w-]){re.escape(alias)}(?![\w-])", text, re.I) for alias in aliases):
+            found.add(team)
+    return found
 
 
 def add_teams(out):
@@ -60,6 +64,11 @@ def add_teams(out):
         out["to"] = teams_in(out.get("recipient", "")) | ({"CLAUDE"} if "claude" in out.get("recipient", "claude").lower() else set())
         if BROADCAST.match(out.get("recipient", "")):
             out["to"].update(TEAMS)
+    if out.get("event") in ("ACK", "HANDOFF", "BLOCKED", "RELEASE") and len(out["from"]) == 1:
+        row = TEAM_LIST.get(next(iter(out["from"])), {})
+        if (cutover := row.get("lead_since")) and out["at"] >= cutover:
+            if out.get("session", "").casefold() != row["lead"].casefold():
+                problems.append("assignment event requires the current lead session after cutover")
     if unknown := (out["from"] | out["to"]) - set(TEAMS) - {"CLAUDE"}:
         problems.append("unknown team " + ", ".join(sorted(unknown)))
     return problems
