@@ -264,7 +264,12 @@ def _without_the_bay_rule(out):
         "one per connection, more where its current is above the bay's rated current"
     )
     count["value"] = "one per connection at the bus"
-    new = ("bay_rated_current", "bay_rated_current", "capacitor_overcurrent")
+    # three prices: 110 kV, and at 20 kV the switchgear for 25 and for 31.5 kA
+    new = (
+        *["bay_rated_current"] * 2,
+        *["bay_price"] * 3,
+        "capacitor_overcurrent",
+    )
     assert tuple(a["name"] for a in out["assumptions"] if a["name"] in new) == new
     out["assumptions"] = [a for a in out["assumptions"] if a["name"] not in new]
 
@@ -303,7 +308,7 @@ def test_a_no_layout_schedule_keeps_its_json_and_workbook(tmp_path):
             a["label"], a["value"] = then[a["name"]]
             a["unit"] = ""
     # E6-10: the bays follow one rule (`gridspine.static.campus_bays`): the grid connection has a bay, the runs of a
-    # cable share one, a load above a bay's rated current gets a second. The three assumptions behind it are shown,
+    # cable share one, a load above a bay's rated current gets a second. The assumptions behind it are shown,
     # and the reasons; nothing else changed.
     _without_the_bay_rule(out)
     # E9-01: the cables are judged at every hour, so the sentence on their design cases changed; nothing else did.
