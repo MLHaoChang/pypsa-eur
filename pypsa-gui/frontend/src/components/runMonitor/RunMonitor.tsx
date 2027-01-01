@@ -46,11 +46,23 @@ function errorKind(err: unknown): string | null {
 const REASON_IN_WORDS = new Set(['process.motor_start'])
 const LOOP_FACT = 'adequacy.loop.converged'
 /** The same for the loop's rule, by the reason's name (`run_gates._loop_converged`). */
-const LOOP_REASONS = new Set(['goal_undecided', 'feeder_hours_unknown', 'search_stopped', 'search_failed'])
+const LOOP_REASONS = new Set([
+  'goal_undecided', 'feeder_hours_unknown', 'search_stopped', 'search_failed',
+  'guided_margin_out_of_date', 'guided_margin_not_applied',
+])
+
+function guidedResultWords(rule: GateRule): string | undefined {
+  if (rule.fact === LOOP_FACT && rule.verdict === 'pass' && rule.reason?.startsWith('Guided result: ')) {
+    return rule.reason
+  }
+  return undefined
+}
 
 /** Why a rule doesn't pass, where the server wrote it for the reader: a missed reliability goal names the way on (E4-13). */
 function reasonWords(r: GateRule): string | undefined {
-  if (r.fact === LOOP_FACT) return r.verdict === 'fail' || LOOP_REASONS.has(String(r.value)) ? r.reason : undefined
+  if (r.fact === LOOP_FACT) {
+    return r.verdict === 'fail' || LOOP_REASONS.has(String(r.value)) ? r.reason : guidedResultWords(r)
+  }
   return r.verdict === 'not_evaluated' && REASON_IN_WORDS.has(r.fact) ? r.reason : undefined
 }
 
@@ -365,6 +377,8 @@ export default function RunMonitor({ task, disabled, disabledReason, onRequest }
     <ol aria-label="Run stages" className="my-1 space-y-0.5">
       {stages.map(s => {
         const now = s.stage === run.stage && !finished
+        const guidedResult = !now && s.stage === 'result_gate'
+          ? s.gate?.map(guidedResultWords).find(Boolean) : undefined
         return <li key={s.stage} data-testid="run-stage" data-stage={s.stage} data-status={s.status}
           aria-current={now ? 'step' : undefined} className={now ? 'font-medium' : s.status === 'skipped' ? 'text-muted' : ''}>
           <span data-testid="run-stage-words">{stageWords(s.stage)} · {now && ['pending', 'active'].includes(s.status)
@@ -372,7 +386,10 @@ export default function RunMonitor({ task, disabled, disabledReason, onRequest }
           {/* Study harness 15 (GK B): a stage the profile skips says why, e.g. no report until issue 50. */}
           {s.status === 'skipped' && s.reason && <div data-testid="run-stage-reason" className="text-muted">{s.reason}</div>}
           {now && !cancelled ? <CurrentStage stage={s} view={view} />
-            : <div className="ml-4 text-muted"><ResearchStops stage={s.stage} view={view} only="not_available" /></div>}
+            : <div className="ml-4 text-muted">
+              {guidedResult && <p data-testid="guided-margin-result">{guidedResult}</p>}
+              <ResearchStops stage={s.stage} view={view} only="not_available" />
+            </div>}
         </li>
       })}
       {hasReport && <li data-testid="run-report-row">

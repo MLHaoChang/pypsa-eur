@@ -308,8 +308,8 @@ def guided_coupling_plateau(task, step, loop):
     if not isinstance(rows, list) or not rows or not isinstance(rows[-1], dict):
         return False
     last = rows[-1]
-    mc = last.get("mc") or {}
-    judged = mc.get("lole_hours")
+    mc = last.get("mc")
+    judged = mc.get("lole_hours") if isinstance(mc, dict) else None
     target = loop.get("target_lole_h")
     return (
         last.get("plateau") is True and last.get("ens_mwh") == 0
@@ -372,7 +372,8 @@ def after_failed_result(path, task, gate, profile):
                 task["steps"].append({"id": f"{RESULT_STAGE}.{n}", "tool": "run_margin_loop",
                                       "engine": rule_id,
                                       "args": {"max_solves": 3, "restore": "final"},
-                                      "status": "pending", "guided_margin": True})
+                                      "status": "pending", "guided_margin": True,
+                                      "guided_cost_before": old["result"]["loop"].get("guided_cost_before")})
                 run["guided_margin_attempted"] = True
                 return True
         return stop("inputs_changed" if moved else run_gates.LOOP_BUDGET_SPENT if capped
@@ -899,6 +900,61 @@ def _overhead(tool):
     return (1 if tool == "run_margin_loop" else 0) + 1
 
 
+def _guided_capacities(network):
+    from services.solver.capex_budget import CAPACITY_ATTRS
+
+    capacities = {}
+    for component, frame, size in CAPACITY_ATTRS:
+        table = getattr(network, frame, None)
+        column = f"{size}_opt"
+        if table is not None and column in table:
+            capacities[component] = {
+                name: float(value)
+                for name, value in table[column].dropna().items()
+                if math.isfinite(value) and value >= 0
+            }
+    return capacities
+
+
+def guided_result_note(network, job, loop):
+    """Describe changes backed by the saved before/after solved capacities."""
+    from services.adequacy.sweep import restore_is_clean
+
+    if not (
+        loop.get("status") == "met" and loop.get("restore") == "final"
+        and loop.get("base_restored") is True and restore_is_clean(loop.get("base_restore_status"))
+    ):
+        return None
+    units = {"Store": "MWh", "Line": "MVA", "Transformer": "MVA"}
+    after = _guided_capacities(network)
+    before = job.get("guided_capacity_before") or {}
+    added = []
+    for component, assets in before.items():
+        solved = after.get(component, {})
+        for name, original in assets.items():
+            final = solved.get(name)
+            if final is not None and final - original > 1e-6:
+                added.append(f"{name} (+{final - original:.3g} {units.get(component, 'MW')})")
+    words = "Guided result: the final plan meets the reliability goal."
+    if added:
+        words += f" Added capacity: {', '.join(added[:8])}"
+        if len(added) > 8:
+            words += f" and {len(added) - 8} more"
+        words += "."
+    prior = job.get("guided_cost_before")
+    final = (loop.get("final") or {}).get("cost_eur")
+    if all(isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+           for value in (prior, final)):
+        delta = final - prior
+        if abs(delta) < 0.005:
+            words += " The judged plan cost is unchanged from the tightening attempt."
+        else:
+            direction = "more" if delta > 0 else "less"
+            words += f" The judged plan costs €{abs(delta):,.2f}".removesuffix(".00")
+            words += f" {direction} than the tightening attempt."
+    return words
+
+
 def start_engine(path, ctx, step, *, instance):
     """Start an engine step's loop (the runner, on the run's bound context).
     Returns "engine" when it started and is followed, or the refusal reason.
@@ -946,6 +1002,10 @@ def start_engine(path, ctx, step, *, instance):
     revision = dirty_state.revision(ctx)  # H3: the counter the loop's own hold may move by one
     with ctx.solver_state_lock:  # the held setting's value before the loop (H6 `old`), read before it starts
         held_before = getattr(ctx.solver_state.get("solver_config"), _HELD[engine["tool"]][0], None)
+        guided = {}
+        if current_step.get("guided_margin"):
+            guided["guided_capacity_before"] = _guided_capacities(ctx.network)
+            guided["guided_cost_before"] = current_step.get("guided_cost_before")
     handler = getattr(chat_tools, engine["tool"])
     try:
         # Target and draws omitted: `active_loop_goal` puts the project's goal on this network's
@@ -980,7 +1040,7 @@ def start_engine(path, ctx, step, *, instance):
         s["job"] = {"kind": ENGINE, "study": study, "job_id": job_id, "started_at": started_at,
                     "max_solves": max_solves, "continuation": "withdrawn", "before": before,
                     "held_before": held_before, "revision": revision,
-                    "deadline_at": time.time() + continuation.MAX_ENGINE_FOLLOW_SECONDS}
+                    "deadline_at": time.time() + continuation.MAX_ENGINE_FOLLOW_SECONDS, **guided}
         if t["status"] != "cancelled":
             t["status"] = "waiting_job"
     runner._update(path, wait)

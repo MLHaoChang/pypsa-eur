@@ -4,6 +4,7 @@ import json
 import threading
 from types import SimpleNamespace
 
+import pandas as pd
 import pytest
 
 from harness import continuation, run_loops
@@ -203,7 +204,7 @@ def test_margin_result_uses_its_own_range_and_cost_and_undecided_never_passes():
                         "status": "unreachable",
                         "target_lole_h": 3.0,
                         "range_h": [1.95, 4.2],
-                        "iterations": [{"cost_eur": 1234.0}],
+                        "guided_trial_cost_eur": 1234.0,
                     }
                 },
             }
@@ -213,7 +214,7 @@ def test_margin_result_uses_its_own_range_and_cost_and_undecided_never_passes():
         run_gates.Env(task, None, None, None), {"id": "eh.adequacy.lole"}
     )
     assert isinstance(reading, run_gates.Looped) and reading.value is False
-    assert "goal is 3.0 h" in reading.record["feeders_share"]
+    assert "goal is 3 h" in reading.record["feeders_share"]
     assert "€1,234" in reading.record["feeders_share"]
 
 
@@ -334,3 +335,63 @@ def test_guided_plateau_evidence_survives_matching_engine_settlement(
     assert len(captured) == 1
     assert captured[0]["guided_plateau"] is True
     assert "iterations" not in captured[0]
+
+
+def test_guided_settlement_discloses_measured_addition_and_cost(tmp_path, monkeypatch):
+    task = _task({})
+    task["task_id"] = "run"
+    task["run"]["runner"] = {"lease_owner": "owner"}
+    step = task["steps"][0]
+    step.update(
+        tool="run_margin_loop",
+        guided_margin=True,
+        status="waiting",
+        attempt_id="attempt",
+        job={
+            "study": "margin_loop",
+            "guided_capacity_before": {"Generator": {"Island diesel": 6.0}},
+            "guided_cost_before": 1200.0,
+        },
+    )
+    task_dir = tmp_path / "assistant_tasks"
+    task_dir.mkdir()
+    path = task_dir / "task.json"
+    path.write_text(json.dumps(task))
+    record = {
+        "status": "met",
+        "target_lole_h": 3.0,
+        "restore": "final",
+        "base_restored": True,
+        "base_restore_status": "optimal",
+        "final": {"cost_eur": 1350.0},
+    }
+    captured = []
+    monkeypatch.setattr(continuation, "engine_record", lambda *_: ("ended", record))
+    monkeypatch.setattr(run_loops, "engine_applied", lambda *_: True)
+    monkeypatch.setattr(
+        assistant_tasks,
+        "settle_engine",
+        lambda _path, _ticket, loop, _state: captured.append(loop),
+    )
+    ctx = SimpleNamespace(
+        mutation_lock=threading.Lock(),
+        network=SimpleNamespace(
+            generators=pd.DataFrame({"p_nom_opt": [8.0]}, index=["Island diesel"])
+        ),
+    )
+    assert (
+        continuation.settle_engine(
+            path, ("run", step["id"], "attempt"), instance="owner", ctx=ctx
+        )
+        == "ended"
+    )
+    step.update(status="completed", result={"loop": captured[0]})
+    reading = run_gates._loop_converged(
+        run_gates.Env(task, None, None, None), {"id": "eh.adequacy.lole"}
+    )
+    assert reading.value is True
+    assert "Island diesel" in reading.record["guided_result_note"]
+    assert "2 MW" in reading.record["guided_result_note"]
+    assert (
+        "€150 more than the tightening attempt" in reading.record["guided_result_note"]
+    )
