@@ -4,7 +4,7 @@ Written by `tools/assignments.py` from `data/assignments.json`. Don't edit by ha
 
 ## CODEX-A: Codex (`gridspine-pilot-root`)
 
-In work: 4. Waiting in the queue: 27.
+In work: 4. Waiting in the queue: 28.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -39,6 +39,7 @@ In work: 4. Waiting in the queue: 27.
 | CX-091-r1 | The optimisation of normal and emergency operation lets no supply reach a load against a one-way connection | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-094-r1 | Runs that go side by side share their helper processes instead of opening one set each | 106 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-095-r1 | The time limit on the search for invalid characters measures the search, not the garbage collector | 113 | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-123-r1 | A switchgear board that exists is charged only for the bays a design adds (replaces #3336) | - | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
 
 ## CODEX-B: Codex (`gridspine-codex-b`)
 
@@ -88,7 +89,7 @@ In work: 0. Waiting in the queue: 39.
 
 ## CODEX-C: Codex (`gridspine-codex-c`)
 
-In work: 0. Waiting in the queue: 39.
+In work: 0. Waiting in the queue: 40.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -131,6 +132,7 @@ In work: 0. Waiting in the queue: 39.
 | CX-118-r1 | Library: the addresses for values over the years and by region | 78 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-119-r1 | The assistant reads the Library: shelves, search and what fits the site | 78 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-120-r1 | A script that takes new rules out and shows which ones no test notices | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-122-r1 | Saving never takes a used name, and Delete all removes only what was shown | 24 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
 
 ## Details
 
@@ -1883,3 +1885,29 @@ In work: 0. Waiting in the queue: 39.
 - **Depends on:** nothing
 - **Tests and mutants:** every JSON row; type and paste in the real table; the guard goes red with one more `type="number"`. Faults: "`1,200` gives 1.2", "empty gives 0", "the table sends the typed text".
 - **Reviewers outside Codex:** GK app, second pass, UX (the sentences).
+
+### CX-122-r1: Saving never takes a used name, and Delete all removes only what was shown
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** `.scratch/integrated-tool-2026-12-31/design-build.md` lines 183 to 187 (`claude/merge-batches-list`)
+- **Accepted when:**
+  - without the new parameters all is as today.
+- **Allowed files:** `pypsa-gui/backend/routers/projects.py`, `pypsa-gui/backend/tests/test_project_create_only.py`, `pypsa-gui/backend/tests/test_project_delete_shown.py`, `doc/release-notes.d/codex-cx-122-create-only-and-shown-delete.md`
+- **Not allowed:** everything else. The pages (#3753, #3755) connect later.
+- **Branch and base:** `codex/cx-122-create-only-and-shown-delete` from `a3a3b1b1a7a7c830556d523f342e9d0b66381818`
+- **Depends on:** nothing
+- **Tests and mutants:** all over HTTP; two signed-in clients with their own networks save one name at the same moment (`Barrier`): one 200, one 409, the stored network is the winner's; a second client adds a scenario before the request, and between the two looks: 409, all still there; with the new list all go. After the second look: as in point 3; failure while writing, then the same request again: 200.
+- **Reviewers outside Codex:** GK app, second pass, Security.
+
+### CX-123-r1: A switchgear board that exists is charged only for the bays a design adds (replaces #3336)
+
+- **Team:** CODEX-A, session `gridspine-pilot-root`
+- **Specification:** `.scratch/standing-boards/spec.md` at the base; PR text `.scratch/handover/work/eR6JHCau/pr-3336.md` on `claude/merge-batches-list`
+- **Accepted when:**
+  - the three rows are in the PR; whole `tests/gridspine` once on the final tree; `git diff b6cb6a35ff...HEAD` shows only this change.
+- **Allowed files:** `.scratch/standing-boards/spec.md`, `doc/release-notes.d/claude-standing-boards.md`, `gridspine/drivers/campus_study.py`, `gridspine/ingest/campus.py`, `gridspine/producers/campus.py`, `gridspine/static/campus_bays.py`, `gridspine/static/campus_board_notes.py`, `gridspine/static/campus_invest.py`, `gridspine/static/campus_milp.py`, `gridspine/static/campus_sc.py`, `gridspine/static/campus_standing.py`, `pypsa-gui/backend/services/campus_electrical_service.py`, `pypsa-gui/backend/services/equipment_schedule.py`, `pypsa-gui/backend/tests/test_campus_draft_existing_mw.py`, `pypsa-gui/backend/tests/test_campus_du_draft.py`, `pypsa-gui/backend/tests/test_campus_electrical_service.py`, `pypsa-gui/backend/tests/test_equipment_schedule.py`, `tests/gridspine/test_campus_run_pin.py`, `tests/gridspine/test_campus_standing.py`, `tests/gridspine/test_switches_campus.py`, `tests/gridspine/test_switches_refusals.py`, `doc/release-notes.d/codex-cx-123-standing-boards.md`
+- **Not allowed:** everything else, above all library values and templates.
+- **Branch and base:** `codex/cx-123-standing-boards` from `23dc4173e26a414e61f2f677bd42b6cca6c50ca8`
+- **Depends on:** nothing
+- **Tests and mutants:** the retired cable. Fault: "the retired cable's bay is bought again".
+- **Reviewers outside Codex:** GK GridSpine, second pass, Security, UX (sentences and columns), Finance (purchases).
