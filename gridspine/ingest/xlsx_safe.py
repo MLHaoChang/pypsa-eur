@@ -173,6 +173,7 @@ class _Part:
         *,
         sheet: bool = False,
         header_only: bool = False,
+        bound_declared_rows: bool = True,
         element=None,
     ):
         self.depth = 0
@@ -183,6 +184,7 @@ class _Part:
         self.namespaces = budget.namespaces
         self.expected_sheet = sheet
         self.header_only = header_only
+        self.bound_declared_rows = bound_declared_rows
         self.element = element
         self.sheets = 0
         self.styles = 0
@@ -363,8 +365,7 @@ class _Part:
                         self.invalid_sheet()
                 else:
                     row, col = _coordinates(end)
-                # A header read visits at most the first row; keep its width bound.
-                self.bounds(1 if self.header_only else row, col)
+                self.bounds(row if self.bound_declared_rows else 1, col)
         elif qualified == self.prefix + "row":
             if self.depth != 3 or not self.sheet_data:
                 self.invalid_sheet()
@@ -440,10 +441,16 @@ def _scan(
     formulas: bool = False,
     sheet: bool = False,
     header_only: bool = False,
+    bound_declared_rows: bool = True,
     element=None,
 ) -> _Part:
     part = _Part(
-        formulas, budget, sheet=sheet, header_only=header_only, element=element
+        formulas,
+        budget,
+        sheet=sheet,
+        header_only=header_only,
+        bound_declared_rows=bound_declared_rows,
+        element=element,
     )
     with archive.open(info) as stream:
         parser = expat.ParserCreate(namespace_separator="|")
@@ -743,7 +750,16 @@ def _check_archive(
     )
     if header_sheet is not None:
         sheet = header_sheet
-        part = _scan(archive, files[sheet], budget, sheet=True, header_only=True)
+        # The pending readback visits one row only. Named-header recognition
+        # still checks the sheet extent for importers that will read it in full.
+        part = _scan(
+            archive,
+            files[sheet],
+            budget,
+            sheet=True,
+            header_only=True,
+            bound_declared_rows=header != "*",
+        )
         if part.header_row is not None:
             from openpyxl.reader.strings import read_string_table
             from openpyxl.worksheet._reader import WorkSheetParser
