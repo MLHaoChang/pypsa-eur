@@ -281,3 +281,39 @@ def test_shipped_comstock_load_and_captured_solar_profile():
     assert report["months"][0]["hours_at_cap"] > 0
     assert adjusted.max() <= 1
     assert adjusted[solar == 0].eq(0).all()
+
+
+def test_finite_month_target_whose_hourly_peak_is_not_representable(flat):
+    flat[:] = 0
+    flat.iloc[0] = 1
+    with pytest.raises(ProfileGenError, match=r"month 1.*finite hourly"):
+        cs.set_monthly(flat, {1: 1e308}, kind="mean")
+
+
+@pytest.mark.parametrize("target", [np.finfo(float).max, np.nextafter(0.0, 1.0)])
+def test_representable_extreme_peak_and_energy_stay_finite(flat, target):
+    flat[:] = 0
+    flat.iloc[0] = 1
+    shaped, report = cs.set_monthly(flat, {1: target}, kind="peak")
+    assert shaped.iloc[0] == target
+    assert report["months"][0]["reached"] == target
+    assert report["months"][0]["factor"] == target
+    assert np.isfinite(report["energy_change"])
+    assert cs.monthly_values(shaped)[0]["energy"] == target
+
+
+def test_unrepresentable_monthly_energy_and_subnormal_mean_are_refused(flat):
+    flat.iloc[:744] = 1e308
+    with pytest.raises(ProfileGenError, match=r"month 1.*energy"):
+        cs.monthly_values(flat)
+    flat[:] = 1
+    flat.iloc[0] = 0
+    with pytest.raises(ProfileGenError, match=r"month 1.*representable"):
+        cs.set_monthly(flat, {1: np.nextafter(0.0, 1.0)}, kind="mean")
+
+
+def test_hourly_values_can_fit_while_report_factor_does_not(flat):
+    flat[:] = 0
+    flat.iloc[0] = np.nextafter(0.0, 1.0)
+    with pytest.raises(ProfileGenError, match=r"month 1.*factor"):
+        cs.set_monthly(flat, {1: 1}, kind="peak")

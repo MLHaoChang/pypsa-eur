@@ -119,6 +119,13 @@ def _measure(values: np.ndarray, kind: _Kind) -> np.longdouble:
     return energy / values.size if kind == "mean" else energy
 
 
+def _report_float(value: np.longdouble, label: str) -> float:
+    number = float(value)
+    if not np.isfinite(number):
+        raise CalendarShapeError(f"{label} does not fit a finite value")
+    return number
+
+
 def monthly_values(series: pd.Series, *, timezone: str | None = None) -> list[dict]:
     """Return month, hours, mean power, peak power and energy in calendar order."""
     values, clock = _hourly_values(series, timezone)
@@ -129,9 +136,9 @@ def monthly_values(series: pd.Series, *, timezone: str | None = None) -> list[di
             {
                 "month": month,
                 "hours": block.size,
-                "mean": float(_measure(block, "mean")),
-                "peak": float(_measure(block, "peak")),
-                "energy": float(_energy(block)),
+                "mean": _report_float(_measure(block, "mean"), f"month {month}: mean"),
+                "peak": float(block.max()),
+                "energy": _report_float(_energy(block), f"month {month}: energy"),
             }
         )
     return result
@@ -218,26 +225,46 @@ def set_monthly(
     months = []
     for month, target in sorted(checked.items()):
         selected = clock.month == month
-        updated, factor = _shape_month(values[selected], month, target, kind, upper)
-        result[selected] = updated
-        reached = result[selected]
+        with np.errstate(over="ignore", invalid="ignore"):
+            updated, factor = _shape_month(values[selected], month, target, kind, upper)
+            reached = updated.astype(float)
+        if not np.isfinite(reached).all():
+            raise MonthlyTargetError(
+                f"month {month}: target does not fit finite hourly values"
+            )
+        reached_value = _measure(reached, kind)
+        requested = np.longdouble(target)
+        if abs(reached_value - requested) > requested * 1e-9:
+            raise MonthlyTargetError(
+                f"month {month}: target is not representable by the hourly values"
+            )
+        report_factor = _report_float(factor, f"month {month}: factor")
+        if factor and not report_factor:
+            raise MonthlyTargetError(f"month {month}: factor is too small to represent")
+        result[selected] = reached
         months.append(
             {
                 "month": month,
                 "asked": target,
-                "reached": float(_measure(reached, kind)),
-                "factor": float(factor),
+                "reached": _report_float(
+                    reached_value, f"month {month}: reached {kind}"
+                ),
+                "factor": report_factor,
                 "hours_at_cap": 0
                 if upper is None
                 else int(np.count_nonzero(reached == upper)),
             }
         )
+    changed = ", ".join(map(str, sorted(checked)))
+    energy_change = _energy(np.subtract(result, values, dtype=np.longdouble))
     shaped = pd.Series(result, index=series.index, name=series.name)
     return shaped, {
         "months": months,
         "kind": kind,
         "timezone": timezone or "UTC",
-        "energy_change": float(_energy(result) - _energy(values)),
+        "energy_change": _report_float(
+            energy_change, f"month(s) {changed}: annual energy change"
+        ),
     }
 
 
