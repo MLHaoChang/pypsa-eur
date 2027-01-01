@@ -139,7 +139,7 @@ Written by `tools/register.py` on 01 January 2027, 05:38 UTC; don't edit by hand
 | CX-139-r1 | 0 stable tests | `codex/cx-139-table-test-waits` | `pypsa-gui/frontend/src/ui/table/DataTable.edit.test.tsx` | OFFERED |
 | CX-140-r1 | 59 the check behind "carries the taken design" | `codex/cx-140-case-equipment` | `gridspine/readback/case_equipment.py`, `tests/gridspine/test_case_equipment.py`, `doc/release-notes.d/codex-cx-140-case-equipment.md` | OFFERED |
 | CX-141-r1 | 47 monthly values and day patterns | `codex/cx-141-calendar-shape` | `pypsa-gui/backend/services/profile_gen/calendar_shape.py`, `pypsa-gui/backend/tests/test_profile_gen_calendar_shape.py`, `doc/release-notes.d/codex-cx-141-calendar-shape.md` | OFFERED |
-| CX-142-r1 | 0 control strategy, proof by planted faults | `codex/cx-142-control-strategy-tests` | `pypsa-gui/backend/tests/test_control_strategy_mutants.py`, `doc/release-notes.d/codex-cx-142-control-strategy-tests.md` | RESERVED_CODEX |
+| CX-142-r1 | 0 control strategy, proof by planted faults | `codex/cx-142-control-strategy-tests` | `pypsa-gui/backend/tests/test_control_strategy_mutants.py`, `doc/release-notes.d/codex-cx-142-control-strategy-tests.md` | OFFERED |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 

@@ -630,6 +630,7 @@ pypsa-gui/backend/tests/test_finance_case_extra_assets.py	7	#3276	#3276 #3401 #3
 pypsa-gui/backend/tests/test_gridspine_network_source.py	7	#3314	#3314 #3328 #3331 #3439 #3455 #3404 #3231
 pypsa-gui/backend/tests/test_homer_fuel_curve.py	7	#3276	#3276 #3439 #3455 #3243 #3404 #3699 #3670
 pypsa-gui/backend/tests/test_integrated_design_engine.py	7	#3560	#3560 #3401 #3547 #3408 #3296 #3677 #3667
+pypsa-gui/backend/tests/test_intent_comparison_endpoint.py	7	#3401	#3401 #3439 #3455 #3404 #3231 #3699 #3667
 pypsa-gui/backend/tests/test_lc06_d15_control_models.py	7	#3276	#3276 #3560 #3408 #3439 #3455 #3243 #3404
 pypsa-gui/backend/tests/test_loads_off_studies.py	7	#3276	#3276 #3317 #3390 #3437 #3243 #3231 #3335
 pypsa-gui/backend/tests/test_microgrid_island_frequency.py	7	#3560	#3560 #3408 #3296 #3439 #3455 #3404 #3231
@@ -807,7 +808,6 @@ pypsa-gui/backend/tests/test_grid_compliance.py	6	#3276	#3276 #3439 #3455 #3243 
 pypsa-gui/backend/tests/test_harness_run_eh_site_v3.py	6	#3560	#3560 #3401 #3447 #3547 #3430 #3269
 pypsa-gui/backend/tests/test_harness_run_eh_site_v6.py	6	#3560	#3560 #3401 #3447 #3547 #3430 #3269
 pypsa-gui/backend/tests/test_ic_sensitivity.py	6	#3276	#3276 #3439 #3455 #3243 #3404 #3335
-pypsa-gui/backend/tests/test_intent_comparison_endpoint.py	6	#3401	#3401 #3439 #3455 #3404 #3231 #3667
 pypsa-gui/backend/tests/test_investment_case_runner.py	6	#3276	#3276 #3439 #3455 #3243 #3404 #3335
 pypsa-gui/backend/tests/test_island_fuel.py	6	#3401	#3401 #3447 #3547 #3430 #3269 #3594
 pypsa-gui/backend/tests/test_island_fuel_tank.py	6	#3401	#3401 #3447 #3547 #3430 #3269 #3594

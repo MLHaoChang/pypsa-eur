@@ -1629,6 +1629,7 @@ pr	file
 #3699	pypsa-gui/backend/services/compare/intent_table.py
 #3699	pypsa-gui/backend/tests/test_bess_requirement_pr2.py
 #3699	pypsa-gui/backend/tests/test_homer_fuel_curve.py
+#3699	pypsa-gui/backend/tests/test_intent_comparison_endpoint.py
 #3699	pypsa-gui/backend/tests/test_intent_table.py
 #3699	pypsa-gui/backend/tests/test_load_reactive_sizing.py
 #3699	pypsa-gui/backend/tests/test_sizing_loop.py

@@ -6053,9 +6053,9 @@
     "pypsa-gui/backend/tests/test_control_strategy_mutants.py",
     "doc/release-notes.d/codex-cx-142-control-strategy-tests.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T05:37Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T05:38:32Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-D: check, then ACK or BLOCKED",
    "team": "CODEX-D",
    "session": "gridspine-codex-d",
@@ -6069,7 +6069,8 @@
    ],
    "not_allowed": "everything else. Shared by many and never in a package: the tool catalogue and its inventories (`harness/catalogue*`, `services/chat_tools*.py`, `services/not_via_chat.d`), route lists, generated API types, schema snapshots, migrations, dependency files. If a check asks you to change one: BLOCKED, with its name.",
    "validation": "the planted faults of this offer are the tests; every one that no test noticed is listed.",
-   "reviewers": "GK A2. Tests only."
+   "reviewers": "GK A2. Tests only.",
+   "offer": "posted"
   }
  ]
 }

@@ -158,7 +158,7 @@ In work: 0. Waiting in the queue: 16.
 | CX-139-r1 | The data table test waits for its scroll timer | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-140-r1 | does the exported grid file hold the design it says it holds? | 59 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-141-r1 | A time series from twelve months and a typical day | 47 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
-| CX-142-r1 | Prove the control strategy's tests with planted faults | - | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
+| CX-142-r1 | Prove the control strategy's tests with planted faults | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 
 ## Details
 
