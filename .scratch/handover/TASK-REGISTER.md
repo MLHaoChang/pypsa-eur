@@ -1,8 +1,8 @@
 # Task register
 
-Written by `tools/register.py` on 01 January 2027, 14:15 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `e09511f58484`.
+Written by `tools/register.py` on 01 January 2027, 14:21 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `e09511f58484`.
 
-**112 tasks**, and 83 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
+**112 tasks**, and 84 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
 **Ready does not mean free.** Only UNASSIGNED_READY is free. "Who" is the end of the session's id; its note is `work/<id>.md`. No reservation ends by itself: silence frees nothing.
 
@@ -193,6 +193,8 @@ Written by `tools/register.py` on 01 January 2027, 14:15 UTC; don't edit by hand
 | CX-194-r1 | 26 repair of #3601 | `codex/cx-194-list-of-solve-calls` | `pypsa-gui/backend/tests/test_energization_extendable.py` | OFFERED |
 | CX-195-r1 | 58 follow-up of CX-116 | `codex/cx-195-copied-text-one-cell` | `pypsa-gui/frontend/src/utils/clipboardTsv.test.ts`, `pypsa-gui/frontend/src/utils/clipboardTsv.ts` | OFFERED |
 | CX-196-r1 | 30 battery hours | `codex/cx-196-battery-hours-measured` | `pypsa-gui/backend/smoke/battery_hours.py`, `pypsa-gui/backend/tests/test_battery_hours_measure.py`, `.scratch/battery-hours/table.md`, `.scratch/battery-hours/plan.md` | OFFERED |
+| CX-200-r1 | 110 mock-up | `codex/cx-200-what-if-mockup` | `.scratch/what-if/mockup/index.html`, `.scratch/what-if/mockup/notes.md`, `.scratch/what-if/mockup/shots/**` | RESERVED_CODEX |
+| CX-201-r1 | 105 limits | `codex/cx-201-scenario-values-have-limits` | `pypsa-gui/backend/services/value_limits.py`, `pypsa-gui/backend/tests/test_value_limits.py` | RESERVED_CODEX |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 
@@ -265,7 +267,7 @@ Written by `tools/register.py` on 01 January 2027, 14:15 UTC; don't edit by hand
 | [107](../../.scratch/integrated-tool-2026-12-31/issues/107-calculate-all-one-check-one-confirmation.md) | Calculate all: one check, one confirmation, every scenario | codex CX-012-r1 | - | - | 105, 106, 101, 102 | the rest of the task stays with Claude and waits for what the issue names | RESERVED: CX-127-r1 (What "calculate all" starts, skips and shows once) reserved for CODEX-D | - |
 | [108](../../.scratch/integrated-tool-2026-12-31/issues/108-a-scenario-does-not-calculate-again-what-its-change-cannot-reach.md) | A scenario doesn't calculate again what its change can't reach | codex CX-013-r1 | - | - | 28, 37, 107 | the rest of the task stays with Claude and waits for what the issue names | RESERVED: CX-144-r1 (Which stages a scenario can take from its parent) reserved for CODEX-D | - |
 | [109](../../.scratch/integrated-tool-2026-12-31/issues/109-compare-every-scenario-table-charts-differences-export.md) | Compare every scenario: table, charts, differences to the base, export | codex CX-014-r1 | - | - | 12 | the rest of the task stays with Claude and waits for what the issue names | RESERVED: CX-014-r1 (Compare any number of results, with differences to the base) reserved for CODEX-C | - |
-| [110](../../.scratch/integrated-tool-2026-12-31/issues/110-pages-the-scenario-table-also-as-scenario-calculate-all.md) | Pages: the scenario table, "also as scenario", calculate all | codex CX-041-r1 | - | - | 14, 43, 105, 107, 109 | everything; also after 14, 43, 105, 107, 109 | RESERVED: CX-098-r1 (Project pages 4: the scenario table: rows are what differs, columns the scenarios) reserved for CODEX-B | after the yes and its blockers |
+| [110](../../.scratch/integrated-tool-2026-12-31/issues/110-pages-the-scenario-table-also-as-scenario-calculate-all.md) | Pages: the scenario table, "also as scenario", calculate all | codex CX-041-r1 | - | - | 14, 43, 105, 107, 109 | everything; also after 14, 43, 105, 107, 109 | RESERVED: CX-200-r1 (A clickable mock-up: try a value at several others and compare with the base case) reserved for CODEX-B | after the yes and its blockers |
 | [111](../../.scratch/integrated-tool-2026-12-31/issues/111-the-assistant-makes-calculates-and-compares-scenarios.md) | The assistant makes, calculates and compares scenarios | codex CX-177-r1 | - | - | 23, 24, 105, 107, 109 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-177-r1 (From "fuel minus and plus 20 %, with and without the second battery" to scenarios) reserved for CODEX-C | - |
 | [112](../../.scratch/integrated-tool-2026-12-31/issues/112-one-design-for-several-futures-as-one-model.md) | One design for several futures, as one model: check and prototype | codex CX-015-r1 | - | - | 104, 25 | the rest of the task stays with Claude and waits for what the issue names | RESERVED: CX-154-r1 (One design for several futures as one model: prototype and note) reserved for CODEX-C | - |
 

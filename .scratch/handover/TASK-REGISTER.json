@@ -1,5 +1,5 @@
 {
- "written": "01 January 2027, 14:15 UTC",
+ "written": "01 January 2027, 14:21 UTC",
  "master": "e09511f58484c1ab521938e575b4664cf1648e01",
  "driver": "Claude coordinates; Codex is an additional team (owner, HYBRID-TEAM-1)",
  "status_meaning": {
@@ -6466,6 +6466,63 @@
    "validation": "a small site by hand where 2 h is right at a high price of energy and 8 h at a low one, with one deliberate fault; point 2 on one template; listtests.sh once",
    "reviewers": "GK A2 and finance, second pass",
    "offer": "posted"
+  },
+  {
+   "id": "CX-200-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 110,
+   "part": "mock-up",
+   "title": "A clickable mock-up: try a value at several others and compare with the base case",
+   "branch": "codex/cx-200-what-if-mockup",
+   "files": [
+    ".scratch/what-if/mockup/index.html",
+    ".scratch/what-if/mockup/notes.md",
+    ".scratch/what-if/mockup/shots/**"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T14:21Z",
+   "start": "queue",
+   "next": "CODEX-B: check, then ACK or BLOCKED",
+   "team": "CODEX-B",
+   "session": "gridspine-codex-b",
+   "base": "e09511f58484c1ab521938e575b4664cf1648e01",
+   "specification": "`.scratch/integrated-tool-2026-12-31/issues/117-sensitivities.md` and `.scratch/design-approved-2026-12-31/` (pictures 49, 65, 66, 91 to 93) on claude/merge-batches-list",
+   "acceptance": [
+    "every state is reachable by clicking; each screen has one main action; the base case is visibly never changed; keyboard works, also for the order; light and dark, no overflow at 1280 pixels; figures marked \"Example\". notes.md, at most one page: what is new against the approved pages and why."
+   ],
+   "not_allowed": "everything else. No app code; the approved pages stay as they are.",
+   "validation": "a pass through all states in Chromium, light and dark, one picture each",
+   "reviewers": "GK app with UX (Guided, Expert, first click); then the owner sees it"
+  },
+  {
+   "id": "CX-201-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 105,
+   "part": "limits",
+   "title": "A value in a scenario is held to the same limits as a value typed in the editor",
+   "branch": "codex/cx-201-scenario-values-have-limits",
+   "files": [
+    "pypsa-gui/backend/services/value_limits.py",
+    "pypsa-gui/backend/tests/test_value_limits.py"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T14:21Z",
+   "start": "queue",
+   "next": "CODEX-A: check, then ACK or BLOCKED",
+   "team": "CODEX-A",
+   "session": "gridspine-pilot-root",
+   "base": "e09511f58484c1ab521938e575b4664cf1648e01",
+   "specification": "this offer",
+   "acceptance": [
+    "-1 hours, an efficiency of 1.2 and a minimum above its maximum are refused, each with the field's plain name, the value and what is allowed; every value of every shipped template passes; nothing that the editor accepts today is refused without being named in the HANDOFF."
+   ],
+   "not_allowed": "everything else. Name in the HANDOFF the one line in the scenario table where the check has to be called; if check_assignment.py calls that file free, connect it yourself and say so.",
+   "validation": "the new file with one deliberate fault for each rule; all shipped templates; listtests.sh once",
+   "reviewers": "GK A2, second pass"
   }
  ],
  "task_counts": {
@@ -11111,7 +11168,9 @@
    "files_reserved": [
     "pypsa-gui/backend/services/scenario_table/**",
     "pypsa-gui/backend/tests/test_scenario_table.py",
-    "doc/release-notes.d/codex-cx-001-scenario-table.md"
+    "doc/release-notes.d/codex-cx-001-scenario-table.md",
+    "pypsa-gui/backend/services/value_limits.py",
+    "pypsa-gui/backend/tests/test_value_limits.py"
    ],
    "files_named_in_spec": [],
    "done": "",
@@ -11333,7 +11392,7 @@
    "status": "RESERVED_CODEX",
    "platform": "codex",
    "assignment_id": "CX-041-r1",
-   "last_update": "2026-12-31T17:37Z",
+   "last_update": "2027-01-01T14:21Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -11359,7 +11418,10 @@
     "doc/release-notes.d/codex-cx-041-scenario-cells.md",
     "pypsa-gui/frontend/src/pages/project/scenarios/table/**",
     "pypsa-gui/frontend/src/texts/pages/projectScenarioTable.ts",
-    "doc/release-notes.d/codex-cx-098-project-scenarios-table.md"
+    "doc/release-notes.d/codex-cx-098-project-scenarios-table.md",
+    ".scratch/what-if/mockup/index.html",
+    ".scratch/what-if/mockup/notes.md",
+    ".scratch/what-if/mockup/shots/**"
    ],
    "files_named_in_spec": [],
    "done": "",
@@ -11370,7 +11432,7 @@
    "findings": "",
    "owner_decision": "the owner's yes to the new pages",
    "codex": "RESERVED",
-   "codex_why": "CX-098-r1 (Project pages 4: the scenario table: rows are what differs, columns the scenarios) reserved for CODEX-B",
+   "codex_why": "CX-200-r1 (A clickable mock-up: try a value at several others and compare with the base case) reserved for CODEX-B",
    "if_handed_on": "after the yes and its blockers"
   },
   {
@@ -11464,6 +11526,32 @@
   }
  ],
  "pull_requests": [
+  {
+   "id": "#3818",
+   "kind": "open-change",
+   "title": "Add Guided money settings and reading examples",
+   "tasks": [],
+   "status": "PR_SUBMITTED",
+   "platform": "codex",
+   "assignment_id": "CX-188-r1",
+   "last_update": "2027-01-01T14:19:42Z",
+   "assigned_to": "",
+   "branch": "codex/cx-188-guided-money",
+   "sha": "85c633411ecb0b1b3e919e0c4f4b5ec0a08d910e",
+   "base": "master",
+   "draft": true,
+   "batch": "",
+   "verdicts": {},
+   "missing": "reviews of this version not read yet",
+   "waits_for": "",
+   "next_step": "see what is missing",
+   "overlap": "",
+   "landing_place": 1000,
+   "files_changed": 7,
+   "codex": "CONTINUE",
+   "codex_why": "Codex's own assignment",
+   "if_handed_on": "continue from its branch, never write it again"
+  },
   {
    "id": "#3817",
    "kind": "open-change",
@@ -11706,10 +11794,10 @@
    "status": "PR_SUBMITTED",
    "platform": "codex",
    "assignment_id": "CX-163-r1",
-   "last_update": "2027-01-01T13:53:11Z",
+   "last_update": "2027-01-01T14:19:31Z",
    "assigned_to": "",
    "branch": "codex/cx-163-design-agent-plan",
-   "sha": "63f4e1652da8815ce48c0b3a7ab5c78ccc07e3a0",
+   "sha": "bcc19146a2369e8016edb4e1d7724c04ed77099f",
    "base": "master",
    "draft": true,
    "batch": "",
@@ -11836,10 +11924,10 @@
    "status": "PR_SUBMITTED",
    "platform": "codex",
    "assignment_id": "CX-153-r1",
-   "last_update": "2027-01-01T12:38:18Z",
+   "last_update": "2027-01-01T14:19:35Z",
    "assigned_to": "",
    "branch": "codex/cx-153-fuel-days",
-   "sha": "03a54dcb82d737569e22cc163623e5e71363cf01",
+   "sha": "56fa3e165eab0b224dbf965fdcc5baf1b3e7b5e3",
    "base": "master",
    "draft": false,
    "batch": "",
@@ -11849,7 +11937,7 @@
    "next_step": "see what is missing",
    "overlap": "",
    "landing_place": 1000,
-   "files_changed": 3,
+   "files_changed": 4,
    "codex": "CONTINUE",
    "codex_why": "Codex's own assignment",
    "if_handed_on": "continue from its branch, never write it again"

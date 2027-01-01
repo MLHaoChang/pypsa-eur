@@ -4,7 +4,7 @@ Written by `tools/assignments.py` from `data/assignments.json`. Don't edit by ha
 
 ## CODEX-A: Codex (`gridspine-pilot-root`)
 
-In work: 0. Waiting in the queue: 18.
+In work: 0. Waiting in the queue: 19.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -45,10 +45,11 @@ In work: 0. Waiting in the queue: 18.
 | CX-160-r1 | The Expert conversations on OpenAI | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-164-r1 | Four export tests with the new island rule of #3408 | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
 | CX-170-r1 | Hourly values of two loads can be read together when only one of them differs by year | - | OFFERED | CODEX-A: check, then ACK or BLOCKED |
+| CX-201-r1 | A value in a scenario is held to the same limits as a value typed in the editor | 105 | RESERVED_CODEX | CODEX-A: check, then ACK or BLOCKED |
 
 ## CODEX-B: Codex (`gridspine-codex-b`)
 
-In work: 0. Waiting in the queue: 25.
+In work: 0. Waiting in the queue: 26.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -96,6 +97,7 @@ In work: 0. Waiting in the queue: 25.
 | CX-186-r1 | Result: what is built in each year, and where the year's energy comes from and goes | 54 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-187-r1 | Guided steps 9 and 10: what must never be exceeded, and how clean it must be | 51 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-188-r1 | Guided step 11: how much may it cost | 51 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-200-r1 | A clickable mock-up: try a value at several others and compare with the base case | 110 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
 
 ## CODEX-C: Codex (`gridspine-codex-c`)
 
@@ -3046,3 +3048,29 @@ In work: 0. Waiting in the queue: 24.
 - **Depends on:** nothing
 - **Tests and mutants:** a small site by hand where 2 h is right at a high price of energy and 8 h at a low one, with one deliberate fault; point 2 on one template; listtests.sh once
 - **Reviewers outside Codex:** GK A2 and finance, second pass
+
+### CX-200-r1: A clickable mock-up: try a value at several others and compare with the base case
+
+- **Team:** CODEX-B, session `gridspine-codex-b`
+- **Specification:** `.scratch/integrated-tool-2026-12-31/issues/117-sensitivities.md` and `.scratch/design-approved-2026-12-31/` (pictures 49, 65, 66, 91 to 93) on claude/merge-batches-list
+- **Accepted when:**
+  - every state is reachable by clicking; each screen has one main action; the base case is visibly never changed; keyboard works, also for the order; light and dark, no overflow at 1280 pixels; figures marked "Example". notes.md, at most one page: what is new against the approved pages and why.
+- **Allowed files:** `.scratch/what-if/mockup/index.html`, `.scratch/what-if/mockup/notes.md`, `.scratch/what-if/mockup/shots/**`
+- **Not allowed:** everything else. No app code; the approved pages stay as they are.
+- **Branch and base:** `codex/cx-200-what-if-mockup` from `e09511f58484c1ab521938e575b4664cf1648e01`
+- **Depends on:** nothing
+- **Tests and mutants:** a pass through all states in Chromium, light and dark, one picture each
+- **Reviewers outside Codex:** GK app with UX (Guided, Expert, first click); then the owner sees it
+
+### CX-201-r1: A value in a scenario is held to the same limits as a value typed in the editor
+
+- **Team:** CODEX-A, session `gridspine-pilot-root`
+- **Specification:** this offer
+- **Accepted when:**
+  - -1 hours, an efficiency of 1.2 and a minimum above its maximum are refused, each with the field's plain name, the value and what is allowed; every value of every shipped template passes; nothing that the editor accepts today is refused without being named in the HANDOFF.
+- **Allowed files:** `pypsa-gui/backend/services/value_limits.py`, `pypsa-gui/backend/tests/test_value_limits.py`
+- **Not allowed:** everything else. Name in the HANDOFF the one line in the scenario table where the check has to be called; if check_assignment.py calls that file free, connect it yourself and say so.
+- **Branch and base:** `codex/cx-201-scenario-values-have-limits` from `e09511f58484c1ab521938e575b4664cf1648e01`
+- **Depends on:** nothing
+- **Tests and mutants:** the new file with one deliberate fault for each rule; all shipped templates; listtests.sh once
+- **Reviewers outside Codex:** GK A2, second pass

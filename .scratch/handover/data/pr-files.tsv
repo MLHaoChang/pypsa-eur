@@ -1,4 +1,11 @@
 pr	file
+#3818	doc/release-notes.d/codex-cx-188-guided-money.md
+#3818	pypsa-gui/frontend/src/pages/guided/money/GuidedMoney.test.tsx
+#3818	pypsa-gui/frontend/src/pages/guided/money/GuidedMoney.tsx
+#3818	pypsa-gui/frontend/src/pages/guided/money/figures.ts
+#3818	pypsa-gui/frontend/src/pages/guided/money/fixture.ts
+#3818	pypsa-gui/frontend/src/pages/guided/money/shape.ts
+#3818	pypsa-gui/frontend/src/texts/pages/guidedMoney.ts
 #3817	doc/release-notes.d/codex-cx-181-yearly-limits-by-way.md
 #3817	pypsa-gui/backend/tests/test_one_stage_is_one_year.py
 #3817	pypsa-gui/backend/tests/test_yearly_limits_by_way.py
@@ -347,6 +354,7 @@ pr	file
 #3801	doc/release-notes.d/codex-cx-153-fuel-days.md
 #3801	pypsa-gui/backend/services/fuel_days.py
 #3801	pypsa-gui/backend/tests/test_fuel_days.py
+#3801	pypsa-gui/backend/tests/test_hourly_assumption_audit.py
 #3800	doc/release-notes.d/codex-cx-121-one-number-reader.md
 #3800	pypsa-gui/frontend/src/texts/parts/number.ts
 #3800	pypsa-gui/frontend/src/texts/parts/table.ts

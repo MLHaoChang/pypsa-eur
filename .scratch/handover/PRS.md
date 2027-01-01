@@ -1,6 +1,6 @@
 # Open pull requests
 
-Written by `tools/register.py` on 01 January 2027, 14:15 UTC; don't edit by hand. 91 open, 17 old drafts. PR_SUBMITTED 61, IN_REVIEW 11, CHANGES_REQUESTED 11, AWAITING_CI 5, APPROVED 3.
+Written by `tools/register.py` on 01 January 2027, 14:21 UTC; don't edit by hand. 92 open, 17 old drafts. PR_SUBMITTED 62, IN_REVIEW 11, CHANGES_REQUESTED 11, AWAITING_CI 5, APPROVED 3.
 
 In the order they are planned to land. **Reviews**: ok = approved on this version; old ok = approved on an earlier one, look again; - = not read. **Missing** is what the merge check asks for. "own tests skipped" means that the batch's full test counts. **Waits for** = must land first. **Who** = builder now (end of the session's id, note in `work/`). Hand-kept: `data/assignments.json`.
 
@@ -82,12 +82,12 @@ In the order they are planned to land. **Reviews**: ok = approved on this versio
 | [#3796](https://github.com/MLHaoChang/pypsa-eur/pull/3796) | Treat 380 and 400 kV as one Library fit level | `codex/cx-138-380-and-400-kv-one-level` @4d54c0baf4 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3799](https://github.com/MLHaoChang/pypsa-eur/pull/3799) | Add the Guided Years planner and load chart | `codex/cx-060-guided-years` @01a8205c05 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3800](https://github.com/MLHaoChang/pypsa-eur/pull/3800) | Normalize numbers typed and pasted into shared tables | `codex/cx-121-one-number-reader` @c49c14310f | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
-| [#3801](https://github.com/MLHaoChang/pypsa-eur/pull/3801) | Calculate fuel endurance and delivery timing | `codex/cx-153-fuel-days` @03a54dcb82 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
+| [#3801](https://github.com/MLHaoChang/pypsa-eur/pull/3801) | Calculate fuel endurance and delivery timing | `codex/cx-153-fuel-days` @56fa3e165e | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3802](https://github.com/MLHaoChang/pypsa-eur/pull/3802) | Calculate cooling gaps during supply transfers | `codex/cx-152-cooling-gap` @f4fa2d86b9 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3803](https://github.com/MLHaoChang/pypsa-eur/pull/3803) | Keep the first tool-server failure reason | `codex/cx-158-mcp-first-reason` @c91f5573b4 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3804](https://github.com/MLHaoChang/pypsa-eur/pull/3804) | Price excess land in the least-cost calculation | `codex/cx-151-site-area` @306f488047 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3805](https://github.com/MLHaoChang/pypsa-eur/pull/3805) | Restore the margin setting after a failed final calculation | `codex/cx-156-margin-final-rollback` @0b4cced4be | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
-| [#3806](https://github.com/MLHaoChang/pypsa-eur/pull/3806) | Plan a first design run with a checked result (draft) | `codex/cx-163-design-agent-plan` @63f4e1652d | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
+| [#3806](https://github.com/MLHaoChang/pypsa-eur/pull/3806) | Plan a first design run with a checked result (draft) | `codex/cx-163-design-agent-plan` @bcc19146a2 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3809](https://github.com/MLHaoChang/pypsa-eur/pull/3809) | Measure one common design across several futures (draft) | `codex/cx-154-one-model-futures` @dcaa936b36 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3810](https://github.com/MLHaoChang/pypsa-eur/pull/3810) | Exercise the assistant in Chromium with an offline model (draft) | `codex/cx-161-assistant-in-browser` @715f474eed | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3811](https://github.com/MLHaoChang/pypsa-eur/pull/3811) | Show the assistant’s design workflow in a clickable mock-up (draft) | `codex/cx-169-agent-mockup` @6aa9f63ccb | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
@@ -97,6 +97,7 @@ In the order they are planned to land. **Reviews**: ok = approved on this versio
 | [#3815](https://github.com/MLHaoChang/pypsa-eur/pull/3815) | Show yearly equipment and energy in results (draft) | `codex/cx-186-result-energy` @a8d9b9316f | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3816](https://github.com/MLHaoChang/pypsa-eur/pull/3816) | Add Guided technical limits and carbon settings (draft) | `codex/cx-187-guided-limits-co2` @949211001d | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3817](https://github.com/MLHaoChang/pypsa-eur/pull/3817) | Test yearly planning limits and independent stage costs (draft) | `codex/cx-181-yearly-limits-by-way` @327fbc2790 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
+| [#3818](https://github.com/MLHaoChang/pypsa-eur/pull/3818) | Add Guided money settings and reading examples (draft) | `codex/cx-188-guided-money` @85c633411e | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 
 ## Old drafts: check, then close
 
