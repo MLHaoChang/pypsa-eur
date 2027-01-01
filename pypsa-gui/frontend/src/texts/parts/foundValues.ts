@@ -7,7 +7,7 @@ export const foundValuesText = {
   overflow: (more: number, total: number) => `${total.toLocaleString('en')} values found. Showing the first 2,000; ${more.toLocaleString('en')} more are outside the review limit and cannot be selected.`,
   rows: (first: number, last: number, total: number) => `Rows ${first.toLocaleString('en')}–${last.toLocaleString('en')} of ${total.toLocaleString('en')}`,
   yours: 'Yours', suggested: 'Suggested',
-  suggestion: (reason: string) => `Suggested value: ${reason || 'Reason not provided.'}`,
+  suggestion: (value: string, unit: string, reason: string) => `Suggested ${value}${unit ? ` ${unit}` : ''}. ${reason || 'Reason not provided.'}`,
   useSuggestion: 'Use suggestion', suggestionMissing: 'The suggested value is unavailable.', ownLabel: (label: string) => `Your value for ${label}`,
   useYours: (label: string) => `Use your value for ${label}`, noValue: 'No value is available to use here.', useFileValue: 'Use the value from the file',
   ownUnavailable: 'Your own number is unavailable because this field has no allowed range.',
