@@ -42,6 +42,7 @@ import hashlib
 import io
 import re
 import zipfile
+import zlib
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 
@@ -225,7 +226,7 @@ def _check_xlsx(blob: bytes, cells: int = MAX_XLSX_CELLS, elements: int = MAX_XL
                         _refuse("table_unsafe", f"{m.filename} declares a DOCTYPE or entity; the workbook is not read.")
                     counts.chunk(len(tail), tail + chunk)
                     tail = (tail + chunk)[-16:]
-    except (zipfile.BadZipFile, zipfile.LargeZipFile, EOFError, OSError, NotImplementedError) as exc:
+    except (zipfile.BadZipFile, zipfile.LargeZipFile, EOFError, OSError, NotImplementedError, zlib.error) as exc:
         _refuse("unreadable_table", f"The workbook could not be read as XLSX: {type(exc).__name__}.")
 
 
