@@ -4,10 +4,10 @@ Source base commit `2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f`.
 
 Machine and solver: {"architecture": "x86_64", "cores": 5, "highspy": "1.16.1", "linopy": "0.8.0", "memory_mib": 18007, "pypsa": "1.1.2"}
 
-Look-ahead sample count uses `lf_k_periods` with 168-hour periods.
+Look-ahead requests use `lf_k_periods` with 168-hour periods. Each measured week has one available week, so requests for 4, 8 and 12 do not exercise different sample counts here.
 Sizes use MW or MWh for stores and MVA for passive branches, on the model's carrier basis.
 
-| Template | Way | Weeks | Time base | Disabled field | Status | Wall s | Build s | Solve s | Peak MiB | Cost EUR | Sized assets by year | Missed MWh by year | Cost change % | Largest size change |
+| Template | Way | Requested weeks | Time base | Disabled field | Status | Wall s | Build s | Solve s | Peak MiB | Cost EUR | Sized assets by year | Missed MWh by year | Cost change % | Largest size change |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | eh_datacenter_staged | full | — | week | — | optimal | 19.595 | 3.964 | 0.992 | 437.0 | 630881504.4514813 | {"2027": {"Generator/genset_new_2027": 3.3333333333333335, "Generator/genset_new_2030": 0.0, "Generator/genset_new_2035": 0.0, "StorageUnit/bess_new_2027": -0.0, "StorageUnit/bess_new_2030": 0.0, "StorageUnit/bess_new_2035": 0.0, "StorageUnit/bess_smoothing_new": -0.0}, "2030": {"Generator/genset_new_2027": 3.3333333333333335, "Generator/genset_new_2030": 0.7542217324878586, "Generator/genset_new_2035": 0.0, "StorageUnit/bess_new_2027": -0.0, "StorageUnit/bess_new_2030": -0.0, "StorageUnit/bess_new_2035": 0.0, "StorageUnit/bess_smoothing_new": -0.0}, "2035": {"Generator/genset_new_2027": 3.3333333333333335, "Generator/genset_new_2030": 0.7542217324878586, "Generator/genset_new_2035": 17.043777532910603, "StorageUnit/bess_new_2027": -0.0, "StorageUnit/bess_new_2030": -0.0, "StorageUnit/bess_new_2035": -0.0, "StorageUnit/bess_smoothing_new": -0.0}} | {"2027": 0.0, "2030": 0.0, "2035": 0.0} | 0.0 | {"asset": "Generator/genset_new_2027", "percent": 0.0, "year": "2027"} |
 | eh_datacenter_staged | stage | — | week | — | refused: island_refused | 4.732 | 0.0 | 0.0 | 346.2 | — | — | — | — | — |
@@ -90,8 +90,8 @@ Sizes use MW or MWh for stores and MVA for passive branches, on the model's carr
 | eh_microgrid_staged | full | — | year | island_constraints | unavailable: no shipped native full-year input for this builder | — | — | — | — | — | — | — | — | — |
 | eh_microgrid_staged | stage | — | year | island_constraints | unavailable: no shipped native full-year input for this builder | — | — | — | — | — | — | — | — | — |
 
-The fastest measured cell was eh_microgrid_staged with full.
-The closest alternative by total cost was eh_h2_hub_staged with stage.
+The fastest measured cell was eh_microgrid_staged, full, week, island_constraints off.
+The closest alternative by total cost was eh_h2_hub_staged, stage, week.
 The refused settings and their issue codes are listed in the status column.
 Cells limited by time or memory, missing full-year inputs, and non-optimal solves have no comparison.
 Next, repeat matched viable cells on full hourly input before choosing a default.

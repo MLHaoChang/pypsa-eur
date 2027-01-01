@@ -115,10 +115,10 @@ def render(document):
         "",
         "Machine and solver: " + json.dumps(document["machine"], sort_keys=True),
         "",
-        "Look-ahead sample count uses `lf_k_periods` with 168-hour periods.",
+        "Look-ahead requests use `lf_k_periods` with 168-hour periods. Each measured week has one available week, so requests for 4, 8 and 12 do not exercise different sample counts here.",
         "Sizes use MW or MWh for stores and MVA for passive branches, on the model's carrier basis.",
         "",
-        "| Template | Way | Weeks | Time base | Disabled field | Status | Wall s | Build s | Solve s |"
+        "| Template | Way | Requested weeks | Time base | Disabled field | Status | Wall s | Build s | Solve s |"
         " Peak MiB | Cost EUR | Sized assets by year | Missed MWh by year | Cost change % | Largest size change |",
         "|" + "---|" * 15,
     ]
@@ -159,12 +159,21 @@ def render(document):
     closest = min(
         alternatives, key=lambda row: abs(row["cost_difference_pct"]), default=None
     )
+
+    def describe(row):
+        parts = [row["template"], row["way"], row["time_base"]]
+        if row["disabled"] is not None:
+            parts.append(f"{row['disabled']} off")
+        if row["weeks"] is not None:
+            parts.append(f"{row['weeks']} requested weeks")
+        return ", ".join(parts)
+
     lines += [
         "",
-        f"The fastest measured cell was {fastest['template']} with {fastest['way']}."
+        f"The fastest measured cell was {describe(fastest)}."
         if fastest
         else "No optimal cell had a wall-time measurement.",
-        f"The closest alternative by total cost was {closest['template']} with {closest['way']}."
+        f"The closest alternative by total cost was {describe(closest)}."
         if closest
         else "No alternative had a comparable full-horizon cost.",
         "The refused settings and their issue codes are listed in the status column.",
@@ -203,38 +212,47 @@ def run_cells(document, path, cells, run):
 
 
 def period_sizes(network):
+    from services.period_utils import active_assets
     from services.results.sizing import finite
     from services.solver.myopic import _NOM_TRIPLES
 
     results = {str(year): {} for year in network.investment_periods}
     vintages = network.meta.get("vintage_results", {})
     for kind, table, nominal in _NOM_TRIPLES:
-        for name, asset in getattr(network, table).iterrows():
+        assets = getattr(network, table)
+        if assets.empty:
+            continue
+        active = {
+            year: active_assets(network, table, int(year))
+            for year in network.investment_periods
+        }
+        for name, asset in assets.iterrows():
             breakdown = vintages.get(kind, {}).get(str(name))
             if not asset.get(f"{nominal}_extendable", False) and breakdown is None:
                 continue
             for year in network.investment_periods:
                 size = 0.0
-                if asset.build_year <= year < asset.build_year + asset.lifetime:
-                    size = finite(asset.get(f"{nominal}_opt"))
-                if breakdown is not None:
-                    size = float(breakdown.get("initial_capacity", asset[nominal]))
-                    for vintage in breakdown["periods"]:
-                        start = vintage["build_year"]
-                        lifetime = vintage.get("lifetime") or asset.lifetime
-                        if start <= year < start + lifetime:
-                            size += float(vintage["p_nom_opt"])
+                if breakdown is None:
+                    if active[year].loc[name]:
+                        size = finite(asset.get(f"{nominal}_opt"))
+                else:
+                    if active[year].loc[name]:
+                        size = float(breakdown.get("initial_capacity", asset[nominal]))
+                    if asset.get("active", True):
+                        for vintage in breakdown["periods"]:
+                            start = vintage["build_year"]
+                            lifetime = vintage.get("lifetime") or asset.lifetime
+                            if start <= year < start + lifetime:
+                                size += float(vintage["p_nom_opt"])
                 results[str(year)][f"{kind}/{name}"] = size
     return results
 
 
-def missed_load(network, captured, config):
+def missed_load(network, captured):
     from services.period_utils import snapshot_weights
 
     lost = captured.get("last_lost_load", {}).get("lost_load_t")
     if lost is None:
-        if (config.voll_eur_per_mwh or 0) > 0:
-            return {str(year): 0.0 for year in network.investment_periods}
         return None
     weights = snapshot_weights(network, "generators", sns=lost.index)
     return {
@@ -367,7 +385,7 @@ def solve(cell):
         status="optimal",
         total_cost=horizon_system_cost(network, config),
         sizes_by_year=period_sizes(network),
-        missed_mwh_by_year=missed_load(network, captured, config),
+        missed_mwh_by_year=missed_load(network, captured),
     )
     return row
 

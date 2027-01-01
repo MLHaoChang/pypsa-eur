@@ -199,3 +199,71 @@ def test_resume_accepts_a_report_commit_but_rejects_changed_inputs(
     git("commit", "-qm", "Change measured input")
     with pytest.raises(ValueError, match="different commit"):
         measure.all_cells(path)
+
+
+def test_missed_load_distinguishes_missing_dispatch_from_measured_zero(measure):
+    from types import SimpleNamespace
+
+    import pandas as pd
+
+    snapshots = pd.MultiIndex.from_tuples([(2030, 0), (2035, 0)])
+    network = SimpleNamespace(
+        snapshots=snapshots,
+        snapshot_weightings=pd.DataFrame({"generators": [2, 3]}, index=snapshots),
+        investment_periods=pd.Index([2030, 2035]),
+        investment_period_weightings=pd.DataFrame(
+            {"years": [5, 2]}, index=[2030, 2035]
+        ),
+    )
+    assert measure.missed_load(network, {}) is None
+    dispatch = pd.DataFrame({"unserved": [0, 4]}, index=snapshots)
+    captured = {"last_lost_load": {"lost_load_t": dispatch}}
+    assert measure.missed_load(network, captured) == {"2030": 0, "2035": 24}
+
+
+def test_report_identifies_requested_weeks_and_exact_summary_cells(measure):
+    entry = row("dc", "ahead", "optimal", cost=100, seconds=2)
+    entry.update(weeks=8, disabled="island_constraints", cost_difference_pct=0)
+    document = {"machine": {}, "commit": "test", "rows": measure.compare([entry])}
+    document["rows"][0]["cost_difference_pct"] = 0
+    report = measure.render(document)
+    assert "Requested weeks" in report
+    assert "one available week" in report
+    assert (
+        report.count("dc, ahead, week, island_constraints off, 8 requested weeks") == 2
+    )
+
+
+def test_period_sizes_excludes_retired_myopic_initial_capacity(measure):
+    import pandas as pd
+    import pypsa
+
+    from services.solver.myopic import _record_myopic_build_period
+
+    network = pypsa.Network()
+    network.set_snapshots(pd.date_range("2025-01-01", periods=1, freq="h"))
+    network.set_investment_periods([2025, 2030])
+    network.add("Bus", "bus")
+    network.add(
+        "Generator",
+        "plant",
+        bus="bus",
+        p_nom=10,
+        p_nom_extendable=True,
+        build_year=2025,
+        lifetime=5,
+    )
+    _record_myopic_build_period(
+        network,
+        "Generator",
+        "p_nom",
+        ["plant"],
+        pd.Series({"plant": 10.0}),
+        pd.Series({"plant": 20.0}),
+        2025,
+    )
+
+    assert measure.period_sizes(network) == {
+        "2025": {"Generator/plant": 20.0},
+        "2030": {"Generator/plant": 0.0},
+    }
