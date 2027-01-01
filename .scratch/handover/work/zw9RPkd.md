@@ -9,7 +9,7 @@ Nothing is merged by this session. The merge lead (session_01G7qCujeeqpxzhbrTjae
 |---|---|---|---|
 | 1 | #3629 | 42562e8f67fa9f312c92068bed14037365b864c7 | Security, second pass (GK, UX OK) |
 | 2 | #3650 (on #3629) | 6212419101f8b2ec78a25d4de830b79cd0b4499b | Security, second pass (GK, UX OK) |
-| 3 | #3694 | 47e7f309a26c5f325ea579297315aed52991f1c9 | SECOND PASS NOT OK, one ask on the PR: needs an owner. Then Security, second pass (GK OK, three Laters) |
+| 3 | #3694 | c9cab2967eeb87213759c2c8c370a2306e941368 | ask fixed; GK app, Security, second pass to renew |
 | 4 | #3754 (draft, on #3724) | 3e59b1af67306805795dc80581e25abf1b97d0c7 | Security (GK OK), then the owner's yes to the exact head |
 
 A NOT OK on one of these needs a new owner (a builder or a Codex package from the coordinator).
@@ -33,3 +33,4 @@ A NOT OK on one of these needs a new owner (a builder or a Codex package from th
 ## Known limits
 - #3694: reading a saved project's results without opening it still reads the file directly, as before.
 - #3694 later points from GK (not built): a restore point of such a file is still listed as having results; the results workbook gives the wrong reason; the objective breakdown still shows the old total.
+- #3763 @bbd7cba39d: The app starts with fresh data after a change of user. Waits for GK, UX, Security, second pass.
