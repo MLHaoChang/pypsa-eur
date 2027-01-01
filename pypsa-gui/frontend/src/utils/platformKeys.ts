@@ -2,5 +2,5 @@
 export const isMacPlatform = (): boolean =>
   typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/.test(navigator.platform)
 
-/** Shift+Enter as the footer hints write it: "⇧⏎" on macOS, "Shift+⏎" elsewhere. */
-export const shiftEnterLabel = (): string => (isMacPlatform() ? '⇧⏎' : 'Shift+⏎')
+/** Shift+Enter as the footer hints write it: "⇧⏎" on macOS, "Shift+Enter" elsewhere. */
+export const shiftEnterLabel = (): string => (isMacPlatform() ? '⇧⏎' : 'Shift+Enter')

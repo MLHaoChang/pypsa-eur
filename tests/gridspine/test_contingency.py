@@ -42,7 +42,7 @@ from gridspine.static.contingency import (
     severity,
 )
 from gridspine.static.contingency_set import branch_contingencies, unit_contingencies
-from gridspine.static.loadflow import apply_snapshot, run_lf
+from gridspine.static.loadflow import apply_snapshot, branch_keys, run_lf
 
 from tests.gridspine.test_shortcircuit import HOUR, _hour_tables
 
@@ -95,10 +95,30 @@ def test_islanding_outages_are_flagged_never_converged_and_carry_the_sentinel(sc
     assert isl[["max_branch_loading_pct", "min_vm_pu", "max_vm_pu"]].isna().all().all()
 
 
-def test_every_non_islanding_branch_outage_converges_on_case39(screened):
+#: Outages that need more reactive power at this hour than the machines may give (E2-21).
+SHORT_OF_REACTIVE = {
+    "BUS_02-BUS_03-1", "BUS_16-BUS_17-1", "BUS_16-BUS_21-1", "BUS_21-BUS_22-1", "BUS_23-BUS_24-1",
+}
+
+
+def _branch_out(net, cid):
+    work = copy.deepcopy(net)
+    keys = branch_keys(work).itertuples(index=False)
+    k = next(k for k in keys if f"{k.from_bus}-{k.to_bus}-{k.ckt}" == cid)
+    work[k.element_type].at[k.element_index, "in_service"] = False
+    return work
+
+
+def test_every_other_branch_outage_converges_on_case39(screened, snapshot):
     rest = screened[~screened["islanded"] & screened["contingency_id"].str.contains("-")]
     assert len(rest) == N_BRANCH - len(ISLANDING)
-    assert rest["converged"].all(), rest.loc[~rest["converged"], "contingency_id"].tolist()
+    assert set(rest.loc[~rest["converged"], "contingency_id"]) == SHORT_OF_REACTIVE
+    for cid in SHORT_OF_REACTIVE:                       # a solution without the limits, none with them
+        work = _branch_out(snapshot["net"], cid)
+        pp.runpp(work)
+        with pytest.raises(pp.LoadflowNotConverged):
+            pp.runpp(work, enforce_q_lims=True)
+    rest = rest[rest["converged"]]
     assert rest[["max_branch_loading_pct", "min_vm_pu", "max_vm_pu"]].notna().all().all()
     assert (rest["severity"] < NON_CONVERGED_SEVERITY).all()
 
@@ -128,7 +148,7 @@ def test_a_branch_outage_matches_a_pandapower_solve_of_the_same_outage(screened,
     i = net.line.index[0]
     cid = f"{net.bus.at[net.line.at[i, 'from_bus'], 'name']}-{net.bus.at[net.line.at[i, 'to_bus'], 'name']}-1"
     net.line.at[i, "in_service"] = False
-    pp.runpp(net)
+    pp.runpp(net, enforce_q_lims=True)
     row = screened.set_index("contingency_id").loc[cid]
     assert row["min_vm_pu"] == pytest.approx(net.res_bus["vm_pu"].min(), abs=1e-6)
     assert row["max_vm_pu"] == pytest.approx(net.res_bus["vm_pu"].max(), abs=1e-6)
@@ -140,7 +160,7 @@ def test_a_unit_outage_matches_a_pandapower_solve_with_the_gen_out(screened, sna
     net = copy.deepcopy(snapshot["net"])
     i = net.gen.index[net.gen["name"] == "G_BUS_32"][0]
     net.gen.at[i, "in_service"] = False
-    pp.runpp(net)
+    pp.runpp(net, enforce_q_lims=True)
     row = screened.set_index("contingency_id").loc["G_BUS_32"]
     assert row["min_vm_pu"] == pytest.approx(net.res_bus["vm_pu"].min(), abs=1e-6)
     want = max(net.res_line["loading_percent"].max(), net.res_trafo["loading_percent"].max())
@@ -237,3 +257,15 @@ def test_module_imports_no_pypsa():
 
     src = open(mod.__file__, encoding="utf-8").read()
     assert "import pypsa" not in src and "gridspine.producers" not in src
+
+
+def test_an_outage_is_solved_although_the_grid_without_it_has_no_solution(snapshot, screened):
+    """Without this line the grid runs with the slack held at its 300 Mvar and four machines at their maximum; with it,
+    and the same ones held, it has no solution. The batch solves that one first and gave the outage up."""
+    from gridspine.static import q_limits as QL
+    cid = "BUS_15-BUS_16-1"
+    work = _branch_out(snapshot["net"], cid)
+    solved = QL.solve(work)
+    assert len(solved.fixed) == 4 and work.res_ext_grid["q_mvar"].sum() == pytest.approx(300.0, abs=0.02)
+    row = screened.set_index("contingency_id").loc[cid]
+    assert row["converged"] and row["min_vm_pu"] == pytest.approx(work.res_bus["vm_pu"].min(), abs=1e-5)

@@ -487,7 +487,7 @@ def _is_turn_start(msg: dict[str, Any]) -> bool:
         return False
     if _message_is_tool_results(msg):
         return False
-    return not is_turn_summary(msg)
+    return not (is_turn_summary(msg) or is_app_note(msg))
 
 
 def rewind_session(session: "ChatSession", turns: int = 1) -> int:
@@ -569,7 +569,7 @@ def _drop_oldest_turn_group(messages: collections.deque) -> bool:
         if role == "assistant":
             messages.popleft()
             continue
-        if role == "user" and _message_is_tool_results(nxt):
+        if role == "user" and (_message_is_tool_results(nxt) or is_app_note(nxt)):
             messages.popleft()
             continue
         break
@@ -592,6 +592,22 @@ _SUMMARY_LINE_CHARS = 110
 
 
 _SUMMARY_MAX_LINES = 8
+
+
+# ALT-01: a note the loop writes to the model inside a turn. It travels as a
+# user message, as a tool result does, and like one it starts no turn. A
+# literal prefix for the same reason as the summary's.
+APP_NOTE_PREFIX = "[App note]"
+
+
+def is_app_note(msg: dict[str, Any]) -> bool:
+    """True for a note the loop wrote to the model inside a turn."""
+    content = msg.get("content")
+    return (
+        msg.get("role") == "user"
+        and isinstance(content, str)
+        and content.startswith(APP_NOTE_PREFIX)
+    )
 
 
 def is_turn_summary(msg: dict[str, Any]) -> bool:

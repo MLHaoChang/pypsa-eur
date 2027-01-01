@@ -7,29 +7,33 @@ import { GroupName, HiddenInput } from './Hidden'
 const CELL = 'ui-focus-inside relative inline-flex min-h-ui-control cursor-pointer items-center gap-2 rounded-ui px-ui-control-x text-ui whitespace-nowrap has-aria-disabled:cursor-not-allowed has-aria-disabled:text-off'
 
 /** A choice in a group, with its reason in view when it cannot be taken. */
-function Cell({ option, look, checked, onPick, disabled, icon }: {
+function Cell({ option, look, checked, onPick, onAgain, disabled, icon }: {
   option: Option
   look: string
   checked: boolean
   onPick: () => void
+  onAgain?: () => void
   disabled?: DisabledReason
   icon?: ReactNode
 }) {
   const base = useId()
   const own = option.disabled
+  const said = [option.about && `${base}-about`, own && `${base}-why`].filter(Boolean).join(' ') || undefined
   return (
     <span className="inline-flex flex-col items-start gap-1">
-      <label className={`${CELL} ${look}`}>
+      <label className={`${CELL} ${look}`} title={option.about}>
         <HiddenInput
           checked={checked}
-          describedBy={own ? `${base}-why` : undefined}
+          describedBy={said}
           disabled={own ?? disabled}
+          onAgain={onAgain}
           onPick={onPick}
         />
         {icon}
         {option.label}
         {option.detail && <span className="text-ui-small font-normal text-ink-600"> {option.detail}</span>}
       </label>
+      {option.about && <span hidden id={`${base}-about`}>{option.about}</span>}
       {own && <span className="text-ui-small text-ink-600" id={`${base}-why`}>{own}</span>}
     </span>
   )
@@ -52,7 +56,7 @@ function Group({ label, one, disabled, look, children }: {
   )
 }
 
-export function Switch<Id extends string>({ label, options, value, onChange, disabled }: SwitchProps<Id>) {
+export function Switch<Id extends string>({ label, options, value, onChange, onAgain, disabled }: SwitchProps<Id>) {
   return (
     <Group disabled={disabled} label={label} look="inline-flex flex-wrap rounded-ui bg-plain-tint" one>
       {options.map(o => (
@@ -61,6 +65,7 @@ export function Switch<Id extends string>({ label, options, value, onChange, dis
           disabled={disabled}
           key={o.id}
           look={`border has-checked:font-semibold ${o.id === value ? 'border-line bg-bg' : 'border-transparent'}`}
+          onAgain={onAgain}
           onPick={() => onChange(o.id)}
           option={o}
         />
@@ -164,28 +169,37 @@ export function SelectBox<Id extends string>({ label, options, value, onChange, 
     <span className="inline-flex flex-col gap-1 text-ui">
       <span className="inline-flex items-center gap-2">
         <label htmlFor={id}>{label}</label>
-        <select
-          aria-describedby={disabled ? `${id}-why` : undefined}
-          className="ui-focus h-ui-control rounded-ui border border-control bg-bg px-ui-field-x text-text disabled:border-line disabled:text-off"
-          disabled={!!disabled}
-          id={id}
-          onChange={e => onChange(e.target.value as Id)}
-          value={value ?? ''}
-        >
-          <Options fixed={!!disabled} options={options} value={value} />
-        </select>
+        {disabled ? (
+          // Shown as text: a disabled list box cannot be reached by keyboard, nor its reason.
+          <input aria-describedby={`${id}-why`} className="ui-focus h-ui-control rounded-ui border border-line bg-panel px-ui-field-x text-ink-600" id={id} readOnly value={chosenWord(options, value)} />
+        ) : (
+          <select
+            className="ui-focus h-ui-control rounded-ui border border-control bg-bg px-ui-field-x text-text"
+            id={id}
+            onChange={e => onChange(e.target.value as Id)}
+            value={value ?? ''}
+          >
+            <Options options={options} value={value} />
+          </select>
+        )}
       </span>
       {disabled && <span className="text-ui-small text-ink-600" id={`${id}-why`}>{disabled}</span>}
     </span>
   )
 }
 
-/** The entries of a list box. An empty or unknown value says so and is never shown as the first choice; `fixed` = nobody can choose now. */
-export function Options({ options, value, fixed }: { options: readonly Option[]; value: string | null; fixed?: boolean }) {
-  const gone = fixed ? 'Not in the list any more' : 'Not in the list any more. Choose again.'
+const GONE = 'Not in the list any more'
+
+/** The word of the chosen entry, for a list box nobody can change now. */
+export function chosenWord(options: readonly Option[], value: string | null) {
+  return options.find(o => o.id === value)?.label ?? (value ? GONE : 'No value')
+}
+
+/** The entries of a list box. An empty or unknown value says so and is never shown as the first choice. */
+export function Options({ options, value }: { options: readonly Option[]; value: string | null }) {
   return (
     <>
-      {!options.some(o => o.id === value) && <option disabled value={value ?? ''}>{value ? gone : fixed ? 'No value' : 'Choose'}</option>}
+      {!options.some(o => o.id === value) && <option disabled value={value ?? ''}>{value ? `${GONE}. Choose again.` : 'Choose'}</option>}
       {options.map(o => (
         <option disabled={!!o.disabled} key={o.id} value={o.id}>{o.disabled ? `${o.label}: ${o.disabled}` : o.label}</option>
       ))}

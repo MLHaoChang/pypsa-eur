@@ -55,7 +55,7 @@ def test_undo_info_carries_the_revision_and_its_other_keys_are_unchanged(
     hub_project(client, install_network, "undo-info-keys")
     body = client.get(UNDO_INFO).json()
     assert set(body) == {"depth", "unsaved", "memory_bytes", "max_bytes",
-                         "max_steps", "network_revision"}
+                         "max_steps", "network_revision", "in_file"}
     assert isinstance(body["network_revision"], int)
 
 

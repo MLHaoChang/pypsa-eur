@@ -10,7 +10,7 @@ import { confirmToast } from '../utils/toasts'
 vi.mock('../utils/toasts', () => ({ confirmToast: vi.fn() }))
 
 const site: Site = { id: 'a', name: 'Campus', buses: ['B1'], boundary: [[0, 0], [0.01, 0], [0.01, 0.01]], origin: { lng: 0.005, lat: 0.003 }, placements: {} }
-const fit = { landM2: 178_000, plotM2: 113_000, over: true, outside: ['Generator:PV field'] }
+const fit = { landM2: 178_000, plotM2: 113_000, over: true, awayM2: 0, outside: ['Generator:PV field'] }
 
 beforeEach(() => { useUIStore.setState({ readOnly: false, readOnlyReason: 'writable', siteSizing: 'installed' }) })
 

@@ -14,6 +14,7 @@
 // - `ui/`, `frame/` and `texts/` never import from `pages/` or `layout/`.
 // - A missing value is `null` and is shown as "not calculated", never as 0.
 import type { ReactNode } from 'react'
+import type { FlowSectionId } from '../api/flow'
 import type { ReadOnlyReason } from '../utils/lockState'
 
 // ── Shared words ────────────────────────────────────────────────────────────
@@ -47,13 +48,17 @@ export interface Option<Id extends string = string> {
   label: string
   /** Second, smaller text: "78 MW" under a year or beside a tab. */
   detail?: string
+  /** What it does, in one sentence: shown on hover and read out, not in view. */
+  about?: string
   disabled?: DisabledReason
 }
 
-/** A value ready to show. `text` null = not calculated. */
+/** A value ready to show. `text` null = there is none, and the page says which kind is missing. */
 export interface ShownValue {
   text: string | null
   unit?: string
+  /** What a missing value is: a result (the default) or something the user has to enter. */
+  missing?: 'notCalculated' | 'notEntered'
 }
 
 export interface SourceRef {
@@ -95,6 +100,8 @@ export interface SwitchProps<Id extends string = string> {
   options: readonly Option<Id>[]
   value: Id
   onChange: (id: Id) => void
+  /** The one in use was picked again. */
+  onAgain?: () => void
   disabled?: DisabledReason
 }
 
@@ -320,6 +327,8 @@ export interface DialogProps {
   children: ReactNode
   main?: Action
   actions?: readonly Action[]
+  /** A click beside it closes it too: only where nothing that was typed can be lost. */
+  closeBeside?: boolean
 }
 
 /** A row that leads somewhere: project, unit, series. */
@@ -351,6 +360,8 @@ export interface ExpertValuesProps {
   count: number
   /** How many of them are assumed; 0 or absent shows nothing. */
   assumed?: number
+  /** A fault inside, said while the row is closed too: "1 value needs a correction." */
+  fault?: string
   open: boolean
   onToggle: () => void
   children: ReactNode
@@ -382,8 +393,12 @@ export interface Column<Row> {
   value: (row: Row) => Cell
   /** How it is shown; absent = the value as text. A null value is shown as "not calculated". */
   show?: (row: Row) => ReactNode
+  /** Why a cell is missing: visible beside "–" or on hover and focus, and read out. Absent or undefined leaves just the missing value. */
+  missingReason?: (row: Row) => string | undefined
   align?: 'start' | 'end'
   sortable?: boolean
+  /** The label in the table head is a link that calls this, such as a year that opens its stage. Sorting keeps its own button. */
+  onOpen?: () => void
   /** The stage or scenario in view: a tinted column. */
   current?: boolean
   /** Editable when given. False or a reason closes a single cell. */
@@ -403,12 +418,17 @@ export interface CellEdit {
 
 export type SortBy = { columnId: string; down: boolean } | null
 
+/** total: bold. different: tinted, and the row says "different" in words. */
+export type RowKind = 'total' | 'different'
+
 export interface DataTableProps<Row> {
   /** Names the table for a screen reader. */
   label: string
   columns: readonly Column<Row>[]
   rows: readonly Row[]
   rowId: (row: Row) => string
+  /** Absent or undefined = a plain row. */
+  rowKind?: (row: Row) => RowKind | undefined
   /** Absent = the table sorts by itself. */
   sort?: { by: SortBy; onSort: (by: SortBy) => void }
   select?: { ids: readonly string[]; onSelect: (ids: string[]) => void; several?: boolean }
@@ -424,6 +444,12 @@ export interface DataTableProps<Row> {
   loading?: boolean
   /** Said instead of an empty table. */
   empty: EmptyProps
+  /** Explains why the list could not be read and takes precedence over empty; absent leaves empty in use. */
+  error?: string
+  /** Shows "Try again" beside `error`; without `error` it does nothing. */
+  onRetry?: () => void
+  /** Shows Out of date with this reason, visible to everyone and read out with the title; absent omits the status. Figures stay visible. */
+  outOfDate?: string
 }
 
 // ── Charts (slice 4): ui/charts/*.tsx ───────────────────────────────────────
@@ -460,9 +486,27 @@ export interface GoalBarProps {
   /** The black line; null with `noGoal`. */
   goal: { value: number; text: string } | null
   /** Without new equipment. */
-  before?: { label: string; value: number | null; shown: ShownValue; verdict: GoalVerdict }
+  before?: {
+    label: string
+    value: number | null
+    shown: ShownValue
+    verdict: GoalVerdict
+    /** Shows uncertainty between these endpoints; absent shows only the value. */
+    range?: readonly [number, number]
+  }
   /** With this design. */
-  after: { label: string; value: number | null; shown: ShownValue; verdict: GoalVerdict }
+  after: {
+    label: string
+    value: number | null
+    shown: ShownValue
+    verdict: GoalVerdict
+    /** Shows uncertainty between these endpoints; absent shows only the value. */
+    range?: readonly [number, number]
+  }
+  /** Lets the bar flag figures that contradict the caller's verdict; absent omits that notice. */
+  better?: 'higher' | 'lower'
+  /** Shows Out of date with this reason, visible to everyone and read out with the title, without pass colour; absent keeps verdict styling. */
+  outOfDate?: string
 }
 
 export interface Axis {
@@ -498,6 +542,16 @@ export interface ChartFrameProps {
   /** Said when no series has a value. */
   empty: string
   onOpenTable?: () => void
+  /** Replaces the frame's drawing while series feeds the table; absent shows the frame's drawing. */
+  children?: ReactNode
+  /** Shows caller-supplied chart controls; absent leaves those controls out. */
+  controls?: ReactNode
+  /** Explains why the chart could not be read and takes precedence over empty; absent leaves empty in use. */
+  error?: string
+  /** Shows "Try again" beside `error`; without `error` it does nothing. */
+  onRetry?: () => void
+  /** Shows Out of date with this reason, visible to everyone and read out with the title; absent omits the status. Figures stay visible. */
+  outOfDate?: string
 }
 
 export type YearPointKind = 'measured' | 'published' | 'between' | 'heldConstant' | 'yours'
@@ -523,10 +577,32 @@ export interface ValueOverYearsProps {
   others?: readonly ChartSeries[]
   /** Points can be dragged, and moved with the arrow keys, when given. Called once, on release. */
   onMove?: (year: number, value: number) => void
+  /** Reports intermediate values while dragging; absent reports only the committed move. */
+  onMoving?: (year: number, value: number) => void
+  /** Sets the increment for point editing; absent uses the default increment. */
+  step?: number
+  /** Bounds edited values; absent leaves them unbounded. */
+  limits?: { min?: number; max?: number }
+  /** Draws a line or steps; absent draws a line. */
+  form?: 'line' | 'steps'
+  /** Only these years can be edited; absent allows every year when editing is enabled. */
+  editableYears?: readonly number[]
+  /** Sets both year-axis ends; absent uses the plotted extent. */
+  years?: { from: number; to: number }
+  /** Labels held-constant values; absent uses the chart's wording. */
+  heldWords?: string
+  /** Labels a line without published points; absent uses the chart's wording. */
+  pointsOnly?: string
   readOnly?: DisabledReason
   table: { open: boolean; onToggle: () => void }
   loading?: boolean
   empty: string
+  /** Explains why the values could not be read and takes precedence over empty; absent leaves empty in use. */
+  error?: string
+  /** Shows "Try again" beside `error`; without `error` it does nothing. */
+  onRetry?: () => void
+  /** Shows Out of date with this reason, visible to everyone and read out with the title; absent omits the status. Figures stay visible. */
+  outOfDate?: string
 }
 
 export type SeriesView = 'year' | 'week' | 'day' | 'sorted'
@@ -542,6 +618,10 @@ export interface SeriesOverTimeProps {
     start: string
     stepMinutes: number
     values: readonly (number | null)[]
+    /** Shows this series' unit; absent uses the chart unit. */
+    unit?: string
+    /** Actual step durations in hours, one per value; absent uses stepMinutes for every step. */
+    hours?: readonly number[]
     carrier?: string
     role?: SeriesRole
   }[]
@@ -554,6 +634,16 @@ export interface SeriesOverTimeProps {
   marks?: readonly { value: number; label: string }[]
   loading?: boolean
   empty: string
+  /** Explains why the values could not be read and takes precedence over empty; absent leaves empty in use. */
+  error?: string
+  /** Shows "Try again" beside `error`; without `error` it does nothing. */
+  onRetry?: () => void
+  /** Shows the sum with this unit; absent omits the sum. */
+  sumUnit?: string
+  /** Draws a line or steps; absent draws a line. */
+  form?: 'line' | 'steps'
+  /** Shows Out of date with this reason, visible to everyone and read out with the title; absent omits the status. Figures stay visible. */
+  outOfDate?: string
 }
 
 /** The usual range beside a library value, with a mark where the value lies. */
@@ -595,6 +685,8 @@ export interface Step {
   modes: readonly Mode[]
   /** The panel of today it leads to, until its page is rebuilt. */
   oldPanel?: string
+  /** The sections of today it shows, the one it opens first. */
+  oldSections?: readonly FlowSectionId[]
 }
 
 /** What the server says about a step. */
@@ -607,7 +699,8 @@ export interface StepState {
 // ── frame/*.tsx ─────────────────────────────────────────────────────────────
 
 export interface OpenProject {
-  id: string
+  /** Null: a network that was never saved under a name. */
+  id: string | null
   name: string
   /** The scenario in view; null on a project without one. */
   scenario: { id: string; name: string } | null
@@ -616,10 +709,8 @@ export interface OpenProject {
 /** Sets the size attribute, the skip link and the one main landmark. The page brings its h1. */
 export interface FrameProps {
   mode: Mode
-  /** Null on the start page and the project list: the header then shows the logo only. */
-  project: OpenProject | null
   header: ReactNode
-  /** A `StepList`; absent = no list and no gap. */
+  /** A `StepList`; absent = no list and no gap. A folded one stands in the page, above its title. */
   steps?: ReactNode
   /** `Band`s under the header. */
   bands?: ReactNode
@@ -629,9 +720,12 @@ export interface FrameProps {
   statusBar?: ReactNode
   /** An `AssistantPlace`. */
   assistant?: ReactNode
+  /** The page fills the window and scrolls inside itself, as today's pages do. */
+  fill?: boolean
   children: ReactNode
 }
 
+/** The one thing a part counts itself: the rows it was given, for the line on a closed group. */
 export interface StepListProps {
   steps: readonly Step[]
   /** By step id. A step without an entry shows no state; it is not "looked at". */
@@ -645,30 +739,41 @@ export interface StepListProps {
 }
 
 export interface HeaderProps {
+  /** Null on the start page and the project list: the header then shows the logo only. */
   project: OpenProject | null
+  /** The logo: the project list. */
+  onHome: () => void
+  /** The name of the project with its scenario: one button. */
   onOpenProject: () => void
-  onOpenScenarios: () => void
   /** A `SavedState`. */
   saved: ReactNode
+  onSearch: () => void
   onLibrary: () => void
-  onSettings: () => void
+  /** Absent when this person has no settings to open. */
+  onSettings?: () => void
   /** Null while the assistant is open: its button is then absent. */
   assistant: Action | null
   mode: Mode
   onMode: (mode: Mode) => void
+  /** The mode in use was clicked: it is now the person's own choice. */
+  onModeAgain?: () => void
 }
 
 export type SaveState =
-  | { state: 'saved'; at?: string }
+  | { state: 'saved' }
   | { state: 'unsaved' }
   | { state: 'saving' }
   /** `sentence` is the server's own. The work is still unsaved. */
   | { state: 'refused'; sentence: string }
-  | { state: 'interrupted' }
+  /** No answer came. `again`: the autosave will try again. */
+  | { state: 'interrupted'; again: boolean }
+  /** The server does not say whether there is unsaved work. `otherProject`: because it has another one open, which has its own line. */
+  | { state: 'unknown'; otherProject: boolean }
   | { state: 'viewOnly' }
 
 export interface SavedStateProps {
-  save: SaveState
+  /** Null = nothing to say yet. The part stays, so that a fault that comes later is read out. */
+  save: SaveState | null
   /** Opens the versions. */
   onOpenVersions: () => void
   /** Present while there is something to save. */
@@ -677,10 +782,21 @@ export interface SavedStateProps {
 
 /** What `useSave` gives the header. */
 export interface UseSave {
-  save: SaveState
-  saveNow: () => Promise<void>
+  /** Null = nothing to say: no answer yet, or a network without a name and without edits. */
+  save: SaveState | null
+  /** Saves, or says why not. An unnamed network is asked for its name. */
+  saveNow: () => void
+  /** The Save of the header is under way; `save` also tells of the autosave. */
+  saving: boolean
+  /** True for a moment after a save. */
+  justSaved: boolean
   /** Set when saving would remove stored results: nothing is saved before an answer. */
-  removesResults: { onSaveAnyway: () => void; onSaveAs: () => void; onCancel: () => void } | null
+  removesResults: {
+    question: { name: string; message: string; results: string[] }
+    onSaveAnyway: () => void
+    onSaveAs: (name: string) => void
+    onCancel: () => void
+  } | null
 }
 
 /** From the stored undo of task 09. */
@@ -709,6 +825,8 @@ export interface EditLockProps {
   /** From `utils/lockState.ts`; 'writable' shows nothing. */
   reason: ReadOnlyReason
   holder: string | null
+  /** Who can give a viewer the right to edit. */
+  owner: string | null
   onAskPermission?: () => void
 }
 
@@ -718,13 +836,24 @@ export interface OtherProjectProps {
   server: string
   onReload: () => void
   onSwitch: () => void
+  /** One of the two is under way: neither can be used. */
+  busy: boolean
+  /** Why the last try failed. */
+  reloadFault?: string | null
+  switchFault?: string | null
+  /** Stops the study that holds up the switch, then switches. */
+  abortAndSwitch?: Action
 }
 
 export interface SearchHit {
   id: string
-  kind: 'command' | 'project' | 'value' | 'step' | 'result'
+  kind: 'command' | 'step' | 'project' | 'value' | 'unit' | 'version' | 'result'
   label: string
   detail?: string
+  /** On the right: the value, the key, how long ago. */
+  note?: string
+  /** Shift and Enter open its explanation. */
+  guide?: boolean
   disabled?: DisabledReason
 }
 
@@ -734,7 +863,12 @@ export interface SearchProps {
   text: string
   onText: (text: string) => void
   hits: readonly SearchHit[]
+  /** There are more hits than these: only the best are handed over. */
+  more?: boolean
   onPick: (hit: SearchHit) => void
+  onGuide?: (hit: SearchHit) => void
+  /** The short way to another project: no other hits, and its own title. */
+  only?: 'project'
 }
 
 export interface Shortcut {
@@ -753,6 +887,7 @@ export interface ShortcutsProps {
 /** A column of its own that never covers a value. */
 export interface AssistantPlaceProps {
   open: boolean
+  /** Put the focus on the button that opens it again; the place itself is gone from view. */
   onClose: () => void
   /** Why it cannot answer; the place says so and the rest of the app works. */
   unavailable?: string
@@ -770,7 +905,12 @@ export interface EmptyProps {
 }
 
 export type LoadingProps =
-  | { state: 'loading'; what: string }
+  | {
+      state: 'loading'
+      what: string
+      /** Shows a placeholder for the named layout; absent uses the default loading view. */
+      shape?: 'rows' | 'cards' | 'chart' | 'form'
+    }
   /** The read failed. This is not "has not run", and never shows 0 or a tick. */
   | { state: 'unreadable'; what: string; onRetry: () => void }
   | { state: 'notRun'; what: string; action?: Action }
@@ -780,6 +920,8 @@ export interface Stage {
   /** As a question: "How reliable is the site today?". */
   text: string
   state: 'done' | 'running' | 'waiting' | 'stopped' | 'skipped'
+  /** Shows a supporting line under the stage; absent shows the stage alone. */
+  detail?: string
 }
 
 export interface CalculatingProps {
@@ -789,8 +931,8 @@ export interface CalculatingProps {
   /** In words: "about 12 min left"; null = not known. */
   timeLeft: string | null
   mayClose: boolean
-  /** Always there; the label says that inputs and the last result stay. */
-  onAbort: () => void
+  /** Shows a stop button whose label says inputs and the last result stay; absent omits the button. */
+  onAbort?: () => void
   /** The stop was asked for and is under way. */
   stopping?: boolean
 }
@@ -806,6 +948,8 @@ export interface FailedProps {
   title: string
   /** The server's sentence, never a raw error text. */
   cause: string
+  /** Shows details as text in an initially closed disclosure; absent omits the disclosure. */
+  details?: string
   /** Removes the cause: the red button. */
   fix?: Action
   others?: readonly Action[]
@@ -830,6 +974,8 @@ export interface GoalStateProps {
   worstYear?: string
   /** What is still needed, in words. */
   need?: string
+  /** Shows the caller's distance from the goal in words; absent omits the distance. */
+  distance?: string
   /** Opens the matching row. */
   onOpen?: () => void
 }

@@ -119,6 +119,15 @@ describe('choices', () => {
     expect(onChange).toHaveBeenCalledWith('b')
     expect(screen.getByRole<HTMLOptionElement>('option', { name: 'Third: No price yet' }).disabled).toBe(true)
   })
+
+  it('a list box that is off is reached by keyboard and says its word and why', async () => {
+    render(<SelectBox disabled="Nothing to sort yet" label="Sort by" onChange={noop} options={THREE} value="b" />)
+    await userEvent.tab()
+    const box = screen.getByLabelText<HTMLInputElement>('Sort by')
+    expect(document.activeElement).toBe(box)
+    expect(box.value).toBe('Second')
+    expect(description(box)).toBe('Nothing to sort yet')
+  })
 })
 
 describe('choice cards', () => {
@@ -202,6 +211,8 @@ describe('closed row', () => {
     expect(screen.getByRole('heading', { name: '1 expert value, set for you See them' })).toBeTruthy()
     rerender(<ExpertValues assumed={2} count={3} onToggle={noop} open={false}>x</ExpertValues>)
     expect(screen.getByRole('heading', { name: '3 expert values, set for you, 2 assumed See them' })).toBeTruthy()
+    rerender(<ExpertValues count={3} fault="1 value needs a correction." onToggle={noop} open={false}>x</ExpertValues>)
+    expect(description(screen.getByRole('button'))).toBe('1 value needs a correction.')
   })
 })
 
@@ -233,6 +244,12 @@ describe('values to read', () => {
     expect(onOpen).toHaveBeenCalledOnce()
     await userEvent.click(screen.getByRole('button', { name: /^Why/ }))
     expect(screen.getByText('It limits what fits.')).toBeTruthy()
+  })
+
+  it('a value the user has to enter reads "not entered"', () => {
+    render(<ValueList label="Site" rows={[{ kind: 'value', id: 'a', label: 'Area', value: { text: null, missing: 'notEntered' } }]} />)
+    expect(screen.getByText('not entered')).toBeTruthy()
+    expect(screen.queryByText('not calculated')).toBeNull()
   })
 
   it('a value list holds values to read and to enter', async () => {
@@ -336,6 +353,8 @@ describe('page parts', () => {
     expect(onGo).toHaveBeenCalledWith('area')
     await userEvent.click(screen.getByRole('button', { name: 'Use the defaults and go on' }))
     expect(onUseDefaults).toHaveBeenCalledOnce()
+    rerender(<NeededLine needed={['a', 'b', 'c', 'd', 'e', 'f', 'g']} />)
+    expect(container.textContent).toBe('7 values needed from you: a, b, c, d, e and 2 more.')
     rerender(<NeededLine needed={[]} />)
     expect(container.textContent).toBe('Nothing is needed from you here.')
     rerender(<NeededLine needed={[]} onUseDefaults={onUseDefaults} />)

@@ -242,7 +242,10 @@ def test_vsm_inertia_is_on_the_apparent_power_base(hub, f0, right, wrong):
     """H_v on S_n = p_nom/pf_rated, not on p_nom; f0 from the campus file."""
     if f0 == 60.0:
         _at_60hz(hub)
-    out = _seamless(_config(MODELS["gfm_vsm"], rocof=1.0))
+    config = _config(MODELS["gfm_vsm"], rocof=1.0)
+    for limits in config["requirements"]["frequency_limits"].values():
+        limits.update(f_min_hz=t(47.5 * f0 / 50.0), f_max_hz=t(51.5 * f0 / 50.0))   # those of the site's own frequency
+    out = _seamless(config)
     assert out["variants"]["seamless"]["facts"]["instant"]["f0_hz"] == f0
     assert out["variants"]["seamless"]["status"] == "ok"
     assert abs(right - wrong) > 1e4 * TOL

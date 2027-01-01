@@ -35,6 +35,15 @@ describe('BillTable', () => {
     expect(within(y30).getByTestId('bill-matches-case').textContent).toContain('Investment case')
   })
 
+  it('says what the plan counts more than this bill, and nothing when the two agree', () => {
+    const payload = base({ _: { per_item_sampled: { demand: 500 } } })
+    render(<BillTable currency="EUR" payload={payload} />)
+    expect(screen.queryByTestId('bill-demand-note')).toBeNull()
+    cleanup()
+    render(<BillTable currency="EUR" payload={{ ...payload, demand_charge_note: 'The plan counts more.' }} />)
+    expect(screen.getByTestId('bill-demand-note').textContent).toBe('The plan counts more.')
+  })
+
   it('leaves an unpriced component out of the total and says why', () => {
     render(<BillTable currency="EUR" payload={base({ _: { per_item_sampled: { energy: 500, demand: null } } })} />)
     expect(cells('bill-item-demand')[2]).toBe('—')
