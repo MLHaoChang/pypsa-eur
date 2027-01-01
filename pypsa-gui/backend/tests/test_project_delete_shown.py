@@ -1,9 +1,13 @@
 """Cascade deletion compares descendants with the IDs the user reviewed."""
 
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+
 import pytest
 
 
 from db.models import Project
+from routers import projects
 from services import project_registry
 from tests import test_viewer_role_gate as gate
 
@@ -66,7 +70,11 @@ def test_shown_ids_allow_cascade_and_shown_without_cascade_is_invalid(
         params={"cascade": "true", "shown": f"{child['id']},{grandchild['id']}"},
     )
     assert removed.status_code == 200, removed.text
-    assert removed.json()["deleted"] == ["Complete Grandchild", "Complete Child", "Complete Root"]
+    assert removed.json()["deleted"] == [
+        "Complete Grandchild",
+        "Complete Child",
+        "Complete Root",
+    ]
     with session_local() as db:
         assert db.query(Project).count() == 0
 
@@ -90,7 +98,9 @@ def test_descendant_added_between_the_two_graph_reads_is_refused(
             assert created["name"] == "Late Scenario"
         return original_descendants(db, project)
 
-    monkeypatch.setattr(project_registry, "descendants", add_before_second_confirmation_read)
+    monkeypatch.setattr(
+        project_registry, "descendants", add_before_second_confirmation_read
+    )
     response = client.delete(
         "/api/projects/Two Reads Root",
         params={"cascade": "true", "shown": shown["id"]},
@@ -120,7 +130,9 @@ def test_descendant_created_after_second_read_is_detached_and_preserved(
             assert created["name"] == "After Check"
         return result
 
-    monkeypatch.setattr(project_registry, "descendants", add_after_second_confirmation_read)
+    monkeypatch.setattr(
+        project_registry, "descendants", add_after_second_confirmation_read
+    )
     response = client.delete(
         "/api/projects/Late Root",
         params={"cascade": "true", "shown": shown["id"]},
@@ -130,6 +142,64 @@ def test_descendant_created_after_second_read_is_detached_and_preserved(
     preserved = _project(session_local, "After Check")
     assert preserved.parent_project_id is None
     assert project_registry.project_dir(preserved).exists()
+
+
+def test_scenario_copy_refuses_a_removed_base_and_cleans_up(
+    client, session_ctx, _auth_db, as_user, seeded_identity, monkeypatch
+):
+    _, session_local = _auth_db
+    _save_root(client, session_ctx, "Copy Base")
+    copier = as_user(seeded_identity["user_id"])
+    copy_started, resume_copy = Event(), Event()
+    original_copy = projects._copy_bundle_dirs
+    original_descendants = project_registry.descendants
+    child_dirs = []
+    reads = 0
+    pending = None
+
+    def wait_after_copy_started(source, target, **kwargs):
+        child_dirs.append(target)
+        copy_started.set()
+        assert resume_copy.wait(15), "Timed out waiting for the base deletion"
+        return original_copy(source, target, **kwargs)
+
+    with ThreadPoolExecutor(max_workers=1) as worker:
+
+        def start_copy_after_confirmation(db, project):
+            nonlocal reads, pending
+            reads += 1
+            children = original_descendants(db, project)
+            if reads == 3:
+                pending = worker.submit(
+                    copier.post,
+                    "/api/projects/Copy Base/scenarios",
+                    json={"name": "Interrupted Scenario"},
+                )
+                assert copy_started.wait(15), "Timed out waiting for the scenario copy"
+            return children
+
+        monkeypatch.setattr(projects, "_copy_bundle_dirs", wait_after_copy_started)
+        monkeypatch.setattr(
+            project_registry, "descendants", start_copy_after_confirmation
+        )
+        try:
+            removed = client.delete(
+                "/api/projects/Copy Base",
+                params={"cascade": "true", "shown": ""},
+            )
+        finally:
+            resume_copy.set()
+        assert pending is not None
+        response = pending.result(timeout=15)
+
+    assert removed.status_code == 200, removed.text
+    assert removed.json()["deleted"] == ["Copy Base"]
+    assert response.status_code == 409, response.text
+    assert "No scenario was created" in response.json()["detail"]
+    with session_local() as db:
+        assert db.query(Project).filter_by(name="Interrupted Scenario").count() == 0
+    assert len(child_dirs) == 1
+    assert not child_dirs[0].exists()
 
 
 @pytest.mark.parametrize("shown", [",", "550e8400-e29b-41d4-a716-446655440000,"])

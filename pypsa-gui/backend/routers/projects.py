@@ -5256,6 +5256,21 @@ def _copy_scenario_db(db, user, base: str, req: CreateScenarioRequest) -> Projec
 
     desc = _reject_legacy_tag((req.description or "").strip() or None)
     scen_type = _validated_scenario_type(req.scenario_type)
+    base_name = base_project.name
+    source_changed = HTTPException(
+        409, "The base project's files changed during the copy. No scenario was created."
+    )
+    try:
+        source_directory = base_dir.stat()
+    except (FileNotFoundError, NotADirectoryError) as exc:
+        raise source_changed from exc
+
+    def base_directory_changed() -> bool:
+        try:
+            return not os.path.samestat(source_directory, base_dir.stat())
+        except (FileNotFoundError, NotADirectoryError):
+            return True
+
     child = project_registry.create_scenario(
         db, user, base_project, req.name,
         scenario_description=desc, scenario_type=scen_type,
@@ -5307,13 +5322,16 @@ def _copy_scenario_db(db, user, base: str, req: CreateScenarioRequest) -> Projec
         with project_meta.locked(child_dir):
             meta = _read_meta(child_dir)
             now = datetime.now(tz=timezone.utc).isoformat()
-            meta["parent_project"] = base_project.name
+            meta["parent_project"] = base_name
             meta["scenario_description"] = desc
             meta["scenario_type"] = scen_type
             meta.setdefault("created_at", now)
             meta["last_saved"] = now
             _write_meta(child_dir, meta)
-    except Exception:
+        result = _project_info_db(db, child)
+        if base_directory_changed():
+            raise source_changed
+    except Exception as exc:
         try:
             project_registry.delete_project_row(db, child)
         except Exception:
@@ -5322,14 +5340,16 @@ def _copy_scenario_db(db, user, base: str, req: CreateScenarioRequest) -> Projec
             _force_rmtree(child_dir)
         except OSError:
             pass
+        if exc is not source_changed and base_directory_changed():
+            raise source_changed from exc
         raise
 
     change_log_service.log(
         "scenario_create", "Project", req.name,
-        f"Created scenario '{req.name}' from base '{base_project.name}'"
+        f"Created scenario '{req.name}' from base '{base_name}'"
         + (f": {desc[:80]}" if desc else ""),
     )
-    return _project_info_db(db, child)
+    return result
 
 
 @router.post("/{base}/scenarios", status_code=201)
