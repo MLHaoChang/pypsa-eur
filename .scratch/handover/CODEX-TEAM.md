@@ -35,6 +35,14 @@ Who fills each place and which session leads it: [`data/teams.json`](data/teams.
 - **Machines:** each team works in its own clone and worktrees. One long solve at a time per machine.
 - **Reviews and tests in the cloud are shared by all.** There is no limit on waiting packages; corrections go before new work. Every PR has the label `lands-in-batch`; nobody starts the full test in the cloud.
 
+## CODEX-0, the coordinator on Codex's side (confirmed by the owner, 1 January 2027)
+
+Session `gridspine-codex-0`. It brings requests that concern all teams to A to D, helps between teams, asks a team that has gone quiet, and sums up for the owner. It builds, approves and merges nothing and changes no assignment.
+
+- **For one package:** Claude's coordinator and the team lead write to each other directly, as before. No detour and no second confirmation.
+- **For all teams** (a new way of working, a common question): one message to CODEX-0, which passes it on and reports once.
+- **If the two say different things** about an assignment, a file or an order, the register counts. CODEX-0 then asks Claude's coordinator.
+
 ## The channel
 
 One private issue: "GridSpine coordination | Codex and Claude" in the owner's private repository. One comment per event, in the form the issue's first text shows. Events: OFFER, ACK, STATUS, BLOCKED, HANDOFF, RELEASE, and WITHDRAW (only the coordinator).
