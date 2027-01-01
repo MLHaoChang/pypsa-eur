@@ -96,7 +96,7 @@ In work: 0. Waiting in the queue: 26.
 
 ## CODEX-C: Codex (`gridspine-codex-c`)
 
-In work: 0. Waiting in the queue: 33.
+In work: 0. Waiting in the queue: 34.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -159,6 +159,7 @@ In work: 0. Waiting in the queue: 33.
 | CX-174-r1 | Which calculated designs reach the goal, and what each adds | 66 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-176-r1 | A second look at a finished design: what could overturn the answer | 68 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-177-r1 | From "fuel minus and plus 20 %, with and without the second battery" to scenarios | 111 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-178-r1 | The comparison of many scenarios as a sheet in the workbook | 58 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
 
 ## CODEX-D: Codex (`gridspine-codex-d`)
 
@@ -2732,4 +2733,21 @@ In work: 0. Waiting in the queue: 22.
 - **Branch and base:** `codex/cx-177-scenario-ask` from `2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f`
 - **Depends on:** nothing
 - **Tests and mutants:** the request in the title, all combinations, base options included: fuel -20, base, +20 and battery with, without: 3 x 2 = 6, less the base = 5 scenarios, with these five names. One by one: 3. `Table.resolve` (from the module) on a small base gives 80 and 120 for a fuel price of 100. a taken name; a row that is there; a class change beside a unit change of the same attribute (the unit wins: say it in a note); the limit at 24 and 25; a table read back from its stored form. For each rule above, break it once on purpose in your copy and see its test fail. List the breaks and the unusual inputs you tried in the HANDOFF. How a battery is switched off is the caller's choice of attribute and value; look how `network_inputs` in the module names inputs and use such a one in the test. Connecting it to the assistant is task 111. If something here is unclear, take the smaller way that invents no figure, and say so in the HANDOFF; don't wait for us.
+- **Reviewers outside Codex:** GK A2, one reading
+
+### CX-178-r1: The comparison of many scenarios as a sheet in the workbook
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** this offer
+- **Accepted when:**
+  - Every cell goes through `cells.put` and `cells.heading` (`services/results_workbook/cells.py`, 22-43): a scenario called "=1+1" stays text. A value that isn't there is never an empty cell or 0: the reason stands beside it.
+  - Two scenarios in different currencies or money years: no difference, its reason, and the currency at each value.
+  - A difference between percentages is written as percentage points.
+  - Sheet names: at most 31 characters, no forbidden sign, never one that is taken. 200 rows by 50 scenarios in under five seconds; more columns than a sheet has are refused in a sentence.
+  - Values are exactly those of the table: no rounding in the cell, only in the format.
+- **Allowed files:** `pypsa-gui/backend/services/results_workbook/compare_sheet.py`, `pypsa-gui/backend/tests/test_results_workbook_compare_sheet.py`, `doc/release-notes.d/cx-178-compare-sheet.md`
+- **Not allowed:** everything else
+- **Branch and base:** `codex/cx-178-compare-sheet` from `2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f`
+- **Depends on:** nothing
+- **Tests and mutants:** build tables with `many.table` as `tests/test_compare_many.py` does; save, open again with openpyxl, compare every cell with the table. by hand: cost 100 in the base, 112.5 in B: difference 12.5 and 12.5 %; base 0: no percentage, with its reason. mixed units, currencies and years; an outdated and a failed scenario; names with "=", "+", "@", control signs, 300 characters, the same name twice; text, yes/no and missing values; one scenario only; no rows. For each rule above, break it once on purpose in your copy and see its test fail. List the breaks and the unusual inputs you tried in the HANDOFF. Look at `scenarios.py` in the same folder for the style; change neither it nor `many.py`. The download is connected later. If something here is unclear, take the smaller way that invents no figure, and say so in the HANDOFF; don't wait for us.
 - **Reviewers outside Codex:** GK A2, one reading

@@ -1,6 +1,6 @@
 # Task register
 
-Written by `tools/register.py` on 01 January 2027, 13:23 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `2d2dd9cac88a`.
+Written by `tools/register.py` on 01 January 2027, 13:24 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `2d2dd9cac88a`.
 
 **112 tasks**, and 106 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
@@ -173,6 +173,7 @@ Written by `tools/register.py` on 01 January 2027, 13:23 UTC; don't edit by hand
 | CX-174-r1 | 66 ways to reach the goal | `codex/cx-174-ways-to-the-goal` | `pypsa-gui/backend/services/integrated_design/ways.py`, `pypsa-gui/backend/tests/test_integrated_design_ways.py`, `doc/release-notes.d/cx-174-ways-to-the-goal.md` | OFFERED |
 | CX-176-r1 | 68 doubts in a finished design | `codex/cx-176-second-look` | `pypsa-gui/backend/services/integrated_design/second_look.py`, `pypsa-gui/backend/tests/test_integrated_design_second_look.py`, `doc/release-notes.d/cx-176-second-look.md` | OFFERED |
 | CX-177-r1 | 111 scenarios from a request | `codex/cx-177-scenario-ask` | `pypsa-gui/backend/services/scenario_ask.py`, `pypsa-gui/backend/tests/test_scenario_ask.py`, `doc/release-notes.d/cx-177-scenario-ask.md` | OFFERED |
+| CX-178-r1 | 58 comparison in the workbook | `codex/cx-178-compare-sheet` | `pypsa-gui/backend/services/results_workbook/compare_sheet.py`, `pypsa-gui/backend/tests/test_results_workbook_compare_sheet.py`, `doc/release-notes.d/cx-178-compare-sheet.md` | RESERVED_CODEX |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 
@@ -217,7 +218,7 @@ Written by `tools/register.py` on 01 January 2027, 13:23 UTC; don't edit by hand
 | [47](../../.scratch/integrated-tool-2026-12-31/issues/47-guided-step-6-one-time-series-editor-for-both-modes.md) | Guided step 6: one time series editor for both modes | codex CX-040-r1 | - | - | 14, 08 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-141-r1 (A time series from twelve months and a typical day) reserved for CODEX-D | - |
 | [49](../../.scratch/integrated-tool-2026-12-31/issues/49-import-from-a-grid-code-a-workbook-or-a-diagram.md) | Import from a grid code, a workbook or a diagram | codex CX-031-r1 | - | - | 45, 47 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-115-r1 (The last dates that are read with day and month swapped) reserved for CODEX-C | - |
 | [50](../../.scratch/integrated-tool-2026-12-31/issues/50-guided-steps-9-and-10-goal-outages-maintenance.md) | Guided steps 9 and 10: goal, outages, maintenance | codex CX-101-r1 | - | - | 14, 29 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-103-r1 (Guided 8b: when is it serviced, and what fails together) reserved for CODEX-B | - |
-| [58](../../.scratch/integrated-tool-2026-12-31/issues/58-reports-and-the-result-workbook.md) | Reports and the result workbook | codex CX-055-r1 | - | - | 53, 37 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-117-r1 (A report's versions come from the files that exist) reserved for CODEX-C | - |
+| [58](../../.scratch/integrated-tool-2026-12-31/issues/58-reports-and-the-result-workbook.md) | Reports and the result workbook | codex CX-055-r1 | - | - | 53, 37 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-178-r1 (The comparison of many scenarios as a sheet in the workbook) reserved for CODEX-C | - |
 | [59](../../.scratch/integrated-tool-2026-12-31/issues/59-files-for-the-grid-operator.md) | Files for the grid operator | codex CX-026-r1 | - | - | 56 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-140-r1 (does the exported grid file hold the design it says it holds?) reserved for CODEX-D | - |
 | [66](../../.scratch/integrated-tool-2026-12-31/issues/66-explain-this-result-and-how-do-i-reach-the-goal.md) | Explain this result, and how do I reach the goal? | codex CX-174-r1 | - | - | 24, 31, 53 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-174-r1 (Which calculated designs reach the goal, and what each adds) reserved for CODEX-C | - |
 | [68](../../.scratch/integrated-tool-2026-12-31/issues/68-a-second-look-at-the-finished-study.md) | A second look at the finished study | codex CX-176-r1 | - | - | 58, 66 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-176-r1 (A second look at a finished design: what could overturn the answer) reserved for CODEX-C | - |
