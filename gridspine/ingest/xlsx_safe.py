@@ -22,6 +22,7 @@ import logging
 import pathlib
 import re
 import zipfile
+import zlib
 from functools import cache
 from io import BytesIO
 from xml.parsers import expat
@@ -275,6 +276,7 @@ def check_xlsx(
                     found[info.filename] = part.formulas
     except (
         expat.ExpatError,
+        zlib.error,
         zipfile.BadZipFile,
         zipfile.LargeZipFile,
         OSError,
