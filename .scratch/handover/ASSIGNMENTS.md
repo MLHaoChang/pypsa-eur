@@ -96,7 +96,7 @@ In work: 0. Waiting in the queue: 26.
 
 ## CODEX-C: Codex (`gridspine-codex-c`)
 
-In work: 0. Waiting in the queue: 27.
+In work: 0. Waiting in the queue: 30.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -153,6 +153,9 @@ In work: 0. Waiting in the queue: 27.
 | CX-165-r1 | A tie between two electricity nodes can't give out more than it takes in | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-166-r1 | Questions about the total cost get parts that add up | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-167-r1 | The grid readiness answer fits into one short table | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-171-r1 | The least-cost plant mix against a case solved by hand | 75 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-172-r1 | The load flow of one cable against the closed formula, in both engines | 75 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-173-r1 | Every value in the library keeps its unit, its source and its money year | 77 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
 
 ## CODEX-D: Codex (`gridspine-codex-d`)
 
@@ -2630,3 +2633,48 @@ In work: 0. Waiting in the queue: 22.
 - **Depends on:** nothing
 - **Tests and mutants:** the new file, through the route, with one deliberate fault that turns it red; the existing tests of the route; listtests.sh once
 - **Reviewers outside Codex:** GK A2, second pass
+
+### CX-171-r1: The least-cost plant mix against a case solved by hand
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** this offer
+- **Accepted when:**
+  - Sizes, energy and yearly cost agree within 0.01 %. The allowed difference is never widened to pass.
+  - A difference is a finding: leave the test failing, mark it in the HANDOFF, correct no engine.
+  - The order of the load hours doesn't matter: a shuffled year gives the same sizes.
+- **Allowed files:** `pypsa-gui/backend/tests/outside_comparison/test_two_plants_by_hand.py`, `pypsa-gui/backend/tests/outside_comparison/published/two_plants.json`
+- **Not allowed:** everything else
+- **Branch and base:** `codex/cx-171-two-plants-by-hand` from `2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f`
+- **Depends on:** nothing
+- **Tests and mutants:** both cases; the shuffled year; the paper figures recomputed in the test from the input (so a typing error in the file is found). For each rule above, break it once on purpose in your copy and see its test fail. List the breaks and the unusual inputs you tried in the HANDOFF.
+- **Reviewers outside Codex:** GK A2, one reading
+
+### CX-172-r1: The load flow of one cable against the closed formula, in both engines
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** this offer
+- **Accepted when:**
+  - Voltage within 1e-6 pu, losses and current within 0.001 %.
+  - Beyond the limit: what each engine says is asserted as it is (pandapower: `converged=False`). If one reports a good result there, that is a finding for the HANDOFF; correct no engine.
+  - Units are written at every figure; line or phase voltage is stated once.
+- **Allowed files:** `pypsa-gui/backend/tests/outside_comparison/test_two_bus_flow.py`, `pypsa-gui/backend/tests/outside_comparison/published/two_bus_flow.json`, `tests/gridspine/test_two_bus_flow_by_hand.py`
+- **Not allowed:** everything else
+- **Branch and base:** `codex/cx-172-two-bus-flow` from `2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f`
+- **Depends on:** nothing
+- **Tests and mutants:** the four points in each engine; the sum of sending and receiving power equals the losses; the formula checked by putting V2 back into the power equation. For each rule above, break it once on purpose in your copy and see its test fail. List the breaks and the unusual inputs you tried in the HANDOFF.
+- **Reviewers outside Codex:** GK A2, one reading
+
+### CX-173-r1: Every value in the library keeps its unit, its source and its money year
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** this offer
+- **Accepted when:**
+  - On this base we count, for the newest European pack: 149 entries, 1,016 figures; 9 without a unit (capacitor "Steps", a plain count); 3 without a value (battery fixed cost share and two capacity-fade figures); 2 entries without figures (load profiles). Money years, sources and ranges: no gap. Regional packs: not counted by us.
+  - No library value, unit or source is changed or added. A gap you find goes into the list and the HANDOFF.
+  - A money unit is recognised by currency code or sign, not by a list of today's labels.
+- **Allowed files:** `pypsa-gui/backend/tests/test_library_values_have_their_facts.py`, `pypsa-gui/backend/tests/fixtures/library_values_without_facts.json`
+- **Not allowed:** everything else
+- **Branch and base:** `codex/cx-173-library-facts` from `2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f`
+- **Depends on:** nothing
+- **Tests and mutants:** the whole shipped library; each regional pack; for every rule one made-up entry that breaks it and one that just passes (value equal to low; zero as a value; text as a value); a stale exception. For each rule above, break it once on purpose in your copy and see its test fail. List the breaks and the unusual inputs you tried in the HANDOFF. gridspine must be importable for the equipment types (repository root on the path). If something here is unclear, take the smaller way that invents no figure, and say so in the HANDOFF; don't wait for us.
+- **Reviewers outside Codex:** GK A2, one reading

@@ -1,6 +1,6 @@
 # Task register
 
-Written by `tools/register.py` on 01 January 2027, 13:05 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `2d2dd9cac88a`.
+Written by `tools/register.py` on 01 January 2027, 13:20 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `2d2dd9cac88a`.
 
 **112 tasks**, and 105 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
@@ -167,6 +167,9 @@ Written by `tools/register.py` on 01 January 2027, 13:05 UTC; don't edit by hand
 | CX-167-r1 | 0 assistant with real models | `codex/cx-167-grid-readiness-short-table` | `pypsa-gui/backend/services/chat_dispatchers/campus_electrical.py`, `pypsa-gui/backend/tests/test_grid_readiness_answer.py`, `doc/release-notes.d/codex-cx-167-grid-readiness-short-table.md` | OFFERED |
 | CX-169-r1 | 114 design agent | `codex/cx-169-agent-mockup` | `.scratch/design-agent/mockup/index.html`, `.scratch/design-agent/mockup/notes.md`, `.scratch/design-agent/mockup/shots/**` | OFFERED |
 | CX-170-r1 | 0 small fix | `codex/cx-170-series-with-and-without-years` | `pypsa-gui/backend/routers/network_time_axis.py`, `pypsa-gui/backend/tests/test_timeseries_mixed_years.py` | OFFERED |
+| CX-171-r1 | 75 one case by hand | `codex/cx-171-two-plants-by-hand` | `pypsa-gui/backend/tests/outside_comparison/test_two_plants_by_hand.py`, `pypsa-gui/backend/tests/outside_comparison/published/two_plants.json` | RESERVED_CODEX |
+| CX-172-r1 | 75 one case by hand | `codex/cx-172-two-bus-flow` | `pypsa-gui/backend/tests/outside_comparison/test_two_bus_flow.py`, `pypsa-gui/backend/tests/outside_comparison/published/two_bus_flow.json`, `tests/gridspine/test_two_bus_flow_by_hand.py` | RESERVED_CODEX |
+| CX-173-r1 | 77 guard for library values | `codex/cx-173-library-facts` | `pypsa-gui/backend/tests/test_library_values_have_their_facts.py`, `pypsa-gui/backend/tests/fixtures/library_values_without_facts.json` | RESERVED_CODEX |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 
@@ -177,7 +180,7 @@ Written by `tools/register.py` on 01 January 2027, 13:05 UTC; don't edit by hand
 | Status | Tasks | Meaning |
 |---|---|---|
 | UNASSIGNED_READY | 0 | nobody has it, can start |
-| RESERVED_CODEX | 34 | given to Codex, not acknowledged yet |
+| RESERVED_CODEX | 35 | given to Codex, not acknowledged yet |
 | ASSIGNED_WAITING | 6 | given to someone, not started |
 | IN_DEVELOPMENT | 10 | being built |
 | UNPUBLISHED_WORK | 0 | being built, code not on GitHub yet |
@@ -188,10 +191,10 @@ Written by `tools/register.py` on 01 January 2027, 13:05 UTC; don't edit by hand
 | AWAITING_CI | 1 | tests are running |
 | AWAITING_MERGE | 1 | approved and planned for the next batch |
 | MERGED | 1 | live on master |
-| BLOCKED | 49 | waits for other work, nobody has started |
+| BLOCKED | 48 | waits for other work, nobody has started |
 | OWNER_DECISION | 0 | waits for the owner |
 
-## RESERVED_CODEX (34)
+## RESERVED_CODEX (35)
 
 | No. | Task | Platform | Who | Change | Waits for | Still to do | Codex | If it is handed on |
 |---|---|---|---|---|---|---|---|---|
@@ -214,6 +217,7 @@ Written by `tools/register.py` on 01 January 2027, 13:05 UTC; don't edit by hand
 | [58](../../.scratch/integrated-tool-2026-12-31/issues/58-reports-and-the-result-workbook.md) | Reports and the result workbook | codex CX-055-r1 | - | - | 53, 37 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-117-r1 (A report's versions come from the files that exist) reserved for CODEX-C | - |
 | [59](../../.scratch/integrated-tool-2026-12-31/issues/59-files-for-the-grid-operator.md) | Files for the grid operator | codex CX-026-r1 | - | - | 56 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-140-r1 (does the exported grid file hold the design it says it holds?) reserved for CODEX-D | - |
 | [70](../../.scratch/integrated-tool-2026-12-31/issues/70-new-template-industrial-plant.md) | New template: Industrial plant | codex CX-028-r1 | - | - | 27, 33, 34, 36 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-147-r1 (steam in tonnes per hour, energy and let-down between two pressures) reserved for CODEX-D | - |
+| [75](../../.scratch/integrated-tool-2026-12-31/issues/75-comparison-with-outside-tools-and-published-cases.md) | Comparison with outside tools and published cases | codex CX-171-r1 | - | - | 72 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-172-r1 (The load flow of one cable against the closed formula, in both engines) reserved for CODEX-C | - |
 | [78](../../.scratch/integrated-tool-2026-12-31/issues/78-library-pages-in-the-new-design.md) | Library pages in the new design | codex CX-052-r1 | - | - | 14, 76 | the rest stays with Claude and waits for what the issue names | RESERVED: CX-119-r1 (The assistant reads the Library: shelves, search and what fits the site) reserved for CODEX-C | - |
 | [82](../../.scratch/integrated-tool-2026-12-31/issues/82-fuel-on-site-and-the-next-delivery-count.md) | Fuel on site and the next delivery count | codex CX-071-r1 | `zD1vRTvW` | `claude/fuel-tank-runs-empty-join`, `claude/fuel-tank-in-simulation` | #3324, #3352, #3594 | everything; #3324 (approved) and #3594 (no review yet) must be live first | RESERVED: CX-153-r1 (Fuel on site: days without a delivery, shortest month, one long outage by hand) reserved for CODEX-C | free to take when #3324 and #3594 are live |
 | [86](../../.scratch/integrated-tool-2026-12-31/issues/86-cooling-that-stops-in-a-transfer.md) | Cooling that stops in a transfer | codex CX-070-r1 | - | - | 02 | plan first (free to write), code after fault 5 of 02 and #3594 | RESERVED: CX-152-r1 (Cooling that stops in a transfer: the gap, by hand and with sources) reserved for CODEX-C | the plan can be written at once |
@@ -299,7 +303,7 @@ Written by `tools/register.py` on 01 January 2027, 13:05 UTC; don't edit by hand
 |---|---|---|---|---|---|---|---|---|
 | [01](../../.scratch/integrated-tool-2026-12-31/issues/01-plan-specs-function-list-and-owner-decisions-on-master.md) | Plan, specs, function list and owner decisions on master | claude | `EycvVWxS` | [#3597](https://github.com/MLHaoChang/pypsa-eur/pull/3597) | - | - | WAIT: finished | nothing to do |
 
-## BLOCKED (49)
+## BLOCKED (48)
 
 | No. | Task | Platform | Who | Change | Waits for | Still to do | Codex | If it is handed on |
 |---|---|---|---|---|---|---|---|---|
@@ -343,7 +347,6 @@ Written by `tools/register.py` on 01 January 2027, 13:05 UTC; don't edit by hand
 | [72](../../.scratch/integrated-tool-2026-12-31/issues/72-proof-every-template-from-start-to-report-in-both-modes.md) | Proof: every template from start to report in both modes | none | - | - | 48, 52, 58, 64, 39, 41 | everything | WAIT: waits for 48, 52, 58, 64, 39, 41 | free to take when they are live |
 | [73](../../.scratch/integrated-tool-2026-12-31/issues/73-proof-blank-project-imported-model-workbook-diagram-desktop.md) | Proof: blank project, imported model, workbook, diagram, desktop | none | - | - | 72, 49 | everything | WAIT: waits for 72, 49 | free to take when they are live |
 | [74](../../.scratch/integrated-tool-2026-12-31/issues/74-proof-the-whole-job-by-chat-only.md) | Proof: the whole job by chat only | none | - | - | 72, 66 | everything | WAIT: waits for 72, 66 | free to take when they are live |
-| [75](../../.scratch/integrated-tool-2026-12-31/issues/75-comparison-with-outside-tools-and-published-cases.md) | Comparison with outside tools and published cases | none | - | - | 72 | everything | WAIT: waits for 72 | free to take when they are live |
 | [79](../../.scratch/integrated-tool-2026-12-31/issues/79-the-assistant-in-the-library.md) | The assistant in the library | none | - | - | 24, 78 | everything | WAIT: waits for 24, 78 | free to take when they are live |
 | [81](../../.scratch/integrated-tool-2026-12-31/issues/81-search-grid-checks-strategy-and-one-result-for-every-site.md) | Search: grid checks, strategy and one result for every site | none | - | - | 30, 80 | everything | WAIT: waits for 30, 80 | free to take when they are live |
 | [95](../../.scratch/integrated-tool-2026-12-31/issues/95-stage-by-stage-every-yearly-limit-and-goal-works.md) | Stage by stage: every yearly limit and goal works | none | - | - | 93, 03, 25 | everything | WAIT: waits for 93, 03, 25 | free to take when they are live |
