@@ -11,7 +11,7 @@ import { Search, ChevronUp, ChevronDown } from 'lucide-react'
 //   2. `<TableSearchBox value={...} onChange={...} />` — a thin search input
 //      with magnifier icon and clear button, drop-in above the table.
 //
-//   3. `<SortHeader>` — clickable <th> wrapper that flips the sort key /
+//   3. `<SortHeader>` — column header with a button to change the sort key /
 //      direction and shows the active-sort arrow.
 //
 // The hook is intentionally type-flexible: rows can be any shape, and the
@@ -59,23 +59,16 @@ export function useFilterableTable<R, K extends string>(
 ): UseFilterableTableResult<R, K> {
   const { rows, getValue, getSearchText } = options
   const [search, setSearch] = useState('')
-  const [sortKey, setSortKey] = useState<K | null>(options.initialSortKey ?? null)
-  const [sortDir, setSortDir] = useState<SortDirection>(options.initialSortDir ?? null)
+  const [{ key: sortKey, dir: sortDir }, setSort] = useState<{ key: K | null; dir: SortDirection }>({
+    key: options.initialSortKey ?? null,
+    dir: options.initialSortDir ?? null,
+  })
 
   const onSortClick = useCallback((key: K) => () => {
-    setSortKey(prev => {
-      if (prev !== key) {
-        setSortDir('asc')
-        return key
-      }
-      // Same column already active — cycle through the 3 states.
-      setSortDir(d => {
-        if (d === 'asc') return 'desc'
-        if (d === 'desc') return null
-        return 'asc'
-      })
-      return prev
-    })
+    setSort(prev => ({
+      key,
+      dir: prev.key !== key || prev.dir == null ? 'asc' : prev.dir === 'asc' ? 'desc' : null,
+    }))
   }, [])
 
   const filtered = useMemo(() => {
@@ -124,6 +117,7 @@ export function useFilterableTable<R, K extends string>(
 export function TableSearchBox(props: {
   value: string
   onChange: (s: string) => void
+  label?: string
   placeholder?: string
   className?: string
 }) {
@@ -132,6 +126,7 @@ export function TableSearchBox(props: {
       <Search size={12} className="absolute left-2 text-muted pointer-events-none" />
       <input
         type="search"
+        aria-label={props.label ?? 'Filter the table'}
         value={props.value}
         onChange={e => props.onChange(e.target.value)}
         placeholder={props.placeholder ?? 'Filter…'}
@@ -146,6 +141,7 @@ export function TableSearchBox(props: {
 export function SortHeader<K extends string>(props: {
   columnKey: K
   label: React.ReactNode
+  wrapButton?: (button: React.ReactElement) => React.ReactNode
   sortKey: K | null
   sortDir: SortDirection
   onClick: () => void
@@ -160,21 +156,22 @@ export function SortHeader<K extends string>(props: {
   const alignClass = props.align === 'right'  ? 'text-right'
                    : props.align === 'center' ? 'text-center'
                    : 'text-left'
+  const button = (
+    <button type="button" onClick={props.onClick} title={props.title ?? 'Click to sort'}
+      className={`w-full py-1 ${alignClass} cursor-pointer after:absolute after:inset-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-focus)]`}>
+      <span className="inline-flex items-center gap-1">{props.label}{arrow}</span>
+    </button>
+  )
   return (
     <th
-      className={`${alignClass} py-1 font-medium select-none cursor-pointer hover:text-text transition-colors ${props.className ?? ''}`}
-      onClick={props.onClick}
-      title={props.title ?? 'Click to sort'}
+      className={`relative ${alignClass} font-medium select-none hover:text-text transition-colors ${props.className ?? ''}`}
       aria-sort={
         active && props.sortDir === 'asc' ? 'ascending'
         : active && props.sortDir === 'desc' ? 'descending'
         : 'none'
       }
     >
-      <span className="inline-flex items-center gap-1">
-        {props.label}
-        {arrow}
-      </span>
+      {props.wrapButton ? props.wrapButton(button) : button}
     </th>
   )
 }

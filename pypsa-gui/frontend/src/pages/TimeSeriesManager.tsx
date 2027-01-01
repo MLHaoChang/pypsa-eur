@@ -2308,10 +2308,15 @@ export default function TimeSeriesManager() {
                     if (!item.meta?.has_profile) return null
                     return (
                       <tr key={item.name} onClick={() => setSelectedName(item.name)}
+                        aria-current={selectedName === item.name ? 'true' : undefined}
                         className={`border-b border-border/40 cursor-pointer transition-colors
                           ${selectedName === item.name ? 'bg-accent/10' : i % 2 === 0 ? 'bg-bg hover:bg-accent/5' : 'bg-panel hover:bg-accent/5'}`}
                       >
-                        <td className="px-2 py-1 font-semibold text-text truncate max-w-[80px]">{item.name}</td>
+                        <td className="px-2 py-1 font-semibold text-text truncate max-w-[80px]">
+                          <button type="button" className="block max-w-full truncate cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]">
+                            {item.name}
+                          </button>
+                        </td>
                         <td className="px-2 py-1 text-muted truncate max-w-[60px]">{item.bus}</td>
                         <td className="px-2 py-1 font-mono">{item.meta.rows}</td>
                         <td className="px-2 py-1 font-mono">{
