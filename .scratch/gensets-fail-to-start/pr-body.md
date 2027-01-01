@@ -86,6 +86,7 @@ The standing note under every simulation no longer says that all outages are ind
 
 **After the first round of reviews (fe598252).**
 - **An outage rate of 0 % (GK A2):** a diesel with a rate of 0 % and a chance of 5 % had no hours short and met the goal. It now has about 25 h a year, as at 0.0001 %. The same where the availability profile already holds the outages. Generators that never fail while running share only their failed starts. Where a case of the assumed data says "never fails", it stays so.
+- **An entered outage rate without a repair time (GK A2)** broke the simulation off. A failed start then takes the 37.3 h of the assumed data.
 - **A chance on a solar or wind park (GK A2)** broke the study off. It is left out by name now, whatever the size of the park.
 - **Draws asked for in a staged plan (GK A2):** a period no longer asks for fewer draws than were made.
 - **Memory (Security):** a batch of draws counts the generators that have to start as well (at most 250 million cells), also in the runs that measure them. 400 units over a year stay at 0.7 GB. Stop also works within a batch. The batches of the templates stay as they were, and so do their figures.

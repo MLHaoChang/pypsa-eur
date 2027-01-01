@@ -22,7 +22,11 @@ import math
 
 from services.adequacy.bop import GAS_CARRIERS, OIL_CARRIERS
 from services.adequacy.joint_unit_failures import joint_shares
-from services.adequacy.occurrence import RANGE_SOURCE, resolve_outage_params
+from services.adequacy.occurrence import (
+    RANGE_SOURCE,
+    is_repair_time,
+    resolve_outage_params,
+)
 from services.adequacy.starts import Group, Starts
 
 __all__ = [
@@ -82,9 +86,11 @@ def entered(n, name: str) -> float | None:
 
 def repair_of(row, hours: float, source: str = "") -> float:
     """Hours out after a failed start of the generator ``row`` whose outages last ``hours``, a figure from ``source``
-    (``mttr_source``): one the user entered, or gave as a range of their own, counts for both."""
+    (``mttr_source``): one the user entered, or gave as a range of their own, counts for both. ``START_REPAIR_HOURS`` where there is no repair time."""
     from services.adequacy.assumed_ranges import CLASS_COL, OWN
 
+    if not is_repair_time(hours):
+        return START_REPAIR_HOURS
     own = source == RANGE_SOURCE and str(row.get(CLASS_COL)).strip() == OWN
     return hours if source == "asset" or own else min(hours, START_REPAIR_HOURS)
 

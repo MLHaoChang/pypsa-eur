@@ -115,6 +115,19 @@ def test_a_set_that_never_fails_while_it_runs_fails_to_start_all_the_same(rate):
     assert _an_hour_a_day(rate, start_failure_rate={"one": 0.0}) < 0.1
 
 
+@pytest.mark.parametrize("rate", [0.0, 0.05])
+@pytest.mark.parametrize("hours", [float("nan"), 0.0])
+def test_an_outage_rate_without_a_repair_time_still_gives_a_figure(rate, hours):
+    """The failed starts then take the time of the assumed data (GK A2)."""
+    n = _net(("one",), load=0.0, rate=rate, start_failure_rate={"one": 0.05})
+    n.loads_t.p_set["load"] = [6.0 if h % 24 == 12 else 0.0 for h in range(HOURS)]
+    n.generators["mttr_hours"] = hours
+    fleet = sampled_fleet(n)
+    assert fleet.starts.repair == (sf.START_REPAIR_HOURS,)
+    got = mc_adequacy(fleet, draws=2_000, max_draws=2_000, seed=1)
+    assert np.isfinite(got["lole_hours"]) and got["lole_hours"] > 0
+
+
 def test_a_profile_that_holds_the_outages_leaves_the_failed_starts():
     n = _net(p_max_pu_includes_outages={"one": True, "two": True})
     n.generators_t.p_max_pu["one"] = [0.9] * HOURS
