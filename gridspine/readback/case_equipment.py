@@ -5,11 +5,13 @@ Compare a written RAW or DGS case with equipment from the selected design.
 
 The caller makes the design list independently and parses the file. Power is
 the scaled setpoint, even offline. RAW only identifies equipment by bus and ID.
+DGS compares the writer's sanitized 40-character labels, refusing collisions.
 """
 
 from __future__ import annotations
 
 import math
+import re
 from collections import defaultdict, deque
 from dataclasses import dataclass
 from numbers import Real
@@ -129,17 +131,19 @@ def _raw_bus(name):
     return name[:12].strip()
 
 
-def _distinct_raw_buses(names):
+def _dgs_label(name):
+    return re.sub(r"[;\x00-\x1f\x7f]", "_", name).strip()[:40].rstrip()
+
+
+def _distinct_labels(names, label, description):
     seen = {}
     for name in sorted(set(names)):
-        short = _raw_bus(name)
-        if not short:
-            raise ValueError(f"RAW bus {name!r} is empty after truncation")
-        if short in seen:
+        shortened = label(name)
+        if not shortened or shortened in seen:
             raise ValueError(
-                f"RAW bus collision after 12 characters: {seen[short]!r}, {name!r}"
+                f"{description}: ambiguous label {shortened!r} for {seen.get(shortened)!r}, {name!r}"
             )
-        seen[short] = name
+        seen[shortened] = name
 
 
 def equipment_of_raw(case: RawCase) -> Equipment:
@@ -156,15 +160,18 @@ def equipment_of_raw(case: RawCase) -> Equipment:
         return Equipment((), tolerance, raw=True, undecided=unmapped)
     rows, sources, source_candidates = [], [], []
     try:
-        buses, swing = {}, set()
+        buses, swing, offline = {}, set(), set()
         for row in _records(case.tables, "bus", ("I", "NAME", "IDE")).values():
             bus = _number(row["I"], "bus.I")
             if bus in buses:
                 raise ValueError(f"RAW repeated bus number {bus:g}")
             buses[bus] = _name(row["NAME"], f"bus {bus:g}.NAME")
-            if _number(row["IDE"], f"bus {bus:g}.IDE") == 3:
+            bus_type = _number(row["IDE"], f"bus {bus:g}.IDE")
+            if bus_type == 3:
                 swing.add(bus)
-        _distinct_raw_buses(buses.values())
+            elif bus_type == 4:
+                offline.add(bus)
+        _distinct_labels(buses.values(), _raw_bus, "RAW bus after 12 characters")
         if len(set(buses.values())) != len(buses):
             raise ValueError("RAW repeated bus name")
         swing_candidates = defaultdict(list)
@@ -193,10 +200,15 @@ def equipment_of_raw(case: RawCase) -> Equipment:
                 on = _status(row[status], f"{label}.{status}")
                 rating = _rating(row["MBASE"], f"{label}.MBASE") if extra else None
                 item = Expected(uid, bus, kind, rating, mw, on)
-                if extra and number in swing and _raw_source_signature(row, case.sbase):
-                    swing_candidates[number].append(item)
-                else:
-                    rows.append(item)
+                if extra and _raw_source_signature(row, case.sbase):
+                    if number in offline:
+                        raise ValueError(
+                            f"RAW source at offline bus {bus!r}: IDE 4 does not identify the grid source"
+                        )
+                    if number in swing:
+                        swing_candidates[number].append(item)
+                        continue
+                rows.append(item)
         for number in sorted(swing):
             candidates = swing_candidates[number]
             if len(candidates) != 1:
@@ -220,18 +232,8 @@ def equipment_of_raw(case: RawCase) -> Equipment:
 
 
 def _raw_source_signature(row, sbase):
-    return all(
-        row[key] == value
-        for key, value in {
-            "PG": 0,
-            "QG": 0,
-            "QT": 9999,
-            "QB": -9999,
-            "MBASE": sbase,
-            "PT": sbase,
-            "PB": 0,
-        }.items()
-    )
+    fields = ("PG", "QG", "QT", "QB", "MBASE", "PT", "PB")
+    return tuple(row[key] for key in fields) == (0, 0, 9999, -9999, sbase, sbase, 0)
 
 
 def equipment_of_dgs(tables: DgsTables) -> Equipment:
@@ -244,7 +246,14 @@ def equipment_of_dgs(tables: DgsTables) -> Equipment:
                 raise ValueError(
                     f"DGS {key}: {len(data[key])} equipment records not mapped"
                 )
-        terminals = _records(data, "ElmTerm", ("loc_name",), optional=True)
+        terminals = {
+            uid: _name(row["loc_name"], f"ElmTerm {uid}.loc_name")
+            for uid, row in _records(
+                data, "ElmTerm", ("loc_name",), optional=True
+            ).items()
+        }
+        if len(terminals) != len(set(terminals.values())):
+            raise ValueError("DGS file has duplicate terminal labels")
         cubicles = _records(data, "StaCubic", ("obj_id", "fold_id"), optional=True)
         terminals_of = defaultdict(list)
         for cubicle in cubicles.values():
@@ -266,7 +275,7 @@ def equipment_of_dgs(tables: DgsTables) -> Equipment:
                     raise ValueError(
                         f"{label} {name!r}: needs one cubicle to an ElmTerm"
                     )
-                bus = _name(terminals[terminal_ids[0]]["loc_name"], f"{label}.ElmTerm")
+                bus = terminals[terminal_ids[0]]
                 mw = _number(row[power], f"{label}.{power}") * _number(
                     row["scale0"], f"{label}.scale0"
                 )
@@ -306,8 +315,12 @@ def _design(expected, raw):
         _number(item.mw, f"design {name}.mw")
         if item.mva is not None:
             _rating(item.mva, f"design {name}.mva")
-    if raw:
-        _distinct_raw_buses(item.bus for item in expected)
+    label, fmt = (_raw_bus, "RAW") if raw else (_dgs_label, "DGS")
+    _distinct_labels((item.bus for item in expected), label, f"{fmt} design bus")
+    if not raw:
+        _distinct_labels(
+            (item.name for item in expected), label, "DGS design equipment"
+        )
 
 
 def _close(left, right, tolerance):
@@ -316,7 +329,7 @@ def _close(left, right, tolerance):
 
 
 def _name_groups(expected, found):
-    names = {item.name.strip(): item for item in expected}
+    names = {_dgs_label(item.name): item for item in expected}
     actual = {item.name: item for item in found}
     if len(actual) != len(found):
         raise ValueError("DGS file has repeated equipment names")
@@ -400,6 +413,19 @@ def _raw_pairs(left, right, tolerance):
     yield from ((None, b) for j, b in enumerate(right) if j not in owners)
 
 
+def _differences(a, b, found):
+    if a.mva is not None and (
+        b.mva is None or not _close(a.mva, b.mva, RATING_TOLERANCE_MVA)
+    ):
+        yield "other_rating", a.mva, b.mva, "MVA"
+    if not _close(a.mw, b.mw, found.power_tolerance_mw):
+        yield "other_power", a.mw, b.mw, "MW"
+    if a.in_service != b.in_service:
+        yield "other_status", a.in_service, b.in_service, "in service"
+    if not found.raw and _dgs_label(a.bus) != b.bus:
+        yield "other_bus", a.bus, b.bus, "bus"
+
+
 def compare(expected, found: Equipment) -> Comparison:
     """Give explicit differences, excluding the grid and any unasked rating."""
     expected = tuple(expected)
@@ -453,45 +479,10 @@ def compare(expected, found: Equipment) -> Comparison:
                 compared += 1
                 if a.mva is None:
                     unrated.append(a.name)
-                checks = (
-                    (
-                        "other_rating",
-                        a.mva,
-                        b.mva,
-                        "MVA",
-                        a.mva is not None
-                        and (
-                            b.mva is None
-                            or not _close(a.mva, b.mva, RATING_TOLERANCE_MVA)
-                        ),
-                    ),
-                    (
-                        "other_power",
-                        a.mw,
-                        b.mw,
-                        "MW",
-                        not _close(a.mw, b.mw, found.power_tolerance_mw),
-                    ),
-                    (
-                        "other_status",
-                        a.in_service,
-                        b.in_service,
-                        "in service",
-                        a.in_service != b.in_service,
-                    ),
-                    (
-                        "other_bus",
-                        a.bus,
-                        b.bus,
-                        "bus",
-                        not found.raw and _name(a.bus, "design bus") != b.bus,
-                    ),
-                )
-                for kind, design, file, unit, differs in checks:
-                    if differs:
-                        findings.append(
-                            Finding(kind, name, bus, design, file, unit, *candidates)
-                        )
+                for kind, design, file, unit in _differences(a, b, found):
+                    findings.append(
+                        Finding(kind, name, bus, design, file, unit, *candidates)
+                    )
     except ValueError as error:
         return Comparison(
             (), 0, found.power_tolerance_mw, found.not_compared, (), (str(error),)
