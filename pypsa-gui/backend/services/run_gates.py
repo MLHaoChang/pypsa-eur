@@ -323,7 +323,7 @@ def _missed_words(loop):
 
 
 def _not_confident_words(loop):
-    from services.adequacy.lole_verdict import range_text, settle_text
+    from services.adequacy.lole_verdict import range_text, settle_text, study_draws_more
     if loop.get("feeder_text"):  # E4-13
         said = ["The estimated hours without supply of the loop's nearest plan are at or below the goal, but not "
                 "everything that can fail is simulated. So the rule is not evaluated and never counts as met",
@@ -338,7 +338,9 @@ def _not_confident_words(loop):
     else:
         why = ("the loop's nearest plan estimates LOLE at or below the goal, but not confidently, and one "
                "more sampled draw as heavy as the heaviest seen would put it above")
+    more = study_draws_more(loop, loop.get("draws_limit")).rstrip(". ")
     return (f"{why}, so the rule is not evaluated; it never counts as met; {settle_text(loop)}"
+            + (f"; {more[0].lower()}{more[1:]}" if more else "")
             + (f"; {_assumption_words(loop)}" if _assumption_words(loop) else ""))
 
 

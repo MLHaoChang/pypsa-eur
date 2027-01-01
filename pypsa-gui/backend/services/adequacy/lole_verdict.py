@@ -641,7 +641,8 @@ def _undecided_text(mc: dict, goal: dict, target_h: float, lever: str, years: fl
         f"{range_text(goal, 1.0)}. "
     )
     if goal.get("settle_draws") is not None:
-        return f"{head}{_draws_wanted(goal)}Plan a little more supply, or allow more shortfall. "
+        more = study_draws_more(goal, goal["limit_draws"]) or _draws_wanted(goal)
+        return f"{head}{more}Plan a little more supply, or allow more shortfall. "
     if goal.get("held_by_also"):
         return head + _held_by_also(goal)
     if not goal.get("held_by"):
@@ -661,6 +662,22 @@ def _apart_text(goal: dict) -> str:
     return (
         f"no open connection {' or '.join(goal['held_apart'])}, so a surplus in one part may hide a shortfall in "
         "another"
+    )
+
+
+def study_draws_more(goal: dict, limit) -> str:
+    """Of a search that stopped at ``limit`` draws for one plan: that a reliability study of the plan makes more, where
+    it does and more of them would decide it; else empty. ``goal``: a verdict or a loop's record."""
+    from services.adequacy.range_certificate import CASE_DRAWS, LOOP_DRAWS
+
+    # ``range_certificate.loop_limit``: only a search on assumed failure data stops earlier than a study.
+    earlier = LOOP_DRAWS <= int(limit or 0) < CASE_DRAWS
+    if goal.get("settle_draws") is None or not earlier:
+        return ""
+    can = "can" if int(goal["settle_draws"]) <= CASE_DRAWS else "may"
+    return (
+        f"A reliability study of the same plan simulates up to {CASE_DRAWS:,} draws in each case "
+        f"of the failure data, so it {can} decide it. "
     )
 
 

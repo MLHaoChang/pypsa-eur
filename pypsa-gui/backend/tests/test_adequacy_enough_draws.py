@@ -647,6 +647,28 @@ def test_the_run_gate_repeats_what_the_loop_could_not_decide():
     assert "after" not in run_gates._not_confident_words({"settle_draws": 900})
 
 
+@pytest.mark.parametrize("needs, word", [(100_000, "can"), (900_000, "may")])
+def test_a_search_says_that_a_study_makes_more_draws(needs, word):
+    """A search on assumed failure data stops earlier than a study of the plan it found (GK A2)."""
+    from services import run_gates
+    from services.adequacy.range_certificate import CASE_DRAWS, LOOP_DRAWS
+
+    more = (
+        f"reliability study of the same plan simulates up to {CASE_DRAWS:,} draws in each case of the failure "
+        f"data, so it {word} decide it"
+    )
+    goal = {"settle_draws": needs, "limit_draws": LOOP_DRAWS, "range_h": [4.0, 6.0]}
+    mc_block = {"lole_hours": 4.5, "lole_ci": (4.0, 6.0), "n_samples": LOOP_DRAWS}
+    text = lv.not_confident_copy({**mc_block, "goal": goal}, 5.0, "a margin of 5%")
+    assert "after 64,000 draws, the most the loop makes for one plan" in text
+    assert more in text and "than the app can make" not in text
+    loop = {"status": "not_confident", "draws_limit": LOOP_DRAWS, "settle_draws": needs}
+    assert more in run_gates._not_confident_words(loop)
+    # Not where the search makes as many, nor where more draws would not decide it.
+    assert lv.study_draws_more(goal, E.MAX_LOOP_DRAWS) == ""
+    assert lv.study_draws_more({**goal, "settle_draws": None}, LOOP_DRAWS) == ""
+
+
 def test_an_outage_is_counted_in_each_period():
     """It may matter in one period only, and then the others' outages say nothing."""
     one = _plan(feeders=())
