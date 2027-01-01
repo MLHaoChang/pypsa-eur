@@ -735,6 +735,35 @@ def test_the_memory_of_many_sets_stays_within_its_limit(many, monkeypatch):
     assert many == 2 or max(sizes) > 5_000_000
 
 
+def test_the_measuring_runs_are_split_to_stay_within_the_memory_limit(monkeypatch):
+    """Alone, without the run-up and the study (second pass (18)): 30 sets, a week and 400 draws are 4 million cells."""
+    monkeypatch.setattr(run_up, "SET_CELLS", 1_000_000)
+    monkeypatch.setattr(starts, "MEASURE_DRAWS", 400)
+    monkeypatch.setattr(starts, "MEASURE_ROUNDS", 1)
+    monkeypatch.setattr(starts, "MEASURE_REPEATS", 1)
+    units = [_set(f"u{k}", 1.0, 0.02, 10.0) for k in range(30)]
+    site = _site(units, np.full(168, 15.0), 0.02, weight=52.0)
+    sizes, drawn, alone = [], [], starts._alone(None)
+
+    def run(inputs, draws, seed, seen):
+        sizes.append(len(inputs.starts.sets) * inputs.residual.size * draws)
+        drawn.append((draws, seed))
+        alone(inputs, draws, seed, seen)
+
+    starts._measure(site, run)
+    assert max(sizes) <= 1_000_000 and sum(k for k, _seed in drawn) == 400
+    assert len({seed for _k, seed in drawn}) == len(drawn) > 1
+
+
+def test_what_comes_about_in_every_draw_is_not_measured_in_a_pocket_either():
+    """Else the sets would seem to be called far more often than they are (second pass (18))."""
+    site = _site([_set("a", 10.0, 0.02, 10.0)], np.full(168, 5.0), 0.02)
+    feeder = ((("feeder",), 0.05, 30.0),)
+    pocket = PocketSpec("hall", (), np.full(168, 2.0), certain=feeder)
+    plain = mc.without_certain_outages(replace(site, pockets=(pocket,)))
+    assert plain.pockets[0].certain == () and pocket.certain == feeder
+
+
 @pytest.mark.parametrize("q, repair", [(0.99999, 1e6), (0.99999, 1e300), (0.01, 1e300)])
 def test_shared_failures_of_the_past_have_a_limit_at_very_long_repairs(
     q, repair, monkeypatch

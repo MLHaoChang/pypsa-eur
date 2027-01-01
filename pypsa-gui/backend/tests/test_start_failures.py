@@ -1283,3 +1283,32 @@ def test_the_repair_time_of_a_case_cannot_come_in_with_a_file(tmp_path, stored):
     # Nor does a case lose its own by it, also in a copy of its network.
     case = network_at(n, {("generators", "one"): None}).copy()
     assert sf.sets_of(case) == ["two"]
+
+
+@pytest.mark.parametrize("missed, held", [("2030", False), ("2035", True)])
+def test_a_miss_at_the_worst_chance_holds_the_goal_only_in_the_period_it_is_about(
+    missed, held
+):
+    """Both periods are open at the assumed chance, and 2035 has the most hours. A miss in 2030 alone is no reason for
+    2035 (second pass (18))."""
+    from services.adequacy.enough_draws import _of_worst_starts
+
+    def goal(words, hours, why):
+        stages = [
+            {"period": p, "years": 5.0, "verdict": w, "lole_h_per_year": h,
+             "lole_ci_h_per_year": [h - 2.0, h + 2.0]}
+            for p, w, h in zip(("2030", "2035"), words, hours)
+        ]  # fmt: skip
+        worst = max(stages, key=lambda s: (s["verdict"] == "miss", s["lole_h_per_year"]))  # fmt: skip
+        return {"verdict": worst["verdict"], "range_h": [20.0, 60.0], "settle_draws": None, "settle_reason": why,
+                "stages": stages, "worst_stage": worst}  # fmt: skip
+
+    open_ = "not_confident"
+    words = [("miss" if p == missed else open_) for p in ("2030", "2035")]
+    at_worst = {"lole_hours": 50.0, "goal": goal(words, (5.0, 6.0), None)}
+    out = _of_worst_starts(
+        goal((open_, open_), (3.0, 4.0), "its own"), at_worst, 10.0, 35.0
+    )
+    assert out["verdict"] == open_ and out["worst_stage"]["period"] == "2035"
+    assert ("held_starts" in out) is held
+    assert out["settle_reason"] == (start_range.HELD_OPEN if held else "its own")
