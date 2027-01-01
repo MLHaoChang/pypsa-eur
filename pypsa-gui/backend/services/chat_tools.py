@@ -8424,7 +8424,7 @@ def list_reports() -> list[dict]:
     from routers.reports import list_reports as _h
 
     project = _report_project()
-    return _route(_h, project=project)
+    return _route(_h, project=project, include_version_inventory=False)
 
 
 def get_report(

@@ -11,7 +11,7 @@ import { Button } from '../../../../ui/Button'
 import { SelectBox } from '../../../../ui/Choice'
 import { Heading } from '../../../../ui/Heading'
 import { downloadExport, REPORT_CAPABILITIES_KEY, REPORT_DOC_KEY } from '../../../reports/ReportViewer'
-import { recentReportVersions, reportHasOlderVersions } from '../../../reports/VersionDiffView'
+import { recentReportVersions, reportHasOlderVersions, REPORT_VERSION_LIMIT_NOTICE } from '../../../reports/VersionDiffView'
 import { REPORT_EVIDENCE_HASH_KEY, REPORTS_LIST_KEY } from '../../../reports/useReportJob'
 import { isOpenReportProject } from '../new/reportAccess'
 import { VersionCompare } from '../versions/VersionCompare'
@@ -119,7 +119,7 @@ function ReportActions({ projectId, report, latest, availableVersions, hasOlderV
         {historical && <p className="basis-full text-ui-small text-ink-600">{w.downloadFigureHistory}</p>}
       </div>
     </div>
-    {reportHasOlderVersions(latest, availableVersions, hasOlderVersions) && <p className="text-ui-small text-ink-600">Older versions are kept. Only the latest 200 are listed.</p>}
+    {reportHasOlderVersions(latest, availableVersions, hasOlderVersions) && <p className="text-ui-small text-ink-600">{REPORT_VERSION_LIMIT_NOTICE}</p>}
     {error && <p role="alert" className="text-ui text-failed">{error}</p>}
     {compare && <VersionCompare projectId={projectId} reportId={report.report_id} a={versions[1] ?? latest} b={versions[0] ?? latest}
       availableVersions={availableVersions} hasOlderVersions={hasOlderVersions} />}

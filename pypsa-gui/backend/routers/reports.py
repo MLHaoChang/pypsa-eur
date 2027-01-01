@@ -155,7 +155,11 @@ def _http(exc: store.ReportStoreError) -> HTTPException:
 
 
 @router.get("/{name}/reports")
-def list_reports(project: AuthorizedProject = ProjectAccessDep) -> list[dict]:
+def list_reports(
+    project: AuthorizedProject = ProjectAccessDep, *, include_version_inventory: bool = True,
+) -> list[dict]:
+    if not include_version_inventory:
+        return [meta.model_dump() for meta in store.list_reports(project.directory)]
     return store.list_report_metadata(project.directory)
 
 

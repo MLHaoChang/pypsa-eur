@@ -262,7 +262,7 @@ it('lists only the latest 200 versions while reading and downloading a pinned ol
   vi.mocked(api.getReport).mockResolvedValue({ ...report, version: 2 })
   vi.mocked(api.exportReport).mockRejectedValue(new Error('Example export refusal'))
   const { user } = mount({ version: 2 })
-  await screen.findByText('Showing the latest 200 versions.')
+  await screen.findByText('Older versions are kept. Only the latest 200 are listed.')
   const select = screen.getByRole('combobox', { name: 'Report version' })
   const options = within(select).getAllByRole('option', { name: /^Version / })
   expect(options).toHaveLength(200)

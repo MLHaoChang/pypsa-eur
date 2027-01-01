@@ -102,7 +102,7 @@ describe('VersionDiffView', () => {
       expect(select.options[0]?.value).toBe('205')
       expect(select.options[199]?.value).toBe('6')
     }
-    expect(screen.getByText('Showing the latest 200 versions.')).toBeTruthy()
+    expect(screen.getByText('Older versions are kept. Only the latest 200 are listed.')).toBeTruthy()
     await waitFor(() => expect(api.getVersionDiff).toHaveBeenCalledWith('Demo', REPORT_ID, 204, 205))
   })
 
@@ -114,6 +114,12 @@ describe('VersionDiffView', () => {
     expect(from.value).toBe('1')
     expect(to.value).toBe('4')
     await waitFor(() => expect(api.getVersionDiff).toHaveBeenCalledWith('Demo', REPORT_ID, 1, 4))
+  })
+
+  it('offers no comparison when inventory has one high-numbered version', () => {
+    renderView(9, { availableVersions: [9], hasOlderVersions: false })
+    expect(screen.getByTestId('version-diff-same')).toBeTruthy()
+    expect(api.getVersionDiff).not.toHaveBeenCalled()
   })
 
   it('shows a refusal as text and closes through the Close control', async () => {

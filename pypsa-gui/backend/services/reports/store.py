@@ -827,7 +827,7 @@ def list_reports(project_dir: pathlib.Path) -> list[ReportMeta]:
 
 
 def list_report_metadata(project_dir: pathlib.Path) -> list[dict]:
-    """List reports with a bounded inventory of their published version files."""
+    """List reports with a bounded inventory of files through the published head."""
     out = []
     for meta, files in _iter_listed_reports(project_dir):
         versions = sorted((number for number in files if number <= meta.latest_version), reverse=True)

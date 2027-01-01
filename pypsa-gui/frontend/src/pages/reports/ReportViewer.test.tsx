@@ -343,7 +343,7 @@ describe('ReportViewer', () => {
     expect(options).toHaveLength(200)
     expect(options[0]?.textContent).toBe('v205 (latest)')
     expect(options[199]?.textContent).toBe('v6')
-    expect(screen.getByText('Showing the latest 200 versions.')).toBeTruthy()
+    expect(screen.getByText('Older versions are kept. Only the latest 200 are listed.')).toBeTruthy()
   })
 
   it('uses sparse published versions and honors the explicit older-version flag', async () => {

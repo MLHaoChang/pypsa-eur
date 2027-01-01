@@ -33,6 +33,7 @@ export const REPORT_VERSION_LIMIT_NOTICE = 'Older versions are kept. Only the la
 
 export function reportHasOlderVersions(latestVersion: number, availableVersions?: number[], hasOlderVersions?: boolean) {
   if (hasOlderVersions !== undefined) return hasOlderVersions
+  if (availableVersions !== undefined) return false
   return latestVersion > recentReportVersions(latestVersion, availableVersions).length
 }
 
@@ -69,11 +70,13 @@ export function VersionDiffView({
   const [b, setB] = useState(latestVersion)
   const fromInList = versions.includes(a)
   const toInList = versions.includes(b)
-  const same = a === b
+  const effectiveA = fromInList ? a : (versions[1] ?? versions[0] ?? a)
+  const effectiveB = toInList ? b : (versions[0] ?? b)
+  const same = effectiveA === effectiveB
 
   const diff = useQuery({
-    queryKey: REPORT_DIFF_KEY(project, reportId, a, b),
-    queryFn: () => getVersionDiff(project, reportId, a, b),
+    queryKey: REPORT_DIFF_KEY(project, reportId, effectiveA, effectiveB),
+    queryFn: () => getVersionDiff(project, reportId, effectiveA, effectiveB),
     enabled: !same,
     retry: false,
   })
@@ -96,7 +99,7 @@ export function VersionDiffView({
               <select
                 aria-label="Compare from"
                 className="px-2 py-1 text-[11px] border border-border rounded bg-bg text-text"
-                value={fromInList ? String(a) : ''}
+                value={String(effectiveA)}
                 onChange={e => setA(Number(e.target.value))}
               >
                 {!fromInList && <option disabled value="">Choose a recent version</option>}
@@ -108,7 +111,7 @@ export function VersionDiffView({
               <select
                 aria-label="Compare to"
                 className="px-2 py-1 text-[11px] border border-border rounded bg-bg text-text"
-                value={toInList ? String(b) : ''}
+                value={String(effectiveB)}
                 onChange={e => setB(Number(e.target.value))}
               >
                 {!toInList && <option disabled value="">Choose a recent version</option>}
@@ -134,7 +137,7 @@ export function VersionDiffView({
             {reportErrorMessage(diff.error, 'Could not compare the versions')}
           </p>
         ) : !diff.data ? (
-          <p className="px-4 py-3 text-[11.5px] text-muted">Comparing v{a} with v{b}…</p>
+          <p className="px-4 py-3 text-[11.5px] text-muted">Comparing v{effectiveA} with v{effectiveB}…</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-[11.5px]" data-testid="version-diff-table">
