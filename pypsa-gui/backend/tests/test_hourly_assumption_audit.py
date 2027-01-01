@@ -244,6 +244,7 @@ def test_the_inventory_is_pinned():
     # Integrated design slice 1: adequacy/eh_study.py +1, a repair longer than a full year (repair_note).
     # solver/minimum_times.py (1), the upper bound of a minimum up or down time.
     # snapshot_index.py (4) turns calendar step lengths into hours and back.
-    assert sum(c for c, _ in ALLOWED.values()) == 132
-    assert len(ALLOWED) == 69
+    # E1-30: results/starts_flags.py (1) turns objective-weight hours into years.
+    assert sum(c for c, _ in ALLOWED.values()) == 133
+    assert len(ALLOWED) == 70
     assert all(reason for _, reason in ALLOWED.values())
