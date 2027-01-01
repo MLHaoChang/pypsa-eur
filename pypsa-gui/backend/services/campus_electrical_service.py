@@ -52,7 +52,8 @@ The functions:
   and the needs that run could not meet, ``unresolved``; owner decision
   2026-10-13). Read only; ``get_state`` carries only the counts and the
   method, ``owner_assets_count``, ``owner_assets_unresolved`` and
-  ``owner_assets_method``.
+  ``owner_assets_method``, or ``owner_assets_error`` where the case refuses
+  the run's table.
 * ``start_milp_job``, ``milp_job_status``, ``cancel_milp_job``: the joint
   optimisation (plan C11's MILP) as a background job, in the report job's
   shape (``services/reports/report_job.py``): one job at a time on a daemon
@@ -1282,6 +1283,20 @@ def _unresolved(investment):
     return [{"need": r["need"], "reason": r["reason"]} for r in investment if r["status"] == "unresolved"]
 
 
+def _invest_scope(run_dir: Path):
+    """The investment's own scope record, None when the run wrote none or it cannot be read as a record."""
+    path = run_dir / cs.INVEST_SCOPE_JSON
+    return _stored_json(path) if path.is_file() else None
+
+
+def _not_costed(run_dir: Path):
+    """How many items of the investment table in ``run_dir`` are not costed, as the engine counted them; None when
+    it is not recorded: the run did not invest, it is from before the count, or its record is no mapping, cannot be
+    read, or holds anything but a whole number of 0 or more (an imported project brings its record along)."""
+    n = (_invest_scope(run_dir) or {}).get("not_costed")
+    return n if type(n) is int and n >= 0 else None
+
+
 #: The most tap positions a result hands out: a year has one per hour, case and transformer.
 TAP_ROWS = 500
 
@@ -1545,8 +1560,9 @@ def _run_results(run: Path):
            else dict.fromkeys(("taps", "tap_positions", "tap_hours_moved"))),
         # Who pays the bay of the grid connection: {"pcc_switchgear": "campus" | "grid_operator"}, and who moves the
         # PCC transformer's taps: {"pcc_tap_control": "campus" | "grid_operator"}.
-        "scope": (_shown_scope(_stored_json(run / cs.INVEST_SCOPE_JSON))
-                  if investment is not None and (run / cs.INVEST_SCOPE_JSON).is_file() else None),
+        "scope": _shown_scope(_invest_scope(run)) if investment is not None else None,
+        # The items the total cost does not contain (E6-09); None for a run from before they had a row.
+        "not_costed": _not_costed(run) if investment is not None else None,
         # Part three D1a: the rate, money year and currency the costs were annualised on, and where
         # each came from. None when the run did not invest.
         "cost_basis": (json.loads((run / COST_BASIS_FILE).read_text())
@@ -2288,7 +2304,12 @@ def get_state(project) -> dict:
     cost, reason = hub_cost(project) if results else (None, "no study has run yet")
     closed = switches_now(d)
     method, source = _owner_source(project)
-    owner_assets = [] if closed else _owner_assets(method, source)
+    owner_assets, owner_assets_error = [], None
+    try:
+        owner_assets = [] if closed else _owner_assets(method, source)
+    except HTTPException as exc:                 # the investment case refuses it; here the study can be run again
+        logger.warning("campus owner assets not read for %s", project.name, exc_info=True)
+        owner_assets_error = str(exc.detail)
     stale = bool(results) and _stale(project, d)
     dips = (results or {}).get("dips_restart")
     if stale and dips and "inputs" in dips:
@@ -2299,13 +2320,14 @@ def get_state(project) -> dict:
     owed = _owner_unresolved(source)
     not_judged = sum(u["need"] == REACTIVE_NOT_JUDGED or str(u["reason"]).startswith(cs.UNJUDGED_NOTE) for u in owed)
     return {
-        "owner_assets_count": len(owner_assets),
+        "owner_assets_count": None if owner_assets_error else len(owner_assets),
         "owner_assets_unresolved": 0 if closed else len(owed),
         # The two counts are no zero need: the purchases do not support the campus's switches yet.
         "owner_assets_not_calculated": closed,
         # Those of them that could not be judged: two links may be one connection, or no reactive limit is known.
         **({"owner_assets_not_judged": not_judged} if not_judged and not closed else {}),
         "owner_assets_method": method if owner_assets else None,
+        "owner_assets_error": owner_assets_error,
         "owner_assets_preliminary": _owner_preliminary(project) if owner_assets else None,
         "campus_yaml": campus.read_text(encoding="utf-8", errors="replace") if campus.is_file() else None,
         # {element name: kind}: what a load of the file is when the file does not state its load_kind.
@@ -2352,7 +2374,7 @@ INVESTMENT_NOTES = (
     "the PCC voltage is the grid's set-point and never a campus measure: it is reported at once, with nothing "
     "bought for it. taps lists every position used.",
     "A steady-state study at every hour of the project, with an asset bought from the first period that needs it; "
-    "unresolved needs are priced but not summed.",
+    "no unresolved need is in the totals, and one that nothing in the library meets has empty costs, not 0.",
     "An asset whose life ends inside the study horizon (the project's investment-period weightings, in "
     "scope.horizon; a single-period study spans one year) is bought again like for like: renew rows, one per "
     "purchase, linked by lineage and replaces. An existing asset is renewed from its commissioning year, or "
@@ -2363,6 +2385,11 @@ INVESTMENT_NOTES = (
     "for the existing units kept at zero cost), keep, replace or renew. A unit is added only when it can run in parallel "
     "with the existing ones under the tolerances in scope.parallel, which are assumed, not from a standard; a "
     "vector group that is not given is assumed compatible and the row says so.",
+    "The costs hold only what is bought or renewed. A cable or switchgear that needs no purchase, or that the library "
+    "has no price for, has a row with the status not_costed (so have compensation without a price, earthing transformers "
+    "and series capacitors), empty costs and its reason; existing equipment whose replacement has no price is kept with empty costs, too, "
+    "and so is an unresolved need that nothing in the library meets. "
+    "not_costed counts them all. Empty is not 0. null means not recorded: the run is from before the count, run the study again.",
 )
 
 
@@ -2384,12 +2411,13 @@ def get_investment(project) -> dict:
     return {
         "investment": res["investment"], "cost": res["cost"], "unresolved": res["unresolved"],
         "history": res["history"], "compliance_invested": res["compliance_invested"], "scope": res["scope"],
-        "taps": res["taps"], "tap_positions": res["tap_positions"], "tap_hours_moved": res["tap_hours_moved"],
+        "not_costed": res["not_costed"], "taps": res["taps"], "tap_positions": res["tap_positions"], "tap_hours_moved": res["tap_hours_moved"],
         "investment_out_of_date": res["investment_out_of_date"],
         "hub_cost": state["hub_cost"], "hub_cost_reason": state["hub_cost_reason"],
         "library_is_default": _library_text(campus_dir(project))[1], "cost_basis": res["cost_basis"],
         "stale": state["stale"], "owner_assets_method": state["owner_assets_method"],
         "owner_assets_preliminary": state["owner_assets_preliminary"],
+        "owner_assets_error": state["owner_assets_error"],
         "owner_assets_unresolved": state["owner_assets_unresolved"],
         "notes": list(INVESTMENT_NOTES),
     }
@@ -2611,6 +2639,10 @@ def extra_owner_assets(project, replacements: bool = False) -> list:
     return _owner_assets(*_owner_source(project), replacements=replacements)
 
 
+#: The statuses of an investment row. Another one is refused: whether it is a purchase is not known.
+_INVEST_STATUSES = ("chosen", "kept", "not_needed", "unresolved", "not_costed")
+
+
 def _only_plant(run_dir: Path, needs) -> set:
     """The needs whose equipment serves only a plant, by the campus file the run used; none when it cannot be read."""
     import networkx as nx
@@ -2634,7 +2666,13 @@ def _owner_assets(method: str, run_dir: Path, replacements: bool = False) -> lis
     digest = _study_hash(method, run_dir)
     seen: dict = {}
     out = []
-    bought = [r for r in pd.read_csv(table).to_dict(orient="records")
+    table_rows = pd.read_csv(table).to_dict(orient="records")
+    for r in table_rows:
+        if r["status"] not in _INVEST_STATUSES:
+            raise HTTPException(
+                status_code=422,
+                detail=f"{r['need']}: its status in the investment table is not one the investment case knows")
+    bought = [r for r in table_rows
               if not (bool(r["existing"]) or r["status"] == "unresolved" or not isinstance(r["library_id"], str))]
     renewal = [r.get("action") == "renew" for r in bought]
     rows = [r for r, again in zip(bought, renewal) if not again]          # the first purchases keep their names
@@ -2644,22 +2682,22 @@ def _owner_assets(method: str, run_dir: Path, replacements: bool = False) -> lis
     drawn = drawn_as(_read_once(_run_spec, run_dir / cs.CAMPUS_YAML)) if rows and (run_dir / cs.CAMPUS_YAML).is_file() else {}
     for r in rows:
         if r["library_id"] not in priced:
-            raise HTTPException(status_code=422, detail=f"{r['need']}: {r['library_id']} is not in the library the run used")
+            raise HTTPException(status_code=422, detail=f"{r['need']}: its library entry “{r['library_id']}” is not in the library the run used")
         if r["kind"] not in IC_KIND:
             raise HTTPException(
                 status_code=422,
-                detail=f"{r['need']}: the investment table has an item of kind {r['kind']!r}, which the investment "
-                       f"case does not know (known: {', '.join(IC_KIND)})")
+                detail=f"{r['need']}: the investment case does not know equipment of the kind “{r['kind']}”")
         kind = IC_KIND[r["kind"]]
         basis = _BASIS.get(kind, "lump")
         entry, _ = priced[r["library_id"]]
         cost = "capex_eur_per_km" if basis == "per_km" else "capex_eur"
         if cost not in entry:
-            raise HTTPException(status_code=422, detail=f"{r['need']}: {r['library_id']} has no {cost} in the library the run used")
+            raise HTTPException(status_code=422, detail=f"{r['need']}: its library entry “{r['library_id']}” has no price{' per km' if basis == 'per_km' else ''} in "
+                                                        "the library the run used")
         units = int(r["units"])
         length = r["length_km"]
         if basis == "per_km" and (not isinstance(length, (int, float)) or math.isnan(length)):
-            raise HTTPException(status_code=422, detail=f"{r['need']}: a cable row has no length_km")
+            raise HTTPException(status_code=422, detail=f"{r['need']}: the cable has no length in the investment table")
         quantity = units * float(length) if basis == "per_km" else float(units)
         source = entry[cost]["source"]
         seen[r["library_id"]] = seen.get(r["library_id"], 0) + 1
@@ -2722,7 +2760,10 @@ def owner_assets_response(project, replacements: bool = False) -> dict:
     confirms the cost (``_owner_preliminary``); None when there are no assets.
 
     ``not_calculated`` is there, and True, when the campus has switches: the
-    purchases do not support them yet, so no assets is no cost of zero."""
+    purchases do not support them yet, so no assets is no cost of zero.
+
+    ``not_costed`` (additive) is how many items that same run left out of its
+    costs, None when it is not recorded (``_not_costed``)."""
     require_capacity_expansion(project)
     d = campus_dir(project)
     if switches_now(d):
@@ -2736,7 +2777,8 @@ def owner_assets_response(project, replacements: bool = False) -> dict:
         or _grid_code_changed(project, d)
     return {"assets": assets, "source_hash": _study_hash(method, run_dir), "stale": stale,
             "study_method": method if assets else None, "unresolved": _owner_unresolved(run_dir),
-            "preliminary": _owner_preliminary(project) if assets else None}
+            "preliminary": _owner_preliminary(project) if assets else None,
+            "not_costed": _not_costed(run_dir)}
 
 
 def project_layout(project) -> dict | None:
@@ -4397,6 +4439,7 @@ def _milp_results(milp_dir: Path):
         "history": _read_csv(milp_dir / cs.MILP_HISTORY_CSV),
         "comparison": _read_csv(milp_dir / cs.MILP_COMPARISON_CSV),
         "scope": _shown_scope(json.loads(scope.read_text())) if scope.is_file() else None,
+        "not_costed": _not_costed(milp_dir),
         "summary": meta["summary"],
         "fallback": meta["fallback"],
         "stop": meta["summary"]["stop"],
@@ -4477,13 +4520,14 @@ def get_milp(project) -> dict:
     """The joint optimisation, for the copilot: the job's record (None when
     none has run since the backend started), the last finished job's summary,
     why it stopped, its fallback reason, the comparison per need with the
-    least-cost choice, and whether it is stale, with the caveats."""
+    least-cost choice, how many items neither cost holds, and whether it is stale, with the caveats."""
     require_capacity_expansion(project)
     d = campus_dir(project)
     m = _milp_state(project, d)
     res = m["results"] or {}
     return {"status": m["status"], "summary": res.get("summary"), "stop": res.get("stop"),
-            "fallback": res.get("fallback"), "comparison": res.get("comparison"), "stale": m["stale"],
+            "fallback": res.get("fallback"), "comparison": res.get("comparison"), "not_costed": res.get("not_costed"),
+            "stale": m["stale"],
             "notes": [*([NOT_CALCULATED] if switches_now(d) else []), *MILP_NOTES]}
 
 
