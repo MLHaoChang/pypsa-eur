@@ -176,3 +176,24 @@ def test_range_with_units_on_both_endpoints_preserves_bounds():
     [span] = result["values"]
     assert (span["low"], span["high"], span["value"]) == (600_000, 700_000, None)
     assert result["left_out"][0]["reason"] == "unclear number"
+
+
+def test_preposed_currency_code_overrides_source_currency():
+    [row] = read("Gas engine USD 650/kW")["values"]
+    assert (row["value"], row["unit"], row["currency"], row["money_year"]) == (
+        650_000, "USD/MW", "USD", 2024,
+    )
+    assert row["now"]["currency"] == "EUR"
+    assert row["state"] == "not_comparable"
+
+
+def test_contradictory_currency_codes_are_rejected():
+    result = read("Gas engine 650 EUR USD/kW")
+    assert result["values"] == []
+    assert result["left_out"][0]["reason"] == "unclear number"
+
+
+def test_malformed_explicit_money_year_is_not_discarded():
+    result = read("Gas engine 650 EUR/kW, prices of 20245")
+    assert result["values"] == []
+    assert result["left_out"][0]["reason"] == "unclear number"
