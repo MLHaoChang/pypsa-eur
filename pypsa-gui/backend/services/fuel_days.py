@@ -66,7 +66,9 @@ def _steps(value: float | Sequence[float], n: int) -> np.ndarray:
         number = _positive(float(raw), "step_h")
         return np.full(n, number)
     if raw.ndim != 1 or raw.size != n:
-        raise ValueError("step_h must be a positive scalar or one width per fuel_mw step")
+        raise ValueError(
+            "step_h must be a positive scalar or one width per fuel_mw step"
+        )
     if not np.isfinite(raw).all() or (raw <= 0).any():
         raise ValueError("step_h values must be finite and above 0")
     return raw
@@ -75,7 +77,9 @@ def _steps(value: float | Sequence[float], n: int) -> np.ndarray:
 def _validate_calendar(labels: list[Hashable], widths: np.ndarray) -> None:
     """Require a complete ordered hourly calendar for a repeating series."""
     if len(labels) not in (8760, 8784) or not np.all(widths == 1.0):
-        raise ValueError("wraps=True requires a complete hourly calendar (8760 or 8784 steps)")
+        raise ValueError(
+            "wraps=True requires a complete hourly calendar (8760 or 8784 steps)"
+        )
     runs: list[tuple[Hashable, int]] = []
     for label in labels:
         if runs and runs[-1][0] == label:
@@ -83,13 +87,17 @@ def _validate_calendar(labels: list[Hashable], widths: np.ndarray) -> None:
         else:
             runs.append((label, 1))
     expected = [31, 28 + (len(labels) == 8784), 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
-    if len(runs) != 12 or [count for _, count in runs] != [days * 24 for days in expected]:
+    if len({label for label, _ in runs}) != 12 or [count for _, count in runs] != [
+        days * 24 for days in expected
+    ]:
         raise ValueError("wraps=True requires an ordered complete hourly calendar")
 
 
 def _validate_wrapping_steps(widths: np.ndarray) -> None:
     if len(widths) not in (8760, 8784) or not np.all(widths == 1.0):
-        raise ValueError("wraps=True requires a complete hourly calendar (8760 or 8784 steps)")
+        raise ValueError(
+            "wraps=True requires a complete hourly calendar (8760 or 8784 steps)"
+        )
 
 
 def _delivery_time(value: float) -> float:
@@ -142,8 +150,7 @@ def lasts(
     start_idx = starts[finite]
     before = energy[end_idx - 1] - energy[start_idx]
     durations[finite] = (
-        elapsed[end_idx - 1] - elapsed[start_idx]
-        + (tank - before) / burn[end_idx - 1]
+        elapsed[end_idx - 1] - elapsed[start_idx] + (tank - before) / burn[end_idx - 1]
     )
     if not wraps:
         durations[~finite] = elapsed[-1] - elapsed[starts[~finite]]
@@ -243,53 +250,35 @@ def outage(
         else:
             shortages.append(Shortage(at, length))
 
-    while now < duration - 1e-12:
-        edge = min(duration, interval_end)
+    while now < duration:
         rate = float(burn[index])
-        if rate == 0:
-            if due is not None and due <= edge + 1e-12:
-                now = due
-                remaining = tank
-                deliveries.append(Delivery(now, tank))
-                due = None
-            else:
-                now = edge
-            if now >= interval_end - 1e-12 and now < duration - 1e-12:
-                index = (index + 1) % len(burn)
-                interval_end += float(widths[index])
-            continue
-        if due is None:
+        if rate > 0 and due is None:
             due = now + delivery
-        while now < edge - 1e-12:
-            if due is not None and due <= now + 1e-12:
-                remaining = tank
-                deliveries.append(Delivery(now, tank))
-                due = now + delivery
-                continue
-            until_step_end = edge - now
-            until_delivery = math.inf if due is None else due - now
-            until_empty = remaining / rate if remaining > 1e-12 else 0.0
-            segment = min(until_step_end, until_delivery, until_empty)
-            if segment <= 1e-12:
-                # An empty tank waits for its outstanding delivery; all demand
-                # in that interval is recorded as unserved.
-                if remaining <= 1e-12 and due is not None:
-                    missing = min(until_step_end, until_delivery)
-                    shortage_segment(now, missing)
-                    now += missing
-                    continue
-                break
-            if remaining > 1e-12:
-                remaining = max(0.0, remaining - rate * segment)
-                served += segment
+        edge = min(duration, interval_end)
+        if due is not None:
+            edge = min(edge, due)
+        if rate > 0:
+            length = edge - now
+            fuel_time = remaining / rate
+            supplied = min(length, fuel_time)
+            if fuel_time > 0 and math.isclose(
+                fuel_time, length, rel_tol=0.0, abs_tol=1e-12
+            ):
+                supplied, remaining = length, 0.0
             else:
-                shortage_segment(now, segment)
-            now += segment
-            if due is not None and now >= due - 1e-12:
-                remaining = tank
-                deliveries.append(Delivery(now, tank))
-                due = now + delivery
-        if now >= interval_end - 1e-12 and now < duration - 1e-12:
+                remaining = max(0.0, remaining - rate * supplied)
+            served += supplied
+            shortage_segment(now + supplied, length - supplied)
+        now = edge
+        # A decimal lead time can round just past the outage boundary.
+        if due is not None and (
+            now == due
+            or (now == duration and math.isclose(now, due, rel_tol=0.0, abs_tol=1e-12))
+        ):
+            remaining = tank
+            deliveries.append(Delivery(now, tank))
+            due = None
+        if now == interval_end and now < duration:
             index = (index + 1) % len(burn)
             interval_end += float(widths[index])
     return OutageResult(
