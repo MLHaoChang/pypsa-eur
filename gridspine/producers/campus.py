@@ -70,6 +70,8 @@ Translation, in the order the draft is built:
 * **StorageUnits** become ``bess``, with ``e_mwh = p_nom_opt * max_hours``.
 * **A unit's MVA** is its MW over ``INVERTER_PF`` or ``GENSET_PF``; with
   island data, over the rated power factor its block states (``rated_mva``).
+* **What stands already**: a generator, storage unit or source Link carries ``p_existing_mw``, the capacity it has
+  before the plan (``_existing_mw``). The project says nothing of the kind for a load, so a load carries none.
 * **Loads** are rated at their peak hour.
 * An asset the expansion built at 0 MW (``P_TOL_MW`` or less: a solver
   leaves a remainder), or one that is switched off
@@ -94,7 +96,7 @@ import re
 import numpy as np
 import pandas as pd
 
-from gridspine.ingest.campus import BUILD_YEAR, LIFETIME, LOAD_KIND, PYPSA_SHARE, SHARE_TOL, _share, campus_f_hz
+from gridspine.ingest.campus import BUILD_YEAR, LIFETIME, LOAD_KIND, P_EXISTING, PYPSA_SHARE, SHARE_TOL, _share, campus_f_hz
 from gridspine.ingest.frequency import kept_note, network_frequency
 from gridspine.ingest.load_pf import (
     DRAWS_MW,
@@ -327,6 +329,25 @@ def _rating(df, name, col="p_nom"):
     """The optimised capacity of an extendable asset, else its fixed capacity
     (``col`` is ``p_nom`` or, for lines, ``s_nom``)."""
     return float(df.at[name, f"{col}_opt" if _solved_size(df, name, col) else col])
+
+
+def _existing_mw(n, tbl, name) -> float:
+    """The MW of an asset that stand before the plan. The rule is the finance case's for its baseline
+    (``services/results/baseline.plan_baseline`` in the app): an extendable asset has its starting size, or 0 when it
+    is a later period's build; a fixed one stands only if it costs nothing (an ``overnight_cost`` of 0, or none typed
+    and no ``capital_cost``)."""
+    df = getattr(n, tbl)
+
+    def num(col):
+        v = df.at[name, col] if col in df.columns else None
+        return float(v) if pd.notna(v) and math.isfinite(float(v)) else None
+
+    size, typed = num("p_nom") or 0.0, num("overnight_cost")
+    if "p_nom_extendable" in df.columns and bool(df.at[name, "p_nom_extendable"]):
+        year = num("build_year")
+        later = isinstance(n.snapshots, pd.MultiIndex) and year is not None and year > min(p for p, _ in _periods(n))
+        return 0.0 if later else size
+    return size if typed == 0.0 or (typed is None and not (num("capital_cost") or 0.0) > 0.0) else 0.0
 
 
 #: A drafted size below this (MW) is named, for the user to check.
@@ -733,7 +754,8 @@ def _expand(n, spec, tree, layout, bus_ids, taken, pypsa_ids, skipped, island, s
         for lb, stem in computes:
             uid = _claim(f"{stem}_S{_STORAGE_TAGS[j]}", taken, "the storage unit")
             pypsa_ids.setdefault(sname, []).append(uid)
-            spec["units"][uid] = _storage_unit(su, sname, lb, p, island, share)
+            spec["units"][uid] = {**_storage_unit(su, sname, lb, p, island, share),
+                                  P_EXISTING: _t(min(_existing_mw(n, "storage_units", sname), p) * share)}
     skipped.append(f"deployment-unit layout: the critical bus {tree.crit} and its feeder {tree.feeder} are "
                    f"replaced by {sum(u != 'core' for u in layout['units'])} unit(s)"
                    f"{' and the core' if 'core' in layout['units'] else ''}")
@@ -1391,7 +1413,9 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
         elif in1:
             (eid,) = ids([lname])
             pypsa_ids[lname] = [eid]
-            spec["units"][eid] = _source_unit(links, lname, bus_ids[b1], p, carrier.get(b0))
+            u = _source_unit(links, lname, bus_ids[b1], p, carrier.get(b0))
+            u[P_EXISTING] = _t(min(_existing_mw(n, "links", lname) / p, 1.0) * u["p_mw"]["value"])
+            spec["units"][eid] = u
         elif cut & {b0, b1}:
             skipped.append(f"link {lname}: {where(b0 if b0 in cut else b1)}")
         elif not extra:
@@ -1461,6 +1485,7 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
             u.update(s_mva=_t(p / GENSET_PF, CALCULATED), xd_pp=_t(GENSET_XD_PP), rx_sc=_t(GENSET_RX_SC))
         else:
             u.update(s_mva=_t(p / INVERTER_PF, CALCULATED), k_sc=_t(INVERTER_K_SC), rx_sc=_t(INVERTER_RX_SC))
+        u[P_EXISTING] = _t(min(_existing_mw(n, "generators", gname), p))
         spec["units"][eid] = u
 
     su = n.storage_units
@@ -1478,7 +1503,8 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
         _name_small(p, f"storage unit {sname}", skipped)
         (eid,) = ids([sname])
         pypsa_ids[sname] = [eid]
-        spec["units"][eid] = _storage_unit(su, sname, bus_ids[bus], p, island)
+        spec["units"][eid] = {**_storage_unit(su, sname, bus_ids[bus], p, island),
+                              P_EXISTING: _t(min(_existing_mw(n, "storage_units", sname), p))}
 
     loads = n.loads
     refuse_unusable_demand(n)

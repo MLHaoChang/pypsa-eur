@@ -1130,6 +1130,98 @@ def test_an_assumption_unit_writes_mm_squared(tmp_path):
     assert any("mm²" in u for u in units) and not any("mm2" in u for u in units)
 
 
+@pytest.mark.parametrize("weak, priced", [(False, 1), (True, None)])
+def test_a_board_whose_rating_is_enough_is_priced_for_the_added_bays_only(
+    tmp_path, weak, priced
+):
+    """MV1 is rated 20 kA against 21 kA: too weak, so the whole board is priced. At 25 kA it is enough. Its
+    transformers, cable and battery stand; the compensation of this schedule is new."""
+    run = _run(tmp_path, mv1_rated=20.0 if weak else 25.0)
+    spec = yaml.safe_load((run / cs.CAMPUS_YAML).read_text())
+    c = spec["campus"]
+    for x in (*c["transformers"].values(), *c["cables"].values()):
+        x["existing"] = True
+    for u in c["units"].values():
+        u["p_existing_mw"] = dict(u["p_mw"])
+    (run / cs.CAMPUS_YAML).write_text(yaml.safe_dump(spec))
+    cs.rate_campus(run)
+    row = next(r for r in es.build(run)["rows"] if r["asset"] == "MV1 switchgear")
+    lib = cs.load_asset_library(None)["switchgear"]
+    # the whole board is of the chosen type; a bay added to the 25 kA board is one of 25 kA, as in the investment
+    kind = row["library_id"] if weak else "SG_20_25p0"
+    one = next(e for e in lib if e["id"] == kind)["capex_eur"]["value"]
+    assert row["quantity"] == 5
+    assert row["capex_eur"] == pytest.approx((priced or 5) * one)
+    assert ("only the bays the design adds are priced: 1 of 5" in row["governing"]) == (
+        not weak
+    )
+
+
+@pytest.mark.parametrize("rated", [25.0, None])
+@pytest.mark.parametrize("marked", [True, False])
+def test_the_board_s_note_says_which_reason_applies(tmp_path, rated, marked):
+    """Marked as existing, or only rated strong enough; with neither the whole board is priced."""
+    run = _run(tmp_path, mv1_rated=rated or 1.0)
+    spec = yaml.safe_load((run / cs.CAMPUS_YAML).read_text())
+    board = spec["campus"]["buses"]["MV1"]
+    if rated is None:
+        del board["ik_rated_ka"]
+    if marked:
+        board["existing"] = True
+    (run / cs.CAMPUS_YAML).write_text(yaml.safe_dump(spec))
+    cs.rate_campus(run)
+    row = next(r for r in es.build(run)["rows"] if r["asset"] == "MV1 switchgear")
+    only = ", so only the bays the design adds are priced: "
+    notes = (
+        f"The board exists already{only}",
+        f"The board's stated rating is enough{only}",
+        "The campus file does not say whether the board exists",
+    )
+    rating_alone = rated is not None and not marked
+    assert [x in (row["governing"] or "") for x in notes] == [
+        marked,
+        rating_alone,
+        rating_alone,
+    ]
+
+
+@pytest.mark.parametrize("rated, bay_ka", [(35.0, 40.0), (100.0, None)])
+def test_an_added_bay_is_as_strong_as_the_board_as_in_the_investment(
+    tmp_path, rated, bay_ka
+):
+    """The fault level asks for a 25 kA type. A bay added to a 35 kA board is one of 40 kA, the next in the library,
+    and none is strong enough for a 100 kA board: no price then, not the price of a weaker bay."""
+    run = _run(tmp_path, mv1_rated=rated)
+    spec = yaml.safe_load((run / cs.CAMPUS_YAML).read_text())
+    c = spec["campus"]
+    for x in (*c["transformers"].values(), *c["cables"].values()):
+        x["existing"] = True
+    for u in c["units"].values():
+        u["p_existing_mw"] = dict(u["p_mw"])
+    (run / cs.CAMPUS_YAML).write_text(yaml.safe_dump(spec))
+    cs.rate_campus(run)
+    out = es.build(run)
+    row = next(r for r in out["rows"] if r["asset"] == "MV1 switchgear")
+    lib = cs.load_asset_library(None)["switchgear"]
+    price = {
+        e["ik_rated_ka"]["value"]: e["capex_eur"]["value"]
+        for e in lib
+        if e["vn_kv"]["value"] == 20.0
+    }
+    assert row["rating"] < rated and "_added_id" not in row
+    if bay_ka is None:
+        assert row["capex_eur"] is None
+        assert "no bay as strong as the board" in row["governing"]
+    else:
+        assert row["capex_eur"] == pytest.approx(price[bay_ka])
+        assert (
+            f"of the {bay_ka:g} kA type, at least as strong as the board"
+            in row["governing"]
+        )
+        units = [a["unit"] for a in out["assumptions"] if a["name"] == "bay_price"]
+        assert any(f"20 kV, {bay_ka:g} kA" in u for u in units)
+
+
 def test_the_schedule_refuses_a_campus_with_switches(tmp_path):
     run = _run(tmp_path)
     spec = yaml.safe_load((run / cs.CAMPUS_YAML).read_text())

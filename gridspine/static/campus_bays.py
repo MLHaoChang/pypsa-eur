@@ -39,6 +39,7 @@ row says "bay current not checked": that is no pass.
 """
 
 import dataclasses
+import enum
 import math
 
 import pandas as pd
@@ -49,8 +50,18 @@ from gridspine.static.contingency import V_MIN_PU
 from gridspine.templates.campus_assets import value
 from gridspine.templates.grid_codes import band_for
 
+
+class _Grid(enum.Enum):
+    """The grid connection's feeder. No name in a campus file equals it, so a unit named so keeps its own bay."""
+
+    FEEDER = "grid connection"
+
+    def __str__(self) -> str:
+        return self.value
+
+
 #: The feeder of the grid operator's connection at the PCC.
-GRID_FEEDER = "grid connection"
+GRID_FEEDER = _Grid.FEEDER
 #: Names the reason lists before it says how many more there are.
 MOST_NAMES = 5
 #: The current of a capacitor bank at the breaker, in rated currents: 1.3 for the overload it may carry for good
@@ -92,10 +103,35 @@ def worst_currents(flows: dict) -> dict:
         return {}
     return (
         pd.concat(frames, ignore_index=True)
-        .groupby(["bus", "feeder"])["i_ka"]
+        .groupby(["bus", "feeder"], sort=False)["i_ka"]
         .max()
         .to_dict()
     )
+
+
+def currents_table(currents: dict) -> pd.DataFrame:
+    """``worst_currents`` as the run keeps it: ``grid`` marks the grid connection's own feeder."""
+    rows = [
+        (bus, str(f), i_ka, f is GRID_FEEDER) for (bus, f), i_ka in currents.items()
+    ]
+    return pd.DataFrame(rows, columns=[*FEEDER_COLUMNS, "grid"])
+
+
+def read_currents(path) -> dict:
+    """
+    ``currents_table`` of a run, back as ``{(bus, feeder): kA}``. A run from before the ``grid`` column names the
+    grid connection's feeder in ``feeder``.
+    """
+    t = pd.read_csv(path, dtype={"bus": str, "feeder": str}, keep_default_na=False)
+    grid = (
+        t["grid"].astype(str) == "True"
+        if "grid" in t
+        else t["feeder"] == str(GRID_FEEDER)
+    )
+    return {
+        (bus, GRID_FEEDER if g else f): float(i_ka)
+        for bus, f, i_ka, g in zip(t["bus"], t["feeder"], t["i_ka"], grid)
+    }
 
 
 def never_standing(branch_years: dict, periods) -> frozenset:
@@ -141,7 +177,7 @@ def feeders(
     return out
 
 
-def _kv(campus: dict, bus: str) -> float:
+def kv_of(campus: dict, bus: str) -> float:
     pcc = campus["pcc"]
     if str(pcc["bus"]) == bus:
         return float(pcc["vn_kv"])
@@ -173,11 +209,11 @@ def rated_currents(campus: dict, bus: str) -> dict:
     for x in campus.get("compensation") or []:
         if str(x["bus"]) == bus:
             mva[str(x["name"])] = value(x["q_mvar"])
-    return {f: s / (math.sqrt(3) * _kv(campus, bus)) for f, s in mva.items()}
+    return {f: s / (math.sqrt(3) * kv_of(campus, bus)) for f, s in mva.items()}
 
 
 def _quoted(feeder: str) -> str:
-    return feeder if feeder == GRID_FEEDER else f"“{feeder}”"
+    return str(feeder) if feeder is GRID_FEEDER else f"“{feeder}”"
 
 
 def bank_current(q_mvar: float, kv: float, total_ka: float = 0.0) -> float:
@@ -202,6 +238,8 @@ class BayRule:
     profile: dict | None = None
     #: The transformers and cables that stand in no period of the study (``never_standing``): no bay.
     absent: frozenset = frozenset()
+    #: The file's own ``campus``, before the design: what stands already (``campus_standing``).
+    before: dict | None = None
 
     def amps(self, campus: dict, bus: str, currents: dict) -> dict:
         """``{feeder: kA}`` at ``bus``, the design current; None where neither a load flow nor a rating gives it."""
@@ -220,8 +258,37 @@ class BayRule:
         amps = self.amps(campus, bus, currents)
         return {f: bays_for(i_ka or 0.0, entry) for f, i_ka in amps.items()}
 
-    def count(self, campus: dict, bus: str, entry: dict, currents: dict) -> int:
+    def added(self, campus: dict, bus: str, entry: dict, currents: dict) -> dict:
+        """``{feeder: bays}`` that the design adds to the board that stands at ``bus`` (``campus_standing``)."""
+        from gridspine.static.campus_standing import added_bays
+
+        bays = self.per_feeder(campus, bus, entry, currents)
+        return added_bays(self.before, campus, bus, bays, entry, self.built)
+
+    def count(
+        self,
+        campus: dict,
+        bus: str,
+        entry: dict,
+        currents: dict,
+        standing: bool = False,
+    ) -> int:
+        """The bays to buy: every bay at ``bus``, or with ``standing`` those the design adds."""
+        if standing:
+            return max(0, sum(self.added(campus, bus, entry, currents).values()))
         return sum(self.per_feeder(campus, bus, entry, currents).values())
+
+    def added_note(
+        self, campus: dict, bus: str, entry: dict, currents: dict, unsolved: int = 0
+    ) -> str:
+        """What the count of the added bays rests on, in words."""
+        from gridspine.static.campus_standing import added_note
+
+        added = self.added(campus, bus, entry, currents)
+        said = added_note(self.before, bus, added, self.built)
+        return ". ".join(
+            x for x in (said, self.note(campus, bus, entry, currents, unsolved)) if x
+        )
 
     def lowest_pu(self, campus: dict, bus: str) -> float:
         """The lowest continuous voltage at ``bus``: the grid code's, else the assumed ``V_MIN_PU``."""
@@ -229,7 +296,7 @@ class BayRule:
         if str(campus["pcc"]["bus"]) != bus and profile.get("campus_voltage"):
             return float(profile["campus_voltage"]["v_min"])
         try:
-            return float(band_for(profile, _kv(campus, bus))["v_min"])
+            return float(band_for(profile, kv_of(campus, bus))["v_min"])
         except (KeyError, ContractError):  # no profile, or no band for this voltage
             return V_MIN_PU
 
@@ -271,6 +338,11 @@ class BayRule:
             said.append(
                 "Bays side by side share the current only when each has its own cable"
             )
+        for name, earth in (campus.get("earthing_transformers") or {}).items():
+            if str(earth["bus"]) == bus:
+                said.append(
+                    f"the earthing transformer {_quoted(str(name))} has no bay of its own in this count"
+                )
         unknown = [f for f, i_ka in amps.items() if i_ka is None]
         if unknown:
             names = ", ".join(_quoted(f) for f in unknown[:MOST_NAMES])

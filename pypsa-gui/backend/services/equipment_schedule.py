@@ -44,13 +44,14 @@ try:
     from gridspine.static import campus_bays
     from gridspine.schema.refusal import load_yaml
     from gridspine.static import harmonic_filter as hf
+    from gridspine.static.campus_standing import stands
     from gridspine.templates.campus_assets import (
         library_entries,
         load_asset_library,
         value,
     )
 except ImportError:  # pragma: no cover - build-shape branch
-    cs = hf = campus_bays = library_entries = load_yaml = load_asset_library = value = (
+    cs = hf = campus_bays = library_entries = load_yaml = load_asset_library = value = stands = (
         LAYOUT_CLASS_TAG
     ) = None
 
@@ -105,6 +106,7 @@ def _num(x):
 NOT_EVALUATED = "not evaluated"
 #: A run rated before the bays were counted by one rule.
 NO_BAYS = "bays not counted: run the DC Grid study again"
+BOARD_IS_ENOUGH = "The board's stated rating is enough"
 
 # ── the one word map: the table, the switchgear sub-table and the .xlsx read these ──
 
@@ -149,6 +151,7 @@ ASSUMPTION_LABELS = {
     "margin": "Design margin",
     "bays": "Switchgear bays",
     "bay_rated_current": "Rated current per switchgear bay",
+    "bay_price": "Price per switchgear bay",
     "capacitor_overcurrent": "Highest continuous current of a capacitor bank or filter",
     "filter_price": "Harmonic filter price per Mvar",
     "cable_r_basis": "Cable resistance for voltage drop",
@@ -549,8 +552,10 @@ def _compensation_bus(spec: dict) -> str:
 
 
 def _bay_ratings(rows: list, lib: dict) -> list:
-    """The rated current of the bays the schedule counts, one assumption per voltage, with its source."""
-    used = {r["library_id"] for r in rows if r["kind"] == "switchgear"}
+    """The rated current of the bays the schedule counts, one per voltage, and their prices, one per entry, each
+    with its source."""
+    boards = [r for r in rows if r["kind"] == "switchgear"]
+    used = {r.get(k) for r in boards for k in ("library_id", "_added_id")}
     rated = {
         value(e["vn_kv"]): e["i_rated_ka"]
         for e in lib["switchgear"]
@@ -565,6 +570,18 @@ def _bay_ratings(rows: list, lib: dict) -> list:
             "source": i_ka["source"],
         }
         for kv, i_ka in sorted(rated.items(), reverse=True)
+    ] + [
+        {
+            "applies_to": "switchgear",
+            "name": "bay_price",
+            "value": f"{value(e['capex_eur']):.10g}",
+            "unit": f"{lib['currency']} at {value(e['vn_kv']):g} kV, {value(e['ik_rated_ka']):g} kA",
+            "source": e["capex_eur"]["source"],
+        }
+        for e in sorted(
+            (e for e in lib["switchgear"] if e["id"] in used),
+            key=lambda e: (-value(e["vn_kv"]), value(e["ik_rated_ka"])),
+        )
     ]
 
 
@@ -603,7 +620,15 @@ def _switchgear(run: Path, spec: dict, lib: dict, filters=(), reactive=()) -> li
     branch and bank it lists is one more feeder at its bus."""
     sg = _read(
         run / cs.SWITCHGEAR_RATING_CSV,
-        ("bus", "chosen_id", "governing", "flag", "skipped_periods", "bays_note"),
+        (
+            "bus",
+            "chosen_id",
+            "governing",
+            "flag",
+            "skipped_periods",
+            "bays_note",
+            "added_id",
+        ),
         (
             "vn_kv",
             "chosen_ka",
@@ -614,6 +639,7 @@ def _switchgear(run: Path, spec: dict, lib: dict, filters=(), reactive=()) -> li
             "declared_ka",
             "bays",
             "grid_side_bays",
+            "added_bays",
         ),
     )
     operator = _operator_pays(run)
@@ -623,6 +649,9 @@ def _switchgear(run: Path, spec: dict, lib: dict, filters=(), reactive=()) -> li
     rows = []
     for r in sg.itertuples(index=False):
         n, grid_side = _num(r.bays), _num(r.grid_side_bays) or 0
+        to_buy = _num(
+            r.added_bays
+        )  # None: the whole board, or a run from before the count
         rated = _num(r.chosen_ka)
         said = [_text(r.bays_note)]
         if n is None:  # rated before the one bay rule
@@ -648,6 +677,7 @@ def _switchgear(run: Path, spec: dict, lib: dict, filters=(), reactive=()) -> li
         for more, what in ((branches, "harmonic filter"), (banks, "compensation")):
             if n is not None and more:
                 n += more
+                to_buy = None if to_buy is None else to_buy + more
                 said.append(
                     f"{more} of the bays {'is' if more == 1 else 'are'} for the {what} in this schedule"
                     + (
@@ -657,7 +687,28 @@ def _switchgear(run: Path, spec: dict, lib: dict, filters=(), reactive=()) -> li
                     )
                 )
         n = None if n is None else int(n)
+        buy = n if n is None or to_buy is None else int(to_buy)
+        if None not in (n, to_buy):
+            marked = stands(spec, str(r.bus))
+            said.append(
+                f"{'The board exists already' if marked else BOARD_IS_ENOUGH}, "
+                f"so only the bays the design adds are priced: {buy} of {n}"
+            )
+            if not marked:
+                said.append("The campus file does not say whether the board exists")
         capex = _num(r.capex_eur) if rated is not None else None
+        added = by_id.get(_text(r.added_id)) if buy and to_buy is not None else None
+        if added is not None:
+            capex = value(added["capex_eur"])
+            if added["id"] != _text(r.chosen_id):
+                said.append(
+                    f"The added bays are of the {value(added['ik_rated_ka']):g} kA type, at least as strong as the board"
+                )
+        elif buy and to_buy is not None and _num(r.declared_ka) is not None:
+            capex = None
+            said.append(
+                "The added bays have no price: the library has no bay as strong as the board"
+            )
         skipped = _text(r.skipped_periods) and _text(r.flag) != "not_evaluated"
         if kv is not None and not library_entries(lib, "switchgear", vn_kv=kv):
             said.append(
@@ -695,11 +746,12 @@ def _switchgear(run: Path, spec: dict, lib: dict, filters=(), reactive=()) -> li
             declared_unit="kA" if _num(r.declared_ka) is not None else None,
             flag=_text(r.flag),
             library_id=_text(r.chosen_id) if rated is not None else None,
-            capex_eur=n * capex if None not in (n, capex) else None,
+            capex_eur=buy * capex if None not in (buy, capex) else None,
         )
         row["rated_peak_ka"] = (
             _num(r.chosen_ip_ka) if rated is not None else None
         )  # JSON only
+        row["_added_id"] = added["id"] if added is not None else None
         rows.append(row)
     return rows
 
@@ -1056,6 +1108,7 @@ def build(run_dir, library_path=None, *, expand: bool = False) -> dict:
         for a in assumptions
     ]
     for r in rows:
+        r.pop("_added_id", None)
         r["kind_label"] = KIND_LABELS[r["kind"]]
     return {
         "rows": rows,

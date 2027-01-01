@@ -40,10 +40,10 @@ import { PageSection, Tag } from '../components/PageKit'
 import { sentence } from '../components/series/SeriesKit'
 
 const STATUS_TEXT: Record<InvestStatus, string> = {
-  chosen: 'chosen', kept: 'kept', not_needed: 'not needed', unresolved: 'unresolved',
+  chosen: 'chosen', kept: 'kept', not_needed: 'not needed', unresolved: 'unresolved', not_costed: 'not costed',
 }
 const STATUS_TONE: Record<InvestStatus, 'ok' | 'err' | 'neutral' | 'accent'> = {
-  chosen: 'ok', kept: 'accent', not_needed: 'neutral', unresolved: 'err',
+  chosen: 'ok', kept: 'accent', not_needed: 'neutral', unresolved: 'err', not_costed: 'neutral',
 }
 
 /** A wide table scrolls sideways inside its section, as the gridspine panel's
@@ -211,6 +211,11 @@ function CostBasisLine({ basis }: { basis: CostBasis }) {
  *  chose it (`owner_assets_method`), and, when it is the least cost beside a joint
  *  optimisation, why. Nothing when the case takes no assets. */
 function IcSourceLine({ state }: { state: CampusState }) {
+  if (state.owner_assets_error) return (
+    <p data-testid="invest-ic-error" role="alert" className="text-[12px] text-danger mb-2">
+      The investment case cannot take this study's purchases. {state.owner_assets_error}. Run the study again.
+    </p>
+  )
   const method = state.owner_assets_method
   if (method !== 'milp' && method !== 'least_cost') return null
   const milp = state.milp?.results ? state.milp : null
@@ -336,6 +341,21 @@ function IcUnresolvedLine({ count, notJudged }: { count: number; notJudged: numb
   )
 }
 
+/** What a total leaves out, said wherever it stands (E6-09). */
+function NotCostedLine({ count, table, run, testid = 'invest-not-costed' }: {
+  count: number | null | undefined; table: string; run: string; testid?: string
+}) {
+  if (count === 0) return null
+  return (
+    <p data-testid={testid} className="text-[12px] mt-2">
+      {count == null
+        ? `This run did not record which items have no cost. Run the ${run} again to see them.`
+        : `${count === 1 ? '1 item has no cost and is' : `${count} items have no cost and are`} not in these costs. The ${
+          table} gives the ${count === 1 ? 'reason' : 'reasons'}.`}
+    </p>
+  )
+}
+
 /** The hub's cost to set beside one electrical period, or null when it has none there. */
 function hubFor(hub: HubCost | null, period: number, periods: number): number | null {
   if (!hub) return null
@@ -383,7 +403,7 @@ export default function CampusInvestmentSection({ state }: { state: CampusState 
         )}
         <p className="text-[11.5px] text-muted mb-2">
           Prices come from the asset library; the shipped library's costs are reference values from cited public
-          sources (source: literature) or assumed where none was found, not quotes.
+          sources (marked Published source) or assumed where none was found, not quotes.
         </p>
         <IcSourceLine state={state} />
         <IcUnresolvedLine count={state.owner_assets_unresolved ?? 0} notJudged={state.owner_assets_not_judged ?? 0} />
@@ -418,9 +438,11 @@ export default function CampusInvestmentSection({ state }: { state: CampusState 
       <PageSection title="Cost per period" hint="the electrical annualised cost, per year, beside the hub's system cost">
         {marks}
         <CostTable cost={cost} hub={hub} />
+        <NotCostedLine count={r.not_costed} table="Investment table" run="study" />
         <p className="text-[11px] text-muted mt-2">
           Reported alongside the hub's cost; the hub's optimisation is unchanged. What was tried for
-          an unresolved need is priced in the table above but not summed.{open.length > 0 && ` Without ${open.length === 1 ? 'the need that is' : `the ${open.length} needs that are`} not judged.`}
+          an unresolved need is priced in the table above but not summed; one that nothing in the library meets
+          has no cost there.{open.length > 0 && ` Without ${open.length === 1 ? 'the need that is' : `the ${open.length} needs that are`} not judged.`}
           {(r.investment ?? []).some(x => x.bays_as_drawn) && ' Switchgear bays are counted for the links as drawn.'}
         </p>
         {hub == null && (
@@ -535,6 +557,7 @@ function MilpBlock({ milp, marginPct }: { milp: CampusMilp; marginPct: number })
             </tbody>
           </table>
         </TableScroll>
+        <NotCostedLine count={m.not_costed} table="table below" run="joint optimisation" testid="milp-not-costed" />
         {m.investment && <InvestmentTable rows={m.investment} testid="milp-invest" />}
         <UnmetNeeds rows={unmet.filter(u => !u.not_judged)} testid="milp-unresolved" />
         <NotJudgedNeeds rows={unmet.filter(u => u.not_judged)} testid="milp-needs-not-judged" />
@@ -625,7 +648,7 @@ function InvestmentTable({ rows, testid = 'invest' }: { rows: InvestmentRow[]; t
                 {x.library_id ? <span title={x.library_id}>{assetLabel(x.library_id)}</span> : '—'}
                 {x.length_km != null && <span className="text-muted"> · {x.length_km} km</span>}
               </td>
-              <td className="pr-3 tabular-nums">{unpriced(x) ? '—' : x.units}</td>
+              <td className="pr-3 tabular-nums">{x.status === 'not_costed' || unpriced(x) ? '—' : x.units}</td>
               <td data-testid="invest-bought" className="pr-3 tabular-nums whitespace-nowrap">{boughtText(x)}</td>
               <td className="pr-3 tabular-nums">{x.library_id == null ? '—' : (x.invest_period ?? '—')}</td>
               <td className="pr-3 tabular-nums text-right">{unpriced(x) ? '—' : formatEur(x.capex_eur)}</td>

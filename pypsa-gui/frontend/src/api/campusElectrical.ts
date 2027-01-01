@@ -144,7 +144,7 @@ export interface Requirement {
 
 // ── the investment step (plan C9) ───────────────────────────────────────────
 
-export type InvestStatus = 'chosen' | 'kept' | 'not_needed' | 'unresolved'
+export type InvestStatus = 'chosen' | 'kept' | 'not_needed' | 'unresolved' | 'not_costed'
 
 /** What a row does (plan C13): a new asset, units added next to existing ones,
  *  existing units kept, or a group or cable bought where existing ones stood;
@@ -161,9 +161,10 @@ export interface InvestmentRow {
   units: number
   length_km: number | null
   invest_period: number | null
-  capex_eur: number
-  opex_eur_per_a: number
-  annualised_eur_per_a: number
+  /** The costs are null for an item without a price: not known, never 0. */
+  capex_eur: number | null
+  opex_eur_per_a: number | null
+  annualised_eur_per_a: number | null
   existing: boolean
   status: InvestStatus
   reason: string | null
@@ -578,6 +579,8 @@ export interface CampusResults {
   history: HistoryRow[] | null
   unresolved: UnresolvedNeed[] | null
   scope: InvestScope | null
+  /** How many items the costs leave out; null (absent) when the run did not record it. */
+  not_costed?: number | null
   /** Null when the run did not invest. */
   cost_basis?: CostBasis | null
   /** The on-load taps of the re-check and how many hours moved one
@@ -675,6 +678,8 @@ export interface MilpResults {
   compliance_invested: InvestedComplianceRow[] | null
   history: MilpHistoryRow[] | null
   comparison: MilpComparisonRow[] | null
+  /** As in `CampusResults`. */
+  not_costed?: number | null
   summary: MilpSummary
   fallback: string | null
   stop: MilpStop
@@ -992,13 +997,15 @@ export interface CampusState {
   hub_cost: HubCost | null
   hub_cost_reason: string | null
   /** How many purchased items the last investment run offers as extra owner assets. */
-  owner_assets_count?: number
+  owner_assets_count?: number | null
   /** The campus has switches, which the purchases do not support yet: the counts are no zero need. */
   owner_assets_not_calculated?: boolean
   /** Which result those owner assets come from (owner decision 2026-10-12): the joint
    *  optimisation when it is fresh and found its own choice, else the least-cost run;
    *  null when there are none. */
   owner_assets_method?: 'milp' | 'least_cost' | null
+  /** Why the investment case refuses that run's table; null when it reads. Absent from an older backend. */
+  owner_assets_error?: string | null
   /** How many needs that same run could not meet; they are passed to the investment case,
    *  which flags the case (owner decision 2026-10-13). */
   owner_assets_unresolved?: number
@@ -1056,11 +1063,24 @@ export interface BayLevel {
   i_rated_a: number | null
   source: string | null
   differs: boolean
-  price_eur_per_bay: [number, number]
-  /** The prices are still the shipped ones, for a rated current that is now higher or lower; null otherwise. */
-  price_unchanged: 'higher' | 'lower' | null
+  /** One per short-circuit rating the library has at this voltage. */
+  prices: BayPrice[]
 }
-export interface SwitchgearBays { levels: BayLevel[]; not_priced_kv: number[] }
+export interface BayPrice {
+  /** The library's entry. */
+  id: string
+  ik_rated_ka: number
+  price_eur: number
+  source: string
+  /** This price is still the shipped one, for a rated current that is now higher or lower; null otherwise. */
+  still_library: 'higher' | 'lower' | null
+}
+export interface SwitchgearBays { levels: BayLevel[]; not_priced_kv: number[]; price_year: number; currency: string }
+/** Only what changes; null is an empty or unreadable field, which the backend refuses in words. */
+export interface BayChanges {
+  levels: { vn_kv: number; i_rated_a: number | null }[]
+  prices: { id: string; price_eur: number | null }[]
+}
 
 // ── the project's own grid codes (plan C10) ─────────────────────────────────
 // `/api/campus-electrical/{name}/grid-codes/*`, wrapping
@@ -2219,8 +2239,8 @@ export const campusApi = {
     client.get<SwitchgearBays>(`${base(project)}/switchgear-bays`, quiet).then(r => r.data),
 
   /** Keep the user's rated current per bay (A) in the project's library. 422 says which value is wrong. */
-  saveSwitchgearBays: (project: string, levels: { vn_kv: number; i_rated_a: number | null }[]) =>
-    client.put<SwitchgearBays>(`${base(project)}/switchgear-bays`, { levels }, quiet).then(r => r.data),
+  saveSwitchgearBays: (project: string, changes: BayChanges) =>
+    client.put<SwitchgearBays>(`${base(project)}/switchgear-bays`, changes, quiet).then(r => r.data),
 
   /** The stored measurement of the background harmonics at the PCC. */
   backgroundHarmonics: (project: string) =>

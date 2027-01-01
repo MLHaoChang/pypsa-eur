@@ -375,7 +375,8 @@ def test_switchgear_is_the_cheapest_rating_that_withstands_the_re_solved_fault_l
         assert out["spec"]["campus"]["buses"][bus]["ik_rated_ka"]["value"] == ratings[final][0]
         assert out["history"][out["history"]["need"] == f"switchgear {bus}"].iloc[0]["from"] == "SG20 per bay"
     assert set(out["history"]["check"]) == {"switchgear"}
-    assert "switchgear PCC" not in set(out["investment"]["need"])        # no 110 kV switchgear in this library
+    pcc = row(out, "switchgear PCC")                                     # no 110 kV switchgear in this library
+    assert pcc["status"] == "not_costed" and pd.isna(pcc["capex_eur"]) and pd.isna(pcc["library_id"])
     comp_ = out["compliance"].set_index("check")
     assert comp_.at["switchgear", "status_as_is"] == "not_rated"
     assert comp_.at["switchgear", "status_with_measures"] == "not_rated"  # the PCC stays unrated
@@ -388,7 +389,8 @@ def test_a_rated_bus_whose_rating_holds_is_not_a_need(tmp_path):
     lib = library(tmp_path, transformers=[tr("T63", 63.0, 1.0e6)], switchgear=[sg("SG20", 20.0, 20.0, 10e3)])
     table, sel = hourly((2030, 7, {**H7, "DC_LOAD": -20.0}, {}))
     out = select_assets(spec, table, sel, lib, WIDE, PROFILE)
-    assert "switchgear MV2" not in set(out["investment"]["need"])
+    mv2 = row(out, "switchgear MV2")
+    assert mv2["status"] == "not_costed" and pd.isna(mv2["capex_eur"]) and pd.isna(mv2["library_id"])
     assert out["spec"]["campus"]["buses"]["MV2"]["ik_rated_ka"]["value"] == 40.0
 
 
@@ -396,7 +398,7 @@ def test_a_rated_bus_whose_rating_holds_is_not_a_need(tmp_path):
 # timing and cost
 # --------------------------------------------------------------------------
 
-def test_an_existing_adequate_transformer_is_kept_at_zero_and_compensation_is_bought_when_first_needed(tmp_path):
+def test_an_existing_adequate_transformer_is_kept_and_compensation_is_bought_when_first_needed(tmp_path):
     """Three periods. Every inverter is off, the load is at pf 0.85; the PCC
     draws 13.5 Mvar at 20 MW (2030, 2050) and 17.3 Mvar at 25 MW (2040),
     against a 15 Mvar band. A bank is needed in 2040 only. The gap is 2.3
@@ -418,7 +420,7 @@ def test_an_existing_adequate_transformer_is_kept_at_zero_and_compensation_is_bo
     out = select_assets(spec, table, sel, lib, ReactiveRequirement(15.0, "c", "code"), PROFILE)
     assert out["history"].empty
     kept = row(out, "transformer TR1+TR2")
-    assert kept["status"] == "kept" and bool(kept["existing"]) and kept["annualised_eur_per_a"] == 0.0
+    assert kept["status"] == "kept" and bool(kept["existing"]) and pd.isna(kept["annualised_eur_per_a"])
     assert out["spec"]["campus"]["transformers"] == spec["campus"]["transformers"]
     cap = row(out, "reactive")
     assert (cap["library_id"], cap["kind"], cap["units"], cap["invest_period"]) == ("CAP2p5", "capacitor_bank", 1, 2040)
@@ -580,17 +582,19 @@ def test_only_the_grid_side_bay_is_left_to_the_grid_operator(tmp_path):
     horizon = {"period_years": {2030: 1}, "source": {2030: "single period: one year"}, "horizon_end": 2031}
     assert {k: v for k, v in out["scope"]["horizon"].items() if k != "notes"} == horizon      # plan C14
     assert {k: v for k, v in out["scope"].items() if k not in ("horizon", "band_distance", "band_hours_outside")} == {
-        "pcc_switchgear": "grid_operator", "parallel": ParallelRules().scope(), "pcc_tap_control": "campus"}
+        "pcc_switchgear": "grid_operator", "parallel": ParallelRules().scope(), "pcc_tap_control": "campus",
+        "not_costed": 3}
     assert {k: v for k, v in select_assets(wide_cable_spec(), table, sel, lib, WIDE, PROFILE)["scope"].items()
             if k not in ("horizon", "band_distance", "band_hours_outside")} == {"pcc_switchgear": "campus", "parallel": ParallelRules().scope(),
-                                   "pcc_tap_control": "campus"}
+                                   "pcc_tap_control": "campus", "not_costed": 3}
 
 
 def test_a_bus_without_a_bay_of_the_site_needs_no_switchgear(tmp_path, monkeypatch):
     """The grid operator's bay alone is not the site's to buy: no row with zero bays."""
-    from gridspine.static import campus_invest
+    from gridspine.static import campus_invest, campus_not_costed
     real = campus_invest.feeders
-    monkeypatch.setattr(campus_invest, "feeders", lambda c, bus, *a: [] if bus == "PCC" else real(c, bus, *a))
+    for module in (campus_invest, campus_not_costed):
+        monkeypatch.setattr(module, "feeders", lambda c, bus, *a: [] if bus == "PCC" else real(c, bus, *a))
     lib = library(tmp_path, transformers=[tr("T63", 63.0, 1.0e6)],
                   switchgear=[sg("SG110", 110.0, 31.5, 100e3), sg("SG20", 20.0, 31.5, 20e3)])
     table, sel = hourly((2030, 7, {**H7, "DC_LOAD": -20.0}, {}))
@@ -860,7 +864,7 @@ def test_units_are_added_next_to_an_existing_pair_short_of_the_margin(tmp_path):
     keep, add = rows_.iloc[0], rows_.iloc[1]
     assert (keep["action"], keep["kind"], keep["units"], keep["status"], bool(keep["existing"])) == (
         "keep", "keep", 2, "kept", True)
-    assert keep["capex_eur"] == 0.0 and keep["annualised_eur_per_a"] == 0.0 and pd.isna(keep["library_id"])
+    assert pd.isna(keep["capex_eur"]) and pd.isna(keep["annualised_eur_per_a"]) and pd.isna(keep["library_id"])
     assert (add["action"], add["library_id"], add["units"], add["status"], bool(add["existing"])) == (
         "add", "T63", 1, "chosen", False)
     assert add["capex_eur"] == pytest.approx(1.2e6)                          # the new unit only
@@ -1224,8 +1228,9 @@ def test_an_existing_asset_without_a_year_is_at_mid_life_and_one_past_its_life_i
     assert tr_rows.at[2, "commissioned_source"] == "datasheet"
     assert "overdue" in tr_rows.at[3, "reason"] and "2020" in tr_rows.at[3, "reason"]
     assert tr_rows.at[3, "invest_period"] == 2030 and tr_rows.at[2, "service_to"] == 2030
-    # an existing cable without a library_id is not a need and has no row
-    assert "cable CB1" not in set(inv["need"])
+    # an existing cable without a library_id is not a need: it is kept, its replacement unpriced
+    cb1 = row(out, "cable CB1")
+    assert (cb1["status"], cb1["action"]) == ("kept", "keep") and pd.isna(cb1["capex_eur"])
     notes = " ".join(out["scope"]["horizon"]["notes"])
     assert "TR1" in notes and "mid-life" in notes and "TR2" in notes and "overdue" in notes
     cost = out["cost"].set_index("period")

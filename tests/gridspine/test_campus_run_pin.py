@@ -36,8 +36,18 @@ margin) and the load (1444 A) need two bays of 1250 A each, 4 -> 6 bays at
 stay, as its three runs share two bays; only the reason is new. The pins of
 those three files are from that change, everything else is master's.
 
+E6-09 (step B) adds the count ``not_costed`` to ``campus_invest_scope.json``. The hash is taken without it, and the
+count is tested by itself: in the hub every item has a cost. With the cable
+no library cable carries the current, so that need has empty costs where it had
+0: the pin of its purchase table is from that change, and with the 0 put back
+it is the one from before (8f92bcc88f8adfd7).
+
 Changed since: ``campus_short_circuit.csv`` (E2-08) has the minimum at the end
 temperature (``ikss_min_end_ka``), and the cable's own minimum is a little lower.
+
+The draft writes ``p_existing_mw`` of each unit since a board that stands is charged only for the bays the design
+adds, and a board's row names the grid fault level it rests on. The hashes are taken without the two, and both are
+tested by themselves.
 """
 
 from __future__ import annotations
@@ -70,7 +80,8 @@ _VOLATILE = {
         "load_demands",
         "branch_years",
         "years_rule",
-    )
+    ),
+    "campus_invest_scope.json": ("not_costed",),
 }
 
 
@@ -91,6 +102,14 @@ def _before_issue_24(x):
     return f"no rating for {re.findall('“(.*?)”', x)}"
 
 
+GRID_NOTE = r"(?:\. )?Rests on a grid fault level of at most [\d,]+ MVA. Ask the grid operator for the highest value"
+
+
+def _without_existing(spec: dict) -> None:
+    for u in spec["campus"]["units"].values():
+        u.pop("p_existing_mw", None)
+
+
 def content_hash(path: Path) -> str:
     if path.suffix == ".csv":
         df = pd.read_csv(path)
@@ -100,6 +119,7 @@ def content_hash(path: Path) -> str:
             df = df.map(
                 lambda x: x.replace(_CABLE_CHECKS, "") if isinstance(x, str) else x
             )
+            df["reason"] = df["reason"].str.replace(GRID_NOTE, "", regex=True)
         text = df.to_csv(index=False, float_format="%.6g")
     elif path.suffix in (".json", ".yaml"):
         data = (json.loads if path.suffix == ".json" else yaml.safe_load)(
@@ -107,6 +127,13 @@ def content_hash(path: Path) -> str:
         )
         for key in _VOLATILE.get(path.name, ()):
             data.pop(key, None)
+        if path.name == "campus_manifest.json":  # it holds the hash of the campus file
+            spec = yaml.safe_load(path.with_name("campus.yaml").read_text())
+            _without_existing(spec)
+            text = yaml.safe_dump(spec, sort_keys=False)
+            data["campus_sha256"] = hashlib.sha256(text.encode()).hexdigest()
+        if path.suffix == ".yaml":
+            _without_existing(data)
         text = json.dumps(_canon(data), sort_keys=True)
     else:
         raise AssertionError(f"no content hash for {path.name}")
@@ -213,7 +240,7 @@ MASTER = {
         "campus_invest_scope.json": "97f2666efd35c5ae",
         "campus_invest_taps.csv": "52b585d00d11e42b",
         "campus_invested.yaml": "0cb841bf1d3dbc79",
-        "campus_investment.csv": "8f92bcc88f8adfd7",
+        "campus_investment.csv": "866c30e781fb1dbf",
         "campus_lf_bus.csv": "e1ae3d91122faf5b",
         "campus_lf_pcc.csv": "ea633a0f65b7d384",
         "campus_lf_trafo.csv": "1a73b808b72eb918",
@@ -234,5 +261,18 @@ MASTER = {
 @pytest.mark.parametrize("cabled", [False, True], ids=["hub", "hub_with_cable"])
 def test_the_run_files_are_as_master_wrote_them(tmp_path, cabled):
     got = run_hashes(tmp_path, cabled)
+    scope = json.loads((tmp_path / "run" / "campus_invest_scope.json").read_text())
+    assert scope["not_costed"] == int(cabled)
     assert NEW_FILES <= set(got)
     assert {k: v for k, v in got.items() if k not in NEW_FILES} == MASTER[cabled]
+    units = yaml.safe_load((tmp_path / "run" / "campus.yaml").read_text())["campus"][
+        "units"
+    ]
+    assert {k: "p_existing_mw" in u for k, u in units.items()} == {
+        k: u["kind"] != "load" for k, u in units.items()
+    }
+    bought = pd.read_csv(tmp_path / "run" / "campus_investment.csv")
+    boards = bought[
+        bought["need"].str.startswith("switchgear") & bought["library_id"].notna()
+    ]
+    assert len(boards) and boards["reason"].str.contains(GRID_NOTE).all()

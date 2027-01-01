@@ -145,8 +145,50 @@ describe('investment: what was bought', () => {
   it('says costs are cited or assumed reference values, not quotes', async () => {
     renderPanel()
     const section = await screen.findByTestId('campus-investment')
-    expect(section.textContent).toMatch(/reference values from cited public\s+sources \(source: literature\) or assumed/i)
+    expect(section.textContent).toMatch(/reference values from cited public\s+sources \(marked Published source\) or assumed/i)
     expect(section.textContent).toMatch(/not quotes/i)
+  })
+
+  it('shows an item that is not costed without a price, never as €0, and says how many there are', async () => {
+    api.state.mockResolvedValue(stateWith(results({
+      not_costed: 2,
+      investment: [row({}), row({
+        need: 'cable CBL_2', library_id: null, kind: 'cable', units: 0, invest_period: null, capex_eur: null,
+        opex_eur_per_a: null, annualised_eur_per_a: null, status: 'not_costed', action: null,
+        reason: 'nothing to buy: loaded to at most 40.0 %',
+      })],
+    })))
+    renderPanel()
+    const line = await screen.findByTestId('invest-cable CBL_2')
+    expect(line.textContent).toContain('not costed')
+    expect(line.textContent).toContain('nothing to buy: loaded to at most 40.0 %')
+    expect(line.textContent).not.toMatch(/€/)
+    expect([...line.querySelectorAll('td')].slice(3, 8).map(c => c.textContent)).toEqual(['—', '—', '—', '—', '—'])
+    expect(screen.getByTestId('invest-not-costed').textContent)
+      .toBe('2 items have no cost and are not in these costs. The Investment table gives the reasons.')
+  })
+
+  it.each([
+    [1, /^1 item has no cost and is not in these costs\. The .* gives the reason\.$/],
+    [null, /^This run did not record which items have no cost\./],
+    [undefined, /^This run did not record which items have no cost\./],
+  ])('says how many items the costs leave out (%s)', async (count, words) => {
+    api.state.mockResolvedValue(stateWith(results({ not_costed: count })))
+    renderPanel()
+    expect((await screen.findByTestId('invest-not-costed')).textContent).toMatch(words)
+  })
+
+  it('says nothing about items left out when there are none', async () => {
+    api.state.mockResolvedValue(stateWith(results({ not_costed: 0 })))
+    renderPanel()
+    await screen.findByTestId('campus-investment')
+    expect(screen.queryByTestId('invest-not-costed')).toBeNull()
+  })
+
+  it('shows a status it does not know as it is', async () => {
+    api.state.mockResolvedValue(stateWith(results({ investment: [row({ status: 'leased' as InvestmentRow['status'] })] })))
+    renderPanel()
+    expect((await screen.findByTestId('invest-transformer GRID_IMPORT')).textContent).toContain('leased')
   })
 
   it('says who pays the bay of the grid connection: the campus', async () => {
@@ -600,6 +642,15 @@ describe('the joint optimisation beside the least-cost choice', () => {
     expect(block.textContent).toMatch(/reference values, not quotes/)
   })
 
+  it.each([
+    [4, /^4 items have no cost and are not in these costs\. The table below gives the reasons\.$/],
+    [undefined, /did not record which items have no cost\. Run the joint optimisation again to see them\.$/],
+  ])('says how many items its cost leaves out (%s)', async (count, words) => {
+    api.state.mockResolvedValue(withMilp({ results: milpResults({ not_costed: count }) }))
+    renderPanel()
+    expect((await screen.findByTestId('milp-not-costed')).textContent).toMatch(words)
+  })
+
   it('labels a fallback to the least-cost choice with its reason', async () => {
     const reason = 'no AC-feasible point is cheaper than the least-cost choice (261,527 against 261,527 per year)'
     api.state.mockResolvedValue(withMilp({ results: milpResults({
@@ -961,6 +1012,15 @@ describe('which result feeds the investment case', () => {
     renderPanel()
     const line = await screen.findByTestId('invest-ic-source')
     expect(line.textContent).toMatch(/^Investment case uses: joint optimisation \(MILP\)\.$/)
+  })
+
+  it('says why the investment case refuses the run, and stays usable', async () => {
+    api.state.mockResolvedValue(stateWith(results(), {
+      owner_assets_count: null, owner_assets_method: null, owner_assets_error: 'cable CB1: an unknown status' }))
+    renderPanel()
+    const line = await screen.findByTestId('invest-ic-error')
+    expect(line.textContent).toMatch(/cannot take this study's purchases\. cable CB1: an unknown status\. Run the study again\.$/)
+    expect(screen.queryByTestId('invest-ic-source')).toBeNull()
   })
 
   it('says the least cost feeds it when there is no joint optimisation', async () => {
