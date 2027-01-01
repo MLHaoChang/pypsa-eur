@@ -2,6 +2,8 @@
 """Every XLSX upload reader applies the same bound before a native open."""
 
 import builtins
+import struct
+from zipfile import ZipFile
 from functools import partial
 from io import BytesIO
 
@@ -117,4 +119,44 @@ def test_equipment_reports_unavailable_shared_reader_before_native_open(monkeypa
     with pytest.raises(HTTPException) as caught:
         equipment_table._read_xlsx(data.getvalue(), None)
     assert caught.value.status_code == 503
-    assert caught.value.detail["message"] == "Excel import is unavailable in this build."
+    assert (
+        caught.value.detail["message"] == "Excel import is unavailable in this build."
+    )
+
+
+@pytest.mark.parametrize(
+    ("read", "error", "status"),
+    [
+        (lambda data, _: equipment_table._read_xlsx(data, None), HTTPException, 422),
+        (series_io.parse_upload, series_io.SeriesInputError, None),
+        (
+            partial(load_upload.read_load_upload, unit="MW"),
+            load_upload.UploadFormatError,
+            None,
+        ),
+        (user_timeseries._parse_upload, HTTPException, 400),
+    ],
+    ids=["equipment", "library", "measured", "user"],
+)
+def test_corrupt_deflate_is_rejected_before_native_open(
+    monkeypatch, read, error, status
+):
+    workbook = openpyxl.Workbook()
+    output = BytesIO()
+    workbook.save(output)
+    data = bytearray(output.getvalue())
+    with ZipFile(output) as archive:
+        start = archive.infolist()[0].header_offset
+    name_length, extra_length = struct.unpack_from("<HH", data, start + 26)
+    # A DEFLATE block type of binary 11 is reserved.
+    data[start + 30 + name_length + extra_length] |= 0b110
+
+    def native_open(*args, **kwargs):
+        pytest.fail("A workbook with invalid DEFLATE reached the native opener")
+
+    monkeypatch.setattr(openpyxl, "load_workbook", native_open)
+    monkeypatch.setattr(pd, "read_excel", native_open)
+    with pytest.raises(error) as caught:
+        read(bytes(data), "Example.xlsx")
+    if status is not None:
+        assert caught.value.status_code == status
