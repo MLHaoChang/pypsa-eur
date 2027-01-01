@@ -205,9 +205,9 @@ In work: 0. Waiting in the queue: 28.
 | CX-180-r1 | Measure the three ways of planning years on every site in stages | 94 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-181-r1 | Which yearly limits each way of planning years accepts today, and proof that one stage is one year | 95 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-182-r1 | With a look ahead: which hours are exact and which stand for a year, checked by hand | 96 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
-| CX-183-r1 | N-1, running without the grid and the load flow after the plan: what each way of planning years does today | 96 | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
-| CX-184-r1 | Port with shore power and truck charging: the parts as data, and one day worked out by hand | 69 | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
-| CX-185-r1 | One command takes a template from a new project to a written report, with no paid service | 72 | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
+| CX-183-r1 | N-1, running without the grid and the load flow after the plan: what each way of planning years does today | 96 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
+| CX-184-r1 | Port with shore power and truck charging: the parts as data, and one day worked out by hand | 69 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
+| CX-185-r1 | One command takes a template from a new project to a written report, with no paid service | 72 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 
 ## Details
 

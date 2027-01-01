@@ -7790,9 +7790,9 @@
     "pypsa-gui/backend/tests/test_n1_island_load_flow_by_way.py",
     "doc/release-notes.d/codex-cx-183-n1-island-load-flow-by-way.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T13:42Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T13:43:25Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-D: check, then ACK or BLOCKED",
    "team": "CODEX-D",
    "session": "gridspine-codex-d",
@@ -7803,7 +7803,8 @@
    ],
    "not_allowed": "everything else. No product code, no engine figure, no library value, no gate file. A fault a test shows: strict expected failure with the reason, named in the HANDOFF; repair nothing.",
    "validation": "as above. Plant: \"island refusal dropped for `myopic`\"; \"load flow error turned into a warning\"; \"scope read as `current_period` by default\".",
-   "reviewers": "GK A2, second pass; GridSpine questions go to GK A2."
+   "reviewers": "GK A2, second pass; GridSpine questions go to GK A2.",
+   "offer": "posted"
   },
   {
    "id": "CX-184-r1",
@@ -7821,9 +7822,9 @@
     "pypsa-gui/backend/tests/test_new_template_parts_by_hand.py",
     "doc/release-notes.d/codex-cx-184-new-template-parts-by-hand.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T13:42Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T13:43:30Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-D: check, then ACK or BLOCKED",
    "team": "CODEX-D",
    "session": "gridspine-codex-d",
@@ -7834,7 +7835,8 @@
    ],
    "not_allowed": "everything else. No product code, no engine figure, no library value, no gate file. A fault a test shows: strict expected failure with the reason, named in the HANDOFF; repair nothing.",
    "validation": "as above. Plant: \"efficiency applied twice to the battery\"; \"the berth's zero hours filled with the mean\"; \"a number without a figures entry accepted\".",
-   "reviewers": "GK A2 (figures), Finance questions to GK A2, second pass."
+   "reviewers": "GK A2 (figures), Finance questions to GK A2, second pass.",
+   "offer": "posted"
   },
   {
    "id": "CX-185-r1",
@@ -7852,9 +7854,9 @@
     ".scratch/proof-runs/first-run.md",
     "doc/release-notes.d/codex-cx-185-start-to-report-script.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T13:42Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T13:43:34Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-D: check, then ACK or BLOCKED",
    "team": "CODEX-D",
    "session": "gridspine-codex-d",
@@ -7865,7 +7867,8 @@
    ],
    "not_allowed": "everything else. No product code, no engine figure, no library value, no gate file. A fault a test shows: strict expected failure with the reason, named in the HANDOFF; repair nothing.",
    "validation": "stand-in stage functions, no solve. the order and the `skipped` rule; exit codes; the key variables gone from the child; a differing figure caught. Plant: \"a failed stage followed by `ok` gives exit 0\"; \"figure compared after rounding both to 0 digits\"; \"key variable passed on\".",
-   "reviewers": "GK app, GK A2 (figures), Security (no key, no outside address), second pass."
+   "reviewers": "GK app, GK A2 (figures), Security (no key, no outside address), second pass.",
+   "offer": "posted"
   }
  ]
 }

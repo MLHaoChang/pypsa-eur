@@ -1,6 +1,6 @@
 # Task register
 
-Written by `tools/register.py` on 01 January 2027, 13:42 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `2d2dd9cac88a`.
+Written by `tools/register.py` on 01 January 2027, 13:43 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `2d2dd9cac88a`.
 
 **112 tasks**, and 107 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
@@ -186,9 +186,9 @@ Written by `tools/register.py` on 01 January 2027, 13:42 UTC; don't edit by hand
 | CX-190-r1 | 115 rules from a grid code | `codex/cx-190-library-rule-values` | `pypsa-gui/backend/services/library/rule_values.py`, `pypsa-gui/backend/tests/test_library_rule_values.py`, `doc/release-notes.d/cx-190-library-rule-values.md` | OFFERED |
 | CX-192-r1 | 115 what kind of document | `codex/cx-192-library-document-facts` | `pypsa-gui/backend/services/library/document_facts.py`, `pypsa-gui/backend/tests/test_library_document_facts.py`, `doc/release-notes.d/cx-192-library-document-facts.md` | OFFERED |
 | CX-191-r1 | 115 proposals, confirm, history, undo | `codex/cx-191-library-findings-confirmed` | `pypsa-gui/backend/services/library/file_findings.py`, `pypsa-gui/backend/services/library/own_figures.py`, `pypsa-gui/backend/routers/library_findings.py`, `pypsa-gui/backend/tests/test_library_file_findings.py`, `pypsa-gui/backend/tests/test_library_own_figures.py`, `pypsa-gui/backend/tests/test_library_findings_routes.py`, `doc/release-notes.d/cx-191-library-findings-confirmed.md` | OFFERED |
-| CX-183-r1 | 96 with 98: what runs in which way today | `codex/cx-183-n1-island-load-flow-by-way` | `pypsa-gui/backend/tests/test_n1_island_load_flow_by_way.py`, `doc/release-notes.d/codex-cx-183-n1-island-load-flow-by-way.md` | RESERVED_CODEX |
-| CX-184-r1 | 69 the parts as data, before the template | `codex/cx-184-new-template-parts-by-hand` | `pypsa-gui/backend/tests/fixtures/new_templates/port_shore_power.json`, `pypsa-gui/backend/tests/fixtures/new_templates/truck_charging.json`, `pypsa-gui/backend/tests/new_template_parts.py`, `pypsa-gui/backend/tests/test_new_template_parts_by_hand.py`, `doc/release-notes.d/codex-cx-184-new-template-parts-by-hand.md` | RESERVED_CODEX |
-| CX-185-r1 | 72 the script, first three templates | `codex/cx-185-start-to-report-script` | `pypsa-gui/backend/smoke/start_to_report.py`, `pypsa-gui/backend/tests/test_start_to_report.py`, `.scratch/proof-runs/README.md`, `.scratch/proof-runs/first-run.md`, `doc/release-notes.d/codex-cx-185-start-to-report-script.md` | RESERVED_CODEX |
+| CX-183-r1 | 96 with 98: what runs in which way today | `codex/cx-183-n1-island-load-flow-by-way` | `pypsa-gui/backend/tests/test_n1_island_load_flow_by_way.py`, `doc/release-notes.d/codex-cx-183-n1-island-load-flow-by-way.md` | OFFERED |
+| CX-184-r1 | 69 the parts as data, before the template | `codex/cx-184-new-template-parts-by-hand` | `pypsa-gui/backend/tests/fixtures/new_templates/port_shore_power.json`, `pypsa-gui/backend/tests/fixtures/new_templates/truck_charging.json`, `pypsa-gui/backend/tests/new_template_parts.py`, `pypsa-gui/backend/tests/test_new_template_parts_by_hand.py`, `doc/release-notes.d/codex-cx-184-new-template-parts-by-hand.md` | OFFERED |
+| CX-185-r1 | 72 the script, first three templates | `codex/cx-185-start-to-report-script` | `pypsa-gui/backend/smoke/start_to_report.py`, `pypsa-gui/backend/tests/test_start_to_report.py`, `.scratch/proof-runs/README.md`, `.scratch/proof-runs/first-run.md`, `doc/release-notes.d/codex-cx-185-start-to-report-script.md` | OFFERED |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 
