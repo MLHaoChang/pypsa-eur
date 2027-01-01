@@ -6,10 +6,11 @@ import { GRID_COMPLIANCE_KEY } from '../../../api/gridCompliance'
 import { gridCodeSourceLine } from '../../../components/GridCodeSelect'
 import { placeFields } from '../../../texts/fields/place'
 import type { FieldProps } from '../../../ui/contracts'
-import { useStepDraft } from '../shell/stepDraft'
+import { useDraftSessionActive, useStepDraft } from '../shell/stepDraft'
 import { assumedGridCode } from './placeProgress'
 
 export function usePlaceGridCode(project: string | null) {
+  const sessionActive = useDraftSessionActive()
   const [draft, setDraft] = useStepDraft<string | undefined>('place.gridCode', undefined)
   const [failure, setFailure] = useStepDraft<string | undefined>('place.gridFailure', undefined)
   const qc = useQueryClient()
@@ -41,7 +42,9 @@ export function usePlaceGridCode(project: string | null) {
     setFailure(undefined)
     try {
       const next = await campusApi.setGridCodeSetting(project, draft)
+      if (!sessionActive()) return false
       await qc.cancelQueries({ queryKey: key, exact: true })
+      if (!sessionActive()) return false
       qc.setQueryData(key, next)
       setDraft(undefined)
       void qc.invalidateQueries({ queryKey: ['campusElectrical'] })

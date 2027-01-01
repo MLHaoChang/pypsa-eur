@@ -8,10 +8,11 @@ import { Button } from '../../../ui/Button'
 import { Field } from '../../../ui/Field'
 import { placeFields as fields } from '../../../texts/fields/place'
 import { guidedPlaceText as t } from '../../../texts/pages/guidedPlace'
-import { useStepDraft } from '../shell/stepDraft'
+import { useDraftSessionActive, useStepDraft } from '../shell/stepDraft'
 import { assumedWeather } from './placeProgress'
 
 export function usePlaceWeather(project: string | null, blocked: string | undefined) {
+  const sessionActive = useDraftSessionActive()
   const qc = useQueryClient()
   const key = weatherKey(project)
   const current = useQuery({ queryKey: key, queryFn: () => profilesApi.weather(project!), enabled: !!project, retry: false })
@@ -33,7 +34,9 @@ export function usePlaceWeather(project: string | null, blocked: string | undefi
     setFailure(undefined)
     try {
       const next = await profilesApi.saveWeather(project, { source, year: numeric })
+      if (!sessionActive()) return
       await qc.cancelQueries({ queryKey: key, exact: true })
+      if (!sessionActive()) return
       qc.setQueryData(key, next)
       setSource(undefined)
       setYear('')

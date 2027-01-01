@@ -20,7 +20,7 @@ import { invalidateNetworkQueries } from '../../../utils/projectActions'
 import { nk } from '../../../utils/queryKeys'
 import { GuidedStep } from '../shell/GuidedStep'
 import { useLookedAt } from '../shell/lookedAt'
-import { useStepDraft, useStepDraftScope } from '../shell/stepDraft'
+import { useDraftSessionActive, useStepDraft, useStepDraftScope } from '../shell/stepDraft'
 import { AddressSearch } from './AddressSearch'
 import { usePlaceWeather } from './PlaceWeather'
 import { usePlaceGridCode } from './PlaceGridCode'
@@ -56,6 +56,7 @@ function blockedFor(project: string | null, ui: ReturnType<typeof useUIStore.get
 
 function Place({ project, scope, exampleCountry, map, fill, resultOutOfDate, onBack, onNext }: GuidedPlaceProps) {
   const qc = useQueryClient()
+  const sessionActive = useDraftSessionActive()
   const key = nk(project, SITE_ANCHOR_ROOT)
   const anchor = useQuery({ queryKey: key, queryFn: () => siteSceneApi.getAnchor(project!), enabled: !!project, retry: false })
   const blocked = useUIStore(ui => blockedFor(project, ui))
@@ -137,8 +138,10 @@ function Place({ project, scope, exampleCountry, map, fill, resultOutOfDate, onB
     try {
       if (changed) {
         const doc = await siteSceneApi.putAnchor(project, { ...position, source: draft.source, confirmed: true }, draft.base.revision)
+        if (!sessionActive()) return
         // Retire a GET started on the previous revision before publishing the answer.
         await qc.cancelQueries({ queryKey: key, exact: true })
+        if (!sessionActive()) return
         setFreshness('checking')
         refreshFlow = true
         if (doc.site_location?.buses === 'placed' || doc.site_location?.example?.moved?.length) {
@@ -154,15 +157,16 @@ function Place({ project, scope, exampleCountry, map, fill, resultOutOfDate, onB
         setNotes(outcomeNote(doc.site_location, doc.anchor))
         setShowErrors(false)
       }
-      if (!mounted.current || blockedFor(project, useUIStore.getState())) return
+      if (!mounted.current || !sessionActive() || blockedFor(project, useUIStore.getState())) return
       if (grid.dirty && !await grid.save()) return
       refreshFlow ||= grid.dirty || freshness === 'unavailable'
-      if (mounted.current && !blockedFor(project, useUIStore.getState())) onNext()
+      if (mounted.current && sessionActive() && !blockedFor(project, useUIStore.getState())) onNext()
     } catch (error) {
+      if (!sessionActive()) return
       setFailure({ message: sceneErrorCopy(error), reload: sceneErrorWantsReload(error) })
       if (!mounted.current) toast.error(t.detachedSaveFailed)
     } finally {
-      if (refreshFlow) void checkFreshness(project)
+      if (refreshFlow && sessionActive()) void checkFreshness(project)
       inFlight.current = false
       setChecking(false)
     }

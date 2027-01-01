@@ -8,6 +8,7 @@ import toast from 'react-hot-toast'
 import { campusApi } from '../api/campusElectrical'
 import * as flowApi from '../api/flow'
 import { siteSceneApi } from '../api/siteScene'
+import { AuthContext, type AuthContextValue } from '../auth/authContext'
 import { STEPS } from '../frame/steps'
 import { useLookedAtStore } from '../pages/guided/shell/lookedAt'
 import { useUIStore, type SlidePanel } from '../store/uiStore'
@@ -119,6 +120,39 @@ describe('steps.ts', () => {
 })
 
 describe('the app in the new frame', () => {
+  it('review: isolates drafts and detached notices across signed-in actors', async () => {
+    useUIStore.setState({ lastProjectId: 'demo-project-id' })
+    vi.spyOn(siteSceneApi, 'getAnchor').mockResolvedValue({
+      version: 1, revision: 7, anchor: { lat: 41, lng: -112, confirmed: true, source: 'manual' },
+    })
+    let refuse!: (error: Error) => void
+    vi.spyOn(siteSceneApi, 'putAnchor').mockImplementation(() => new Promise((_resolve, reject) => { refuse = reject }))
+    const notify = vi.spyOn(toast, 'error')
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const auth = (id: string, email: string): AuthContextValue => ({
+      user: { id, email, status: 'active', is_super_admin: false, org_id: 'Example', role: 'member' },
+      status: 'authenticated', isAuthenticated: true, isAdmin: false,
+      login: vi.fn(), logout: vi.fn(), refresh: vi.fn(),
+    })
+    const app = (value: AuthContextValue) => <QueryClientProvider client={client}>
+      <AuthContext.Provider value={value}><App /></AuthContext.Provider>
+    </QueryClientProvider>
+    const rendered = render(app(auth('first', 'first@example.test')))
+    await screen.findByRole('navigation', { name: 'Steps' })
+    fireEvent.click(within(steps()!).getByRole('button', { name: /Place/ }))
+    fireEvent.change(await screen.findByLabelText('Latitude'), { target: { value: '42' } })
+    rendered.rerender(app(auth('first', 'refreshed@example.test')))
+    expect(screen.getByLabelText<HTMLInputElement>('Latitude').value).toBe('42')
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    fireEvent.click(within(steps()!).getByRole('button', { name: 'Years and load' }))
+    rendered.rerender(app(auth('second', 'second@example.test')))
+    fireEvent.click(within(steps()!).getByRole('button', { name: /Place/ }))
+    expect((await screen.findByLabelText<HTMLInputElement>('Latitude')).value).toBe('41')
+    await act(async () => refuse(new Error('First actor save failed')))
+    expect(notify).not.toHaveBeenCalledWith('The place was not saved.')
+    expect(screen.getByLabelText<HTMLInputElement>('Latitude').value).toBe('41')
+  })
+
   it.each([false, true])('review: keeps Place and its visit across identity enrichment and rename (provisional rename: %s)', async renameFirst => {
     useUIStore.setState({ lastProjectId: 'Demo', openTabs: [{ name: 'Demo', lastInteractedAt: 1 }] })
     vi.spyOn(siteSceneApi, 'getAnchor').mockResolvedValue({

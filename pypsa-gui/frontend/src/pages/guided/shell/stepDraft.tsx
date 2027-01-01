@@ -1,15 +1,19 @@
 // SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://pypsa-eur.readthedocs.io>
 // SPDX-License-Identifier: MIT
-import { createContext, useContext, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
+import { createContext, useContext, useLayoutEffect, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import { createStore, useStore, type StoreApi } from 'zustand'
 
 type Drafts = ReadonlyMap<string, unknown>
-const DraftStore = createContext<StoreApi<Drafts> | null>(null)
+const DraftStore = createContext<{ store: StoreApi<Drafts>; active: boolean } | null>(null)
 const DraftScope = createContext<number | null>(null)
 
 export function StepDrafts({ children }: { children: ReactNode }) {
-  const [store] = useState(() => createStore<Drafts>(() => new Map()))
-  return <DraftStore.Provider value={store}>{children}</DraftStore.Provider>
+  const [frame] = useState(() => ({ store: createStore<Drafts>(() => new Map()), active: true }))
+  useLayoutEffect(() => {
+    frame.active = true
+    return () => { frame.active = false }
+  }, [frame])
+  return <DraftStore.Provider value={frame}>{children}</DraftStore.Provider>
 }
 
 export function StepDraftScope({ id, children }: { id: number; children: ReactNode }) {
@@ -20,12 +24,18 @@ export function useStepDraftScope(): number | null {
   return useContext(DraftScope)
 }
 
+/** A page can close during a save without ending its signed-in draft session. */
+export function useDraftSessionActive(): () => boolean {
+  const frame = useContext(DraftStore)
+  return () => frame?.active ?? true
+}
+
 /** Keep an opened step's editable inputs for the lifetime of the frame. */
 export function useStepDraft<T>(field: string, initial: T): [T, Dispatch<SetStateAction<T>>] {
-  const store = useContext(DraftStore)
+  const frame = useContext(DraftStore)
   const scope = useStepDraftScope()
   const [local] = useState(() => createStore<Drafts>(() => new Map()))
-  const target = store && scope !== null ? store : local
+  const target = frame && scope !== null ? frame.store : local
   const key = `${scope}:${field}`
   const value = useStore(target, state => state.has(key) ? state.get(key) as T : initial)
   return [value, next => target.setState(state => {
