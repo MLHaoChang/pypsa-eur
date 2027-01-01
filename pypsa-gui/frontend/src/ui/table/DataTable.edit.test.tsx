@@ -1,10 +1,25 @@
 // SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 // SPDX-License-Identifier: MIT
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Column, DataTableProps } from '../contracts'
 import { DataTable } from './DataTable'
+
+beforeEach(() => {
+  // Keep user-event delays moving while making the scroll debounce drainable.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
+})
+
+afterEach(() => {
+  try {
+    cleanup()
+    // TanStack's scroll reset can outlive unmount. Run it while jsdom is still available.
+    vi.runOnlyPendingTimers()
+  } finally {
+    vi.useRealTimers()
+  }
+})
 
 type Row = { name: string; size: number; locked?: boolean; fault?: string }
 const rows: Row[] = Array.from({ length: 6 }, (_, i) => ({ name: `Example ${i + 1}`, size: i + 10 }))
