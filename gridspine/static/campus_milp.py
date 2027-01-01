@@ -209,10 +209,11 @@ from gridspine.schema.contracts import ContractError
 from gridspine.static.campus_compliance import Q_TOL
 from gridspine.static.campus_flow import SizingCriteria, size_transformers, solve_cases
 from gridspine.static.campus_invest import (
-    COST_TOL, NOT_JUDGED, ParallelRules, _apply, _compliance, _dispatch_table, _failures, _investment, _pcc_table,
+    COST_TOL, NOT_JUDGED, ParallelRules, _apply, _compliance, _dispatch_table, _failures, _investment, operator_limits, _pcc_table,
     leave_open, open_candidates, ranked_annual, reactive_scope,
     select_assets, study_from, study_open_limits, taps_dispatch, with_measures,
 )
+from gridspine.static.campus_not_costed import not_costed_count
 from gridspine.static.campus_ratings import CableAssumptions
 from gridspine.static.campus_reactive import _SUPPLIERS, ALWAYS_ON, ReactiveResult, compensation_bus
 from gridspine.static.branch_years import per_period
@@ -1183,7 +1184,7 @@ def select_assets_milp(campus_spec, hourly, selection, library, req, profile,
     ``dispatch``, ``spec``, ``history`` (C8's escalations), ``unresolved``,
     ``pcc``, ``short_circuit``, ``scope``), plus ``milp_history`` (one row
     per iteration), ``sizing`` (the transformer sizing the margin was
-    judged by, on C8's dispatch), ``set_aside_cost`` (the cheapest point
+    judged by, on C8's dispatch), ``gap_aside_cost`` (the cheapest point with a cable nobody judged, ``GAP_ASIDE``), ``set_aside_cost`` (the cheapest point
     that leaves an operator's limit open, ``SET_ASIDE``),
     ``lin_errors`` (per trial and constraint, AC minus the
     linear prediction, in scale units), ``comparison`` (per need, C8
@@ -1211,7 +1212,7 @@ def select_assets_milp(campus_spec, hourly, selection, library, req, profile,
         return _fallback(c8, prob, [], "the least-cost choice does not converge in the joint optimisation's re-solve", c8_cost)
     delta, d_cap, d_floor = DELTA_START * prob.q_ref, DELTA_CAP * prob.q_ref, DELTA_FLOOR * prob.q_ref
     best = cur if cur.feasible else None
-    set_aside = _open_cost(prob, cur)
+    set_aside, gap_aside = _open_cost(prob, cur), _gap_cost(prob, cur)
     stop, cuts, lin_rows = "max_iter", [], []
     try:
         lin = _linearise(prob, cur)
@@ -1287,6 +1288,7 @@ def select_assets_milp(campus_spec, hourly, selection, library, req, profile,
         if trial.feasible and (best is None or _rank(prob, trial) < _rank(prob, best)):
             best = trial
         set_aside = min(set_aside, _open_cost(prob, trial))
+        gap_aside = min(gap_aside, _gap_cost(prob, trial))
         row.update(cost=trial.cost, feasible=trial.feasible, worst_violation=t_worst, worst_lin_error=worst_err,
                    beta_mean=float(np.mean(list(beta.values()))), beta_max=float(max(beta.values())),
                    beta_up="; ".join(_key_label(k) for k in grown[:5]), rho=rho, accepted=accepted,
@@ -1320,6 +1322,7 @@ def select_assets_milp(campus_spec, hourly, selection, library, req, profile,
     if best is None or state.stands_against(frozenset(best_open), best.cost, c8_cost):
         why = ("no AC-feasible point was found" if best is None else
                SET_ASIDE if set_aside < c8_cost - COST_TOL else
+               GAP_ASIDE if best.cost < c8_cost - COST_TOL else
                f"no AC-feasible point is cheaper than the least-cost choice (EUR {best.cost:,.0f} against "
                f"{c8_cost:,.0f} per year)")
         if stop == "cancelled":
@@ -1330,7 +1333,7 @@ def select_assets_milp(campus_spec, hourly, selection, library, req, profile,
     out["lin_errors"] = pd.DataFrame(lin_rows, columns=["iteration", "constraint", "error"])
     out["sizing"] = (best.study if out["fallback"] is None else state.study).sizing
     out["chosen"] = (prob, best if out["fallback"] is None else None)
-    out["set_aside_cost"] = set_aside
+    out["set_aside_cost"], out["gap_aside_cost"] = set_aside, gap_aside
     return out
 
 
@@ -1339,10 +1342,23 @@ def select_assets_milp(campus_spec, hourly, selection, library, req, profile,
 SET_ASIDE = ("a cheaper purchase was set aside: it does not keep the operator's curve or power factor limit, which the "
              "joint optimisation cannot take into account yet")
 
+#: Said when the cheaper purchase was set aside for a cable nobody judged, not for a limit of the operator.
+GAP_ASIDE = "a cheaper purchase was set aside: a cable of it has no loading figure, so it is not judged"
+
 
 def _open_cost(prob, point) -> float:
     """The cost of a point that keeps every check but leaves one of the operator's limits open; inf for any other."""
-    return point.cost if point.feasible and _rank(prob, point)[0] else math.inf
+    if not point.feasible or not operator_limits(study_open_limits(point.study, prob.req, prob.st.profile)):
+        return math.inf
+    return point.cost
+
+
+def _gap_cost(prob, point) -> float:
+    """The cost of a point that keeps every check but has a cable nobody judged; inf for any other."""
+    if not point.feasible:
+        return math.inf
+    left = study_open_limits(point.study, prob.req, prob.st.profile)
+    return point.cost if len(left) > len(operator_limits(left)) else math.inf
 
 
 def _key_label(key):
@@ -1398,7 +1414,8 @@ def _result(c8, prob, best, hist, c8_cost, stop, best_open):
             "dispatch": _dispatch_table(study), "spec": spec, "history": c8["history"],
             "unresolved": [{"need": n.key, "reason": n.unresolved} for n in open_],
             "pcc": _pcc_table(study), "short_circuit": study.short_circuit, 
-            "scope": {**c8["scope"], "horizon": horizon, **reactive_scope(study, prob.req, prob.st.profile)},
+            "scope": {**c8["scope"], "horizon": horizon, **reactive_scope(study, prob.req, prob.st.profile),
+                      "not_costed": not_costed_count(investment)},
             "taps": study.taps,
             "milp_history": hist, "comparison": _comparison(c8, prob, best), "fallback": None, "summary": summary}
     return leave_open(out, best_open)

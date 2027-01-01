@@ -229,6 +229,7 @@ from gridspine.static.campus_flow import (
     trafo_groups,
     units_text,
 )
+from gridspine.static.campus_not_costed import NOT_COSTED, not_costed, not_costed_count
 from gridspine.static.campus_ratings import (
     WITHSTAND, CableAssumptions, SwitchgearAssumptions, bus_thermal_currents, cable_checks, cable_ith_ka, usable_i_ka,
 )
@@ -258,6 +259,8 @@ COLUMNS = ["need", "library_id", "kind", "units", "length_km", "invest_period", 
            "annualised_eur_per_a", "existing", "status", "reason", "action",
            # plan C14: one row per purchase
            "purchase", "build_year", "service_to", "replaces", "lineage", "commissioned", "commissioned_source"]
+#: The cost fields of the investment table; empty where the study says nothing about the cost.
+COST_COLUMNS = ("capex_eur", "opex_eur_per_a", "annualised_eur_per_a")
 #: The flag on an added unit whose vector group, or an existing unit's, is not given.
 VG_ASSUMED = "vector group assumed compatible (not given)"
 _PARALLEL_NOTE = ("A transformer vendor's application note on paralleling (Rex Power Magnetics, read 2026-10-12); "
@@ -544,6 +547,66 @@ def chosen_hours_only(n: int, hours_of_run) -> str:
         f"Judged at the chosen hours only, {n} of {hours_of_run}."
 
 
+#: Raise it when a stored cable verdict could change. 2: a cable without a loading figure does not pass.
+CABLE_JUDGING_RULE = 2
+
+
+def _open_cables(net) -> set:
+    """The cables of ``net`` that carry nothing as drawn: out of service or behind an open switch."""
+    off = set(net.line.index[~net.line["in_service"].astype(bool)])
+    if len(net.switch):
+        off |= set(net.switch.loc[(net.switch["et"] == "l") & ~net.switch["closed"].astype(bool), "element"])
+    return set(net.line.loc[sorted(off), "name"].astype(str))
+
+
+def _out_of_service(study) -> set:
+    """The cables that are meant to carry nothing: open, or in no studied period."""
+    net = study.campus.net
+    periods = sorted({p for p, _ in study.flows})
+    return _open_cables(net) | {c for c in net.line["name"].astype(str)
+                                if periods and all(c in outside(study.campus, p) for p in periods)}
+
+
+def _cable_gaps(study) -> dict[str, str]:
+    """``{cable: why}`` for the cables that were not judged: without a loading figure in a case that has a
+    solution and supply at the cable, or in no case at all. A cable on a bus that nothing draws on in that hour
+    carries nothing there; an open one and one no studied period has are left out."""
+    net, line = study.campus.net, study.line
+    if not len(net.line):
+        return {}
+    name_of = net.bus["name"].astype(str)
+    from_bus = {str(n): name_of.at[b] for n, b in zip(net.line["name"], net.line["from_bus"])}
+    skip = _out_of_service(study)
+    blank = line[line["loading_pct"].isna() & ~line["cable"].isin(skip)]
+    cases: dict[str, list] = {}
+    for r in blank.itertuples(index=False):
+        flow = study.flows[(r.period, r.hour)][r.case]
+        if flow.converged and from_bus[r.cable] not in flow.not_supplied:      # unsolved hours are named as such
+            cases.setdefault(r.cable, []).append((int(r.period), int(r.hour), str(r.case)))
+    figures = set(line.loc[line["loading_pct"].notna(), "cable"])
+    unsolved = bool(unsolved_hours(study))
+    out = {}
+    for cable in from_bus:
+        if cable in skip:
+            continue
+        if cable in cases:
+            p, h, case = cases[cable][0]
+            more = len(cases[cable]) - 1
+            out[cable] = (f"{cable}: no loading figure in period {p} hour {h} {case}"
+                          + (f" and {more} more case{'s' if more > 1 else ''}" if more else "")
+                          + ", although the load flow was solved and supplies it")
+        elif cable not in figures and not unsolved:
+            why = "its bus is never supplied" if cable in set(blank["cable"]) else "the load flow gave no result for it"
+            out[cable] = f"{cable}: no loading figure in any case, {why}"
+    return out
+
+
+def gap_limits(study) -> dict:
+    """The cables of ``_cable_gaps`` as ``leave_open`` takes them: left open like a limit of the operator, so
+    choices with the same gap are still compared by cost. The cable stays in the search and in the costs as it was."""
+    return {f"cable {n}": (f"cable {n}", f"Not judged: {why}.") for n, why in _cable_gaps(study).items()}
+
+
 def _compliance(study, req, profile, trial=False) -> pd.DataFrame:
     net = study.campus.net
     out = campus_compliance(
@@ -562,8 +625,9 @@ def _compliance(study, req, profile, trial=False) -> pd.DataFrame:
         out.loc[at, "detail"] = out.loc[at, "detail"].map(
             lambda d: f"{d} {note[0].upper()}{note[1:]}" if d.endswith(".") else f"{d}; {note}")
     line = study.line
-    if len(line):
-        j = line["loading_pct"].astype(float).idxmax()
+    judged_rows = line[line["loading_pct"].notna()]
+    if len(judged_rows):
+        j = judged_rows["loading_pct"].astype(float).idxmax()
         peak = float(line.at[j, "loading_pct"])
         status = "fail" if peak > 100.0 + 1e-9 else "pass"
         where, detail = (int(line.at[j, "period"]), int(line.at[j, "hour"])), \
@@ -580,6 +644,17 @@ def _compliance(study, req, profile, trial=False) -> pd.DataFrame:
         cable["hours_judged"], cable["hours_failing"] = len(judged), len(over)
         cable = count_hours(withdraw_unsolved(cable, unsolved), unsolved)
         del cable["_hours"]
+    away = sorted(_out_of_service(study)) if len(net.line) else []
+    if away:                                                    # on purpose, so no doubt about the verdict
+        said = f"{cable['detail'].rstrip('.')}. " if cable["detail"] else ""
+        cable["detail"] = f"{said}Out of service, carries nothing: {', '.join(away)}."
+    gaps = _cable_gaps(study)
+    if gaps:
+        for col in ("status_as_is", "status_with_measures"):
+            if cable[col] == "pass":
+                cable[col] = "unknown"
+        said = f"{cable['detail'].rstrip('.')}. " if cable["detail"] else ""
+        cable["detail"] = f"{said}Not judged: {'; '.join(gaps.values())}."
     return pd.concat([out, pd.DataFrame([cable])], ignore_index=True)
 
 
@@ -1429,7 +1504,7 @@ def _existing_rows(need, members, item_kind, hz, library, lib_by_id, status="kep
     and commissioning year, then its renewals, bought like for like when its
     own life ends. ``item_kind`` is the library kind of an item (a
     compensation entry's own kind). A member without a priced library entry
-    is kept with its replacement unpriced."""
+    is kept with its replacement unpriced: its cost fields are empty, not 0."""
     first = hz.periods[0]
     groups = {}
     for name, spec in members:
@@ -1462,6 +1537,7 @@ def _existing_rows(need, members, item_kind, hz, library, lib_by_id, status="kep
         if e is None:
             why = ("no library_id" if not lid else f"library_id {lid} is not in the library the run used")
             keep["reason"] = f"replacement unpriced: {why}, so its lifetime and price are unknown"
+            keep.update(dict.fromkeys(COST_COLUMNS, math.nan))
             hz.notes.append(f"{who} ({need}): replacement unpriced: {why}")
             out.append(keep)
             continue
@@ -1526,9 +1602,10 @@ def _investment(needs, added, spec, study, library, lib_by_id, periods, bays, sp
                     for r in kept:
                         r["reason"] = "; ".join(x for x in (need.unresolved, r["reason"]) if x)
                 rows += kept
-            else:
+            else:                                          # nothing in the library meets it: no cost, which is not 0
+                nil = math.nan if need.unresolved else 0.0
                 rows.append({**base, "library_id": None, "kind": "none", "units": 0, "invest_period": periods[0],
-                             "capex_eur": 0.0, "opex_eur_per_a": 0.0, "annualised_eur_per_a": 0.0,
+                             **dict.fromkeys(COST_COLUMNS, nil),
                              "lifetime_a": math.inf, "status": status if need.unresolved else "not_needed"})
             continue
         if cand.keep:                                     # an addition: the kept units, then the new ones
@@ -1564,13 +1641,20 @@ def _investment(needs, added, spec, study, library, lib_by_id, periods, bays, sp
                 rows += _renewals(head, lineage, hz, later, first_purchase=2, extra={"reason": ""})
     needed = {n.key for n in needs}
     for name, cb in (c.get("cables") or {}).items():
-        if cb.get("existing") and cb.get("library_id") and f"cable {name}" not in needed:
+        if cb.get("existing") and f"cable {name}" not in needed:
             rows += _existing_rows(f"cable {name}", [(str(name), cb)], "cable", hz, library, lib_by_id)
     new = {x for names in added.values() for x in names}
     for x in c.get("compensation") or []:
-        if x.get("library_id") and str(x["name"]) not in new:
+        if x.get("library_id") in lib_by_id and str(x["name"]) not in new:
             rows += _existing_rows(f"compensation {x['name']}", [(str(x["name"]), x)], x["kind"], hz, library,
                                    lib_by_id)
+    no_solution = unsolved_cases(study.q, _pcc_table(study))
+    no_solution = tuple(sorted({*no_solution.cases, *no_solution.after}))
+    covered = {r["need"] for r in rows} | {f"compensation {x}" for x in new}
+    rows += [{"need": need, "library_id": None, "kind": "none", "units": 0, "length_km": math.nan,
+              "invest_period": periods[0], **dict.fromkeys(COST_COLUMNS, math.nan), "existing": False,
+              "status": NOT_COSTED, "reason": reason, "action": "", "lifetime_a": math.inf}
+             for need, reason in not_costed(c, study, library, bays, covered, no_solution)]
     inv = pd.DataFrame(rows, columns=[*COLUMNS, "lifetime_a"])
     for col in ("purchase", "build_year", "commissioned"):
         inv[col] = pd.array(inv[col].astype(float), dtype="Int64")
@@ -1642,9 +1726,15 @@ def reactive_scope(study, req, profile) -> dict:
 
 
 def study_open_limits(study, req, profile) -> dict[str, tuple[str, str]]:
-    """``campus_compliance.open_reactive_limits`` of a re-check."""
-    return open_reactive_limits(study.q, _pcc_table(study),
-                                {"q_limit_mvar": req.q_limit_mvar, "p_ref_mw": req.p_ref_mw}, profile)
+    """What a re-check leaves open: ``campus_compliance.open_reactive_limits`` and the cables nobody judged."""
+    reactive = open_reactive_limits(study.q, _pcc_table(study),
+                                    {"q_limit_mvar": req.q_limit_mvar, "p_ref_mw": req.p_ref_mw}, profile)
+    return {**reactive, **gap_limits(study)}
+
+
+def operator_limits(open_limits) -> list:
+    """The keys of ``open_limits`` that are the operator's limits, so not ``gap_limits``."""
+    return [k for k in open_limits if not k.startswith("cable ")]
 
 
 def leave_open(out, open_limits) -> dict:
@@ -1652,20 +1742,36 @@ def leave_open(out, open_limits) -> dict:
     limit of ``open_limits`` (``study_open_limits``) as an unresolved need: in
     ``unresolved`` and as a row of the table, which the app reads. What was
     bought stays bought and priced; a reactive row that says ``not_needed``
-    becomes the first limit not met."""
-    inv, left = out["investment"], sorted(open_limits.values(), key=lambda x: x[0] != "reactive")
+    becomes the first limit not met. Nothing is bought for an open limit, so
+    its row has empty costs, never 0, and the scope's ``not_costed`` counts it."""
+    named = {u["need"] for u in out["unresolved"] if u["need"].startswith("cable ")}    # a cable is listed once
+    inv = out["investment"]
+    if open_limits:
+        # whole costs may be integers: an empty one is not
+        inv = inv.astype({c: float for c in COST_COLUMNS if c in inv})
+    left = sorted((v for v in open_limits.values() if v[0] not in named), key=lambda x: x[0] != "reactive")
     unresolved = [*out["unresolved"], *({"need": n, "reason": r} for n, r in left)]
     idle = inv.index[(inv["need"] == "reactive") & (inv["status"] == "not_needed")]
     if left and left[0][0] == "reactive" and len(idle):
         inv = inv.copy()
         inv.loc[idle[0], ["status", "reason"]] = ["unresolved", left.pop(0)[1]]
+        inv.loc[idle[0], list(COST_COLUMNS)] = math.nan
+    # a need the table names as not costed and a limit leaves open has one row: open says more
+    plain = inv["status"] == NOT_COSTED
+    for n, r in [x for x in left if (plain & (inv["need"] == x[0])).any()]:
+        inv = inv.copy()
+        inv.loc[plain & (inv["need"] == n), ["status", "reason"]] = ["unresolved", r]
+        left.remove((n, r))
     if left:
         rows = [{"need": n, "existing": False, "kind": "none", "units": 0, "status": "unresolved", "reason": r,
-                 "capex_eur": 0.0, "opex_eur_per_a": 0.0, "annualised_eur_per_a": 0.0,
+                 **dict.fromkeys(COST_COLUMNS, math.nan),
                  "invest_period": min(out["cost"]["period"])} for n, r in left]
         more = pd.DataFrame(rows, columns=inv.columns).astype(inv.dtypes.to_dict())
         inv = pd.concat([inv, more], ignore_index=True)
-    return {**out, "investment": inv, "unresolved": unresolved}
+    out = {**out, "investment": inv, "unresolved": unresolved}
+    if "not_costed" in out.get("scope", {}):
+        out["scope"] = {**out["scope"], "not_costed": not_costed_count(inv)}
+    return out
 
 
 def _dispatch_table(study):
@@ -1822,7 +1928,7 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
             "taps": study.taps,
             "scope": {"pcc_switchgear": "campus" if pcc_switchgear else "grid_operator", "parallel": parallel.scope(),
                       "pcc_tap_control": pcc_tap_control, "horizon": horizon,
-                      **reactive_scope(study, req, profile)},
+                      **reactive_scope(study, req, profile), "not_costed": not_costed_count(investment)},
             "state": SelectionState(needs, added, study, hours, rows_of, installed, periods, lib_by_id, profile, as_is,
                                     bays, sound and not open_limits, (spans, span_source),
                                     frozenset(open_limits), sound,

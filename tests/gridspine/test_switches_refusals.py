@@ -47,9 +47,12 @@ KNOWS = {
         "per_period",
         "states",
     },
+    "static/harmonic_scan.py": {"campus_cases", "campus_scan"},
     "static/island_flow.py": {"cut_off"},
     "static/switches.py": {
         "at_connection_point",
+        "in_position",
+        "study_positions",
         "rated_currents",
         "standing",
         "switched_over",
@@ -114,6 +117,8 @@ FILE = {
     },
     # Its switches are not counted; ``campus_study.SWITCH_BAYS`` says so in the ratings.
     "static/campus_bays.py": {"feeders", "rated_currents"},
+    # The investment hands it the file that it has built through the gate.
+    "static/campus_not_costed.py": {"not_costed"},
 }
 #: They take a campus with build years in no period: they put it into the
 #: period of each hour, or read nothing that the years change (``islands`` the
@@ -125,7 +130,6 @@ ALL_PERIODS = {
     "static/campus_invest.py": {"_study_hour", "study_from"},
     "static/frequency.py": {"campus_frequency_study", "e1_every_hour", "propose_cuts"},
     "static/governor.py": {"frequency_notes", "screen"},
-    "static/harmonic_scan.py": {"campus_cases"},
     "static/island_hours.py": {"island_static_study"},
     "static/separation.py": {"separations"},
     "static/ssti_uif.py": {"islands"},
@@ -172,6 +176,8 @@ GRID_METHODS |= {"static/voltage_stability.py:_Probe.v_poc"}
 
 #: The two ways to read a run's campus, both behind the gate.
 RUN = ("load_run_campus", "_run_campus_spec")
+#: In the place of who refuses: the function is in ``KNOWS`` and hands over the net of each position.
+READS = "reads the switches"
 #: ``{function: (the net functions it hands a campus net, who refuses)}``. A
 #: private function names the public ones that call it.
 NETS = {
@@ -181,10 +187,7 @@ NETS = {
     ),
     "drivers/campus_study.py:island_static_campus": ({"with_basis"}, "the run's file"),
     "drivers/campus_study.py:size_campus": ({"with_basis"}, "the run's file"),
-    "drivers/campus_study.py:harmonic_scan_campus": (
-        {"impedance_scan"},
-        "the run's file",
-    ),
+    "static/harmonic_scan.py:campus_scan": ({"impedance_scan"}, READS),
     "drivers/campus_study.py:ssti_screens_campus": (
         {"far_side", "subsync_scan"},
         "the run's file",
@@ -497,6 +500,9 @@ def test_who_is_named_as_refusing_does():
     for caller, (_, by) in NETS.items():
         module, name = caller.split(":")
         calls = {f.name: _called(f) for m, f in FUNCTIONS if m == module}
+        if by == READS:
+            assert name in KNOWS[module], caller
+            continue
         if by == "the run's file":
             assert calls[name] & set(RUN), caller
         elif by == "itself":

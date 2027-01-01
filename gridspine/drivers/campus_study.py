@@ -98,7 +98,8 @@ prepared and ranked run, with the same profile and power factor as
 ``campus_investment.csv``
     One row per need and purchase: library id, kind, units, length, the
     period it is invested in, capex, opex and annualised cost, existing,
-    status (``chosen``, ``kept``, ``not_needed``, ``unresolved``), the reason
+    status (``chosen``, ``kept``, ``not_needed``, ``unresolved``,
+    ``not_costed``; empty costs are not known, never 0), the reason
     and the ``action`` (``buy``, ``add``, ``keep``, ``replace``; plan C13;
     ``renew``, plan C14). Units added next to an existing transformer group
     give two rows: the kept units (``keep``) and the new ones (``add``),
@@ -233,11 +234,11 @@ from gridspine.static.campus_flow import (
     solve_cases,
     trafo_groups,
 )
-from gridspine.static.campus_bays import FEEDER_COLUMNS, NOT_CHECKED, BayRule, never_standing, worst_currents
+from gridspine.static.campus_bays import NOT_CHECKED, BayRule, currents_table, never_standing, read_currents, worst_currents
 from gridspine.static.campus_reactive import (ibr_q_capability, ibr_q_curve, reactive_need, requirement_from,
                                               size_compensation, supplier_rating)
 from gridspine.static.campus_compliance import OPEN_TIE_CLAUSE, Supply, campus_compliance, require_solved, supply_of
-from gridspine.static.campus_invest import HourRun, ParallelRules, period_spans, select_assets, unsolved_hours
+from gridspine.static.campus_invest import CABLE_JUDGING_RULE, HourRun, ParallelRules, period_spans, select_assets, unsolved_hours
 from gridspine.static.campus_joint import JointLimit, select_joint
 from gridspine.static.campus_load_pf import COLUMNS as LOAD_PF_COLUMNS
 from gridspine.static.campus_load_pf import demand_table, leading_left_out, load_pf_cases, withhold_leading
@@ -1641,8 +1642,8 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
     for part in parts.values():
         for k, i_ka in part["feeders"].items():
             worst[k] = max(worst.get(k, 0.0), i_ka)
-    _write_text_atomic(run_dir / FEEDER_CSV, pd.DataFrame([(*k, i_ka) for k, i_ka in sorted(worst.items())],
-                                                          columns=FEEDER_COLUMNS).to_csv(index=False))
+    in_order = dict(sorted(worst.items(), key=lambda kv: (kv[0][0], str(kv[0][1]))))
+    _write_text_atomic(run_dir / FEEDER_CSV, currents_table(in_order).to_csv(index=False))
     if campus.series_capacitors.empty:  # GC-01f: no file for a campus without one, and none left from before
         (run_dir / LF_SERIES_CAP_CSV).unlink(missing_ok=True)
     else:
@@ -1707,8 +1708,7 @@ def _with_bays(run_dir: Path, sg: pd.DataFrame, lib: dict, margin: float, profil
         absent = never_standing(branch_years, sorted(set(hourly["period"])))
     else:
         built, absent = frozenset(map(str, c.get("units") or {})), frozenset()
-    rows = pd.read_csv(run_dir / FEEDER_CSV, dtype={"bus": str, "feeder": str}) if (run_dir / FEEDER_CSV).is_file() else None
-    currents = {} if rows is None else {(r.bus, r.feeder): r.i_ka for r in rows.itertuples(index=False)}
+    currents = read_currents(run_dir / FEEDER_CSV) if (run_dir / FEEDER_CSV).is_file() else {}
     unsolved = 0
     if (run_dir / LF_PCC_CSV).is_file():
         unsolved = int((pd.read_csv(run_dir / LF_PCC_CSV)["converged"].astype(str) != "True").sum())
@@ -1894,7 +1894,7 @@ def invest_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriter
     _write_text_atomic(run_dir / COMPLIANCE_INVESTED_CSV, out["compliance"].to_csv(index=False))
     _write_text_atomic(run_dir / INVEST_HISTORY_CSV, out["history"].to_csv(index=False))
     _write_text_atomic(run_dir / INVEST_DISPATCH_CSV, out["dispatch"].to_csv(index=False))
-    _write_text_atomic(run_dir / INVEST_SCOPE_JSON, json.dumps(out["scope"], indent=2))
+    _write_text_atomic(run_dir / INVEST_SCOPE_JSON, json.dumps({**out["scope"], "cable_judging": CABLE_JUDGING_RULE}, indent=2))
     _write_text_atomic(run_dir / INVEST_TAPS_CSV, out["taps"].to_csv(index=False))
     if method == "milp":
         _write_text_atomic(run_dir / MILP_HISTORY_CSV, out["milp_history"].to_csv(index=False))
@@ -2348,7 +2348,7 @@ HARMONIC_ENVELOPE_CSV = "campus_harmonic_envelope.csv"
 HARMONIC_RESONANCE_CSV = "campus_harmonic_resonance.csv"
 
 
-def harmonic_scan_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=()):
+def harmonic_scan_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), should_stop=None):
     """The harmonic impedance scan of a prepared run from its PCC
     (``static/harmonic_scan.py``), written to ``campus_harmonic_scan.csv``
     (R(h), X(h) per short-circuit case and capacitor state),
@@ -2359,13 +2359,14 @@ def harmonic_scan_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(
     them), read from the project network, which must be unchanged since the
     run was prepared. While two links may be one connection (``run_unstated``)
     no resonance reads "clear" (``_screen_not_judged``) and the notes say why.
+    ``should_stop()`` is asked before each switch position (``parallel.Stopped``, nothing written).
     Returns the ``ScanStudy``."""
     from gridspine.static import harmonic_scan as hs
     from gridspine.static import harmonics as hm
 
     run_dir = Path(run_dir)
     n = _unchanged_project(run_dir)
-    campus = load_run_campus(run_dir)
+    campus = load_run_campus(run_dir, harmonic_scan_campus)
     bus, cases, notes = hs.campus_cases(campus)
     spectrum_orders, demo, unseen = set(), False, []
     for u in harmonic_units(n, str(campus.net.bus.at[bus, "name"])).to_dict("records"):
@@ -2382,10 +2383,9 @@ def harmonic_scan_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(
         notes.append(f"no harmonic spectrum for {hm.name_list(unseen)}: a resonance is judged on the characteristic "
                      "orders and the known spectra only")
     unstated = run_unstated(run_dir)
-    study = hs.merge_states([
-        (state, hs.impedance_scan(here.net, bus, cases, spectrum_orders=sorted(spectrum_orders), spectrum_demo=demo,
-                                  limit_h=limit, limit_assumed=not_code, notes=notes))
-        for state, here in states(campus, _run_periods(run_dir))], float(campus.net.f_hz))
+    study = hs.states_scan(states(campus, _run_periods(run_dir)), bus, cases, spectrum_orders=sorted(spectrum_orders),
+                           spectrum_demo=demo, limit_h=limit, limit_assumed=not_code, notes=notes,
+                           should_stop=should_stop)
     later = branch_differences(run_dir)
     if later:
         study = dataclasses.replace(

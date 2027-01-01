@@ -46,7 +46,9 @@ def series_from(timestamps: list[str], values: list[float], timezone: str | None
         raise SeriesInputError("timestamps mix offset-carrying and naive values; "
                                "send every timestamp with an offset, or none")
     try:
-        idx = pd.DatetimeIndex(pd.to_datetime(list(raw), utc=bool(aware.all())))
+        from services.text_times import read_times
+
+        idx = read_times(raw, utc=bool(aware.all()))
     except (ValueError, TypeError) as exc:
         raise SeriesInputError(f"unparseable timestamp: {exc}") from exc
     if idx.isna().any():

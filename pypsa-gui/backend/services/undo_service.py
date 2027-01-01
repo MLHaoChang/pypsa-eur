@@ -173,6 +173,19 @@ def push(netcdf_bytes: bytes, user_ts_data: dict, template_meta: bytes | None = 
     return entry
 
 
+def drop_taken(taken_id: str) -> None:
+    """Remove the step of the take ``taken_id`` and every step on top of it, when the stack still holds it."""
+    u = _active()
+    with u.lock:
+        for at, (payload, _size) in enumerate(u.stack):
+            taken = pickle.loads(payload).get("taken")
+            if taken is not None and taken.get("id") == taken_id:
+                while len(u.stack) > at:
+                    u.total_bytes -= u.stack.pop()[1]
+                u.pops += 1
+                return
+
+
 def discard(token: tuple, state: _UndoState | None = None) -> bool:
     """Drop the one entry ``push`` returned as ``token``, wherever it sits, by
     identity, never "the last one" (AA 39 (b): a rolled-back write's own step).

@@ -254,6 +254,7 @@ FEEDERS = "counts a bus's feeders; its callers refuse switches or say that their
 OWN_DRAFT = (
     "reads only the campus it has drafted itself, and a draft writes no switches"
 )
+NOT_COSTED = "names what the purchase table leaves out; its caller, the investment, has built the campus through the gate"
 KNOWS = "knows switches and takes them into account"
 LIBRARY = "names the kinds of the equipment library"
 TEXT = "names a line of a text file, never a cable or an overhead line"
@@ -291,8 +292,8 @@ HOW = {
     "gridspine/static/campus_hours.py": RESULT,
     "gridspine/static/campus_invest.py": GATE,
     "gridspine/static/campus_joint.py": GATE,
-    "gridspine/static/campus_load_pf.py": GATE,
     "gridspine/static/campus_milp.py": GATE,
+    "gridspine/static/campus_not_costed.py": NOT_COSTED,
     "gridspine/static/campus_ratings.py": BUILT,
     "gridspine/static/campus_sc.py": KNOWS,
     "gridspine/static/campus_reactive.py": BUILT,
@@ -550,6 +551,7 @@ def test_every_module_on_the_list_exists():
             "rank_campus",
             "size_campus",
             "rate_campus",
+            "harmonic_scan_campus",
             "run_unstated",
             "counted_unbuilt",
         )
