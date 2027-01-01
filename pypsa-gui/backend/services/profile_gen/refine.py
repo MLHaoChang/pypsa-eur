@@ -597,6 +597,12 @@ def _run(ctx, series, meta, ops, component_type, attribute, *, replaying: bool,
         new_meta["unit"] = "MW"
         new_meta.pop("scale_mw", None)
         new_meta.pop("per_unit_mean_of", None)
+        if "counts" in new_meta:
+            # A need made from counts: the edited series is no longer what the
+            # counts give, so their per-unit peaks have no scale to stand on.
+            new_meta["counts"] = {
+                **{k: v for k, v in new_meta["counts"].items()
+                   if not k.startswith("peak_")}, "edited_after": True}
     new_meta["refinements"] = [*list(meta.get("refinements") or []), *records] \
         if not replaying else [*list(after or []), *records]
     prov = str(meta.get("provenance") or "synthetic/assumed")

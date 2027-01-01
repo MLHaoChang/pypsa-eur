@@ -100,10 +100,14 @@ ALLOWED: dict[str, tuple[int, str]] = {
                                               "HOURS_PER_YEAR) scales annual costs; a unit, not a step"),
     "harness/fact_identity.py": (1, "comment: capex per horizon, nyears = Σ objective weights / 8760"),
     "legacy_import.py": (1, "prose describing a legacy fixture"),
-    "profile_gen/load_archetypes.py": (1, "an archetype is drawn on the source year's "
+    "profile_gen/load_archetypes.py": (4, "an archetype is drawn on the source year's "
                                           "HOURS by design (load shapes are hourly only); "
                                           "apply aligns it onto the snapshots and refuses "
-                                          "a sub-hourly axis"),
+                                          "a sub-hourly axis. Issue 87's count kinds: the "
+                                          "same hourly year, arrival moments as fractional "
+                                          "hours of it, and the one-hour jump over the hour "
+                                          "daylight saving skips; the peak inside the hour "
+                                          "stands beside the hourly value"),
     "profile_gen/load_upload.py": (1, "resamples a meter export to HOURLY power, the load "
                                       "family's axis: sub-hourly readings are averaged and a "
                                       "coarser step is refused, never assumed"),
@@ -217,6 +221,7 @@ def test_the_inventory_is_pinned():
     # TS 02: profile_gen/availability.py (1) added.
     # TS 01 B3: profile_gen/load_upload.py (1) added.
     # TS 01 B1: profile_gen/load_archetypes.py (1) added.
+    # Issue 87: profile_gen/load_archetypes.py 1 -> 4 (count kinds).
     # G-a: profile_gen/compare.py (1) annualises weighted CF in calendar-year hours.
     # LC-18: harness/sensitivity_comparison.py (1) annualises in h/yr.
     # G2P-10: solver/process_uc.py (1) recognises the hourly year time base.
@@ -242,6 +247,6 @@ def test_the_inventory_is_pinned():
     # Integrated design slice 1: adequacy/eh_study.py +1, a repair longer than a full year (repair_note).
     # solver/minimum_times.py (1), the upper bound of a minimum up or down time.
     # snapshot_index.py (4) turns calendar step lengths into hours and back.
-    assert sum(c for c, _ in ALLOWED.values()) == 132
+    assert sum(c for c, _ in ALLOWED.values()) == 135
     assert len(ALLOWED) == 69
     assert all(reason for _, reason in ALLOWED.values())
