@@ -292,6 +292,7 @@ def baseline_key(inputs, *, draws, seed, cov_target, max_draws, batch,
     trust. Content, never ``id()``.
     """
     from services.adequacy.plant_chain import plant_key
+    from services.adequacy.starts import key as starts_key
 
     h = hashlib.sha256()
     for u in inputs.units:
@@ -333,6 +334,8 @@ def baseline_key(inputs, *, draws, seed, cov_target, max_draws, batch,
     h.update(np.ascontiguousarray(inputs.residual, dtype=np.float64).tobytes())
     h.update(np.ascontiguousarray(inputs.weights, dtype=np.float64).tobytes())
     h.update(repr(tuple(inputs.periods)).encode())
+    # E4-40: the sets that can fail to start, only when there are any.
+    h.update(starts_key(inputs))
     if starts := getattr(inputs, "stretches", ()):  # E4-35, only when there are any
         h.update(f"\x17{tuple(int(x) for x in starts)}".encode())
     # DC chain 72: the common-cause events, only when there are any, so a key

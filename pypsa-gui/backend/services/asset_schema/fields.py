@@ -172,7 +172,10 @@ def _outages(with_cf_flag: bool, assumed: bool = True) -> tuple[FieldSpec, ...]:
     rows = (
         _share("outage_rate_value", "performance", "Forced-outage rate", "Share of time the asset is out on a "
                "forced outage, e.g. 5 %. Empty uses the carrier's library default. Read by the adequacy and FMEA "
-               "analysis only; the dispatch is unaffected."),
+               "analysis only; the dispatch is unaffected."
+               + (" Leave out failed starts here; they are counted separately. The rate counts while the generator "
+                  "stands still too, which can make the hours without supply too high."
+                  if with_cf_flag else "")),
         FieldSpec("outage_rate_basis", "performance", "Outage-rate basis", "What the rate is: FOR (service-hours "
                   "based, what NERC GADS class averages publish) or EFORd (demand based). They differ materially for "
                   "peakers with reserve-shutdown hours; the tool stores which one you entered and never converts "
@@ -187,6 +190,10 @@ def _outages(with_cf_flag: bool, assumed: bool = True) -> tuple[FieldSpec, ...]:
             FieldSpec("p_max_pu_includes_outages", "performance", "Availability includes outages", "Tick when the "
                       "availability profile already accounts for forced outages (a historical capacity-factor "
                       "table). The adequacy engines then apply no outage rate on top.", kind="bool"),
+            _share("start_failure_rate", "performance", "Chance to fail at a start", "How often the generator does "
+                   "not start, or not take the load, when it is called, e.g. 1 %. It comes on top of the outage rate. "
+                   "Empty: 0.94 % (assumed) for generators that burn a fuel, and the goal is checked at 1.88 % as "
+                   "well. Only 0 leaves failed starts out. Read by the adequacy analysis only."),
         )
     return rows
 
@@ -807,7 +814,7 @@ SHUNT_IMPEDANCE: tuple[FieldSpec, ...] = (
 _ZERO = {"marginal_cost", "fom_cost", "curtailment_cost", "start_up_cost", "shut_down_cost", "stand_by_cost"}
 _CLEAR = {"p_nom_max", "e_nom_max", "s_nom_max", "v_nom_0", "v_nom_1", "lifetime", "overnight_cost", "discount_rate", "ramp_limit_up",
           "ramp_limit_down", "e_sum_min", "e_sum_max",
-          "outage_rate_value", "outage_rate_basis", "mttr_hours", "p_max_pu_includes_outages",
+          "outage_rate_value", "outage_rate_basis", "mttr_hours", "p_max_pu_includes_outages", "start_failure_rate",
           "relief_response_s", "relief_failure_on_demand",
           _ranges.CLASS_COL, *_ranges.GOOD_COLS, *_ranges.BAD_COLS,
           _ranges.REPLACEMENT_COL}

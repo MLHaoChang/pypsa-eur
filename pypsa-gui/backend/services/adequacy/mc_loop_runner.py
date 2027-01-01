@@ -98,7 +98,7 @@ def start_mc(
     from services.adequacy.enough_draws import MAX_LOOP_DRAWS
     from services.adequacy.mc import (
         MAX_DRAWS,
-        MC_WARNING_V1,
+        mc_warning,
         BatchStopped,
         mc_adequacy,
         transition_probs,
@@ -374,7 +374,7 @@ def start_mc(
                     keep_stopped=True, cov_target=cov_target, progress=on_drawing,
                     # E4-11 and B5: every stage, and both results where the app
                     # cannot tell which connection limits.
-                    every_stage=True, either=True, **most)
+                    every_stage=True, either=True, worst_starts=True, **most)
                 res = site_shortfall.withheld(case, res, target_horizon)
                 if side:
                     verdicts.append((res.get("goal") or {}).get("verdict"))
@@ -495,7 +495,7 @@ def start_mc(
                     # Phase 12c: a SIBLING of `elcc`, never a row in it.
                     "elcc_portfolio": portfolio,
                     "warning": with_loads_off(
-                        MC_WARNING_V1 + site_shortfall.counted_text(
+                        mc_warning(inputs) + site_shortfall.counted_text(
                             whole, credits=baseline is not None), inputs.loads_off),
                     # Phase 12c-pre: the units whose outages were sampled ON
                     # their availability series rather than at nameplate.

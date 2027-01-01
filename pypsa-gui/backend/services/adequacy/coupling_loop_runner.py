@@ -210,7 +210,7 @@ def start_coupling_loop(
     from services.adequacy.grid_connection import battery_field, plan_batteries_field
     from services.adequacy.mc import (
         MAX_DRAWS,
-        MC_WARNING_V1,
+        mc_warning,
         clock_field,
         fleet_disclosures,
     )
@@ -568,7 +568,11 @@ def start_coupling_loop(
         "not_decided": None,
         "verdict": None,
         "warning": with_loads_off(
-            MC_WARNING_V1 + " " + LOOP_WARNING_V1 + sized_on + missing_note(no_data),
+            mc_warning(inputs)
+            + " "
+            + LOOP_WARNING_V1
+            + sized_on
+            + missing_note(no_data),
             inputs.loads_off,
         ),
         "error": None,
@@ -844,7 +848,7 @@ def start_coupling_loop(
                 plan_no_data.get(told["eps_permyriad"], no_data) if told else no_data
             )
             warning = with_loads_off(
-                MC_WARNING_V1
+                mc_warning(inputs)
                 + " "
                 + LOOP_WARNING_V1
                 + sized_on

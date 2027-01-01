@@ -93,6 +93,9 @@ CASE_MISSING = (
     "the run was stopped before every case of the assumed failure data was ready"
 )
 
+#: ... and where a stop kept the result with the worst chance of a failed start from being ready (E4-40).
+STARTS_MISSING = "the run was stopped before the result with the worst chance of a failed start was ready"
+
 STAGE_MISSING = "the simulation did not report every period"
 
 #: What to do about a fault in the simulation.
@@ -409,7 +412,6 @@ def stages_at_both_ends(
     *,
     undecided: str,
     ends_settle: bool,
-    named: str | None = None,
 ) -> dict:
     """``{stages, worst_stage}`` of a staged plan judged at the bad and at the
     good end of assumed failure data; ``{}`` for a plan with one stage.
@@ -419,8 +421,9 @@ def stages_at_both_ends(
     bad end, misses it when it does so at the good end, and is ``undecided`` in
     between. ``ends_settle`` False: another mix can be worse than the bad end,
     or there is none, so under an undecided plan no stage is decided. The hours
-    are the bad end's, the range holds both ends'. ``named`` is the period the
-    plan's note is about, kept as the worst where it is no better than it."""
+    are the bad end's, the range holds both ends'. Of several periods with the
+    same answer the worst is the one with the most hours at the bad end, also
+    where the plan's note is about another: it names its own period."""
     if not bad.get("stages") or not good.get("stages"):
         return {}
     at_good = {s["period"]: s for s in good["stages"]}
@@ -435,7 +438,7 @@ def stages_at_both_ends(
         stages.append({**s, "verdict": word, "lole_ci_h_per_year": ci})
 
     def rank(s):
-        return _RANK[s["verdict"]], s["period"] == named, s["lole_h_per_year"]
+        return _RANK[s["verdict"]], s["lole_h_per_year"]
 
     worst = max(stages, key=rank)
     if _RANK[worst["verdict"]] != _RANK[verdict]:
@@ -597,11 +600,10 @@ def not_confident_copy(
         else "the study did not report how much one more sampled draw is worth"
     )
     if goal.get("held_by"):
-        from services.adequacy.rare_outages import outages_of
+        from services.adequacy.rare_outages import failures_of
 
         event_clause = (
-            f"the draws hold too few outages {outages_of(goal['held_by'])} "
-            "to rule them out"
+            f"the draws hold too few {failures_of(goal['held_by'])} to rule them out"
         )
     if goal.get("held_apart"):
         event_clause = _apart_text(goal)
@@ -628,7 +630,7 @@ def not_confident_copy(
 
 def _undecided_text(mc: dict, goal: dict, target_h: float, lever: str, years: float) -> str:  # fmt: skip
     """A plan drawn up to the limit without a decision (``enough_draws``)."""
-    from services.adequacy.rare_outages import quoted
+    from services.adequacy.rare_outages import failures_of
 
     if goal.get("feeder_text"):
         return f"Reliability goal not decided for the plan at {lever}: {goal['feeder_text']} "
@@ -647,8 +649,9 @@ def _undecided_text(mc: dict, goal: dict, target_h: float, lever: str, years: fl
             "The estimate lies on the goal itself, so more draws would not decide it. "
             "Plan a little more supply, or allow more shortfall. "
         )
+    rare = failures_of(goal["held_by"])
     return head + (
-        f"Outages of {quoted(goal['held_by'])} are too rare to draw "
+        f"{rare[0].upper()}{rare[1:]} are too rare to draw "
         "often enough. Check their outage data, or plan supply for such an outage. "
     )
 
@@ -672,7 +675,7 @@ def _draws_wanted(goal: dict) -> str:
 
 def _held_by_also(goal: dict) -> str:
     """What else than single rare outages keeps a plan undecided, and what to do."""
-    from services.adequacy.rare_outages import quoted
+    from services.adequacy.rare_outages import failures_of
 
     said = ""
     if goal.get("held_apart"):
@@ -680,9 +683,8 @@ def _held_by_also(goal: dict) -> str:
             f"N{_apart_text(goal)[1:]}. Join the parts, or study each one on its own. "
         )
     if goal.get("held_by"):
-        said += (
-            f"Outages of {quoted(goal['held_by'])} are too rare to draw often enough. "
-        )
+        rare = failures_of(goal["held_by"])
+        said += f"{rare[0].upper()}{rare[1:]} are too rare to draw often enough. "
     if "joint" in goal["held_by_also"]:
         said += "Units that rarely fail at the same time may cost more than the draws show. "
     if "start" in goal["held_by_also"]:
@@ -721,8 +723,12 @@ def undecided_text(res: dict, target_h: float, years: float) -> str:
         return f"Reliability goal not decided: {STAGE_MISSING}, so the goal could not be checked in each one. {FAULT_NEXT}"
     if goal.get("undecided_by_start"):
         return f"Reliability goal not decided: {goal['settle_reason']}."
-    if goal.get("settle_reason") in (OTHER_MISSING, CASE_MISSING):
+    if goal.get("settle_reason") in (OTHER_MISSING, CASE_MISSING, STARTS_MISSING):
         return f"Reliability goal not decided: {goal['settle_reason']}. Run the study again to the end."
+    if goal.get("held_starts"):
+        from services.adequacy.start_range import held_text
+
+        return f"Reliability goal not decided: {held_text(goal, target_h / years)}"
     if goal.get("feeder_text"):
         return f"Reliability goal not decided: {goal['feeder_text']}"
     where = range_text(
@@ -742,21 +748,26 @@ def undecided_text(res: dict, target_h: float, years: float) -> str:
         f"The estimate is {float(res['lole_hours']) / years:.3g} h/yr without supply, {where}/yr, "
         f"and the goal is {target_h / years:.3g} h/yr. "
     )
+    ways_on = "Plan a little more supply, or allow more shortfall."
+    if goal.get("top_starts"):
+        from services.adequacy.start_range import top_text
+
+        head += top_text(goal, target_h / years)
+        ways_on = "Enter the chance your generators have, plan a little more supply, or allow more shortfall."
     if goal.get("settle_draws") is not None:
         head += _draws_wanted(goal)
         return head + (
-            "Run the study again to the end."
-            if goal.get("stopped")
-            else "Plan a little more supply, or allow more shortfall."
+            "Run the study again to the end." if goal.get("stopped") else ways_on
         )
     if goal.get("held_by_also") or goal.get("held_by"):
         head += _held_by_also({"held_by_also": (), **goal}).rstrip()
         if goal.get("stopped") and "joint" in goal.get("held_by_also", ()):
             head += " Or run the study again to the end: more draws can show it."
+        if goal.get("top_starts"):
+            head += " Entering the chance your generators have can help too."
         return head
     return head + (
-        "The estimate lies on the goal itself, so more draws would not decide it. "
-        "Plan a little more supply, or allow more shortfall."
+        f"The estimate lies on the goal itself, so more draws would not decide it. {ways_on}"
     )
 
 

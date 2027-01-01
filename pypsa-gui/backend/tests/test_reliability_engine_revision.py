@@ -23,7 +23,7 @@ def _net(p_nom=100.0, freq="h", rate=0.05, **gen):
     n.add("Bus", "c", carrier="AC")
     n.add("Load", "l", bus="b", p_set=50.5)
     n.add(
-        "Generator", "g", bus="b", p_nom=p_nom, carrier="genset",
+        "Generator", "g", bus="b", p_nom=p_nom, carrier="none",
         outage_rate_value=rate, outage_rate_basis="FOR", mttr_hours=50.0, **gen,
     )  # fmt: skip
     # A fractional size without outage data was never summed in 32 bit.
@@ -269,7 +269,12 @@ def test_a_study_from_before_the_open_path_rule_is_old_only_where_it_matters(
     made_with,
 ):
     # Revision 13 (E4-38): some supply has no open path to a load, or loads lie apart.
-    from tests.test_supply_connected import hand_case
+    from tests import test_supply_connected
+
+    def hand_case(*a, **kw):
+        n = test_supply_connected.hand_case(*a, **kw)
+        n.generators["start_failure_rate"] = 0.0
+        return n
 
     rec = _record(**{R.ENGINE_KEY: made_with})
     assert R.outdated(rec, hand_case(1.0)) is False
@@ -580,8 +585,9 @@ def _two_batteries(control="automatic", role="grid_import", **second):
     return n
 
 
-def test_only_several_batteries_with_a_control_mark_a_study_for_the_order():
-    """E4-60: made after every other correction, so only this rule is asked."""
+def test_only_several_batteries_with_a_control_mark_a_study_for_the_order(monkeypatch):
+    """E4-60: made after every earlier correction, and the later ones have nothing to say here."""
+    monkeypatch.setattr(R, "_proved", lambda rule, n: True)
     from services.solver.split_storage import migrate_storage_unit
 
     old = _record(report={"mc_lole_h": 1.0}, **{R.ENGINE_KEY: 15})
@@ -642,6 +648,8 @@ def test_every_revision_has_its_rule(monkeypatch):
         eh_role="grid_import",
     )
     camp.add("Load", "camp", bus="c", p_set=5.0)
+    sets = _net()
+    sets.generators["carrier"] = "diesel"
     marked_by = {
         2: ({"mc_lole_h": 1.0}, _net(p_nom=33.3)),
         5: ({"mc_lole_h": 1.0}, linked),
@@ -655,6 +663,8 @@ def test_every_revision_has_its_rule(monkeypatch):
         15: ({"mc_lole_h": 1.0}, _staged_net()),
         16: ({"mc_lole_h": 1.0}, _two_batteries()),
         17: ({"mc_lole_h": 1.0}, _named_like_a_bus("tank", "b")),
+        18: ({"archetype": "weak_flexible"}, _two_imports(p_max_pu=0.5)),
+        19: ({"mc_lole_h": 1.0}, sets),
     }
     # 12 marks every verdict and 9 every study with must-stay-on feeders, so 3, 4, 6
     # and 11 mark no study alone any more.
@@ -894,3 +904,54 @@ def test_an_older_study_whose_supply_misses_a_load_is_old(made_with, old):
     n.add("Link", "shut", bus0="far", bus1="b", p_nom=20.0, p_max_pu=0.0, carrier="AC")
     n.generators.loc[n.generators.index[0], "bus"] = "far"
     assert R.outdated(rec, n) is old
+
+
+def _two_imports(second=10.0, **kw):
+    n = _net()
+    n.add(
+        "Link",
+        "imp",
+        bus0="c",
+        bus1="b",
+        p_nom=30.0,
+        carrier="AC",
+        eh_role="grid_import",
+    )
+    n.add("Link", "imp2", bus0="c", bus1="b", p_nom=second, carrier="AC",
+          eh_role="grid_import", **kw)  # fmt: skip
+    return n
+
+
+@pytest.mark.parametrize(
+    "net, marked",
+    [
+        (lambda: None, True),
+        (lambda: object(), True),
+        (lambda: _two_imports(p_max_pu=0.5), True),
+        (lambda: _two_imports(), True),  # alike but for size: a failure leaves 30 or 10
+        (lambda: _two_imports(second=30.0, p_max_pu=0.5), False),  # equal sizes
+    ],
+)
+def test_an_older_weak_grid_study_with_imports_of_different_size_is_old(net, marked):
+    # Revision 18: the cap is shared by size.
+    assert R._cap_shared_evenly({"archetype": "weak_flexible"}, net()) is marked
+
+
+def test_only_a_weak_grid_study_before_revision_18_is_marked_for_the_cap():
+    n = _two_imports(p_max_pu=0.5)
+    weak = {"archetype": "weak_flexible"}
+    assert R.outdated(_record(report=weak, **{R.ENGINE_KEY: 17}), n)
+    assert not R.outdated(_record(report=weak, **{R.ENGINE_KEY: 18}), n)
+    strong = {"archetype": "strong_grid"}
+    assert not R.outdated(_record(report=strong, **{R.ENGINE_KEY: 17}), n)
+
+
+@pytest.mark.parametrize("made_with, old", [(None, True), (18, True), (19, False)])
+def test_an_older_study_with_a_set_that_has_to_start_is_old(made_with, old):
+    # Revision 19 (E4-40): a generator with a fuel may fail to start.
+    n = _net()
+    rec = _record(**{R.ENGINE_KEY: made_with})
+    n.generators.loc["g", "carrier"] = "diesel"
+    assert R.outdated(rec, n) is old
+    n.generators["start_failure_rate"] = 0.0
+    assert R.outdated(rec, n) is False

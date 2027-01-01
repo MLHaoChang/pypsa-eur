@@ -141,6 +141,21 @@ class Run:
         self.when = np.logical_or.reduce(
             [np.zeros(H, bool), *(a.hours for a in self.of)]
         )
+        self.sets = [()] * len(self.of)
+
+    def without_failed_starts(self, inputs, calls) -> None:
+        """A set that a failed start keeps away charges nothing either.
+        ``calls``: the ``starts.Run`` of the same draws, one step ahead."""
+        self.calls = calls
+        sets = [(k, i, inputs.units[i]) for k, (i, _p) in enumerate(inputs.starts.sets)]
+        self.sets = [
+            [
+                (k, u.aside * calls.part[k])
+                for k, i, u in sets
+                if i in names and getattr(u, "aside", None) is not None
+            ]
+            for names, _mw in self.sinks
+        ]
 
     def start_block(self, names, p_nom, e_nom, eff_s, eff_d) -> None:
         """``names``: the block's stores in the order of the arrays."""
@@ -169,12 +184,17 @@ class Run:
         p_nom, e_nom, eff_s, eff_d = self.arrays
         left = p_nom[:, None] * dt - np.maximum(soc - was, 0.0) / eff_s[:, None]
         left = np.maximum(left, 0.0)
-        for (_units, mw), reached, grid in zip(self.sinks, self.reached, self.grid):
+        for (_units, mw), reached, sets, grid in zip(
+            self.sinks, self.reached, self.sets, self.grid
+        ):
             rows = np.array([i for i, when in reached if when[h]], dtype=int)
             if not rows.size:
                 continue
             level, power = soc[rows], left[rows]
-            gives = mw[h] * dt
+            gives = mw[h]
+            for j, own in sets:
+                gives = gives - own[h] * self.calls.held[j]
+            gives = gives * dt
             k, ratio = (None, None) if grid is None else (grid[0], grid[1][h])
             if k is not None and spare and spare[k] is not None:
                 # Shut: 0, also of a grid that always has enough.

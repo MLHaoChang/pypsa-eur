@@ -18,7 +18,8 @@ clearly below or above the goal:
   with it.
 * In a period with fewer such draws the upper end is not below what outages that rarely come together may cost
   (``rare_outages.with_joint_line``, E4-39). The mean and this line may each be wrong on the upper side, at most 2.5 %
-  of the time, so a false "reached" stays below 5 % in all.
+  of the time, so a false "reached" stays below 5 % in all. Where generators have to start, that line shares its 2.5 %
+  with the one for rare failed starts (``joint_outages.shares_of``).
 * What the stores' level at the start can still change is on the upper end too (``run_up.Plan.left``, E4-35).
 * Feeders that are counted in closed form are part of every draw: a period of ``H`` hours in which they are out for
   ``P`` turns a draw's ``x`` hours into ``x (1 - P/H) + P``. They must not be drawn as well. ``P`` is no random
@@ -43,6 +44,7 @@ Without a goal it draws until the mean's relative error is ``cov_target``, at th
 from __future__ import annotations
 
 import copy
+import dataclasses
 import functools
 import itertools
 import math
@@ -52,10 +54,18 @@ import numpy as np
 
 from services.adequacy import lole_verdict as lv
 from services.adequacy import rare_outages as ro
+from services.adequacy import start_range
 from services.adequacy.joint_outages import ERROR as JOINT_ERROR
+from services.adequacy.joint_outages import shares_of
 from services.adequacy.mc import SHORTFALL_TOL
 from services.adequacy.metrics import HOURS_PER_YEAR
-from services.adequacy.run_up import over_both_starts, plan_of, ran_once, repeated
+from services.adequacy.run_up import (
+    over_both_starts,
+    plan_of,
+    ran_once,
+    repeated,
+    sets_at_once,
+)
 
 __all__ = [
     "LOOP_STREAM",
@@ -72,6 +82,8 @@ MAX_LOOP_DRAWS = 256_000
 
 #: Draws of a run that has a rare outage in every draw (``PlanDraws._sharpen``).
 RARE_RUN_DRAWS = 2_000
+#: With no more draws than this at the last look, nearly the same failed starts are too rare as in such a run.
+SHARP_DRAWS = 4 * RARE_RUN_DRAWS
 
 #: Draws times steps simulated at once, a draw's run-up included: 2,500 draws of a year. A step costs about the same for
 #: 250 draws as for 2,500, so small batches are slow; these take a few hundred MB.
@@ -81,10 +93,18 @@ BATCH_CELLS = 2_500 * int(HOURS_PER_YEAR)
 #: Batches spawn ``0, 1, ...`` from a seed, so a key this large is no batch of another run with the same seed.
 LOOP_STREAM = 2**32 - 2**21
 
+#: The random numbers of the two pairs of runs with more failed starts (``_sharpen``, ``_sharpen_last``), as large a key.
+STARTS_STREAM = 2**32 - 2**20
+
 
 def loop_seed(seed: int) -> np.random.SeedSequence:
     """A fresh sequence each time: spawning from one moves it on."""
     return np.random.SeedSequence(int(seed), spawn_key=(LOOP_STREAM,))
+
+
+def _on_stream(seed: np.random.SeedSequence, key: int) -> np.random.SeedSequence:
+    """Other random numbers than those of ``seed`` and of its batches."""
+    return np.random.SeedSequence(seed.entropy, spawn_key=(*seed.spawn_key, key))
 
 
 def _short_without(p):
@@ -221,10 +241,15 @@ class PlanDraws:
             float(left.get(lab, (0.0, 0.0))[0]) for lab, _s, _e in inputs.periods
         ]
         self._joint_h = 0.0
+        self.starts = self._starts_line(None, None)
         self.verdict: str | None = None
         self.settled = False
         self._short_seen = 0
         self._sharp = False
+        #: ``starts`` holds what the runs with more failed starts show; the same for every stage
+        self.starts_ran = False
+        #: ``_sharpen_last``'s line, None before it ran
+        self.starts_last: list | None = None
         self._at = (0, 0.0, 0.0, None)
         self._hours = None  # every draw's hours short per period, at the last look
         self._started = self._told = time.monotonic()
@@ -245,9 +270,12 @@ class PlanDraws:
         return out
 
     def _needed_for(self, periods) -> int:
-        """Draws that hold everything that can fail in ``periods`` often enough, of what the limit allows at all."""
-        return max((math.ceil(ro.DECIDE_DRAWN / by_period[k]) for by_period in self._chances for k in periods
-                    if self._can_be_short[k] and by_period[k] > 0.0 and ro.DECIDE_DRAWN / by_period[k] <= self.limit), default=0)  # fmt: skip
+        """Draws that hold everything that can fail in ``periods`` often enough, of what the limit allows at all; and
+        the failed starts that ``starts`` doesn't have."""
+        fewest = 0 if self.inputs.starts is None else min(RARE_RUN_DRAWS, self.limit)
+        needed = [math.ceil(ro.DECIDE_DRAWN / by_period[k]) for by_period in self._chances for k in periods
+                  if self._can_be_short[k] and by_period[k] > 0.0 and ro.DECIDE_DRAWN / by_period[k] <= self.limit]  # fmt: skip
+        return max([fewest, *needed])
 
     def _hours_of(self, line) -> float:
         """What a line may add in the periods judged here."""
@@ -287,7 +315,37 @@ class PlanDraws:
 
     @property
     def lines(self) -> list[ro.RareOutage]:
-        return [*self.rare, *self.rare_pockets]
+        return [*self.rare, *self.rare_pockets, *self.starts]
+
+    def _starts_line(self, before, run, draws=RARE_RUN_DRAWS) -> list[ro.RareOutage]:
+        """What failed starts too rare for a run of ``draws`` may add. They never ask for more draws: a cause that
+        takes four sets would need as many as the limit on every plan."""
+        if self.inputs.starts is None:
+            return []
+        got = start_range.line(
+            self.inputs, before, run, areas=self.areas, least=ro.DECIDE_DRAWN,
+            draws=draws, stop_event=self._stop, error=self.starts_error)  # fmt: skip
+        return [] if got is None else [got]
+
+    def _starts_drawn(self, n: int) -> None:
+        """The draws so far hold more kinds of failed starts often enough than ``RARE_RUN_DRAWS`` would: only the rest
+        may still add hours."""
+        if self.starts and n > RARE_RUN_DRAWS:
+            self._lower_starts(self._starts_line(None, None, n))
+
+    def _lower_starts(self, line: list[ro.RareOutage]) -> None:
+        """Each line is a limit of its own in every period, so the lowest counts."""
+        if not line:
+            self.starts = []
+            return
+        old, new = self.starts[0], line[0]
+        self.starts = [
+            dataclasses.replace(
+                new,
+                hours=tuple(map(min, old.hours, new.hours)),
+                mwh=tuple(map(min, old.mwh, new.mwh)),
+            )
+        ]
 
     def _decide(self, line_h: float) -> str | None:
         n, mean, sem, event = self._at
@@ -302,8 +360,11 @@ class PlanDraws:
             # Without any shortfall drawn, nothing is known yet of how precise the figure is.
             self.settled = mean > 0.0 and sem <= self.cov_target * (mean + self._fixed)
             return self.settled
+        self._starts_drawn(n)
         if self._decide(self.line_h) is None and self._decide(0.0) == "pass":
             self._sharpen()
+            if n >= self.limit > SHARP_DRAWS and self._decide(self.line_h) is None:
+                self._sharpen_last(n)
         self.verdict = self._with_joint(hours, self._decide(self.line_h))
         return self.verdict is not None
 
@@ -346,7 +407,17 @@ class PlanDraws:
     @property
     def joint_error(self) -> float:
         """The chance that a look's line of joint outages is too low, so that all looks together stay within it."""
-        return JOINT_ERROR / len(self.counts)
+        return shares_of(JOINT_ERROR, self.inputs)[0] / len(self.counts)
+
+    @property
+    def starts_error(self) -> float:
+        """The same for one pair of runs with more failed starts: half for each, whether or not the second one takes
+        place, since the lower of the two counts."""
+        return shares_of(JOINT_ERROR, self.inputs)[1] / 2.0
+
+    def _starts_run(self, pair: int):
+        """``_run`` with the random numbers of the first (0) or the last (1) pair."""
+        return functools.partial(self._run, stream=STARTS_STREAM + pair)
 
     def _joint(self, hours) -> float:
         """Hours that outages which rarely come together may add at this look (``rare_outages.joint_line``)."""
@@ -391,12 +462,22 @@ class PlanDraws:
 
     def _sharpen(self) -> None:
         """Only the crude lines hold a pass back: once per plan, simulate with each such outage in every draw."""
-        if self._sharp or not self.rare or self._run is None:
+        if self._sharp or not (self.rare or self.starts) or self._run is None:
             return
         self._sharp = True
         if self._progress is not None:
             self._progress({"rare_runs": True})
-        beside = sum(self._hours_of(p) for p in self.rare_pockets) + self._start_h
+        if self.starts and not self.starts_ran:
+            self.starts_ran = True
+            run = self._starts_run(0)
+            before = run(self.inputs, self.areas, RARE_RUN_DRAWS)
+            self._lower_starts(self._starts_line(before, run))
+        if not self.rare:
+            return
+        beside = (
+            sum(self._hours_of(p) for p in (*self.rare_pockets, *self.starts))
+            + self._start_h
+        )
         names = [str(self.inputs.periods[k][0]) for k in self._only]
 
         def passes(res):
@@ -418,6 +499,17 @@ class PlanDraws:
         self.rare = ro.sharpened(
             stub, self.rare, self.inputs, self._run, areas=self.areas,
             passes=passes, draws=RARE_RUN_DRAWS, stop_event=self._stop)  # fmt: skip
+
+    def _sharpen_last(self, n: int) -> None:
+        """The last look's draws hold most failed starts often enough: only the kinds that are still too rare are made
+        more frequent once more, which the first time (``_sharpen``) shared the run with all the others."""
+        if not self.starts or self._run is None:
+            return
+        if self.starts_last is None:
+            run = self._starts_run(1)
+            before = run(self.inputs, self.areas, RARE_RUN_DRAWS)
+            self.starts_last = self._starts_line(before, run, n)
+        self._lower_starts(self.starts_last)
 
     def needed(self) -> int | None:
         """Draws that would decide the plan, or without a goal make its mean precise enough, if its mean and spread
@@ -580,11 +672,18 @@ class StageDraws:
 
     def __call__(self, hours) -> bool:
         for stage in self.stages:
-            stage.rare = self.plan.rare
+            # A line that one stage lowered is lower for the next too.
+            stage.rare, stage.starts = self.plan.rare, self.plan.starts
+            stage.starts_ran, stage.starts_last = (
+                self.plan.starts_ran,
+                self.plan.starts_last,
+            )
             stage(hours)
-            self.plan.rare = (
-                stage.rare
-            )  # a line that one stage lowered is lower for the next too
+            self.plan.rare, self.plan.starts = stage.rare, stage.starts
+            self.plan.starts_ran, self.plan.starts_last = (
+                stage.starts_ran,
+                stage.starts_last,
+            )
         words = [s.verdict for s in self.stages]
         self.verdict = (
             "miss" if "miss" in words else "pass" if set(words) == {"pass"} else None
@@ -627,7 +726,7 @@ def _batch(inputs, areas=(), *, stop_event=None) -> int:
     if plan := plan_of(inputs, areas, stop_event=stop_event):
         again = zip(inputs.periods, repeated(inputs))
         steps += plan.repeats * sum(end - start for (_lab, start, end), x in again if x)
-    return max(BATCH_CELLS // steps, 1)
+    return max(min(BATCH_CELLS // steps, sets_at_once(inputs, steps)), 1)
 
 
 def study_seed(seed: int) -> np.random.SeedSequence:
@@ -707,8 +806,13 @@ def _with_beside(simulate, once, with_pockets) -> dict:
     # The ranges of the horizon come with the goal; EUE and the periods span both results here.
     spanned = gc.span_both({**both, "lole_ci": [0.0, 0.0], "batteries": {
         **both["batteries"], "beside": {**figures, "lole_ci": [0.0, 0.0]}}})  # fmt: skip
-    return {**both, "eue_ci": spanned["eue_ci"], "by_period": spanned["by_period"],
-            "lole_ci": goal["range_h"], "goal": goal}  # fmt: skip
+    both |= {"eue_ci": spanned["eue_ci"], "by_period": spanned["by_period"]}
+    # ``res``'s own lines, unless the goal has its reasons from ``other``.
+    return {
+        **_lines_behind(goal, both, other, res),
+        "lole_ci": goal["range_h"],
+        "goal": goal,
+    }
 
 
 def _with_full_start(simulate, once, inputs, keep_stopped: bool) -> dict:
@@ -761,17 +865,26 @@ def _figures_of(other: dict, beside: dict) -> dict:
     return {k: other.get(k, x) for k, x in beside.items()}
 
 
+#: What of a ``goal`` block says why one result is undecided.
+_HELD_BY = ("held_by", "held_by_also", "held_apart")
+
+
 def _stopped_before_the_other(res: dict) -> dict:
     """The goal may hang on the result beside, which a stop kept from being ready."""
     if "goal" not in res:
         return {**res, "stopped": True}
+    return _not_judged(res, lv.OTHER_MISSING)
+
+
+def _not_judged(res: dict, why: str) -> dict:
+    """``res`` stopped before another result that its goal hangs on was ready."""
     goal = {
         k: v
         for k, v in res["goal"].items()
-        if k not in ("held_by", "held_by_also", "held_apart")
+        if k not in (*_HELD_BY, "undecided_by_start")
     }
     goal |= {"verdict": "not_confident", "confident": False, "settle_draws": None, "stopped": True,
-             "settle_reason": lv.OTHER_MISSING}  # fmt: skip
+             "settle_reason": why}  # fmt: skip
     return {
         **res,
         "goal": goal | lv.undecided_stages(goal, "not_confident"),
@@ -793,11 +906,7 @@ def _of_both(one: dict, two: dict) -> dict:
             # Its draws and estimate, for ``lole_verdict.undecided_text``: the plan's own are the first result's.
             out["of"] = {k: two[k] for k in ("n_samples", "lole_hours")}
     else:
-        out = {
-            k: v
-            for k, v in a.items()
-            if k not in ("held_by", "held_by_also", "held_apart")
-        } | span
+        out = {k: v for k, v in a.items() if k not in _HELD_BY} | span
         out |= {"verdict": "not_confident", "confident": False, "settle_draws": None,
                 "settle_reason": lv.ONE_OF_TWO}  # fmt: skip
     if a.get("stopped") or b.get("stopped"):
@@ -814,9 +923,152 @@ def _of_both(one: dict, two: dict) -> dict:
     return out | {"stages": rows, "worst_stage": lv.worst_stage(rows)}
 
 
+def _with_worst_starts(once, inputs, at_worst) -> dict:
+    """``once`` at the assumed chance of a failed start, judged with the worst one measured too (E4-40)."""
+    from services.adequacy.mc import BatchStopped
+
+    def stopped(res):
+        return bool(res.get("stopped") or (res.get("goal") or {}).get("stopped"))
+
+    usual = dataclasses.replace(inputs.starts, high=None)
+    one, two = once(inputs=dataclasses.replace(inputs, starts=usual)), None
+    if not stopped(one):
+        try:
+            two = once(inputs=at_worst)
+        except BatchStopped:
+            pass
+    if two is None or stopped(two):
+        if "goal" not in one:
+            return {**one, "precise": False, "stopped": True}
+        if one["goal"]["verdict"] == "miss" or stopped(one):
+            return one
+        return _not_judged(one, lv.STARTS_MISSING)
+    res = start_range.raised_by(one, two, inputs)
+    if "goal" not in one:
+        return {**res, "precise": one["precise"] and two["precise"]}
+    goal = _of_worst_starts(
+        one["goal"], two, float(inputs.nyears) or 1.0, float(one["lole_hours"])
+    )
+    return {
+        **_lines_behind(goal, res, one, two),
+        "lole_ci": goal["range_h"],
+        "goal": goal,
+    }
+
+
+def _lines_behind(goal: dict, res: dict, one: dict, two: dict) -> dict:
+    """``res`` with the lines (``rare_outages``) of the result that ``goal`` has its reasons from, ``one`` or ``two``,
+    so that what it names is among them. ``res`` has those of ``two``."""
+
+    def held(x):
+        return [x.get(k) for k in _HELD_BY]
+
+    if held(goal) == held(two["goal"]) or not any(held(goal)):
+        return res
+
+    def of(mine, there):
+        rest = {k: v for k, v in mine.items() if k != "rare_outages"}
+        lines = there.get("rare_outages")
+        return {**rest, "rare_outages": lines} if lines else rest
+
+    out = of(res, one)
+    if "by_period" in res:
+        theirs = one["by_period"]
+        out["by_period"] = {k: of(v, theirs[k]) for k, v in res["by_period"].items()}
+    return out
+
+
+def _missed_where_open(a: dict, b: dict) -> bool:
+    """Whether ``b``, which misses the goal, does so in the stage that the joined verdict of a staged plan is about:
+    the open one with the most hours in ``a``."""
+    if "stages" not in a or "stages" not in b:
+        return True
+    pairs = list(zip(a["stages"], b["stages"]))
+    still = [(x, y) for x, y in pairs if {x["verdict"], y["verdict"]} != {"pass"}]
+    return max(still, key=lambda p: p[0]["lole_h_per_year"])[1]["verdict"] == "miss"
+
+
+def _of_worst_starts(a: dict, worst: dict, years: float, hours: float) -> dict:
+    """The ``goal`` block of a plan whose own is ``a``, with ``hours`` short, and the one of the result ``worst``.
+
+    More failed starts never help. So a miss at the assumed chance is one at the worst as well, and else the result at
+    the worst decides: the plan has no more hours at the assumed one, whatever its own draws leave open. Only where
+    chance gives the worst fewer hours do both have to reach the goal."""
+    b = worst["goal"]
+
+    def joined(x, y, own: float, there: float) -> tuple:
+        """``(verdict, range)`` of one stage, or of the horizon."""
+        (word, ours), (other, theirs) = x, y
+        said = (
+            "miss" if word == "miss" else "pass" if other == "pass" else "not_confident"
+        )
+        if there >= own:
+            return said, [min(ours[0], theirs[0]), theirs[1]]
+        return said if word == "pass" else word, lv.span(ours, theirs)
+
+    at_worst = float(worst["lole_hours"])
+    said, spread = joined(
+        (a["verdict"], a["range_h"]), (b["verdict"], b["range_h"]), hours, at_worst
+    )
+    if a["verdict"] != "miss" and b["verdict"] == "miss" and _missed_where_open(a, b):
+        out = {k: v for k, v in a.items() if k not in _HELD_BY}
+        why = start_range.HELD if a["verdict"] == "pass" else start_range.HELD_OPEN
+        out |= {"settle_draws": None, "settle_reason": why}
+    elif a["verdict"] == "miss" or (a["verdict"] != "pass" and said != b["verdict"]):
+        out = a
+    else:
+        out = b
+    if "stages" in a:
+        out = {**out, "stages": a["stages"], "worst_stage": a["worst_stage"]}
+    out = {**out, "verdict": said, "range_h": spread, "confident": said == "pass"}
+    usual, held = hours / years, at_worst / years
+    still = {a["verdict"], b["verdict"]} == {"not_confident"}
+    if "stages" in a and "stages" in b:
+        rows = []
+        for x, y in zip(a["stages"], b["stages"]):
+            word, ci = joined(*((s["verdict"], s["lole_ci_h_per_year"]) for s in (x, y)),
+                              *(s["lole_h_per_year"] for s in (x, y)))  # fmt: skip
+            rows.append({**x, "verdict": word, "lole_ci_h_per_year": ci})
+        # The block of a staged plan says why its worst stage is held: that of the result it is from.
+        about = (
+            (b if out["settle_reason"] == b["settle_reason"] else a)["worst_stage"]
+        )["period"]
+        out["stages"], out["worst_stage"] = rows, lv.worst_stage(rows)
+        at = out["worst_stage"]["period"]
+        words = [r["verdict"] for r in rows]
+        out["verdict"] = "miss" if "miss" in words else "pass" if set(words) == {"pass"} else "not_confident"  # fmt: skip
+        out["confident"] = out["verdict"] == "pass"
+        mine, there = (
+            next(x for x in s["stages"] if x["period"] == at) for s in (a, b)
+        )
+        usual, held = mine["lole_h_per_year"], there["lole_h_per_year"]
+        still = {mine["verdict"], there["verdict"]} == {"not_confident"}
+        if at != about:
+            # The reasons are those of another period.
+            out = {
+                k: v
+                for k, v in out.items()
+                if k not in (*_HELD_BY, "undecided_by_start")
+            }
+            out["settle_draws"] = None
+    if out["verdict"] == "not_confident" and (
+        a["verdict"] == "pass"
+        or out["settle_reason"] in (start_range.HELD, start_range.HELD_OPEN)
+    ):
+        out["held_starts"] = {"h_per_year": held}
+    elif out["verdict"] == "not_confident" and still and held >= usual:
+        # Neither result is decided, and the upper end is the one at the worst.
+        out["top_starts"] = {"h_per_year": held}
+    if out["verdict"] != "not_confident" or "held_starts" in out:
+        # How full the stores start is not what it hangs on, or not alone.
+        out.pop("undecided_by_start", None)
+    return out
+
+
 def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_event=None, progress=None,
               seeded=loop_seed, closed=(), bound=None, keep_stopped=False, cov_target=0.05,
-              limit=None, every_stage=False, miss_limit=None, either=False, both_starts=True) -> dict:  # fmt: skip
+              limit=None, every_stage=False, miss_limit=None, either=False, both_starts=True,
+              worst_starts=False) -> dict:  # fmt: skip
     """One plan's Monte Carlo result with its ``goal`` block. ``simulate(inputs, areas, **sampling)`` is
     ``mc.mc_adequacy`` or its two-area form. ``lole_ci`` is the range that decided the plan
     (``lole_verdict.deciding_range``). ``limit``: the most draws, ``MAX_LOOP_DRAWS`` if None. ``seeded``: whose random numbers (``loop_seed``, ``study_seed``).
@@ -829,6 +1081,11 @@ def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_e
     ``both_starts``: from empty and from full stores where the run-up was cut (module docstring).
     ``bound(res)``: a result with the feeders its draws missed on the upper end (``critical_feeders.bound_undrawn``).
 
+    Generators that have to start (E4-40) can fail to at an assumed chance, or at the worst one measured. A loop judges
+    the plan, and gives its hours, at the worst: it must not stop at a plan that the study then can't pass
+    (``usual_starts``: the hours at the assumed one). With ``worst_starts`` the hours are those at the assumed chance,
+    and the upper end and a pass are those at the worst (``_of_worst_starts``).
+
     A stop raises ``mc.BatchStopped``: a loop never judges a plan by the draws that a stop left it. With
     ``keep_stopped`` the result of the last look stays, undecided and marked ``stopped``; before the first look a
     stop still raises.
@@ -836,8 +1093,16 @@ def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_e
     Without a goal (``target_h`` None) there is no ``goal`` block, and the range is the usual 95 % one with what the
     draws missed on its upper end; ``precise`` says whether the mean's error is within ``cov_target``."""
     from services.adequacy import critical_feeders as cf
-    from services.adequacy.mc import BatchStopped
+    from services.adequacy.mc import BatchStopped, exactly
 
+    at_worst = start_range.worst(inputs)
+    if worst_starts and at_worst is not None:
+        once = functools.partial(
+            draw_plan, simulate, target_h=target_h, areas=areas, first=first, seed=seed, stop_event=stop_event,
+            progress=progress, seeded=seeded, closed=closed, bound=bound, keep_stopped=keep_stopped,
+            cov_target=cov_target, limit=limit, every_stage=every_stage, miss_limit=miss_limit, either=either,
+            both_starts=both_starts)  # fmt: skip
+        return _with_worst_starts(once, inputs, at_worst)
     if either or both_starts:
         once = functools.partial(
             draw_plan, inputs=inputs, target_h=target_h, areas=areas, first=first, seed=seed, stop_event=stop_event,
@@ -850,19 +1115,19 @@ def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_e
             simulate, once, functools.partial(_with_pockets, inputs, closed, bound)
         )
 
+    usual, inputs = inputs, at_worst or inputs
+
     def missed(res):
         return res if bound is None else bound(res)
 
     batch = _batch(inputs, areas, stop_event=stop_event)
 
-    def run(hub, sides, draws):
+    def run(hub, sides, draws, stream=None):
         again = simulate(
             hub,
             sides,
-            draws=draws,
-            max_draws=draws,
-            batch=batch,
-            seed=seeded(seed),
+            **exactly(draws, batch),
+            seed=seeded(seed) if stream is None else _on_stream(seeded(seed), stream),
             stop_event=stop_event,
         )
         return missed(again)
@@ -931,4 +1196,10 @@ def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_e
         }
     if stopped:
         goal["stopped"] = True
+    if at_worst is not None:
+        there = run(usual, areas, min(plan.first, int(res["n_samples"])))
+        there = _with_pockets(inputs, closed, None, there)
+        res["usual_starts"] = {
+            k: there[k] for k in ("lole_hours", "lole_ci", "n_samples")
+        }
     return {**res, "lole_ci": goal["range_h"], "goal": goal}

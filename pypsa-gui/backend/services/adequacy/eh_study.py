@@ -739,7 +739,7 @@ def _stage_mc_certify(st: _Study) -> None:
             seeded=study_seed, stop_event=st.stop_event, keep_stopped=True,
             cov_target=st.mc_cov_target, progress=getattr(st, "on_drawing", None),
             limit=st.mc_most_draws, every_stage=True,
-            miss_limit=st.mc_miss_limit, either=True)
+            miss_limit=st.mc_miss_limit, either=True, worst_starts=True)
     except mc_mod.BatchStopped:
         return _stopped()
     except BatteryOrderUnknown as exc:
@@ -826,7 +826,7 @@ def _stage_mc_certify(st: _Study) -> None:
         **({"undecided": note} if verdict == "inconclusive" and not rare_held
            and not feeder_bound and not by_battery else {}),
         "time_basis": res.get("time_basis"),
-        "warning": res.get("warning") or mc_mod.MC_WARNING_V1,
+        "warning": res.get("warning") or mc_mod.mc_warning(inputs),
         # E4-03: the steps' length, only when a reader needs it.
         **({"clock": res["clock"]} if "clock" in res else {}),
         **({"run_up": res["run_up"]} if "run_up" in res else {}),  # E4-35
@@ -850,6 +850,9 @@ def _stage_mc_certify(st: _Study) -> None:
         # hold back a pass, why (read by the review and the headlines).
         **({"rare_outages": res["rare_outages"]} if "rare_outages" in res else {}),
         **({"rare_outages_held": rare_held} if rare_held else {}),
+        # E4-40: the hours at the worst chance of a failed start measured.
+        **({"worst_starts": res["worst_starts"]} if "worst_starts" in res else {}),
+        **({"starts_made": res["starts_made"]} if "starts_made" in res else {}),
         **({"store_order": order} if order else {}),
         **({"no_failure_data": no_data} if no_data else {}),
         **({"not_counted": left_out} if left_out else {}),

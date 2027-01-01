@@ -875,6 +875,7 @@ FORM_COLUMNS = {
         "outage_rate_basis",
         "mttr_hours",
         *ASSUMED_RANGE,
+        "start_failure_rate",
     ],
     "StorageUnit": [
         "outage_rate_value",
@@ -944,6 +945,7 @@ def test_a_derived_form_field_is_not_a_form_column():
         ("outage_rate_basis", "EFOR", "Generators · Outage-rate basis"),
         ("mttr_hours", -1.0, "Generators · Mean time to repair"),
         ("mttr_hours", float("inf"), "Generators · Mean time to repair"),
+        ("start_failure_rate", 1.5, "Generators · Chance to fail at a start"),
     ],
 )
 def test_a_form_value_the_asset_form_refuses_refuses_the_import(

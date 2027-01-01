@@ -467,6 +467,9 @@ def test_the_real_template_fix_targets_resolve():
             continue
         static = n.components[f["component"]].static
         assert f["entity"] in static.index, (r["key"], f["entity"])
+        if r["key"].startswith("run:shared_failures:"):
+            assert not f["field"]  # the page opens the common-cause groups
+            continue
         # The first write adds the outage rate's column, on every component a row can name
         # (test_template_outage_data.py writes it through the route and reads it back). The
         # unit size has a field on the form and no column: the solver settings keep it
@@ -474,6 +477,7 @@ def test_the_real_template_fix_targets_resolve():
         assert f["field"] in static.columns or f["field"] in (
             "outage_rate_value",
             "unit_size_mw",
+            "start_failure_rate",  # as the outage rate (test_start_failures.py)
         ), r["key"]
     by = {r["key"]: r for r in out}
     lole = by["ledger:field://target_lole_h"]

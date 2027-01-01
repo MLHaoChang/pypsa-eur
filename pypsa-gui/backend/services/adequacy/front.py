@@ -718,6 +718,10 @@ def _mc_point(
             for x in (hub, *(a.grid for a in areas))
         ):
             rec["loads_apart"] = True
+        from services.adequacy.start_range import worst
+
+        if worst(hub) is not None:
+            rec["worst_starts_left_out"] = True
         from services.adequacy.range_certificate import fleet_ranges
 
         ranged = {
@@ -1373,6 +1377,16 @@ def _finish(result, points, cfg, lever_used, outage_model) -> dict:
     if apart:
         notes.append(
             f"Some supply can't reach every load in {', '.join(apart)}, so their shortfall can be higher than shown."
+        )
+    starts = [
+        f"#{p['index'] + 1}"
+        for p in ok
+        if (p.get("mc") or {}).get("worst_starts_left_out")
+    ]
+    if starts:
+        notes.append(
+            f"The simulated ranges of {', '.join(starts)} use the assumed chance that a generator fails to start, "
+            "not the worst one measured, so their upper ends can be too low."
         )
     from services.adequacy.range_text import front_note, front_note_without_data
 

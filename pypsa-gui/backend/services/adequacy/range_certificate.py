@@ -19,6 +19,9 @@ import numpy as np
 from services.adequacy import assumed_ranges as ranges
 from services.adequacy import joint_ends, range_text
 from services.adequacy.joint_ends import PLANTS
+from services.adequacy.occurrence import RANGE_SOURCE
+from services.adequacy.start_failures import REPAIR_COL, CaseHours, repair_of
+from services.adequacy.start_range import in_bad_case
 from services.adequacy.lole_verdict import (
     CASE_MISSING,
     span,
@@ -117,9 +120,29 @@ def network_at(n, ends: dict[tuple[str, str], ranges.End | None]):
             ("mttr_hours", 1.0 if never else end.hours_to_repair),
             # What a typed rate would lose: that the asset is a park.
             (ranges.MACHINE_COL, float("nan") if machine_mw is None else machine_mw),
+            *(
+                [
+                    (
+                        REPAIR_COL,
+                        CaseHours(
+                            0.0
+                            if never
+                            else repair_of(
+                                df.loc[name], end.hours_to_repair, RANGE_SOURCE
+                            )
+                        ),
+                    )
+                ]
+                if component == "generators"
+                else []
+            ),
         ):
             if col not in df.columns:
-                df[col] = None if col == "outage_rate_basis" else float("nan")
+                df[col] = (
+                    None if col in ("outage_rate_basis", REPAIR_COL) else float("nan")
+                )
+            elif col == REPAIR_COL:
+                df[col] = df[col].astype(object)
             df.at[name, col] = value
     return out
 
@@ -339,9 +362,17 @@ def check(
         shared=bool(inputs.common_cause),
         parks=_machines(joint_ends.sides(frozen)),
         store_order=(at_good or {}).get("store_order"),
+        feeders=_cut_off(
+            frozen,
+            good.get("critical_pocket_lole_hours"),
+            good["lole_hours"],
+            years,
+        )
+        if at_good and at_good["verdict"] == "not_confident"
+        else None,
     )
     if shown is None:
-        return found.result, goal, said
+        return in_bad_case(found.result), goal, said
     return _widened(shown, found.result), _hours_of(goal, goal_of(shown)), said
 
 
@@ -351,6 +382,8 @@ def _open(goal: dict, why: str) -> dict:
         "held_by",
         "held_by_also",
         "held_apart",
+        "held_starts",
+        "top_starts",
         "store_order",
         "undecided",
         "undecided_by_start",
@@ -550,7 +583,7 @@ def _certify(st, once, fixed_plan) -> None:
         st.sections["certification"] = tuple(section)
         return None
 
-    payload, good = found.result, found.good
+    payload, good = in_bad_case(found.result), found.good
     verdict = found.verdict if payload["verdict"] is not None else None
     note = payload.pop("_note")
     case = payload
@@ -611,6 +644,14 @@ def _certify(st, once, fixed_plan) -> None:
             shared=False,
             parks=_machines(joint_ends.sides(frozen)),
             store_order=good.get("store_order"),
+            feeders=_cut_off(
+                frozen,
+                good.get("critical_pocket_lole_h_per_year"),
+                good["lole_h_per_horizon"] / years,
+                1.0,
+            )
+            if good["verdict"] == "inconclusive"
+            else None,
         ),
     )
     if shown is not None:
@@ -641,7 +682,6 @@ def _stages(found: ranges.Bracket, bad, good, judged: dict, undecided: str) -> d
         judged["verdict"],
         undecided=undecided,
         ends_settle=found.proven and found.cause != "no_bad_end",
-        named=_period(judged),
     )
 
 
@@ -672,6 +712,26 @@ def _figures(lole: float, ci, years: float, case=None, period=None) -> dict:
     }
 
 
+def _cut_off(
+    frozen, hours: float | None, all_hours: float, years: float
+) -> dict | None:
+    """The feeders whose outages alone cut critical loads off, the hours a year of that, worked out exactly, and
+    all the hours a year of that case (``of_h_per_year``)."""
+    names = {
+        str(f)
+        for p in frozen.critical_pockets or ()
+        if not (p.bound or p.sampled)
+        for f in p.feeders
+    }
+    if not names or not hours:
+        return None
+    return {
+        "names": sorted(names),
+        "h_per_year": hours / years,
+        "of_h_per_year": all_hours / years,
+    }
+
+
 def _said(
     found: ranges.Bracket,
     units: dict,
@@ -685,8 +745,10 @@ def _said(
     good_period=None,
     parks: dict | None = None,
     store_order: str | None = None,
+    feeders: dict | None = None,
 ) -> dict:
-    """What a result says of its assumed ranges, beside the verdict. ``store_order``: how a miss used unlike stores."""
+    """What a result says of its assumed ranges, beside the verdict. ``store_order``: how a miss used unlike stores.
+    ``feeders``: ``_cut_off`` of a good case that is not decided itself."""
     said = {
         "units": [
             _unit(name, comp, r, key)
@@ -719,6 +781,8 @@ def _said(
         **({"period": period} if period else {}),
         **({"good_period": good_period} if good_period != period else {}),
         **({"store_order": store_order} if store_order and verdict == "fail" else {}),
+        # The hours are the whole plan's, which ``range_text`` says of a staged one.
+        **({"feeders": feeders} if feeders and found.cause == "draws" else {}),
     }
     return {
         **said,

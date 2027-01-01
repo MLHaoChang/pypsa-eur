@@ -21,6 +21,7 @@ import pytest
 
 from services.adequacy import elcc, mc, mc_zonal, rare_outages, run_up
 from services.adequacy.common_cause import SharedEvent
+from services.adequacy.surplus import Hidden
 from services.adequacy.copt import CoptUnit
 from services.adequacy.grid_connection import BatteryUse
 from services.adequacy.lole_verdict import undecided_text
@@ -65,6 +66,10 @@ def _in_a_row(week, before=10):
                 feeder_mw=tuple(x[index] for x in p.feeder_mw),
             )
             for p in week.pockets
+        ),
+        storage=tuple(
+            s if s.connected is None else replace(s, connected=s.connected[index])
+            for s in week.storage
         ),
     )
 
@@ -138,6 +143,11 @@ CASES = {
         [_unit("hub", 30.0), _unit("own", 3.0, 0.05, 48.0)],
         [_store(10.0, 60.0)],
         pockets=(_pocket(),),
+    ),
+    # E4-38: no open branch joins the battery to a load in the first two days.
+    "battery cut off at times": lambda: _week(
+        [_unit("a", 12.0, 0.03)],
+        [replace(_store(10.0, 100.0), connected=np.arange(168) >= 48)],
     ),
 }
 
@@ -689,6 +699,22 @@ def test_a_rare_outage_before_the_counted_week_is_in_its_line():
     assert abs(whole * sharp.mean() - true.mean()) < 3.5 * noise
 
 
+def test_a_rare_outage_that_matters_in_some_steps_counts_them_in_the_run_up_too():
+    """E4-38: the unit reaches a load in the last day of the week only."""
+    on = np.arange(168) >= 144
+    rare = replace(_unit("grid", 12.0, 1e-5, 200.0), profile=on.astype(float))
+    other = _unit("other", 12.0)
+    week = _week([rare, other], [_store(10.0, 100.0)])
+    [line] = rare_outages.rare_outages(week, 500)
+    n = run_up.plan_of(week).repeats + 1
+    assert n > 1
+    assert line.counted == (rare_outages.serving_chance(1e-5, 200.0, on),)
+    assert line.chance == (rare_outages.serving_chance(1e-5, 200.0, np.tile(on, n)),)
+    assert line.touched == (rare_outages.touch_probability(1e-5, 200.0, 168 * n),)
+    assert line.counted < line.chance < line.touched
+    assert line.draws_needed == int(np.ceil(rare_outages.MIN_DRAWN / line.counted[0]))
+
+
 # ── in every template with storage ──────────────────────────────────────────
 
 
@@ -932,7 +958,14 @@ def test_every_series_is_repeated_and_only_where_the_hours_are():
         storage=(
             replace(_store(5.0, 20.0), capacity_series=size, energy_series=4 * size),
             _store(5.0, 20.0, "plain"),
+            replace(
+                _store(5.0, 20.0, "cut off"),
+                connected=ramp % 2 == 0,
+                chargeable=ramp > 0,
+            ),
         ),
+        hidden=Hidden(ramp == 1, ramp, "joins “a” with “b”"),
+        demand=ramp + 1.0,
         planned_out=((2, np.array([True] + [False] * 5)),),
         import_firm=(("cable", ramp + 1.0),),
     )
@@ -947,6 +980,11 @@ def test_every_series_is_repeated_and_only_where_the_hours_are():
     assert np.array_equal(x.units[1].capacity_series, size[index])
     assert x.units[2] is unit and x.storage[1] is inputs.storage[1]
     assert np.array_equal(x.storage[0].capacity_series, size[index])
+    assert np.array_equal(x.storage[2].connected, index % 2 == 0)
+    assert np.array_equal(x.hidden.hours, index == 1)
+    assert np.array_equal(x.hidden.mw, index)
+    assert np.array_equal(x.demand, index + 1.0)
+    assert np.array_equal(x.storage[2].chargeable, index > 0)
     assert np.array_equal(x.storage[0].energy_series, 4 * size[index])
     [(name, mw)] = x.import_firm
     assert name == "cable" and np.array_equal(mw, index + 1.0)
@@ -956,7 +994,7 @@ def test_every_series_is_repeated_and_only_where_the_hours_are():
     # A period that stands for itself starts full, whatever the other does.
     assert run_up.counted(inputs).all()
     plan = run_up.plan_of(replace(inputs, planned_out=()))
-    assert np.array_equal(plan.start["y"][0], [7 * 4.0, 20.0])
+    assert np.array_equal(plan.start["y"][0], [7 * 4.0, 20.0, 20.0])
 
 
 @pytest.mark.parametrize("sizes", [(20.0, 2000.0), (2000.0, 20.0)])

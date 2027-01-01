@@ -94,6 +94,14 @@ is electric. An older study with any figures is marked when its network has such
 a clash. The record holds neither names nor carriers, so without the network
 (a comparison of saved projects) this reason marks nothing: the clash is rare,
 and a mark on every study would hide the real cases.
+
+Revision 18: the weak-grid study shares its connection cap between import Links
+by their size, not evenly. An older weak-grid study with any figures is marked
+when its network has import Links of different size, or is not at hand.
+
+Revision 19 (E4-40): a generator that burns a fuel has to start when it is
+called, and may fail to, alone or with others. An older study is spared only
+when its network has none that can.
 """
 
 from __future__ import annotations
@@ -103,7 +111,7 @@ import numpy as np
 from services.adequacy.assumed_ranges import ends_changed
 from services.adequacy.metrics import name_clash
 
-ENGINE_REVISION = 17
+ENGINE_REVISION = 19
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -140,9 +148,28 @@ def outdated(record, n=None, ctx=None) -> bool:
     # Beside `ENGINE_REVISION`, the one place that holds this correction's number.
     if _made_with(record) < 17 and record.get("report") is not None and name_clash(n):
         return True
+    if _made_with(record) < 18 and _cap_shared_evenly(record.get("report"), n):
+        return True
     if not _has_mc_figures(record.get("report")):
         return False
     return ends_changed(record) or _calculation_corrected(record, n, ctx)
+
+
+def _cap_shared_evenly(report, n) -> bool:
+    """Whether a weak-grid study shared its cap evenly between import Links of different size. Even where the same
+    arrives with all of them working, what is left after one fails differs."""
+    if not isinstance(report, dict) or report.get("archetype") != "weak_flexible":
+        return False
+    if n is None:
+        return True
+    from models.energy_hub import default_weak_flexible_pack
+    from services.adequacy.archetypes import select_import_links
+
+    try:
+        links = select_import_links(n, default_weak_flexible_pack().import_overlay)
+        return len({float(n.links.at[lk, "p_nom"]) for lk in links}) > 1
+    except Exception:  # noqa: BLE001  unreadable: any doubt marks it
+        return True
 
 
 def cause_text(record, n=None, ctx=None) -> str:
@@ -189,6 +216,7 @@ def _calculation_corrected(record: dict, n, ctx=None) -> bool:
         # The one place beside `ENGINE_REVISION` that holds this correction's number.
         or (made < 15 and _units_moved(report, n))
         or (made < 16 and n is not None and _battery_order_may_matter(n))
+        or (made < 19 and not _proved(_every_set_starts, n))
     )
 
 
@@ -281,6 +309,12 @@ def _every_load_is_connected(n) -> bool:
     from services.adequacy.archetypes import unconnected_refusal
 
     return unconnected_refusal(n) is None
+
+
+def _every_set_starts(n) -> bool:
+    from services.adequacy.start_failures import sets_of
+
+    return not sets_of(n)
 
 
 def corrected_fields(payload) -> dict:

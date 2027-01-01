@@ -19,7 +19,7 @@ import { DataRequestDownload } from '../../../components/downloads/DataRequestDo
 import { Btn } from '../../../components/PageKit'
 import { readOnlyMessage } from '../../../utils/mutationGuard'
 import type { FlowSectionId, FlowTarget } from '../../../api/flow'
-import { openFlowTargetInPlace } from '../../../layout/flowNavigation'
+import { openCommonCauseGroups, openFlowTargetInPlace } from '../../../layout/flowNavigation'
 import { useUIStore } from '../../../store/uiStore'
 import { nk } from '../../../utils/queryKeys'
 import { failedReadState } from '../../../components/ResultState'
@@ -180,17 +180,20 @@ function scrollToDcSetup(tries = 20): void {
  *  PUE, critical share and IT load sit in the IT load's "Data-centre set-up" block; backup mode and
  *  architecture in the Assets section. */
 function FixLink({ row, testId }: { row: AssumptionRow, testId: string }) {
+  const guided = useUIStore(s => s.uiMode === 'guided')
   if (!row.fix) return null
   const f = row.fix
   const inLoad = f.card === 'dc_load' && f.section === 'loads'
   const target: FlowTarget = { section: f.section as FlowSectionId, panel: null,
     component: inLoad ? 'Load' : f.component || null, entity: inLoad ? 'it_load' : f.entity || null,
     field: inLoad ? null : f.field || null }
-  const open = () => { openFlowTargetInPlace(target); if (inLoad) scrollToDcSetup() }
+  // Failures several generators share are replaced by a common-cause group, which is no field of theirs.
+  const shared = row.key.startsWith('run:shared_failures:')
+  const open = () => { if (shared) { openCommonCauseGroups(); return } openFlowTargetInPlace(target); if (inLoad) scrollToDcSetup() }
   return (
     <button type="button" data-testid={testId} onClick={open}
-      title={`Edit ${row.label} here`} className="whitespace-nowrap text-[11px] text-link underline underline-offset-2">
-      Edit ›
+      title={shared && guided ? `Edit ${row.label} in Expert` : `Edit ${row.label} here`} className="whitespace-nowrap text-[11px] text-link underline underline-offset-2">
+      {shared && guided ? 'Edit in Expert ›' : 'Edit ›'}
     </button>
   )
 }

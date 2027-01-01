@@ -7,7 +7,7 @@ import { studyChainApi, type AssumptionRow } from '../../../api/studyChain'
 import { useUIStore } from '../../../store/uiStore'
 import * as nav from '../../../layout/flowNavigation'
 
-vi.mock('../../../layout/flowNavigation', () => ({ openFlowTargetInPlace: vi.fn() }))
+vi.mock('../../../layout/flowNavigation', () => ({ openFlowTargetInPlace: vi.fn(), openCommonCauseGroups: vi.fn() }))
 
 const row = (o: Partial<AssumptionRow>): AssumptionRow => ({ key: 'k', stage: 'load', label: 'PUE at design',
   shown: 'template value', provenance: 'assumed', moves_result: true, moves_source: 'static', stale: false, unreadable: false,
@@ -64,6 +64,21 @@ describe('What we assumed', () => {
     fireEvent.click(screen.getByTestId('what-we-assumed-toggle'))
     expect(screen.getAllByTestId('what-we-assumed-row')).toHaveLength(7)
   })
+  it.each([['guided', <WhatWeAssumed key="g" />, 'what-we-assumed-fix', 'Edit in Expert ›'],
+    ['expert', <AssumptionsTable key="e" />, 'assumptions-table-fix', 'Edit ›']] as const)(
+    '%s: failures that generators share open the common-cause groups', async (uiMode, ui, testId, words) => {
+      useUIStore.setState({ currentProject: 'p', uiMode } as never)
+      vi.spyOn(studyChainApi, 'getAssumptions').mockResolvedValue([row({ key: 'run:shared_failures:Generator:gas',
+        fix: { card: 'inputs', section: 'assets', component: 'Generator', entity: 'g1', field: '' } })])
+      render(<QueryClientProvider client={new QueryClient()}>{ui}</QueryClientProvider>)
+      const link = await screen.findByTestId(testId)
+      expect(link.textContent?.trim()).toBe(words)
+      vi.mocked(nav.openCommonCauseGroups).mockClear()
+      vi.mocked(nav.openFlowTargetInPlace).mockClear()
+      fireEvent.click(link)
+      expect(nav.openCommonCauseGroups).toHaveBeenCalledOnce()
+      expect(nav.openFlowTargetInPlace).not.toHaveBeenCalled()
+    })
   it('lists rows in the service order and links only rows with a fix target', async () => {
     mount(<WhatWeAssumed />)
     const rows = await screen.findAllByTestId('what-we-assumed-row')

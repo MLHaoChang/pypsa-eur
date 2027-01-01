@@ -1,0 +1,816 @@
+{
+ "assumed_ranges": {
+  "bad_case": {
+   "lole_ci_h_per_year": [
+    14.346590037095481,
+    null
+   ],
+   "lole_h_per_year": 38.79428571428571
+  },
+  "cause": null,
+  "deciding": [],
+  "deciding_plants": [],
+  "every_mix": true,
+  "figure": "5.1 h a year even in the good case, in the 2027 period",
+  "good_case": {
+   "lole_ci_h_per_year": [
+    3.479236279405179,
+    null
+   ],
+   "lole_h_per_year": 5.083928571428573
+  },
+  "matter_too": [],
+  "matter_too_plants": [],
+  "notes": [
+   "Other figures of this study, such as the unserved energy, are those of the bad case.",
+   "Failures that hit several of the machines with assumed failure data at once are not counted, so the real shortfall can be higher.",
+   "The transformers and cables of the parks are not counted.",
+   "A standstill of a whole park at once is not simulated, so the shortfall can last longer than shown."
+  ],
+  "period": "2027",
+  "plants": [],
+  "settles": false,
+  "stages_note": "These hours are for the bad case of the assumed failure data. The ranges in brackets run from the good case to the bad case.",
+  "text": "Reliability goal not reached, even in the good case of the assumed failure data.",
+  "units": [
+   {
+    "bad": {
+     "failures_per_year": 2.26,
+     "repair_hours": 478.0,
+     "source": "Out 12.3 % of the time when needed: 203 piston engines of power plants, 2010 to 2014 (NERC, Generating Unit Statistical Brochure 3); longest repair time of standby engines (IEEE 1980, in EUT report 93-E-276, p. 71)"
+    },
+    "class": "gas_engine",
+    "component": "generators",
+    "good": {
+     "failures_per_year": 1.546,
+     "repair_hours": 32.5,
+     "source": "Gas engines of 800 kW to 3 MW, 36 engine years (NREL/TP-7A40-83132, table B-2, p. 22)"
+    },
+    "label": "Gas engine",
+    "name": "genset_1",
+    "published": false
+   },
+   {
+    "bad": {
+     "failures_per_year": 2.26,
+     "repair_hours": 478.0,
+     "source": "Out 12.3 % of the time when needed: 203 piston engines of power plants, 2010 to 2014 (NERC, Generating Unit Statistical Brochure 3); longest repair time of standby engines (IEEE 1980, in EUT report 93-E-276, p. 71)"
+    },
+    "class": "gas_engine",
+    "component": "generators",
+    "good": {
+     "failures_per_year": 1.546,
+     "repair_hours": 32.5,
+     "source": "Gas engines of 800 kW to 3 MW, 36 engine years (NREL/TP-7A40-83132, table B-2, p. 22)"
+    },
+    "label": "Gas engine",
+    "name": "genset_2",
+    "published": false
+   },
+   {
+    "bad": {
+     "failures_per_year": 0.61,
+     "repair_hours": 776.0,
+     "source": "Per inverter: 5.4 % of the sunny hours out, the worst in ten of 182 US solar projects, every cause included (VDE Americas 2025); failures a year from an older survey (Lubin 2012, PDF p. 9)"
+    },
+    "class": "solar_park",
+    "component": "generators",
+    "good": {
+     "failures_per_year": 0.33,
+     "repair_hours": 9.0,
+     "source": "Per inverter: 132 inverters of a 46 MW plant, waits for spare parts left out (Politecnico di Torino 2021, table 3, pp. 9 and 10)"
+    },
+    "label": "Solar park",
+    "machines": 10,
+    "name": "site_pv",
+    "published": false
+   },
+   {
+    "bad": {
+     "failures_per_year": 2.26,
+     "repair_hours": 478.0,
+     "source": "Out 12.3 % of the time when needed: 203 piston engines of power plants, 2010 to 2014 (NERC, Generating Unit Statistical Brochure 3); longest repair time of standby engines (IEEE 1980, in EUT report 93-E-276, p. 71)"
+    },
+    "class": "gas_engine",
+    "component": "generators",
+    "good": {
+     "failures_per_year": 1.546,
+     "repair_hours": 32.5,
+     "source": "Gas engines of 800 kW to 3 MW, 36 engine years (NREL/TP-7A40-83132, table B-2, p. 22)"
+    },
+    "label": "Gas engine",
+    "name": "genset_new_2027",
+    "published": false
+   },
+   {
+    "bad": {
+     "failures_per_year": 0.61,
+     "repair_hours": 776.0,
+     "source": "Per inverter: 5.4 % of the sunny hours out, the worst in ten of 182 US solar projects, every cause included (VDE Americas 2025); failures a year from an older survey (Lubin 2012, PDF p. 9)"
+    },
+    "class": "solar_park",
+    "component": "generators",
+    "good": {
+     "failures_per_year": 0.33,
+     "repair_hours": 9.0,
+     "source": "Per inverter: 132 inverters of a 46 MW plant, waits for spare parts left out (Politecnico di Torino 2021, table 3, pp. 9 and 10)"
+    },
+    "label": "Solar park",
+    "machines": 50,
+    "name": "pv_new_2027",
+    "published": false
+   },
+   {
+    "bad": {
+     "failures_per_year": 2.26,
+     "repair_hours": 478.0,
+     "source": "Out 12.3 % of the time when needed: 203 piston engines of power plants, 2010 to 2014 (NERC, Generating Unit Statistical Brochure 3); longest repair time of standby engines (IEEE 1980, in EUT report 93-E-276, p. 71)"
+    },
+    "class": "gas_engine",
+    "component": "generators",
+    "good": {
+     "failures_per_year": 1.546,
+     "repair_hours": 32.5,
+     "source": "Gas engines of 800 kW to 3 MW, 36 engine years (NREL/TP-7A40-83132, table B-2, p. 22)"
+    },
+    "label": "Gas engine",
+    "name": "genset_new_2030",
+    "published": false
+   },
+   {
+    "bad": {
+     "failures_per_year": 0.61,
+     "repair_hours": 776.0,
+     "source": "Per inverter: 5.4 % of the sunny hours out, the worst in ten of 182 US solar projects, every cause included (VDE Americas 2025); failures a year from an older survey (Lubin 2012, PDF p. 9)"
+    },
+    "class": "solar_park",
+    "component": "generators",
+    "good": {
+     "failures_per_year": 0.33,
+     "repair_hours": 9.0,
+     "source": "Per inverter: 132 inverters of a 46 MW plant, waits for spare parts left out (Politecnico di Torino 2021, table 3, pp. 9 and 10)"
+    },
+    "label": "Solar park",
+    "machines": 50,
+    "name": "pv_new_2030",
+    "published": false
+   },
+   {
+    "bad": {
+     "failures_per_year": 2.26,
+     "repair_hours": 478.0,
+     "source": "Out 12.3 % of the time when needed: 203 piston engines of power plants, 2010 to 2014 (NERC, Generating Unit Statistical Brochure 3); longest repair time of standby engines (IEEE 1980, in EUT report 93-E-276, p. 71)"
+    },
+    "class": "gas_engine",
+    "component": "generators",
+    "good": {
+     "failures_per_year": 1.546,
+     "repair_hours": 32.5,
+     "source": "Gas engines of 800 kW to 3 MW, 36 engine years (NREL/TP-7A40-83132, table B-2, p. 22)"
+    },
+    "label": "Gas engine",
+    "name": "genset_new_2035",
+    "published": false
+   },
+   {
+    "bad": {
+     "failures_per_year": 0.61,
+     "repair_hours": 776.0,
+     "source": "Per inverter: 5.4 % of the sunny hours out, the worst in ten of 182 US solar projects, every cause included (VDE Americas 2025); failures a year from an older survey (Lubin 2012, PDF p. 9)"
+    },
+    "class": "solar_park",
+    "component": "generators",
+    "good": {
+     "failures_per_year": 0.33,
+     "repair_hours": 9.0,
+     "source": "Per inverter: 132 inverters of a 46 MW plant, waits for spare parts left out (Politecnico di Torino 2021, table 3, pp. 9 and 10)"
+    },
+    "label": "Solar park",
+    "machines": 50,
+    "name": "pv_new_2035",
+    "published": false
+   },
+   {
+    "bad": {
+     "failures_per_year": 0.06996666666666666,
+     "repair_hours": 1395.8022868032394,
+     "source": "One transformer without a spare: 0.0283 failures a year (220 kV in Germany, 2004 to 2011, 90 failures; FNN, pp. 36 to 39), out 1.07 % of the hours (North America, 200 kV and above, 2012, planned work left out; NERC, State of Reliability 2016, figure 4.23, p. 48). Breaker of 100 to 200 kV: one failure in 24 years, the rate of minor failures, with the 95 h of major ones (CIGRE 1974 to 1977, in EUT report 93-E-276, tables 15 and 16, pp. 24 and 25)"
+    },
+    "class": "grid_connection",
+    "component": "links",
+    "good": {
+     "failures_per_year": 0.036217948717948714,
+     "repair_hours": 509.23008849557533,
+     "source": "One transformer without a spare: one failure in 65 years, 1,178.5 h (IEEE survey, in EUT report 93-E-276, table 3, p. 7). Breaker of 110 kV, open: one failure in 48 years, 15 h (recommended values of Kloeppel et al. 1990, from industry and public supply in East Germany, in EUT report 93-E-276, p. 21)"
+    },
+    "label": "Grid connection",
+    "name": "grid_import",
+    "published": false
+   },
+   {
+    "bad": {
+     "failures_per_year": 8.0,
+     "repair_hours": 126.0,
+     "source": "Failures of the same battery in the first half of 2023 (Wallgrove report 3, PDF p. 30); hours from the 11.5 % forced outage of California's fleet, partial outages and some maintenance included (Lumen for the CPUC, PDF p. 36)"
+    },
+    "class": "battery",
+    "component": "storage_units",
+    "good": {
+     "failures_per_year": 2.0,
+     "repair_hours": 5.0,
+     "source": "50 MW battery in Australia, second half of 2022 (Wallgrove report 2, PDF p. 26)"
+    },
+    "label": "Battery",
+    "name": "ups_battery",
+    "published": false
+   }
+  ]
+ },
+ "batteries": {
+  "connection_unknown": [],
+  "matters": false,
+  "notes": [
+   "When a unit or a connection has failed and a grid connection is still in use, a battery counts only if an automatic control starts it within seconds. It always counts for planned use, such as peak shaving or planned maintenance, and when no grid connection is left.",
+   "The study assumes that the site can then run on its own; it does not check whether the battery or a generator can hold the voltage and frequency.",
+   "No automatic control is stated for \u201cups_battery\u201d."
+  ],
+  "rule_notes": 2,
+  "uses": [
+   {
+    "battery": "ups_battery",
+    "code": "no_control_stated",
+    "component": "StorageUnit",
+    "failure_on_demand": null,
+    "missing": [],
+    "reason": "No automatic control is stated for \u201cups_battery\u201d.",
+    "source": null,
+    "use": "held"
+   }
+  ]
+ },
+ "by_period": {
+  "2027": {
+   "drawn_lole_ci": [
+    64.43149103390665,
+    168.33422325180766
+   ],
+   "eue_ci": [
+    125.545898972063,
+    1335.500289953795
+   ],
+   "eue_mwh": 249.30731525688427,
+   "event_h": 10.871785714285716,
+   "lole_ci": [
+    64.43149103390665,
+    337.62231744162216
+   ],
+   "lole_hours": 116.38285714285716,
+   "rare_outages": [
+    {
+     "draws_needed": 5872,
+     "expected_draws": 10.218058695424359,
+     "kind": "feeder",
+     "name": "critical_feeder and critical_feeder_2",
+     "upper_h": 134.26529125787613,
+     "upper_h_per_year": 44.755097085958695
+    },
+    {
+     "draws_needed": 2046107,
+     "expected_draws": 0.009774660909826578,
+     "kind": "failed starts",
+     "name": "failed starts and shared failures",
+     "upper_h": 257.67385997926374,
+     "upper_h_per_year": 85.89128665975456
+    },
+    {
+     "at_least_h": 65.28275438290676,
+     "draws_needed": 2143,
+     "expected_draws": 28.0,
+     "kind": "joint outages",
+     "name": "several units at once",
+     "roughly": [
+      "failed starts"
+     ],
+     "upper_h": 35.83350480331898,
+     "upper_h_per_year": 11.944501601106323
+    }
+   ],
+   "resolution_floor_h": 0.07821428571428572,
+   "years": 3.000000000000001
+  },
+  "2030": {
+   "drawn_lole_ci": [
+    72.25436280867783,
+    202.0170657627509
+   ],
+   "eue_ci": [
+    244.99898356572382,
+    4600.130375197827
+   ],
+   "eue_mwh": 473.0678658052399,
+   "event_h": 15.642857142857164,
+   "lole_ci": [
+    72.25436280867783,
+    635.9130808861348
+   ],
+   "lole_hours": 137.13571428571436,
+   "rare_outages": [
+    {
+     "draws_needed": 5872,
+     "expected_draws": 10.218058695424359,
+     "kind": "feeder",
+     "name": "critical_feeder and critical_feeder_2",
+     "upper_h": 223.77548542979346,
+     "upper_h_per_year": 44.755097085958695
+    },
+    {
+     "draws_needed": 2046107,
+     "expected_draws": 0.009774660909826578,
+     "kind": "failed starts",
+     "name": "failed starts and shared failures",
+     "upper_h": 429.4564332987728,
+     "upper_h_per_year": 85.89128665975457
+    },
+    {
+     "at_least_h": 398.9619339699494,
+     "draws_needed": 2858,
+     "expected_draws": 21.0,
+     "kind": "joint outages",
+     "name": "several units at once",
+     "roughly": [
+      "failed starts"
+     ],
+     "upper_h": 205.0928137657977,
+     "upper_h_per_year": 41.01856275315954
+    }
+   ],
+   "resolution_floor_h": 0.13035714285714287,
+   "years": 5.0
+  },
+  "2035": {
+   "drawn_lole_ci": [
+    162.6893445655309,
+    458.8535125773267
+   ],
+   "eue_ci": [
+    678.2117284523245,
+    11570.143625397039
+   ],
+   "eue_mwh": 1274.6998571350668,
+   "event_h": 29.982142857142897,
+   "lole_ci": [
+    162.6893445655309,
+    1300.683464859817
+   ],
+   "lole_hours": 310.77142857142877,
+   "rare_outages": [
+    {
+     "draws_needed": 5872,
+     "expected_draws": 10.218058695424359,
+     "kind": "feeder",
+     "name": "critical_feeder and critical_feeder_2",
+     "upper_h": 447.5509708595869,
+     "upper_h_per_year": 44.755097085958695
+    },
+    {
+     "draws_needed": 2046107,
+     "expected_draws": 0.009774660909826578,
+     "kind": "failed starts",
+     "name": "failed starts and shared failures",
+     "upper_h": 858.9128665975456,
+     "upper_h_per_year": 85.89128665975457
+    },
+    {
+     "at_least_h": 797.9238679398989,
+     "draws_needed": 2858,
+     "expected_draws": 21.0,
+     "kind": "joint outages",
+     "name": "several units at once",
+     "roughly": [
+      "failed starts"
+     ],
+     "upper_h": 386.57510682360214,
+     "upper_h_per_year": 38.65751068236021
+    }
+   ],
+   "resolution_floor_h": 0.26071428571428573,
+   "years": 10.0
+  }
+ },
+ "certification_metric": "mc_lole",
+ "confident": false,
+ "converged": true,
+ "cov_target": 0.05,
+ "critical_feeder_note": "Must-stay-on feeders: sampled in the simulation for critical_feeder, critical_feeder_2. While every feeder of a must-stay-on bus is out, the bus runs on its own units and storage. Each feeder fails at its own outage rate and repair time. The bus's shortfall is part of the expected value and its confidence interval. The simulation holds too few runs with critical_feeder and critical_feeder_2 out together, so the upper end of the confidence interval uses their closed-form figure, 0.22 h/yr, which takes each feeder's outages as independent. The upper end of the range also holds what a rare outage of critical_feeder and critical_feeder_2 may cost the rest of the hub, up to 44.76 h/yr. The must-stay-on bus's own hours can be in it a second time, which makes the range too high, never too low.",
+ "critical_feeders": [
+  {
+   "buses": [
+    "critical"
+   ],
+   "chained": false,
+   "eue_mwh": null,
+   "feeders": [
+    "critical_feeder",
+    "critical_feeder_2"
+   ],
+   "lole_ci_h": [
+    0.0,
+    0.2190000000004621
+   ],
+   "lole_h": null,
+   "method": "sampled; closed-form bound where few outages were drawn",
+   "model": "sampled",
+   "mttr_hours": 72.0,
+   "name": "critical_feeder",
+   "no_data_feeders": [],
+   "own_units": true,
+   "pocket_buses": [
+    "critical"
+   ],
+   "pocket_unavailability": 2.5e-05,
+   "q": 0.005,
+   "reason": "sampled in the simulation: while it is out, the must-stay-on bus runs on its own units and storage",
+   "upper_bound": false
+  },
+  {
+   "buses": [
+    "critical"
+   ],
+   "chained": false,
+   "eue_mwh": null,
+   "feeders": [
+    "critical_feeder",
+    "critical_feeder_2"
+   ],
+   "lole_ci_h": [
+    0.0,
+    0.2190000000004621
+   ],
+   "lole_h": null,
+   "method": "sampled; closed-form bound where few outages were drawn",
+   "model": "sampled",
+   "mttr_hours": 72.0,
+   "name": "critical_feeder_2",
+   "no_data_feeders": [],
+   "own_units": true,
+   "pocket_buses": [
+    "critical"
+   ],
+   "pocket_unavailability": 2.5e-05,
+   "q": 0.005,
+   "reason": "sampled in the simulation: while it is out, the must-stay-on bus runs on its own units and storage",
+   "upper_bound": false
+  }
+ ],
+ "critical_pocket_bound_h_per_year": null,
+ "critical_pocket_eue_overlap_bound_mwh": null,
+ "critical_pocket_lole_h_per_year": null,
+ "draws": 500,
+ "draws_requested": 500,
+ "dsr_note": null,
+ "engine": "mc",
+ "ens_met": true,
+ "eue_ci": [
+  213.00195377475364,
+  23229.237453650727
+ ],
+ "eue_mwh": 1997.0750381971911,
+ "feeder_bound": null,
+ "fidelity": "sequential_mc",
+ "fleet_boundary": {
+  "excluded_import_links": [],
+  "hub_buses": [
+   "critical",
+   "site_mv"
+  ],
+  "import_links": [
+   "grid_import"
+  ],
+  "import_units": [
+   {
+    "basis": "FOR",
+    "bus": "site_mv",
+    "capacity_mw": 20.0,
+    "capacity_note": "energized in steps: credited at the horizon minimum (20 MW) as one two-state unit; energized by period: 2027 20 MW, 2030 20 MW, 2035 20 MW",
+    "link": "grid_import",
+    "mttr_hours": 1395.8022868032394,
+    "rate": 0.011148359969558598,
+    "unit": "eh_import_unit_grid_import"
+   }
+  ],
+  "removed_buses": [
+   "grid"
+  ],
+  "removed_generators": [
+   "grid_supply"
+  ],
+  "rule": "eh_role"
+ },
+ "fleet_scope": {
+  "copt_common_mode": null,
+  "copt_import_model": "two_state",
+  "copt_import_note": null,
+  "critical_feeders": [
+   {
+    "buses": [
+     "critical"
+    ],
+    "chained": false,
+    "eue_mwh": null,
+    "feeders": [
+     "critical_feeder",
+     "critical_feeder_2"
+    ],
+    "lole_h": null,
+    "model": "sampled",
+    "mttr_hours": 72.0,
+    "name": "critical_feeder",
+    "no_data_feeders": [],
+    "own_units": true,
+    "pocket_buses": [
+     "critical"
+    ],
+    "pocket_unavailability": 2.5e-05,
+    "q": 0.005,
+    "reason": "sampled in the simulation: while it is out, the must-stay-on bus runs on its own units and storage",
+    "upper_bound": false
+   },
+   {
+    "buses": [
+     "critical"
+    ],
+    "chained": false,
+    "eue_mwh": null,
+    "feeders": [
+     "critical_feeder",
+     "critical_feeder_2"
+    ],
+    "lole_h": null,
+    "model": "sampled",
+    "mttr_hours": 72.0,
+    "name": "critical_feeder_2",
+    "no_data_feeders": [],
+    "own_units": true,
+    "pocket_buses": [
+     "critical"
+    ],
+    "pocket_unavailability": 2.5e-05,
+    "q": 0.005,
+    "reason": "sampled in the simulation: while it is out, the must-stay-on bus runs on its own units and storage",
+    "upper_bound": false
+   }
+  ],
+  "excluded_buses": [
+   "grid"
+  ],
+  "excluded_units": [
+   "grid_supply"
+  ],
+  "grid_areas": [],
+  "import_cap_mw_max": 20.0,
+  "import_common_mode": [],
+  "import_common_mode_sampled": false,
+  "import_firm_mw_max": null,
+  "import_firmness": "outage_sampled",
+  "import_link_models": [
+   {
+    "basis": "FOR",
+    "cap_mw_max": 20.0,
+    "model": "sampled_unit",
+    "mttr_hours": 1395.8022868032394,
+    "name": "grid_import",
+    "q": 0.011148359969558598,
+    "reason": null,
+    "source": "asset"
+   }
+  ],
+  "import_links": [
+   "grid_import"
+  ],
+  "import_model": "sampled_unit",
+  "import_units": {
+   "link:grid_import": "grid_import"
+  },
+  "mode": "hub_side",
+  "note": "MC / COPT fleet restricted to the hub side of import Link(s) grid_import: 1 grid-side bus(es) and 1 unit(s) excluded from the hub area; import peak 20 MW \u2014 grid_import: sampled two-state unit at its planning cap (q=0.0111, MTTR 1.4e+03 h) (import_model=sampled_unit, import_firmness=outage_sampled); no grid area is sampled \u2014 area 0 (grid_import): no occurrence data (no unit in this grid area carries a resolvable outage rate) \u2014 its Links see an unbounded surplus (v1); v1 applies"
+ },
+ "goal": {
+  "confident": false,
+  "event_h": 10.871785714285716,
+  "limit_draws": 64000,
+  "range_h": [
+   324.972838516459,
+   null
+  ],
+  "settle_draws": null,
+  "settle_reason": null,
+  "stages": [
+   {
+    "lole_ci_h_per_year": [
+     14.346590037095481,
+     null
+    ],
+    "lole_h_per_year": 38.79428571428571,
+    "period": "2027",
+    "verdict": "miss",
+    "years": 3.000000000000001
+   },
+   {
+    "lole_ci_h_per_year": [
+     9.324128336030949,
+     null
+    ],
+    "lole_h_per_year": 27.427142857142872,
+    "period": "2030",
+    "verdict": "miss",
+    "years": 5.0
+   },
+   {
+    "lole_ci_h_per_year": [
+     10.418416920892323,
+     null
+    ],
+    "lole_h_per_year": 31.077142857142878,
+    "period": "2035",
+    "verdict": "miss",
+    "years": 10.0
+   }
+  ],
+  "verdict": "miss",
+  "worst_stage": {
+   "lole_ci_h_per_year": [
+    14.346590037095481,
+    null
+   ],
+   "lole_h_per_year": 38.79428571428571,
+   "period": "2027",
+   "verdict": "miss",
+   "years": 3.000000000000001
+  }
+ },
+ "horizon_years": 18.000000000000004,
+ "import_firmness": "outage_sampled",
+ "import_model": "sampled_unit",
+ "limit_draws": 64000,
+ "lole_ci": [
+  61.51099257772071,
+  null
+ ],
+ "lole_h_per_horizon": 564.2900000000002,
+ "lole_h_per_year": 31.349444444444448,
+ "mc_lole_h": 31.349444444444448,
+ "met_on_mean": false,
+ "metric": "mc_lole",
+ "n_samples": 2000,
+ "not_counted": [
+  "A failure of the gas supply line is not counted. It would stop \u201cgenset_1\u201d, \u201cgenset_2\u201d, \u201cgenset_new_2027\u201d, \u201cgenset_new_2030\u201d and \u201cgenset_new_2035\u201d at once, so the real shortfall can be higher.",
+  "The failures of \u201cups_battery\u201d are counted on average only: a part of its power and energy is always taken off, but it never stops altogether. The real shortfall can therefore be higher."
+ ],
+ "one_unit": {
+  "rows": [
+   {
+    "mw": 2.0,
+    "name": "genset_1",
+    "sizes": "",
+    "units": 1
+   },
+   {
+    "mw": 2.0,
+    "name": "genset_2",
+    "sizes": "",
+    "units": 1
+   },
+   {
+    "mw": 1.1999999999999997,
+    "name": "genset_new_2027",
+    "sizes": "",
+    "units": 1
+   },
+   {
+    "mw": 1.6000000000000003,
+    "name": "genset_new_2030",
+    "sizes": "",
+    "units": 1
+   },
+   {
+    "mw": 1.2,
+    "name": "genset_new_2035",
+    "sizes": "",
+    "units": 1
+   }
+  ],
+  "text": ", if the 2 MW of \u201cgenset_1\u201d, the 2 MW of \u201cgenset_2\u201d and 3 more are one unit each (assumed)"
+ },
+ "rare_outages": [
+  {
+   "draws_needed": 214041,
+   "expected_draws": 0.2803205353225646,
+   "kind": "feeder",
+   "name": "critical_feeder and critical_feeder_2",
+   "upper_h": 805.5917475472565,
+   "upper_h_per_year": 44.75509708595869
+  },
+  {
+   "draws_needed": 6138321,
+   "expected_draws": 0.009774660909826578,
+   "kind": "failed starts",
+   "name": "failed starts and shared failures",
+   "upper_h": 1546.0431598755822,
+   "upper_h_per_year": 85.89128665975456
+  },
+  {
+   "at_least_h": 1262.168556292755,
+   "draws_needed": 2858,
+   "expected_draws": 21.0,
+   "kind": "joint outages",
+   "name": "several units at once",
+   "roughly": [
+    "failed starts"
+   ],
+   "upper_h": 0.0,
+   "upper_h_per_year": 0.0
+  }
+ ],
+ "repair_note": "The longest repair (1,396 h) is longer than the 168 h modelled at a time. It is cut off at the end. The yearly hours stay right on average.",
+ "resolution_floor_h": 0.07821428571428572,
+ "run_up": {
+  "longest_repair_h": 1395.8022868032394,
+  "refills": true,
+  "repeats": 43
+ },
+ "seed": 0,
+ "solves_charged": 0,
+ "stages": [
+  {
+   "critical_pocket_bound_h_per_year": null,
+   "lole_ci_h_per_year": [
+    3.479236279405179,
+    null
+   ],
+   "lole_h_per_year": 38.79428571428571,
+   "period": "2027",
+   "resolution_floor_h_per_year": 0.026071428571428565,
+   "verdict": "fail",
+   "years": 3.000000000000001
+  },
+  {
+   "critical_pocket_bound_h_per_year": null,
+   "lole_ci_h_per_year": [
+    3.0773574280991616,
+    null
+   ],
+   "lole_h_per_year": 27.427142857142872,
+   "period": "2030",
+   "resolution_floor_h_per_year": 0.026071428571428572,
+   "verdict": "fail",
+   "years": 5.0
+  },
+  {
+   "critical_pocket_bound_h_per_year": null,
+   "lole_ci_h_per_year": [
+    2.612265331475961,
+    null
+   ],
+   "lole_h_per_year": 31.077142857142878,
+   "period": "2035",
+   "resolution_floor_h_per_year": 0.026071428571428572,
+   "verdict": "inconclusive",
+   "years": 10.0
+  }
+ ],
+ "starts_made": {
+  "per_year": {
+   "genset_1": 1.293432539682544,
+   "genset_2": 1.8626587301587363,
+   "genset_new_2027": 2.570932539682548,
+   "genset_new_2030": 2.9286904761904804,
+   "genset_new_2035": 4.093214285714287
+  },
+  "text": "Starts a year in this simulation: \u201cgenset_new_2035\u201d 4, \u201cgenset_new_2030\u201d 3, \u201cgenset_new_2027\u201d 3, \u201cgenset_2\u201d 2, \u201cgenset_1\u201d 1. A generator stops here as soon as it isn't needed. Compare this with the log of your site: one that is kept running starts less often, so it fails to start less often too. Failed starts come on top of the outage rate of the generator."
+ },
+ "stopped": false,
+ "target_basis": "h_per_year",
+ "target_lole_h": 3.0,
+ "target_lole_h_per_horizon": 54.000000000000014,
+ "target_unit": "h",
+ "time_basis": "hours_per_horizon",
+ "verdict": "fail",
+ "warning": "Sequential MC results rest on ONE weather realisation (the modelled horizon's profiles \u2014 no inter-annual variability); apart from the failures that units share, unit outages are drawn INDEPENDENT of one another (no cold-snap-correlated derating); and demand response is EXCLUDED as a resource (DSR slacks are excluded as slacks here, but in the LP they serve demand \u2014 so part of any MC-vs-LP-proxy gap is a missing resource, not foresight).",
+ "worst_stage": {
+  "critical_pocket_bound_h_per_year": null,
+  "lole_ci_h_per_year": [
+   3.479236279405179,
+   null
+  ],
+  "lole_h_per_year": 38.79428571428571,
+  "period": "2027",
+  "resolution_floor_h_per_year": 0.026071428571428565,
+  "verdict": "fail",
+  "years": 3.000000000000001
+ },
+ "worst_starts": {
+  "lole_h_per_year": 31.55946428571429,
+  "lole_hours": 568.0703571428573,
+  "text": "With generators that fail to start as often as the worst ones measured (1.88 % of the starts), 31.6 h/yr are expected. The upper end of the range covers that."
+ }
+}

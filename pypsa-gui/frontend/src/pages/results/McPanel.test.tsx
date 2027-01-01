@@ -531,6 +531,34 @@ describe('McPanel ELCC table', () => {
     expect(screen.queryByTestId('elcc-rare-outages')).toBeNull()
   })
 
+  it('says what generators that fail to start as often as the worst ones do', async () => {
+    const text = 'With generators that fail to start as often as the worst ones measured, 19 h/yr are expected.'
+    vi.mocked(resultsApi.getMc).mockResolvedValue({ ...DONE, result: { ...DONE.result!,
+      metrics: { ...METRICS, worst_starts: { lole_h_per_year: 19, text } } } })
+    await openPanel()
+    expect((await screen.findByTestId('mc-worst-starts')).textContent).toBe(text)
+    expect(screen.getByTestId('elcc-worst-starts').textContent)
+      .toBe('These credits use the assumed chance that a generator fails to start, not the worst one measured.')
+  })
+
+  it('shows neither line on starts where the result holds no text', async () => {
+    const no = { text: { a: 1 } } as never
+    vi.mocked(resultsApi.getMc).mockResolvedValue({ ...DONE, result: { ...DONE.result!,
+      metrics: { ...METRICS, worst_starts: no, starts_made: no } } })
+    await openPanel()
+    await screen.findByTestId('elcc-worst-starts')
+    expect(screen.queryByTestId('mc-worst-starts')).toBeNull()
+    expect(screen.queryByTestId('mc-starts-made')).toBeNull()
+  })
+
+  it('says how often each generator starts', async () => {
+    const text = 'Starts a year in this simulation: “diesel” 320.'
+    vi.mocked(resultsApi.getMc).mockResolvedValue({ ...DONE, result: { ...DONE.result!,
+      metrics: { ...METRICS, starts_made: { per_year: { diesel: 320 }, text } } } })
+    await openPanel()
+    expect((await screen.findByTestId('mc-starts-made')).textContent).toBe(text)
+  })
+
   it('states that credits do not add up', async () => {
     vi.mocked(resultsApi.getMc).mockResolvedValue(DONE)
     await openPanel()

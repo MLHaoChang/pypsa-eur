@@ -1286,3 +1286,70 @@ def test_the_route_needs_a_signed_in_reader(client, project):
             URL.format("verdict"), params={"project_id": project.project_uuid}
         )
     assert res.status_code == 401
+
+
+def _with_starts(assumed):
+    """The study's own rows on how the gas sets start (E4-40), beside the others."""
+    from services.adequacy.run_assumptions import start_rows
+
+    rows = start_rows(assumed.network)
+    assumed.solver_state["eh_study"]["assumptions"] = rows
+    return {r["key"]: r for r in rows}
+
+
+def test_a_study_of_sets_that_share_failures_reads_fresh(assumed):
+    rows = _with_starts(assumed)
+    assert "shared_failures:Generator:gas" in rows
+    out = explain_study_figure("expected_shortfall")
+    assert out["outcome"]["state"] == "fresh"
+    assert _row_steps(out)[rows["shared_failures:Generator:gas"]["label"]] == "fresh"
+
+
+def test_the_shared_failures_are_worked_out_once_a_read(assumed, monkeypatch):
+    """However many rows a record holds: the project is locked meanwhile (Security)."""
+    from services.adequacy import run_assumptions
+
+    rows = _with_starts(assumed)
+    row = rows["shared_failures:Generator:gas"]
+    assumed.solver_state["eh_study"]["assumptions"] += [
+        {**row, "key": f"shared_failures:{k}"} for k in range(50)
+    ]
+    calls, real = [], run_assumptions.start_rows
+    monkeypatch.setattr(
+        run_assumptions, "start_rows", lambda *a: calls.append(1) or real(*a)
+    )
+    out = explain_study_figure("expected_shortfall")
+    assert out["outcome"]["state"] == "stale" and len(calls) == 1
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        pytest.param(lambda n: n.remove("Generator", "d2"), id="one-left"),
+        pytest.param(
+            lambda n: n.add("Generator", "d3", bus="b", carrier="gas", p_nom=5.0),
+            id="one-more",
+        ),
+        pytest.param(
+            lambda n: n.generators.loc.__setitem__(("d2", "carrier"), "wood"),
+            id="another-fuel",
+        ),
+    ],
+)
+def test_another_set_of_generators_that_share_failures_reads_stale(assumed, edit):
+    rows = _with_starts(assumed)
+    edit(assumed.network)
+    out = explain_study_figure("expected_shortfall")
+    assert out["outcome"]["state"] == "stale"
+    assert rows["shared_failures:Generator:gas"]["label"] in _broken_labels(out)
+
+
+def test_a_typed_chance_to_fail_at_a_start_reads_stale_even_at_the_assumed_value(
+    assumed,
+):
+    # It replaces the worst value too, so the upper end changes.
+    _with_starts(assumed)
+    assumed.network.generators["start_failure_rate"] = [0.0094, math.nan, math.nan]
+    out = explain_study_figure("expected_shortfall")
+    assert out["outcome"]["state"] == "stale"
+    assert any("d1" in label for label in _broken_labels(out))

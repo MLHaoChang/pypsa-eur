@@ -20,6 +20,7 @@ from __future__ import annotations
 import threading
 import time
 from contextlib import contextmanager
+from types import SimpleNamespace
 
 import pandas as pd
 import pypsa
@@ -29,7 +30,7 @@ from services.adequacy import study_rules
 from services.adequacy.elcc import MAX_ELCC_ASSETS
 from services.adequacy.enough_draws import MAX_LOOP_DRAWS
 from services.adequacy.lole_verdict import MIN_LOOK
-from services.adequacy.mc import MAX_DRAWS, MC_WARNING_V1
+from services.adequacy.mc import MAX_DRAWS, mc_warning
 
 # Small enough that a full ELCC bisection is a couple of seconds, large enough
 # that the LOLE of this fixture is many multiples of the resolution floor.
@@ -279,7 +280,10 @@ def test_post_runs_in_a_worker_and_serves_the_sibling_payload(
     res = body["result"]
     assert res["engine"] == "mc"
     assert res["fidelity"] == "sequential_mc"
-    assert res["warning"] == MC_WARNING_V1
+    # Its generators can fail together (E4-40).
+    shared = SimpleNamespace(starts=SimpleNamespace(groups=[1]))
+    assert res["warning"] == mc_warning(shared)
+    assert "apart from the failures that units share" in res["warning"]
     assert res["elcc"] == []
 
     m = res["metrics"]
@@ -875,9 +879,11 @@ def test_installed_is_the_capacity_the_mc_draws_with_its_basis():
 # ── units on an assumed range (ASSUMED-RANGE-1) ───────────────────────────
 
 
-def _ranged(*names, bad=(20.0, 60.0)):
+def _ranged(*names, bad=(20.0, 60.0), failed_starts=True):
     """Either unit carries the load alone; a unit without a range never fails."""
     n = _network()
+    if not failed_starts:
+        n.generators["start_failure_rate"] = 0.0
     n.generators["p_nom"] = 120.0
     n.generators["outage_rate_value"] = 0.0
     for g in names:
@@ -1016,6 +1022,7 @@ def _undrawn_connection() -> pypsa.Network:
         outage_rate_value=0.00005,
         outage_rate_basis="FOR",
         mttr_hours=500.0,
+        start_failure_rate=0.0,
     )
     n.loads["p_set"] = 100.0
     return n
@@ -1119,7 +1126,9 @@ def test_every_case_of_the_check_is_simulated_as_the_first_one(
     monkeypatch.setattr(mc, "mc_adequacy", spy_run)
     monkeypatch.setattr(enough_draws, "draw_plan", spy_rule)
     monkeypatch.setattr(M, "_ram_steps", spy_steps)
-    result = _check(client, install_network, _ranged("g1"))
+    # Without failed starts, which take a run of their own (E4-40).
+    n = _ranged("g1", failed_starts=False)
+    result = _check(client, install_network, n)
     assert result["assumed_ranges"]["cause"] is None
     assert len(ran) == 2 and {(seed, draws) for _f, seed, draws in ran} == {(5, 500)}
     assert [f for f, _t, _kw in judged] == [f for f, _s, _d in ran]
@@ -1220,7 +1229,8 @@ def test_a_stop_between_the_two_cases_keeps_the_one_that_was_ready(
         return rule(run, fleet, target, **kw) if fleet is not None else rule(run, **kw)
 
     monkeypatch.setattr(enough_draws, "draw_plan", one_case)
-    result = _check(client, install_network, _ranged("g1"), target)
+    n = _ranged("g1", failed_starts=False)
+    result = _check(client, install_network, n, target)
     assert result["metrics"]["lole_hours"] is not None and len(cases) == 2
     if said is None:
         assert result["goal"] is None and result["metrics"]["stopped"] is True

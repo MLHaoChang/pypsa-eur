@@ -115,7 +115,8 @@ def _rare_held(cert: dict) -> dict | None:
     names = held.get("names")
     names = [_stored_text(x, 80) for x in names[:200]] if isinstance(names, list) else []
     need = _num(held.get("draws_needed"))
-    return {"text": text, "names": [x for x in names if x], **({"apart": True} if held.get("apart") is True else {}),
+    return {"text": text, "names": [x for x in names if x], **{
+        k: True for k in ("apart", "starts") if held.get(k) is True},
             "draws_needed": int(need) if need is not None and need >= 1 else None}
 
 
@@ -471,6 +472,8 @@ def _review(report: dict, record: dict | None, template: dict | None) -> dict[st
         # B5: what is not known about the connection stands in the batteries' notes.
         notes = stored_notes(cert.get("batteries")) if cert.get("undecided_by_battery") is True else []
         add("certification_inconclusive", "medium",
+            "Reliability goal not decided: it depends on how often generators fail to start"
+            if isinstance(cert.get("goal"), dict) and cert["goal"].get("held_starts") else
             "Reliability goal not decided", {**ev, "goal": _goal(cert)},
             " ".join(["Not a failure.", undecided, *notes]),
             [_action("run_eh_study", rerun.with_(),

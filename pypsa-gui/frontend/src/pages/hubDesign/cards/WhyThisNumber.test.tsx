@@ -255,6 +255,18 @@ describe('assumed defaults (UX 2, 1–2; GK B W9)', () => {
   it('a row naming a section the flow does not know has no Edit, never a broken link', () => {
     expect(editFor({ ...ROWS[0], section: '5' }, null)).toBeNull()
     expect(editFor(ROWS[0], null)?.label).toBe('Edit ›')
+    expect(editFor({ ...ROWS[0], key: undefined as never }, null)?.label).toBe('Edit ›')
+  })
+
+  it('failures that generators share lead to the common-cause groups, not to the assets', () => {
+    useUIStore.setState({ uiMode: 'guided' } as never)
+    const row = { ...ROWS[0], section: 'assets', key: 'shared_failures:Generator:diesel', component: 'Generator',
+      entity: 'd1, d2', field: '' }
+    act(() => editFor(row, null)!.run())
+    const ui = useUIStore.getState()
+    expect([ui.uiMode, ui.activeSlidePanel, ui.resultsTabRequest, ui.resultsSectionRequest])
+      .toEqual(['expert', 'results', 'fmea', 'common_cause'])
+    act(() => ui.clearResultsSectionRequest())
   })
 
   it('a record with no assumptions lists none', async () => {

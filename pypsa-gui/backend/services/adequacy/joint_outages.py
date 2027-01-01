@@ -59,6 +59,8 @@ PARK_LEVELS = len(PARK_TAILS) + 1
 SUM_CELLS = 1 / 8
 #: What ``figures`` names where nothing could be followed.
 EVERYTHING = "the whole site"
+#: ... because generators have to start (E4-40), which no chance per hour says.
+STARTS = "failed starts"
 #: MW a comparison may be off by rounding, as ``mc.SHORTFALL_TOL``.
 TOL = 1e-6
 
@@ -81,6 +83,15 @@ def error_of(looks: int, converged: bool) -> float:
     is for a run that went to its last draw; the rest is shared among the batches
     after which one may stop early, as it looks at its draws before it does."""
     return ERROR / 2.0 / (looks * (looks + 1) if converged else 1)
+
+
+def shares_of(error: float, inputs) -> tuple[float, float]:
+    """``error``, the chance that an upper end is too low by what the draws don't show, split in advance: what outages
+    together may add, and what rare failed starts may (E4-40, ``start_range.line``). Without generators that have to
+    start the first has all of it."""
+    if inputs.starts is None:
+        return error, 0.0
+    return error / 2.0, error / 2.0
 
 
 def unfavourable_end(count: int, years: int, worst: float, error: float) -> float:
@@ -605,12 +616,17 @@ def figures(
     period, what these allow where that is lower, which is too low with a chance
     of at most ``error``. ``roughly``: a set that takes the names
     of what counts on the unfavourable side; ``EVERYTHING`` where it is all, as in
-    what is left once ``stop_event`` is set."""
+    what is left once ``stop_event`` is set, ``STARTS`` where failed starts are why."""
     starts, limits = counts is not None, (MAX_CHAINS, MAX_LEVELS, MAX_CELLS, SUM_CELLS)
+    # Generators that have to start fail when they are called: only what so few
+    # short years allow is left.
+    called = getattr(inputs, "starts", None) is not None
     out = []
     for k in range(len(inputs.periods)):
         # Each look and each stage of a study asks again. ``areas`` goes along so that no other gets its id.
         try:
+            if called:
+                raise _Stopped
             (end, worst, names), _areas = kept(
                 inputs,
                 ("joint outages", k, starts, *limits, *map(id, areas)),
@@ -619,7 +635,7 @@ def figures(
         except _Stopped:
             w, load = _whole(inputs, k)
             end = worst = np.array([w.sum(), (w * load).sum()])
-            names = {EVERYTHING}
+            names = {STARTS if called else EVERYTHING}
         if roughly is not None:
             roughly |= names
         if starts:

@@ -72,6 +72,7 @@ def _hub_with_one_critical_feeder(*, feeder_rate: float = 0.01) -> pypsa.Network
             outage_rate_value=1e-9,
             outage_rate_basis="EFORd",
             mttr_hours=1.0,
+            start_failure_rate=0.0,
         )
     n.add(
         "Link",
@@ -371,6 +372,7 @@ def _with_backup(n):
         outage_rate_value=1e-9,
         outage_rate_basis="EFORd",
         mttr_hours=1.0,
+        start_failure_rate=0.0,
     )
     return n
 
@@ -576,7 +578,9 @@ def test_the_staged_data_centre_samples_its_site_transformer():
     import eh_templates as T
     from models.energy_hub import default_weak_flexible_pack
 
-    report = _run(T.build_eh_datacenter_staged(), default_weak_flexible_pack())
+    n = T.build_eh_datacenter_staged()
+    n.generators["start_failure_rate"] = 0.0  # the transformer alone (E4-40)
+    report = _run(n, default_weak_flexible_pack())
     pay = report.sections["certification"].payload
     assert pay["engine"] == "mc_zonal"
     rows = {r["name"]: r for r in pay["critical_feeders"]}
@@ -758,9 +762,11 @@ def _former_machines(n):
 
 
 def _dc(rate=None):
+    """The data centre whose generators always start: failed starts have tests of their own below."""
     from project_templates.eh_templates import build_eh_datacenter
 
     n = _former_machines(build_eh_datacenter())
+    n.generators["start_failure_rate"] = 0.0
     if rate is not None:
         n.links.at["site_transformer", "outage_rate_value"] = rate
     return n
@@ -837,6 +843,7 @@ def test_island_microgrid_certifies_the_hospital_feeder(outage, hours, verdict):
     from project_templates.eh_templates import build_eh_microgrid
 
     n = _sun_never_fails(_former_machines(build_eh_microgrid()))
+    n.generators["start_failure_rate"] = 0.0  # the feeder alone (E4-40 below)
     if outage is not None:
         n.links.loc["hospital_feeder", ["outage_rate_value", "mttr_hours"]] = outage
     report = _run(n, _pack())
@@ -862,6 +869,28 @@ def test_island_microgrid_certifies_the_hospital_feeder(outage, hours, verdict):
 
 
 @pytest.mark.live_solve
+def test_island_microgrid_is_not_decided_where_its_generators_may_not_start():
+    """E4-40: failed starts make the bad case worse. In the good case the feeder alone is out 1.95 h a year, and what outages
+    of several units at once may add takes the range past the goal of 3 h. So no single asset's data decides, and the
+    text names both."""
+    from project_templates.eh_templates import build_eh_microgrid
+
+    sec = _run(build_eh_microgrid(), _pack()).sections["certification"]
+    pay = sec.payload
+    assert pay["verdict"] == "inconclusive", sec.note
+    assert pay["lole_ci"][0] < 3.0 * pay["horizon_years"] and pay["lole_ci"][1] is None
+    said = pay["assumed_ranges"]
+    assert said["good_case"]["lole_ci_h_per_year"][1] > 3.0
+    assert (said["cause"], said["deciding"], said["text"]) == ("draws", [], None)
+    assert "Several units rarely fail together" in sec.note
+    assert "how often your generators fail to start" in sec.note
+    assert said["notes"][0].startswith(
+        "Of the 1.97 h a year in the good case, 1.95 h come from outages of “hospital_feeder” alone."
+    )
+    assert pay["worst_starts"]["lole_h_per_year"] > pay["lole_h_per_year"]
+
+
+@pytest.mark.live_solve
 @pytest.mark.parametrize("former, hours", [(True, 87.6), (False, 1.9479)])
 def test_staged_island_microgrid_certifies_the_hospital_feeder_in_each_stage(
     former, hours
@@ -879,6 +908,7 @@ def test_staged_island_microgrid_certifies_the_hospital_feeder_in_each_stage(
 
     n = eh_staged_hubs.build_eh_microgrid_staged(eh_templates)
     n = with_former_outage_data(n) if former else _former_machines(n)
+    n.generators["start_failure_rate"] = 0.0  # the feeder alone (E4-40)
     pay = _run(n, _pack()).sections["certification"].payload
     stages = {int(k): v["lole_hours"] for k, v in pay["by_period"].items()}
     # The hours a year over the stages' 3, 5 and 10 years.
@@ -1145,7 +1175,9 @@ def test_mc_pocket_specs_never_samples_a_chained_feeder(chained):
         assert (row["model"], pocket.bound) == ("sampled", False)
 
 
-def _generic_site(target_h, monkeypatch, *, second_feeder=True, most=16_000):
+def _generic_site(
+    target_h, monkeypatch, *, second_feeder=True, most=16_000, start_failure_rate=0.0
+):
     """The hospital's site on two feeders, each 0.005 unavailability and 72 h
     repair, certified against ``target_h``, with at most ``most`` draws to keep
     the test short."""
@@ -1170,6 +1202,7 @@ def _generic_site(target_h, monkeypatch, *, second_feeder=True, most=16_000):
     n.generators.loc[engines, ["outage_rate_value", "mttr_hours"]] = (0.03, 24.0)
     if not second_feeder:
         n.remove("Link", "critical_feeder_2")
+    n.generators["start_failure_rate"] = start_failure_rate
     return _run(_sun_never_fails(n), pack).sections["certification"].payload
 
 
@@ -1199,6 +1232,68 @@ def test_the_generic_sites_double_outage_withholds_a_pass_under_it(monkeypatch):
         pay["lole_ci"][1] / pay["horizon_years"] > 0.219
     )
     assert pay["verdict"] != "pass"
+
+
+def test_the_generic_site_is_not_certified_where_its_generators_may_not_start(
+    monkeypatch,
+):
+    """E4-40: failures at a start that these draws hardly hold count on the upper end. Without them the goal holds at
+    64,000 draws (above); with them it is still open there (0.28 h/yr, up to 3.1 in 2027), as at the 16,000 here."""
+    pay = _generic_site(2.0, monkeypatch, start_failure_rate=float("nan"))
+    assert pay["verdict"] == "inconclusive"
+    assert pay["worst_starts"]["lole_h_per_year"] < 2.0
+    assert any(x["kind"] == "failed starts" for x in pay["rare_outages"])
+    # The draws alone would reach it. What decides is several units out at once, which failed starts keep from
+    # being worked out exactly.
+    held = pay["rare_outages_held"]
+    assert held["names"] == ["several units at once"]
+    assert "Your generators can also fail to start." in held["text"]
+    assert "how often your generators fail to start" in held["text"]
+    assert "undecided" not in pay
+    [worst] = [s for s in pay["stages"] if s["period"] == "2030"]
+    assert worst["lole_h_per_year"] < 2.0 < worst["lole_ci_h_per_year"][1]
+
+
+def test_the_worst_starts_hold_the_hours_of_the_feeders_too():
+    """E4-40: the hours of a bus with one feeder are added after the simulation, so to the one at the worst chance
+    of a failed start as well. Without them its upper end was too low by all of them, and a goal could pass."""
+    n = _hub_with_one_critical_feeder()
+    n.generators["carrier"] = "gas"
+    n.generators["start_failure_rate"] = float("nan")
+    # A goal that holds: a missed one leaves the range without an upper end.
+    pay = _run(n, _pack(200.0)).sections["certification"].payload
+    assert pay["verdict"] == "pass"
+    feeder = pay["critical_pocket_lole_h_per_year"]
+    assert feeder > 1.0
+    worst = pay["worst_starts"]
+    assert worst["lole_h_per_year"] >= feeder
+    assert pay["lole_ci"][1] >= worst["lole_hours"]
+
+
+@pytest.mark.parametrize(
+    "goal, verdict",
+    [(14.7, "fail"), (19.5, "inconclusive"), (20.5, "inconclusive"), (24.0, "pass")],
+)
+def test_a_goal_between_the_usual_and_the_worst_starts_is_not_decided(goal, verdict):
+    """Four hours of load each evening on one set, with repairs of 1 h: each failed start costs an hour. A goal of
+    19.5 h was a pass when the feeder was left out at the worst chance of a failed start."""
+    n = _hub_with_one_critical_feeder()
+    n.generators["start_failure_rate"] = float("nan")
+    n.generators["p_nom"] = [70.0, 1.0]
+    evening = (np.arange(HOURS) % 24 >= 16) & (np.arange(HOURS) % 24 < 20)
+    for load, mw in (("town", 50.0), ("hospital", 10.0)):
+        n.loads_t.p_set[load] = np.where(evening, mw, 0.0)
+    sec = _run(n, _pack(goal)).sections["certification"]
+    pay = sec.payload
+    assert pay["critical_pocket_lole_h_per_year"] == pytest.approx(14.6)
+    for hours, chance in (
+        (pay["lole_h_per_year"], 0.0094),
+        (pay["worst_starts"]["lole_h_per_year"], 0.0188),
+    ):
+        assert hours == pytest.approx(14.6 + 365 * chance, rel=0.05)
+    assert pay["verdict"] == verdict
+    if verdict == "inconclusive":
+        assert "not with the worst one measured" in sec.note
 
 
 def test_the_generic_site_without_its_second_feeder_still_fails_certification(

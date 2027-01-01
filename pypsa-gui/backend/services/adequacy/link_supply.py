@@ -274,6 +274,7 @@ def assemble_fleet(
     from services.adequacy.eh_stages import SENDS_AWAY, site_assumed_note
     from services.adequacy.demand import loads_off, loads_off_note, refuse_no_load
     from services.adequacy.mc import snapshot_inputs
+    from services.adequacy.start_failures import with_starts
 
     notes: list[str] = []
     imports_out: list[str] = []
@@ -339,8 +340,10 @@ def assemble_fleet(
         },
         island=island,
     )
+    inputs = with_starts(side, inputs)
     if firm is None and not candidates and not firm_cands and not notes:
-        return _with_connections(n, scope, side, inputs)  # AL-5: byte-equal
+        # AL-5: byte-equal but for the sets that must start (E4-40)
+        return _with_connections(n, scope, side, inputs)
     residual = inputs.residual
     if firm is not None:
         residual = np.ascontiguousarray(residual - firm)

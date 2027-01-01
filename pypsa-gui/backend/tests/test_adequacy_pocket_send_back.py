@@ -537,6 +537,7 @@ def test_the_data_centre_with_a_large_battery_and_hardly_any_genset(p_min, hours
     sets = [x for x in n.generators.index if x.startswith("genset")]
     n.generators.loc[sets[1:], "active"] = False
     n.generators.loc[sets[:1], ["p_nom", "p_nom_extendable"]] = [1.0, False]
+    n.generators.loc[sets[:1], "start_failure_rate"] = 0.0  # E4-40 adds 0.05 h
     report = _run(n, _dc_pack().model_copy(update={"mc_draws": 2000}))
     rows = report.sections["certification"].payload["critical_feeders"]
     # The cooling must stay on too (E4-54): a transformer that can send back is a way

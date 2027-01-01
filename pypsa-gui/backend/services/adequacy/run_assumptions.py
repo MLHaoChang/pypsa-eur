@@ -463,6 +463,113 @@ def maintenance_row(note: str) -> dict:
     )
 
 
+def _units_of(n, names, cfg, island) -> dict[str, int]:
+    """How many units each of the generators ``names`` stands for (E4-56)."""
+    from types import SimpleNamespace
+
+    from services.adequacy.copt import _membership_walk
+    from services.adequacy.unit_sizes import unit_sizes
+    from services.carrier_kind import electric_buses
+
+    if isinstance(cfg, dict):
+        cfg = SimpleNamespace(firm_power_unit_mw=cfg.get("firm_power_unit_mw"))
+    walk = _membership_walk(n, electric_buses(n), keep_zero_capacity=True)
+    mw = {str(g): cap for g, cap, _series, _row in walk if str(g) in names}
+    try:
+        sizes = unit_sizes(n, "Generator", list(mw), mw, cfg, island)
+    except ValueError:
+        return dict.fromkeys(names, 1)
+    return {g: max(len(sizes[g].sizes_mw), 1) if g in sizes else 1 for g in names}
+
+
+def start_rows(n, cfg: Any = None, island: dict | None = None) -> list[dict]:
+    """How often the generators that have to start fail to, where that is
+    assumed, and how often one cause takes several of them (E4-40)."""
+    from services.adequacy import start_failures as sf
+    from services.adequacy.joint_unit_failures import joint_shares
+
+    from services.adequacy import rare_outages
+    from services.adequacy.scope_statements import shown_name
+
+    def quoted(names) -> str:
+        return rare_outages.quoted([shown_name(x) for x in names])
+
+    def percent(x: float) -> str:
+        return f"{_number(round(100 * x, 2))} %"
+
+    of: dict[str, list[str]] = {}
+    sets = sf.sets_of(n)
+    units = _units_of(n, sets, cfg, island) if sets else {}
+    for name in sets:
+        carrier = str(n.generators.at[name, "carrier"]).strip().lower()
+        of.setdefault(carrier, []).append(name)
+    out = []
+    for carrier, names in of.items():
+        what = _carrier_label(n, carrier).lower()
+        borrowed = (
+            ""
+            if "diesel" in carrier
+            else f"; no figures for {what} generators were found, so those of diesels are used"
+        )
+        assumed = [x for x in names if sf.entered(n, x) is None]
+        if assumed:
+            out.append(
+                _row(
+                    f"start_failure_rate:Generator:{carrier}",
+                    f"Chance that {what} generators fail to start ({quoted(assumed)})",
+                    sf.START_FAILURE,
+                    f"{percent(sf.START_FAILURE)} per start; a pass must also hold at "
+                    f"{percent(sf.START_FAILURE_HIGH)}",
+                    "default",
+                    f"{percent(sf.START_FAILURE)} is what NREL advises for well kept standby diesels ({sf.SOURCE}), "
+                    f"{percent(sf.START_FAILURE_HIGH)} the worst value of badly kept ones ({sf.SOURCE_HIGH}); on top "
+                    "of the outage rate; a failed start takes a generator out for the repair time you entered, else "
+                    f"for {sf.START_REPAIR_HOURS:g} h, or for its assumed repair time where that is shorter. The "
+                    f"{sf.START_REPAIR_HOURS:g} h are for all failures of US Army diesels, waits for parts included "
+                    f"(the same report, table A-2); no figure for failed starts alone was found{borrowed}",
+                    ASSET_SECTION,
+                    component="Generator",
+                    entity=", ".join(assumed),
+                    field=sf.COLUMN,
+                )
+            )
+        together = sum(units[x] for x in names)
+        if together > 1:
+            ends = [
+                sum(x for _k, x in joint_shares(together, mode, high=high).of_one())
+                for mode in ("start", "run")
+                for high in (False, True)
+            ]
+            out.append(
+                _row(
+                    f"shared_failures:Generator:{carrier}",
+                    f"Failures that {what} generators share ({quoted(names)})",
+                    None,
+                    f"{percent(ends[0])} of the failed starts and {percent(ends[2])} of the "
+                    f"failures while running; a pass must also hold at {percent(ends[1])} "
+                    f"and {percent(ends[3])}"
+                    if len(names) > 1
+                    else f"{percent(ends[0])} of the failed starts of its {together} units; a pass must also hold "
+                    f"at {percent(ends[1])}",
+                    "default",
+                    "one cause takes several generators, and each is repaired on its own, so the first "
+                    "is back long before the last; as measured on emergency diesels in "
+                    "US nuclear plants (Idaho National Laboratory, 2020); "
+                    + (
+                        "the source ends at eight units; above that, its largest event "
+                        "takes the whole plant; "
+                        if together > 8
+                        else ""
+                    )
+                    + f"a common-cause group of your own replaces it{borrowed}",
+                    ASSET_SECTION,
+                    component="Generator",
+                    entity=", ".join(names),
+                )
+            )
+    return out
+
+
 def loads_off_rows(n) -> list[dict]:
     """One row naming the loads that are switched off: they draw nothing, so
     no figure counts them (``demand.loads_in_service``)."""
@@ -617,7 +724,12 @@ def run_assumptions(
     project's island settings, which can name a unit size."""
     rows = _goal_rows(cfg, template)
     if n is not None:
-        rows += _outage_rows(n) + _efficiency_rows(n) + loads_off_rows(n)
+        rows += (
+            _outage_rows(n)
+            + start_rows(n, cfg, island)
+            + _efficiency_rows(n)
+            + loads_off_rows(n)
+        )
         rows += unit_size_rows(n, cfg, island)
     return rows
 

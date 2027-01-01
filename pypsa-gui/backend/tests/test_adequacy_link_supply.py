@@ -119,7 +119,8 @@ def test_shipped_templates_without_a_trusted_import_link_are_byte_equal(builder)
     n = getattr(_build, builder)()
     for kz in (False, True):
         assert pickle.dumps(snapshot_inputs(n, keep_zero_capacity=kz)) == pickle.dumps(
-            sampled_fleet(n, keep_zero_capacity=kz)
+            # but for the sets that have to start (E4-40), which only a study has
+            dataclasses.replace(sampled_fleet(n, keep_zero_capacity=kz), starts=None)
         )
 
 

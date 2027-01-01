@@ -10,6 +10,7 @@ worst case goes on the upper end of the range as its own line; the estimate stay
 * A unit is **too rarely drawn** when draws x that chance is below ``MIN_DRAWN`` in a period.
 * Its line, per period: without any store every hour stands alone, so it adds at most its unavailability x the
   hours. With a store the hours after an outage can be short too, so the line is the chance x all hours.
+  So they can with sets that have to start (E4-40).
 * ``with_rare_outages`` sharpens such lines, unless the result is a pass with them: it simulates again with an outage
   of the unit in every draw (``mc._certain_outage_chain``). The chance x the upper end of that run's hours is an
   upper bound whatever the stores do.
@@ -43,8 +44,10 @@ __all__ = [
     "expected_pocket_outages",
     "joint_chance",
     "expected_state_outages",
+    "failures_of",
     "joint_line",
     "left_out",
+    "outages_of",
     "quoted",
     "raise_upper_end",
     "rare_outages",
@@ -144,6 +147,12 @@ def _stores(inputs, areas) -> list:
         *inputs.storage,
         *(s for a in areas if a.grid is not None for s in a.grid.storage),
     ]
+
+
+def _lasts(inputs, areas) -> bool:
+    """Whether an outage can cost hours after it: a store has given its energy, or a set that had to start for it
+    failed and is under repair (E4-40)."""
+    return inputs.starts is not None or bool(_stores(inputs, areas))
 
 
 def _stores_alike(stores) -> bool:
@@ -535,10 +544,10 @@ def rare_outages(
     """Everything ``n_samples`` draws hold too few outages of: fewer than ``least`` expected in a period."""
     weights = np.asarray(inputs.weights, dtype=float)
     load = np.clip(np.asarray(inputs.residual, dtype=float), 0.0, None)
-    store = bool(_stores(inputs, areas))
+    lasts = _lasts(inputs, areas)
     out = _too_rare(inputs, n_samples, areas=areas, least=least)
     plan = None
-    if out and store:
+    if out and lasts:
         # E4-35: with stores an outage before the counted hours can cost some of
         # them, so a line is weighed by the chance of one in the run-up or in
         # them, whose length is that of a simulation that holds such outages.
@@ -547,9 +556,9 @@ def rare_outages(
     out = [_in_run_up(line, inputs, plan) for line in out]
 
     def bound(line):
-        """At most every hour of a draw with an outage, without a store only the outage's own."""
+        """At most every hour of a draw with an outage, only the outage's own where nothing lasts longer."""
         per_hour = [
-            p if store or p == 0.0 else _out_of_time(line, inputs, k)
+            p if lasts or p == 0.0 else _out_of_time(line, inputs, k)
             for k, p in enumerate(line.chance)
         ]
         spans = [slice(a, b) for _label, a, b in inputs.periods]
@@ -581,18 +590,18 @@ def _apart(inputs, areas) -> list[RareOutage]:
 
     weights = np.asarray(inputs.weights, dtype=float)
     load = _short_at_most(inputs, True)
-    store = bool(_stores(inputs, areas))
+    lasts = _lasts(inputs, areas)
     out = []
     for side in (inputs, *(a.grid for a in areas if a.grid is not None)):
         hidden = getattr(side, "hidden", None)
         if hidden is None:
             continue
         # What a grid gives too much is missing in the hub, up to its demand.
-        most = np.minimum(hidden.mw, load) if side is inputs and not store else load
+        most = np.minimum(hidden.mw, load) if side is inputs and not lasts else load
         some, hours, mwh = [], [], []
         for _label, start, end in inputs.periods:
             on = hidden.hours[start:end]
-            w = weights[start:end] * (float(on.any()) if store else on)
+            w = weights[start:end] * (float(on.any()) if lasts else on)
             some.append(float(on.any()))
             hours.append(float(w.sum()))
             mwh.append(float((w * most[start:end]).sum()))
@@ -761,7 +770,7 @@ def joint_line(
         counts=counts,
         years=n,
         error=(
-            J.error_of(few["looks"], bool(res.get("converged")))
+            J.shares_of(J.error_of(few["looks"], bool(res.get("converged"))), inputs)[0]
             if error is None
             else error
         ),
@@ -887,6 +896,14 @@ def _with_lines(
     # A result without an interval has no upper end; ``lole_verdict`` never passes it by one.
     n = int(res.get("n_samples") or 0) if res.get("lole_ci") else 0
     rare = rare_outages(inputs, n, areas=areas)
+    if n and inputs.starts is not None:
+        from services.adequacy import start_range
+        from services.adequacy.joint_outages import ERROR, shares_of
+
+        starts = start_range.line(
+            inputs, res, run, areas=areas, least=MIN_DRAWN, stop_event=stop_event,
+            error=shares_of(ERROR, inputs)[1])  # fmt: skip
+        rare += [] if starts is None else [starts]
     if not rare:
         return res
     rare = sharpened(
@@ -896,9 +913,13 @@ def _with_lines(
 
 
 def sharpened(res: dict, rare, inputs, run, **kw) -> list[RareOutage]:
-    """``_sharpened`` for the outages among ``rare``; no run lowers the line of separated parts."""
-    apart = [line for line in rare if line.kind == APART]
-    outages = [line for line in rare if line.kind != APART]
+    """``_sharpened`` for the outages among ``rare``; no run lowers the line of separated parts, and the one for
+    failed starts has had its own (``start_range``)."""
+    from services.adequacy.start_range import STARTS
+
+    fixed = (APART, STARTS)
+    apart = [line for line in rare if line.kind in fixed]
+    outages = [line for line in rare if line.kind not in fixed]
     if not outages:
         return apart
     return _sharpened(res, outages, inputs, run, beside=apart, **kw) + apart
@@ -934,7 +955,7 @@ def _sharpened(
         try:
             plan = (
                 plan_of(hub, sides, stop_event=stop_event)
-                if _stores(inputs, areas)
+                if _lasts(inputs, areas)
                 else None
             )
             lines = [_in_run_up(line, inputs, plan) for line in lines]
@@ -945,7 +966,12 @@ def _sharpened(
         return (again, lines) if int(again["n_samples"]) >= enough else None
 
     runs_left = MAX_EXTRA_RUNS
-    alike = _stores_alike(_stores(inputs, areas)) and not rule_applies(inputs)
+    # One more outage can also make a set run in time that a later hour needs (E4-40).
+    alike = (
+        inputs.starts is None
+        and _stores_alike(_stores(inputs, areas))
+        and not rule_applies(inputs)
+    )
     if len(rare) > 1 and alike and not settled(rare):
         together = simulated(*_all_certain(inputs, areas, rare), rare)
         if together is None:
@@ -1149,6 +1175,26 @@ def quoted(names, most: int = 5) -> str:
     return " and ".join([", ".join(said[:-1]), said[-1]] if len(said) > 1 else said)
 
 
+def _starts_text(line: dict, n_samples: int, max_draws: int) -> str:
+    from services.adequacy.start_range import PLAIN
+
+    need = int(line["draws_needed"])
+    return (
+        f"{PLAIN[0].upper()}{PLAIN[1:]} are so rare that the {n_samples:,} draws hold too few of them. A simulation "
+        f"with more of them shows that they may add up to {line['upper_h_per_year']:.3g} h/yr, and the upper end of "
+        "the range counts that. "
+        + (
+            f"Run the study again to the end: at least {need:,} draws can settle it."
+            if n_samples < need <= max_draws
+            else "More draws don't settle it. Enter the chance your generators have, or plan supply for several "
+            "generators out at once."
+            if need <= n_samples
+            else f"More draws can't settle it: it would take {need:,}, and the limit is {max_draws:,}. Plan supply "
+            "for several generators out at once."
+        )
+    )
+
+
 def _apart_text(lines: list[dict]) -> str:
     gone = " or ".join(
         f"{x['name']} in {x.get('when') or 'some time steps'}" for x in lines
@@ -1167,6 +1213,18 @@ def outages_of(names) -> str:
     single = [x for x in names if x != SEVERAL]
     of = [f"of {quoted(single)}"] if single else []
     return " and ".join([*of, f"of {SEVERAL}"] if SEVERAL in names else of)
+
+
+def failures_of(names) -> str:
+    """What the lines called ``names`` stand for, inside a sentence."""
+    from services.adequacy.start_range import NAME, PLAIN
+
+    names = list(names)
+    rest = [x for x in names if x != NAME]
+    return " and ".join(
+        ([f"outages {outages_of(rest)}"] if rest else [])
+        + ([PLAIN] if len(rest) < len(names) else [])
+    )
 
 
 def rare_text(lines: list[dict], n_samples: int, max_draws: int) -> str:
@@ -1189,7 +1247,16 @@ def rare_text(lines: list[dict], n_samples: int, max_draws: int) -> str:
         ]
         return " ".join(said)
     from services.adequacy.joint_outages import EVERYTHING
+    from services.adequacy.joint_outages import STARTS as CALLED
+    from services.adequacy.start_range import STARTS
 
+    starts = [x for x in lines if x.get("kind") == STARTS]
+    if starts:
+        rest = [x for x in lines if x.get("kind") != STARTS]
+        said = [_starts_text(x, n_samples, max_draws) for x in starts]
+        return " ".join(
+            said + ([rare_text(rest, n_samples, max_draws)] if rest else [])
+        )
     single = [x for x in lines if x["name"] != SEVERAL]
     joint = [x for x in lines if x["name"] == SEVERAL]
     runs = f"the {n_samples:,} draws"
@@ -1222,17 +1289,25 @@ def rare_text(lines: list[dict], n_samples: int, max_draws: int) -> str:
                 "There are too many combinations of outages to work out exactly, so every hour counts at its worst, which "
                 "can be too much."
                 if EVERYTHING in rough
+                else "Your generators can also fail to start. Together with other outages that can't be worked out exactly, "
+                "so every hour counts at its worst, which can be too much."
+                if CALLED in rough
                 else f"What outages of {quoted(rough)} do can't be worked out exactly, so they count at their worst, "
                 "which can be too much."
             )
     fuel = ", or more if the fuel runs out during an outage" if joint else ""
     need = max(int(x["draws_needed"]) for x in lines)
     of = quoted(x["name"] for x in single) if single and not joint else "the units"
+    chance = (
+        " and how often your generators fail to start"
+        if any(CALLED in (x.get("roughly") or []) for x in joint)
+        else ""
+    )
     settle = (
         f"Run the study again to the end: at least {need:,} draws can settle it."
         if need <= max_draws
         else "More draws than the app can make would be needed. Check the outage "
-        f"data of {of}, or plan enough supply on the site for such an outage."
+        f"data of {of}{chance}, or plan enough supply on the site for such an outage."
     )
     return (
         f"{' '.join(said)} The upper end of the range therefore counts what {'it' if len(lines) == 1 else 'they'} "

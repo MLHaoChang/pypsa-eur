@@ -143,7 +143,7 @@ def start_margin_loop(
     from services.adequacy.grid_connection import battery_field, plan_batteries_field
     from services.adequacy.mc import (
         MAX_DRAWS,
-        MC_WARNING_V1,
+        mc_warning,
         clock_field,
         fleet_disclosures,
     )
@@ -808,7 +808,7 @@ def start_margin_loop(
         "nearest": None,
         "not_decided": None,
         "verdict": None,
-        "warning": with_loads_off(MC_WARNING_V1 + " " + MARGIN_LOOP_WARNING_V1 + sized_on + missing_note(no_data), inputs.loads_off),
+        "warning": with_loads_off(mc_warning(inputs) + " " + MARGIN_LOOP_WARNING_V1 + sized_on + missing_note(no_data), inputs.loads_off),
         "error": None,
         "started_at": time.time(),
         "finished_at": None,
@@ -1083,7 +1083,7 @@ def start_margin_loop(
             # The plan the study reports, not the one it started from.
             told = (res or {}).get("final") or (res or {}).get("nearest")
             missing = plan_no_data.get(told["eps_permyriad"], no_data) if told else no_data
-            warning = with_loads_off(MC_WARNING_V1 + " " + MARGIN_LOOP_WARNING_V1 + sized_on + missing_note(missing), inputs.loads_off)
+            warning = with_loads_off(mc_warning(inputs) + " " + MARGIN_LOOP_WARNING_V1 + sized_on + missing_note(missing), inputs.loads_off)
             staged = any(len((r.get("mc") or {}).get("by_period") or {}) > 1 for r in rows_out)
             if staged:
                 warning += " " + LOOP_JUDGES_THE_AVERAGE + " " + MARGIN_MULTI_PERIOD_WARNING_V1

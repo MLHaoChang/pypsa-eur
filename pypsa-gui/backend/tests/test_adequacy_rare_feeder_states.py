@@ -221,6 +221,7 @@ def test_a_rare_outage_of_a_feeder_counts_for_the_hub_that_lives_on_the_bus(
         outage_rate_basis="EFORd",
         mttr_hours=8.0,
     )
+    n.generators["start_failure_rate"] = 0.0  # the plant starts every night (E4-40)
     payload = _run(n, _pack(target_lole_h=2.0)).sections["certification"].payload
     assert payload["critical_feeders"][0]["model"] == "sampled"
     if most == 500:  # too few draws for it: on the upper end

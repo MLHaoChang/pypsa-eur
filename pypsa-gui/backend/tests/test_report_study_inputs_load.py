@@ -661,6 +661,26 @@ def test_the_assumptions_route_body_is_pinned_field_by_field(
                 source="the typical value for gas units, about NERC GADS 2019\u20132023 gas CT/CC fleet class "
                 "average (forced outage rate on demand)",
             ),
+            # E4-40: how often a generator fails to start, where nobody entered it.
+            _row(
+                key="run:start_failure_rate:Generator:gas",
+                stage="planning",
+                label="Chance that gas generators fail to start (\u201cgas\u201d)",
+                shown="0.94 % per start; a pass must also hold at 1.88 %",
+                source="0.94 % is what NREL advises for well kept standby diesels (NREL 2023, TP-7A40-83132, p. 19), "
+                "1.88 % the worst value of badly kept ones (Marqusee and Jenket 2020, table 3); on top of the outage "
+                "rate; a failed start takes a generator out for the repair time you entered, else for 37.3 h, or for "
+                "its assumed repair time where that is shorter. The 37.3 h are for all failures of US Army diesels, "
+                "waits for parts included (the same report, table A-2); no figure for failed starts alone was found; "
+                "no figures for gas generators were found, so those of diesels are used",
+                fix={
+                    "card": "reliability",
+                    "component": "Generator",
+                    "entity": "gas",
+                    "field": "start_failure_rate",
+                    "section": "assets",
+                },
+            ),
             _row(
                 key="run:mc_draws",
                 stage="planning",

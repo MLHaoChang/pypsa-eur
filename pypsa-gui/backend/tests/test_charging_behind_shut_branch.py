@@ -25,6 +25,7 @@ from services.adequacy.link_supply import sampled_fleet
 from services.adequacy.mc import simulate
 
 UP = dict(outage_rate_value=1e-9, outage_rate_basis="FOR", mttr_hours=24.0)
+UP["start_failure_rate"] = 0.0  # every start succeeds (E4-40)
 RATED = UP | {"outage_rate_value": 0.0}
 H = 48
 MIDDLE = np.array([12 <= h < 36 for h in range(H)])
@@ -450,6 +451,34 @@ def test_a_miss_with_unlike_batteries_names_their_order(kind):
         else "with the order in which the batteries are used here; another order can give fewer hours short"
     )
     assert sampled_fleet(_site()).stores_differ is False
+
+
+@pytest.mark.parametrize("by_time", [False, True])
+@pytest.mark.parametrize("zonal", [False, True])
+def test_a_set_that_failed_to_start_charges_nothing(zonal, by_time):
+    """E4-40: called at 06:00 it fails, so the battery beside it is not refilled while the way is shut from 12:00."""
+    from services.adequacy.mc_zonal import ZonalInputs, simulate_zonal_blocks
+    from services.adequacy.starts import Starts
+
+    n = _site()
+    n.generators_t.p_max_pu["unit"] = [float(6 <= h < 36) for h in range(H)]
+    fleet = sampled_fleet(n)
+    at = [u.name for u in fleet.units].index("unit")
+    units = tuple(dataclasses.replace(u, q=0.0, mttr_hours=1e9) for u in fleet.units)
+    if by_time:
+        fleet = dataclasses.replace(fleet, step_h=np.ones(H))
+
+    def lacks(chance):
+        sets = Starts(sets=((at, chance),), blocked=(0.0,))
+        site = dataclasses.replace(fleet, units=units, starts=sets)
+        if not zonal:
+            return _run(site, draws=3)[1]
+        out = simulate_zonal_blocks(ZonalInputs(hub=site, areas=()), draws=3, seed=1, initial_soc_frac=1.0)  # fmt: skip
+        return next(iter(out.values()))[1]
+
+    assert not lacks(0.0).any()
+    # The battery alone carries the 24 h in which the way is open: the same as if nothing charged it.
+    assert lacks(1.0) == pytest.approx(116.52)
 
 
 @pytest.mark.parametrize(

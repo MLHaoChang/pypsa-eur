@@ -200,8 +200,7 @@ def _mc_block(metrics: dict) -> dict:
         "event_h": (None if metrics.get("event_h") is None
                     else float(metrics["event_h"])),
         "by_period": dict(metrics.get("by_period") or {}),
-        **({"rare_outages": metrics["rare_outages"]} if metrics.get("rare_outages") else {}),
-        **({"from_full": metrics["from_full"]} if metrics.get("from_full") else {}),
+        **{k: metrics[k] for k in ("rare_outages", "usual_starts", "from_full") if metrics.get(k)},
         # BATTERY-RELIEF-2: a plan can hold other batteries than the one before.
         **({"batteries": metrics["batteries"]} if metrics.get("batteries") else {}),
     }
@@ -632,6 +631,7 @@ def snapshot_hash(mc_inputs) -> str:
 
     from services.adequacy.mc import relief_key
     from services.adequacy.plant_chain import plant_key
+    from services.adequacy.starts import key as starts_key
     h = hashlib.sha256()
     for name, cap, q, prof in sorted(
             (str(u.name), float(u.capacity_mw),
@@ -683,6 +683,7 @@ def snapshot_hash(mc_inputs) -> str:
     h.update(b"\x1d")
     h.update(mc_inputs.residual.tobytes())
     h.update(relief_key(mc_inputs))
+    h.update(starts_key(mc_inputs))
     return h.hexdigest()
 
 

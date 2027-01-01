@@ -15,7 +15,7 @@ import ExportsTab from '../../pages/results/ExportsTab'
 
 vi.mock('../../layout/flowNavigation', () => ({
   showResultsTab: vi.fn(), openStudyBasis: vi.fn(), openSectionInGuided: vi.fn(), openStageInputs: vi.fn(), openPowerQuality: vi.fn(),
-  STAGE_INPUT_HOME: {},
+  STAGE_INPUT_HOME: {}, COMMON_CAUSE_SECTION: 'common_cause',
 }))
 vi.mock('../../pages/hubDesign/DownloadReport', () => ({
   default: () => <button type="button" data-testid="hub-download-report-button">Download report (.docx)</button>,

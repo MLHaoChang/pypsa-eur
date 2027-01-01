@@ -185,7 +185,8 @@ _ENGINE_BAD = (
 )
 _ENGINE_NOTE = (
     "Typical fleets of piston engines were out 6.5 % of the time when needed (NERC, 2021 to 2025). "
-    + _OWN_RECORDS
+    "The bad case holds some hours after failed starts, which the simulation counts by themselves as well, so it is a "
+    "little too bad. The good case does not. " + _OWN_RECORDS
 )
 
 #: The connection to the grid (``.scratch/assumed-ranges/grid-connection.md``): the switch and the transformer, each at
@@ -509,6 +510,8 @@ def bracket(
     Where the bad ends miss the goal and the good ones reach it, the other cases only find what decides. A case at least as good
     as one that reaches the goal, or as bad as one that misses it, is then not run. The search takes ``units`` in their
     order and ends at ``MAX_OPEN`` cases that stay undecided: where outages are rare, all others would as well.
+
+    Where one of the two ends stays undecided itself, no other case can change the verdict, so none is run.
     """
     unsaid = [u for u in units if not isinstance(failing_helps.get(u), bool)]
     if unsaid:
@@ -557,7 +560,7 @@ def bracket(
             judged[now] = judge(runs[-1])
         return judged[now]
 
-    if swing or turn_all:
+    if swing or (turn_all and INCONCLUSIVE not in (at_bad, at_good)):
         for members in groups.values():
             one = members[0]
             said = [case(set(units) - {one}), case({one})]

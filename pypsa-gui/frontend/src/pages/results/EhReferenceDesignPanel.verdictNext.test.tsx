@@ -231,6 +231,25 @@ describe('Expert says the verdict in the words Guided uses (asset-walk 2026-11-1
     expect(line.textContent).toBe(note)
   })
 
+  it('says what the worst chance of a failed start would mean, also on a pass', async () => {
+    const text = 'With generators that fail to start as often as the worst ones measured, 1.2 h/yr are expected.'
+    await renderWith({ verdict: 'pass', target_lole_h: 3, mc_lole_h: 1, worst_starts: { lole_h_per_year: 1.2, text } })
+    expect(screen.getByTestId('eh-certification-starts').textContent).toBe(text)
+  })
+
+  it('says how often each generator starts', async () => {
+    const text = 'Starts a year in this simulation: “diesel” 320.'
+    await renderWith({ verdict: 'pass', target_lole_h: 3, mc_lole_h: 1, starts_made: { per_year: { diesel: 320 }, text } })
+    expect(screen.getByTestId('eh-certification-starts-made').textContent).toBe(text)
+  })
+
+  it('shows neither line where what a file holds is no text', async () => {
+    const no = { text: { a: 1 } } as never
+    await renderWith({ verdict: 'pass', target_lole_h: 3, mc_lole_h: 1, worst_starts: no, starts_made: no })
+    expect(screen.queryByTestId('eh-certification-starts')).toBeNull()
+    expect(screen.queryByTestId('eh-certification-starts-made')).toBeNull()
+  })
+
   it('shows no line without that note', async () => {
     await renderWith({ verdict: 'pass', target_lole_h: 3, mc_lole_h: 1 })
     expect(screen.queryByTestId('eh-certification-repair')).toBeNull()

@@ -162,7 +162,9 @@ ASSUMPTIONS_NOT_RECORDED = "the study did not record its assumed inputs"
 
 # A defaulted outage row (#1645 `run_assumptions`): the unit's own field is blank and the run read the carrier's
 # or the basis default. Its pin is that the field is still blank; a value set since is a change.
-STILL_UNSET = frozenset({"outage_rate_value", "mttr_hours", "outage_rate_basis"})
+STILL_UNSET = frozenset(
+    {"outage_rate_value", "mttr_hours", "outage_rate_basis", "start_failure_rate"}
+)
 UNSET = "unset"
 
 
@@ -188,8 +190,35 @@ def _is_goal_row(row: dict) -> bool:
     return not row["component"] and not row["entity"] and row["field"] in GOAL_ROWS
 
 
+# The failures that the generators of one fuel share (`run_assumptions.start_rows`): no field holds them, they
+# follow from which generators there are. The row compares, as one pin, with the one a study would write now.
+SHARED_FAILURES = "shared_failures:"
+
+
+def _is_shared_row(row: dict) -> bool:
+    return str(row.get("key")).startswith(SHARED_FAILURES)
+
+
+def _shared_text(row: dict | None) -> str:
+    return "no such generators" if row is None else f"{row['entity']}: {row['shown']}"
+
+
+def _shared_now(ctx) -> dict[str, dict]:
+    """The rows a study would write now, by their key."""
+    from services.adequacy.island_config import project_island
+    from services.adequacy.run_assumptions import start_rows
+
+    cfg = (getattr(ctx, "solver_state", None) or {}).get("solver_config")
+    rows = start_rows(
+        ctx.network, cfg, project_island(getattr(ctx, "storage_dir", None))
+    )
+    return {r["key"]: r for r in rows}
+
+
 def _row_units(row: dict) -> list[str]:
     """One name per pin: the goal key for a goal row, else each unit the row names."""
+    if _is_shared_row(row):
+        return [row["key"]]
     return [row["field"]] if _is_goal_row(row) else _row_names(row)
 
 
@@ -197,6 +226,10 @@ def _row_problem(row: Any) -> Unrecorded | None:
     """Why a recorded assumption row cannot be pinned, or None."""
     if not isinstance(row, dict):
         return Unrecorded("assumption row: not an object")
+    if _is_shared_row(row):
+        if all(isinstance(row.get(k), str) and row[k] for k in ("entity", "shown")):
+            return None
+        return Unrecorded("assumption row: no comparable value")
     if not all(isinstance(row.get(k), str) for k in ("component", "entity", "field")):
         return Unrecorded("assumption row: names no network field")
     if not _is_goal_row(row) and (
@@ -209,6 +242,8 @@ def _row_problem(row: Any) -> Unrecorded | None:
 
 
 def _row_recorded(row: dict) -> Any:
+    if _is_shared_row(row):
+        return _shared_text(row)
     return UNSET if row["field"] in STILL_UNSET else row["value"]
 
 
@@ -497,9 +532,21 @@ def _current(ctx, state: dict, record: Record) -> tuple[dict[str, Any], tuple]:
         "network_revision": runs._revision(ctx),
     }
     rows = record.assumptions if isinstance(record.assumptions, tuple) else ()
+    # Once per read, however many rows a record holds: the project is locked meanwhile.
+    shared = (
+        _try(lambda: _shared_now(ctx))
+        if any(isinstance(r, dict) and _is_shared_row(r) for r in rows)
+        else {}
+    )
     return current, tuple(
         ()
         if _row_problem(r) is not None
+        else (
+            shared
+            if isinstance(shared, Exception)
+            else _shared_text(shared.get(r["key"])),
+        )
+        if _is_shared_row(r)
         else (current[GOAL_ROWS[r["field"]]],)
         if _is_goal_row(r)
         else tuple(

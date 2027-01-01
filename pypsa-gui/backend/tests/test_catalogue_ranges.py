@@ -176,6 +176,7 @@ NAN_IS_UNSET = {
     ("Generator", "q_min_mvar"),
     ("Generator", "sk_max_mva"),
     ("Generator", "sk_min_mva"),
+    ("Generator", "start_failure_rate"),
     ("GlobalConstraint", "investment_period"),
     ("Line", "discount_rate"),
     ("Line", "inv_per_km_fom_share"),

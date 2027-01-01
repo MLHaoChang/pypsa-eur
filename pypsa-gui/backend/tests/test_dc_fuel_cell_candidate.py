@@ -855,14 +855,15 @@ def before(data):
     assert not any(heads["About"][1:])
     heads["About"] = []  # the title line carries the tool's name (NAME-1), which is not what is pinned here
     heads["Links"].remove("Physical connection")  # which links are one connection: a column added since
-    for label in ("Maximum reactive power", "Minimum reactive power"):  # E2-21: two generator fields added since
+    # E2-21 and E4-40: three generator fields added since
+    for label in ("Maximum reactive power", "Minimum reactive power", "Chance to fail at a start"):
         heads["Generators"].remove(label)
     heads["Loads"].remove("Power factor of this load")  # LOAD-PF-3: a field added since
     return heads
 def payload():
     p = schema_payload("Generator")
-    left = [{**g, "fields": [f for f in g["fields"] if f["key"] not in ("q_max_mvar", "q_min_mvar")]} for g in p["groups"]]
-    assert sum(len(g["fields"]) for g in left) == sum(len(g["fields"]) for g in p["groups"]) - 2
+    left = [{**g, "fields": [f for f in g["fields"] if f["key"] not in ("q_max_mvar", "q_min_mvar", "start_failure_rate")]} for g in p["groups"]]
+    assert sum(len(g["fields"]) for g in left) == sum(len(g["fields"]) for g in p["groups"]) - 3
     return {**p, "groups": left}
 before_the_smoothing_mark(n)
 blank = before(X.template_bytes())
@@ -902,9 +903,10 @@ def test_the_blank_template_the_default_export_and_the_schema_payload_are_master
         # O&M per MWh beside a fuel curve: without its column, and its words in two help texts, all three are the ones before.
         # The first two taken again for NAME-1: the About sheet's title line is left out, so the tool's name
         # cannot move them again (they are the same with the old name and with the new one).
+        # The third taken again for the help texts of the outage rate and of the chance to fail at a start (E4-40).
         "a472794bb25f1392",
         "507410e325a696dd",
-        "893c84b50cc9ed80",
+        "b63eefc3ea42db53",
     ]
 
 

@@ -359,6 +359,26 @@ def test_unlike_stores_turn_every_unit_and_the_range_takes_all_runs():
     assert (out.verdict, out.cause) == ("inconclusive", "not_looked")
 
 
+@pytest.mark.parametrize("high", [100.0, 300.0])
+def test_no_other_case_runs_once_an_end_stays_undecided(high):
+    """No mix of the ends can change that verdict (GK A2 on E4-40), and a staged site took an hour for them."""
+    units = {"a": _rng(), "b": _rng(good=A.End(2.0, 20.0))}
+
+    def judge(res):
+        return "fail" if res["lole"] > 200.0 else "inconclusive"
+
+    seen = []
+
+    def run(ends):
+        seen.append(ends)
+        x = high if ends["a"] == HIGH else 100.0
+        return {"lole": x, "lole_ci": [x, x], "eue_ci": [x, x]}
+
+    out = A.bracket(run, units, judge=judge, failing_helps=dict.fromkeys(units, False), turn_all=True)  # fmt: skip
+    assert len(seen) == 2
+    assert (out.verdict, out.cause, out.crossed) == ("inconclusive", "draws", False)
+
+
 # ── what a component row asks for ─────────────────────────────────────────
 
 
@@ -608,3 +628,65 @@ def test_a_repair_time_typed_beside_a_range_is_not_read(mill):
     assert row["mttr_source"] == A.SOURCE
     assert row["mttr_hours"] == 100.0
     assert _resolved("gas", mttr_hours=500.0)["mttr_source"] == "asset"
+
+
+@pytest.mark.parametrize("turn_all", [False, True])
+def test_a_case_with_few_draws_never_settles_the_goal(turn_all):
+    """E4-40, GK A2: only the cases after a bad end that misses and a good end that reaches the goal are run with
+    ``range_certificate.SIDE_DRAWS``. Whatever they find, the answer stays open."""
+    from services.adequacy import range_certificate as R
+
+    units = {"a": _rng(), "b": _rng(), "c": _rng()}
+    sides = 0
+    for found in itertools.product(("pass", "fail", "inconclusive"), repeat=6):
+        said, few = ["fail", "pass", *found, *["inconclusive"] * 9], []
+
+        def run(ends):
+            limit = R.case_limits(500, said[: len(few)])["limit"]
+            few.append(limit == R.SIDE_DRAWS)
+            return {**_run(_series)(ends), "said": said[len(few) - 1]}
+
+        out = A.bracket(
+            run,
+            units,
+            judge=lambda r: r["said"],
+            failing_helps=dict.fromkeys(units, False),
+            turn_all=turn_all,
+        )
+        assert out.verdict == "inconclusive"
+        assert few[:2] == [False, False] and all(few[2:])
+        sides += len(few) - 2
+    assert sides > 1000
+    # Where both ends agree or one is open, every case is run in full.
+    for two in itertools.product(("pass", "fail", "inconclusive"), repeat=2):
+        full = R.case_limits(500, list(two))["limit"] == R.CASE_DRAWS
+        assert full is (set(two) != {"pass", "fail"})
+
+
+@pytest.mark.parametrize("period", ["period", "good_period", None])
+def test_a_staged_plan_names_the_feeder_without_hours(period):
+    from services.adequacy import range_text
+
+    said = {
+        "cause": "draws",
+        "every_mix": True,
+        "units": [],
+        "plants": [],
+        "good_case": {"lole_h_per_year": 9.0},
+        "feeders": {"names": ["f"], "h_per_year": 1.95, "of_h_per_year": 1.97},
+        **({period: "2027"} if period else {}),
+    }
+    first = range_text.notes("inconclusive", said, shared=True)[0]
+    counts = (
+        " Its failure data counts too, beside what the study can't show for certain."
+    )
+    assert first == counts.join(
+        [
+            "Over all periods together, most of the hours short in the good case come from outages of “f” alone."
+            if period
+            else "Of the 1.97 h a year in the good case, 1.95 h come from outages of “f” alone.",
+            "",
+        ]
+    )
+    said["feeders"]["h_per_year"] = 0.9
+    assert "“f”" not in range_text.notes("inconclusive", said, shared=True)[0]

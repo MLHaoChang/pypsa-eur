@@ -101,6 +101,23 @@ def test_inconclusive_offers_another_run_and_no_target_offers_one():
     _validate_action(act)
 
 
+def test_an_undecided_study_says_why_and_offers_a_run_only_where_one_was_stopped():
+    cert = {"verdict": "inconclusive", "target_lole_h": 3.0, "limit_draws": 256000,
+            "undecided": "Reliability goal not decided: the goal lies in the range. Plan more supply."}
+    title = "Reliability goal not decided"
+    for more, offered, said in (
+            ({}, 0, title), ({"stopped": True}, 1, title),
+            ({"goal": {"held_starts": {"h_per_year": 3.3}}}, 0,
+             title + ": it depends on how often generators fail to start")):
+        out = review_report(_report(sections={"certification": {
+            "status": "ok", "payload": {**cert, **more}}}), RECORD)
+        f = _by_id(out, "certification_inconclusive")
+        assert f["title"] == said and len(f["actions"]) == offered
+        assert f["recommendation"] == "Not a failure. " + cert["undecided"]
+        for act in f["actions"]:
+            _validate_action(act)
+
+
 @pytest.mark.parametrize("note,expect_tool", [
     ("budget_solves exhausted before every contingency was solved", "run_eh_study"),
     ("fmea_top needs VOLL > 0 (the session VOLL is 0)", "update_solver_config"),

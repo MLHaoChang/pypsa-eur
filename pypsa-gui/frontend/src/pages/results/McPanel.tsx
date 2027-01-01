@@ -802,6 +802,16 @@ export function McPanel() {
                   {result.maintenance.summary}.
                 </span>
               )}
+              {typeof m.worst_starts?.text === 'string' && (
+                <span data-testid="mc-worst-starts" className="text-[10px] text-muted self-end">
+                  {m.worst_starts.text}
+                </span>
+              )}
+              {typeof m.starts_made?.text === 'string' && (
+                <span data-testid="mc-starts-made" className="text-[10px] text-muted self-end">
+                  {m.starts_made.text}
+                </span>
+              )}
               {result?.assumed_ranges && (
                 <span data-testid="mc-assumed-figure" className="text-[10px] text-muted self-end">
                   Shortfall: {result.assumed_ranges.figure}.
@@ -901,6 +911,11 @@ export function McPanel() {
               {m?.rare_outages?.some(r => r.kind !== 'separated parts') && (
                 <p className="text-[10px] text-muted" data-testid="elcc-rare-outages">
                   Rare outages are not in the baseline ranges of this table, so their upper ends can be too low.
+                </p>
+              )}
+              {m?.worst_starts && (
+                <p className="text-[10px] text-muted" data-testid="elcc-worst-starts">
+                  These credits use the assumed chance that a generator fails to start, not the worst one measured.
                 </p>
               )}
               <p className="text-[10px] text-muted" data-testid="elcc-non-additivity">
