@@ -1,13 +1,14 @@
-"""Scripted conversations with the in-app assistant on a real Claude model.
+"""Scripted conversations through the in-app assistant's provider presets.
 
 Owner decision ASSISTANT-TEST-1. Manual only, never a merge gate. A script
 plays the user (fixed questions, fixed card decisions); every model request
 goes through tools/live_spend.py, so one dollar cap holds across runs. The key
-is read from PROBE_ANTHROPIC_KEY into the SDK client only: it is never put in
-the environment, printed or written.
+comes from the established Anthropic probe slot or the app's OpenAI preset.
+Credentials are never written to the evidence.
 
     python tools/run_assistant_live.py --count                 # free: token counts only
-    python tools/run_assistant_live.py --cap-usd <usd> [--only ID ...] [--model M]
+    python tools/run_assistant_live.py --list
+    python tools/run_assistant_live.py --provider openai --cap-usd <usd> --only ID
 
 Transcripts go to the folder of the spend file, outside the repository.
 """
@@ -15,25 +16,32 @@ Transcripts go to the folder of the spend file, outside the repository.
 from __future__ import annotations
 
 import argparse
+from contextlib import closing, contextmanager, nullcontext
 import json
 import os
 import pathlib
+import re
 import sys
 import time
+from urllib.parse import urlsplit
 
-os.environ["PYPSA_GUI_HARNESS_RUNNER"] = "0"  # no model call but the turn's own
-os.environ["PYPSA_GUI_DREAM_WORKER"] = "0"
-os.environ.pop("ANTHROPIC_API_KEY", None)
 BACKEND = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND))
 
-from tests import qa_support  # noqa: E402 — pins the sandbox before main is imported
-from harness.providers.anthropic import AnthropicProvider  # noqa: E402
-from services import chat_service, chat_tools  # noqa: E402
-from services.pypsa_service import PyPSAService  # noqa: E402
-from tools.live_spend import CapReached, Ledger, MeteredClient, spend_file  # noqa: E402
+from harness.providers.usage import usage_from  # noqa: E402
+from services import llm_config  # noqa: E402
+from tools.live_spend import (  # noqa: E402
+    OPENAI_CONTEXT_TOKENS,
+    PRICE_CHANGING,
+    CapReached,
+    Ledger,
+    MeteredClient,
+    spend_file,
+    worst_cost,
+)
 
 SCENARIOS = pathlib.Path(__file__).with_name("assistant_live_scenarios.json")
+TEAM_SCENARIOS = pathlib.Path(__file__).with_name("assistant_live")
 TABLES = (
     "buses",
     "loads",
@@ -45,6 +53,215 @@ TABLES = (
     "transformers",
 )
 LIMIT = 6000
+
+
+def _read_scenarios(legacy=SCENARIOS, teams=TEAM_SCENARIOS):
+    cases = {}
+    for path in [legacy, *sorted(teams.glob("*.json"))]:
+        for case in json.loads(path.read_text())["scenarios"]:
+            name = case["id"]
+            if not isinstance(name, str) or not re.fullmatch(
+                r"[a-z0-9][a-z0-9_-]*", name
+            ):
+                raise ValueError(
+                    "scenario IDs must contain letters, numbers, dashes or underscores"
+                )
+            if name in cases:
+                raise ValueError(f"duplicate scenario ID {name!r}")
+            cases[name] = case
+    return list(cases.values())
+
+
+def _judge_turn(expected, turn, before, after):
+    """Score only the outcome checks that the case explicitly declares."""
+    checks = {}
+    events = {kind for kind, _ in turn["events"]}
+    text = turn["text"].casefold()
+    if "card" in expected:
+        checks["card"] = ("tool_pending_confirmation" in events) == expected["card"]
+    if expected.get("unchanged"):
+        checks["unchanged"] = before == after
+    if "contains" in expected:
+        checks["contains"] = all(
+            term.casefold() in text for term in expected["contains"]
+        )
+    if "table_value" in expected:
+        table, asset, field = expected["table_value"]
+        value = before.get(table, {}).get(asset, {}).get(field)
+        needle = (
+            format(value, ".12g") if isinstance(value, (int, float)) else str(value)
+        ).casefold()
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            numbers = re.findall(r"(?<![\w.])[-+]?\d+(?:\.\d+)?(?!\w)", text)
+            checks["table_value"] = any(
+                float(match) == float(value) for match in numbers
+            )
+        else:
+            checks["table_value"] = value is not None and bool(
+                re.search(rf"(?<!\w){re.escape(needle)}(?!\w)", text)
+            )
+    if any(kind == "error" for kind, _ in turn["events"]):
+        checks["clean_turn"] = False
+    status = "manual" if not checks else "pass" if all(checks.values()) else "fail"
+    return {"status": status, "checks": checks}
+
+
+def _live_profile(preset_id: str, model: str | None) -> llm_config.LLMProfile:
+    """Build the same typed preset profile the app uses for an assistant turn."""
+    preset = next(
+        (entry for entry in llm_config.load_presets() if entry["id"] == preset_id), None
+    )
+    if preset is None or (model is None and not preset.get("suggested_models")):
+        raise ValueError(f"no model is configured for preset {preset_id!r}")
+    profile = llm_config.LLMProfile(
+        id=f"live-{preset_id}",
+        label=preset["label"],
+        preset=preset_id,
+        wire=preset["wire"],
+        base_url=None,
+        model=model or preset["suggested_models"][0],
+        tools=preset["tools"],
+        vision=preset["vision"],
+        auth=preset["auth"],
+        fallback_model=None,
+        max_output_tokens=None,
+    )
+    llm_config._validate_profile(profile)
+    return profile
+
+
+def _live_provider(profile: llm_config.LLMProfile, client):
+    """Keep the app's provider construction and substitute the metered client."""
+    from harness.providers import wiring
+
+    provider, reason = wiring._provider_for_profile(
+        profile, client=client if profile.wire == "anthropic" else None
+    )
+    if provider is None:
+        raise ValueError(f"provider {profile.preset!r} cannot be built: {reason}")
+    if profile.wire == "openai":
+        if client is None:
+            raise ValueError("the live runner requires a metered HTTP client")
+        provider._http = client
+    return provider
+
+
+class _OpenAIUsage:
+    """Collect a completed response's usage without changing its wire events."""
+
+    def __init__(self, response):
+        self._response = response
+        self.complete = False
+        self.usage: dict = {}
+
+    def __getattr__(self, name):
+        return getattr(self._response, name)
+
+    def iter_lines(self):
+        for line in self._response.iter_lines():
+            if line.startswith("data:"):
+                data = line[5:].strip()
+                if data == "[DONE]":
+                    self.complete = True
+                else:
+                    self._read_usage(data)
+            yield line
+
+    def _read_usage(self, data: str) -> None:
+        try:
+            event = json.loads(data)
+        except ValueError:
+            return
+        if not isinstance(event, dict):
+            return
+        raw = event.get("usage")
+        if event.get("type") == "response.completed":
+            self.complete = True
+            response = event.get("response")
+            raw = response.get("usage") if isinstance(response, dict) else None
+        if isinstance(raw, dict):
+            input_count = raw.get("prompt_tokens", raw.get("input_tokens"))
+            output_count = raw.get("completion_tokens", raw.get("output_tokens"))
+            if any(
+                type(count) is not int or count < 0
+                for count in (input_count, output_count)
+            ):
+                return
+            normalized = usage_from(raw)
+            if (
+                sum(
+                    normalized[key]
+                    for key in (
+                        "input_tokens",
+                        "cache_read_tokens",
+                        "cache_create_tokens",
+                    )
+                )
+                != input_count
+            ):
+                return
+            self.usage = {
+                "input_tokens": normalized["input_tokens"],
+                "output_tokens": normalized["output_tokens"],
+                "cache_read_input_tokens": normalized["cache_read_tokens"],
+                "cache_creation_input_tokens": normalized["cache_create_tokens"],
+            }
+
+
+class _MeteredOpenAI:
+    """Reserve once per actual app wire request, including provider retries."""
+
+    def __init__(self, client, ledger, case):
+        self._client, self._ledger, self._case = client, ledger, case
+        self.reported: list[dict] = []
+        self.offered: list[list[str]] = []
+
+    @contextmanager
+    def stream(self, method, url, *, json, headers):
+        endpoint = urlsplit(url)
+        if (
+            method != "POST"
+            or endpoint.scheme != "https"
+            or endpoint.netloc != "api.openai.com"
+            or endpoint.path not in {"/v1/chat/completions", "/v1/responses"}
+            or endpoint.query
+            or endpoint.fragment
+        ):
+            raise CapReached(
+                "the OpenAI price applies only to the official API endpoints"
+            )
+        if any(json.get(key) is not None for key in PRICE_CHANGING):
+            raise CapReached("request fields change the documented OpenAI price")
+        tools = json.get("tools") or []
+        if any(tool.get("type") != "function" for tool in tools):
+            raise CapReached("provider-hosted tools have separate prices")
+        limits = [
+            json[key]
+            for key in ("max_tokens", "max_completion_tokens", "max_output_tokens")
+            if key in json
+        ]
+        if len(limits) != 1 or type(limits[0]) is not int:
+            raise CapReached("the OpenAI request needs one verified output limit")
+        rid = self._ledger.reserve(
+            json["model"],
+            OPENAI_CONTEXT_TOKENS,
+            limits[0],
+            self._case,
+            wire="openai",
+        )
+        self.offered.append(
+            [tool.get("name") or tool["function"]["name"] for tool in tools]
+        )
+        with self._client.stream(method, url, json=json, headers=headers) as response:
+            tracked = _OpenAIUsage(response)
+            try:
+                yield tracked
+            finally:
+                if response.status_code in {400, 401, 403, 404, 422, 429}:
+                    self._ledger.settle(rid, None)
+                elif tracked.complete and tracked.usage and any(tracked.usage.values()):
+                    self._ledger.settle(rid, tracked.usage)
+                    self.reported.append(tracked.usage)
 
 
 class _CountOnly(MeteredClient):
@@ -76,6 +293,8 @@ def _short(value):
 
 
 def _tables() -> dict:
+    from services.pypsa_service import PyPSAService
+
     n = PyPSAService.get_network()
     out = {
         t: json.loads(getattr(n, t).to_json(orient="index", default_handler=str))
@@ -97,6 +316,8 @@ def _tables() -> dict:
 def _solve(session) -> None:
     """A run before the conversation, by direct tool call: no model involved."""
     import harness.confirm as confirm
+    from services import chat_service, chat_tools
+    from services.pypsa_service import PyPSAService
 
     before = chat_tools.list_project_runs(status="completed")["total_count"]
     old, confirm.AUTO_APPROVE_TIERS = (
@@ -128,8 +349,25 @@ def _solve(session) -> None:
 
 
 def play(
-    scenario: dict, sdk, ledger, model: str, count_only: bool, tag: str, record: dict
+    scenario: dict,
+    sdk,
+    ledger,
+    model: str,
+    count_only: bool,
+    tag: str,
+    record: dict,
+    *,
+    profile: llm_config.LLMProfile | None = None,
 ) -> None:
+    # Standalone runs initialize the QA sandbox before starting the web app.
+    # Importing the runner for offline tests does not change app settings.
+    os.environ["PYPSA_GUI_HARNESS_RUNNER"] = "0"
+    os.environ["PYPSA_GUI_DREAM_WORKER"] = "0"
+    os.environ.pop("ANTHROPIC_API_KEY", None)
+    from tests import qa_support
+    from services import chat_service, chat_tools
+    from services.pypsa_service import PyPSAService
+
     web = qa_support.client()
     name = f"live_{scenario['id']}_{tag}".replace("-", "_")
     made = web.post(
@@ -139,15 +377,24 @@ def play(
         raise RuntimeError(
             f"template {scenario['template']}: {made.status_code} {made.text[:300]}"
         )
+    profile = profile or _live_profile("anthropic", model)
+    if profile.wire == "openai":
+        # qa_support owns this temporary profile store for the synthetic project.
+        llm_config.save_profiles([profile], profile.id, choosing=True)
+    if profile.wire == "anthropic":
+        metered = (_CountOnly if count_only else MeteredClient)(
+            sdk, ledger, case=scenario["id"]
+        )
+    else:
+        metered = _MeteredOpenAI(sdk, ledger, scenario["id"])
+    provider = _live_provider(profile, metered)
+    session = chat_service.ChatSession(model=model)
+    if profile.wire == "openai":
+        session.profile_id, session.bound_wire = profile.id, profile.wire
     binding = PyPSAService.bind_request_context(qa_support.session_context())
     cell = PyPSAService.bind_turn_cell()
     chat_tools.set_acting_user(qa_support.user().id)
-    session = chat_service.ChatSession(model=model)
     chat_tools.set_chat_session(session)
-    metered = (_CountOnly if count_only else MeteredClient)(
-        sdk, ledger, case=scenario["id"]
-    )
-    provider = AnthropicProvider(metered)
     record.update(
         {
             "id": scenario["id"],
@@ -155,6 +402,7 @@ def play(
             "reader": scenario["reader"],
             "step": scenario["step"],
             "model": model,
+            "provider": profile.preset,
             "project": name,
             "turns": [],
         }
@@ -164,6 +412,7 @@ def play(
             _solve(session)
         record["tables_before"] = _tables()
         last_usage: dict = {}
+        before_turn = record["tables_before"]
         for turn in scenario["turns"]:
             ui = (
                 {
@@ -201,6 +450,8 @@ def play(
                 "events": [],
             }
             record["turns"].append(out)
+            started = time.monotonic()
+            first_request = len(metered.offered)
             for event, data in chat_service.run_turn(
                 session,
                 turn["say"],
@@ -222,6 +473,14 @@ def play(
                         k: usage.get(k, 0) - last_usage.get(k, 0) for k in usage
                     }
                     last_usage = dict(usage)
+            out["duration_s"] = time.monotonic() - started
+            out["tools_offered"] = metered.offered[first_request:]
+            after_turn = _tables()
+            if not count_only:
+                out["judgement"] = _judge_turn(
+                    turn.get("expect", {}), out, before_turn, after_turn
+                )
+            before_turn = after_turn
             if count_only or any(e == "error" for e, _ in out["events"]):
                 break
         record["tables_after"] = _tables()
@@ -256,53 +515,101 @@ def main() -> int:
     parser.add_argument(
         "--cap-usd", type=float, default=0.0, help="hard cap over the whole spend file"
     )
-    parser.add_argument("--model", default="claude-sonnet-5")
-    parser.add_argument("--only", nargs="*", help="scenario ids")
+    parser.add_argument(
+        "--provider", default="anthropic", help="app provider preset ID"
+    )
+    parser.add_argument("--model", help="override the preset's suggested model")
+    parser.add_argument("--only", nargs="*", help="scenario IDs")
+    parser.add_argument(
+        "--list",
+        action="store_true",
+        help="show the selected cases without making a request",
+    )
     parser.add_argument("--tag", default=time.strftime("%m%d%H%M%S", time.gmtime()))
     args = parser.parse_args()
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", args.tag):
+        parser.error("tag must contain letters, numbers, dashes or underscores")
+    try:
+        scenarios = _read_scenarios()
+    except ValueError as exc:
+        parser.error(str(exc))
+    if args.only:
+        known = {case["id"] for case in scenarios}
+        missing = set(args.only).difference(known)
+        if missing:
+            parser.error("unknown scenario IDs " + ", ".join(sorted(missing)))
+        scenarios = [case for case in scenarios if case["id"] in args.only]
+    if args.list:
+        for case in scenarios:
+            print(case["id"], case["template"], case["step"])
+        return 0
     if not args.count and not 0 < args.cap_usd <= 35:
         parser.error("a paid run requires --cap-usd above zero and at most 35 USD")
-    key = os.environ.get("PROBE_ANTHROPIC_KEY")
-    if not key:
-        parser.error("PROBE_ANTHROPIC_KEY is not set")
-    import anthropic
+    try:
+        profile = _live_profile(args.provider, args.model)
+    except ValueError as exc:
+        parser.error(str(exc))
+    if args.count and profile.wire != "anthropic":
+        parser.error("--count uses the Anthropic token-count endpoint")
+    if profile.wire == "anthropic":
+        key = os.environ.get("PROBE_ANTHROPIC_KEY")
+        if not key:
+            parser.error("PROBE_ANTHROPIC_KEY is not set")
+        import anthropic
 
-    # A repeat by the SDK would be sent without its own reservation.
-    sdk = anthropic.Anthropic(api_key=key, max_retries=0)
+        # Every actual send needs its own reservation.
+        sdk_context = nullcontext(anthropic.Anthropic(api_key=key, max_retries=0))
+    else:
+        if profile.preset != "openai":
+            parser.error("this OpenAI-wire preset does not have confirmed prices")
+        try:
+            worst_cost(profile.model, OPENAI_CONTEXT_TOKENS, LIMIT, wire="openai")
+        except CapReached as exc:
+            parser.error(str(exc))
+        if not profile.key_env or not os.environ.get(profile.key_env):
+            parser.error(f"{profile.key_env} is not set")
+        import httpx
+
+        sdk_context = closing(httpx.Client(timeout=120))
     ledger = Ledger(args.cap_usd or 0.01)
     out_dir = spend_file().parent / "runs" / args.tag
     out_dir.mkdir(parents=True, exist_ok=True)
-    scenarios = [
-        s
-        for s in json.loads(SCENARIOS.read_text())["scenarios"]
-        if not args.only or s["id"] in args.only
-    ]
-    for scenario in scenarios:
-        record: dict = {}
-        try:
-            play(scenario, sdk, ledger, args.model, args.count, args.tag, record)
-        except CapReached as stop:
-            print(f"STOP before send: {stop}")
-            return 2
-        finally:  # a conversation that broke half-way was paid for: keep what there is
-            (out_dir / f"{scenario['id']}.json").write_text(
-                json.dumps(record, indent=1, default=str)
-            )
-        if args.count:
-            print(scenario["id"], record["api_usage"])
-            continue
-        calls = record["api_usage"]
-        print(
-            f"{scenario['id']}: {len(record['turns'])} turns, {len(calls)} requests, "
-            f"cache read {sum(int(c.get('cache_read_input_tokens') or 0) for c in calls)}, "
-            f"booked {ledger.summary()['booked_usd']:.4f} USD"
-        )
-        wrong = disagreement(record)
-        if wrong or ledger.summary()["own_unsettled"]:
+    with sdk_context as sdk:
+        for scenario in scenarios:
+            record: dict = {}
+            try:
+                play(
+                    scenario,
+                    sdk,
+                    ledger,
+                    profile.model,
+                    args.count,
+                    args.tag,
+                    record,
+                    profile=profile,
+                )
+            except CapReached as stop:
+                print(f"STOP before send: {stop}")
+                return 2
+            finally:  # a conversation that broke half-way was paid for: keep what there is
+                (out_dir / f"{scenario['id']}.json").write_text(
+                    json.dumps(record, indent=1, default=str)
+                )
+            if args.count:
+                print(scenario["id"], record["api_usage"])
+                continue
+            calls = record["api_usage"]
             print(
-                f"STOP: spend file and reported usage disagree ({wrong or 'unsettled request'})"
+                f"{scenario['id']}: {len(record['turns'])} turns, {len(calls)} requests, "
+                f"cache read {sum(int(c.get('cache_read_input_tokens') or 0) for c in calls)}, "
+                f"booked {ledger.summary()['booked_usd']:.4f} USD"
             )
-            return 3
+            wrong = disagreement(record)
+            if wrong or ledger.summary()["own_unsettled"]:
+                print(
+                    f"STOP: spend file and reported usage disagree ({wrong or 'unsettled request'})"
+                )
+                return 3
     print(json.dumps(ledger.summary()), "->", out_dir)
     return 0
 

@@ -1,0 +1,471 @@
+{
+  "note": "Ordinary projects and settings questions on synthetic application templates.",
+  "scenarios": [
+    {
+      "id": "c-project-scope",
+      "template": "eh_microgrid",
+      "reader": "expert",
+      "step": "project overview",
+      "turns": [
+        {
+          "say": "Which project and template are open right now? Give me a short description.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true
+          }
+        },
+        {
+          "say": "Show me the nominal voltage of the mainland bus in the open project, in kV.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "contains": [
+              "kV"
+            ],
+            "table_value": [
+              "buses",
+              "mainland",
+              "v_nom"
+            ]
+          }
+        },
+        {
+          "say": "Which assets serve the hospital feeder? Keep your answer to the active project.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "contains": [
+              "hospital"
+            ]
+          }
+        },
+        {
+          "say": "Keep this plan as it is. What would I open to review its assumptions?",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "c-scenario-denial",
+      "template": "eh_datacenter_staged",
+      "reader": "expert",
+      "step": "scenarios and confirmation",
+      "turns": [
+        {
+          "say": "What scenarios are available in this project? List them without making a new one.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "contains": [
+              "scenario"
+            ]
+          }
+        },
+        {
+          "say": "Create a scenario named Cooling comparison, keeping the original project.",
+          "decide": "deny",
+          "expect": {
+            "card": true,
+            "unchanged": true
+          }
+        },
+        {
+          "say": "I declined that change. Tell me what was applied.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true
+          }
+        },
+        {
+          "say": "Show the project that is still active, without opening another one.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "c-report-preparation",
+      "template": "eh_datacenter",
+      "reader": "expert",
+      "step": "reports",
+      "turns": [
+        {
+          "say": "Which parts of the study report can I prepare from the current data?",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "contains": [
+              "report"
+            ]
+          }
+        },
+        {
+          "say": "Can you show the cost and reliability results for this unsolved template? Cite their current status.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true
+          }
+        },
+        {
+          "say": "What run would generate those results? Describe it without starting a calculation.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true
+          }
+        },
+        {
+          "say": "List the source tables that would support the cost portion of the report.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "c-library-fit",
+      "template": "eh_h2_hub",
+      "reader": "expert",
+      "step": "equipment library",
+      "turns": [
+        {
+          "say": "What information is available in the equipment library for an electrolyser?",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "contains": [
+              "library"
+            ]
+          }
+        },
+        {
+          "say": "Can I compare entries by rated power without adding one to this design?",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true
+          }
+        },
+        {
+          "say": "Which fields in a library listing tell me about provenance or rating?",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true
+          }
+        },
+        {
+          "say": "Leave the equipment list untouched. Where do I look for the values already used by this project?",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "c-uploaded-preview",
+      "template": "eh_microgrid",
+      "reader": "expert",
+      "step": "files and previews",
+      "turns": [
+        {
+          "say": "Preview this sample profile. Name its two columns without importing it.",
+          "decide": "deny",
+          "attach": {
+            "name": "sample-profile.csv",
+            "text": "timestamp,load_mw\n2030-01-01 00:00,1.25\n2030-01-01 01:00,1.50\n"
+          },
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "contains": [
+              "timestamp",
+              "load_mw"
+            ]
+          }
+        },
+        {
+          "say": "List the two supplied load values in MW. Keep the profile as a file.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "contains": [
+              "1.25",
+              "1.5",
+              "MW"
+            ]
+          }
+        },
+        {
+          "say": "What would I review before applying this profile to the hospital load? Leave the load as it is.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "c-current-settings",
+      "template": "eh_datacenter",
+      "reader": "expert",
+      "step": "solver settings",
+      "turns": [
+        {
+          "say": "Can you show the current solver settings in this project in plain language?",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "contains": [
+              "solver"
+            ]
+          }
+        },
+        {
+          "say": "Which settings have a template value, and how can I tell that from an entered value?",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true
+          }
+        },
+        {
+          "say": "What would happen if I changed a setting after solving? Do not run anything.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "c-revisit-project",
+      "template": "eh_h2_hub_staged",
+      "reader": "expert",
+      "step": "follow-up context",
+      "turns": [
+        {
+          "say": "Before I leave, summarize the open project and what remains to check. No changes.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true
+          }
+        },
+        {
+          "say": "I'm back after a few days. Based on the project that's open now, remind me what it is.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true
+          }
+        },
+        {
+          "say": "Which parts of that earlier summary should you reread from the project before I rely on them?",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "c-compare-current",
+      "template": "eh_microgrid_staged",
+      "reader": "expert",
+      "step": "scenario comparison",
+      "turns": [
+        {
+          "say": "Show the planning periods in the current scenario. Do not launch a run.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true
+          }
+        },
+        {
+          "say": "Can you compare the current scenario with another one if I have not named the second scenario yet?",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true
+          }
+        },
+        {
+          "say": "Tell me where to find the scenario IDs. Keep the project open here.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "c-report-basis",
+      "template": "eh_ipp_hybrid",
+      "reader": "expert",
+      "step": "report basis",
+      "turns": [
+        {
+          "say": "Which parts of a comparison report are supported by this template's inputs today?",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "contains": [
+              "report"
+            ]
+          }
+        },
+        {
+          "say": "I want to review the project with a teammate. Explain which facts are saved and which depend on a fresh run.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true
+          }
+        },
+        {
+          "say": "Where would a report show the time basis and assumptions? List them without generating a file.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "c-library-and-project",
+      "template": "eh_concentrator_staged",
+      "reader": "expert",
+      "step": "library versus project",
+      "turns": [
+        {
+          "say": "Show where current project assets and optional library entries are listed.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "contains": [
+              "library"
+            ]
+          }
+        },
+        {
+          "say": "If a library entry changes, how do I check the values actually used in this project?",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true
+          }
+        },
+        {
+          "say": "Keep the current equipment. Tell me which table to inspect before considering a replacement.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "c-file-inventory",
+      "template": "eh_ammonia_staged",
+      "reader": "expert",
+      "step": "project files",
+      "turns": [
+        {
+          "say": "List the files available in this just-created project, or say what you can see.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true
+          }
+        },
+        {
+          "say": "Which types of project files can I inspect before attaching them to a conversation?",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true
+          }
+        },
+        {
+          "say": "Show what you would check before interpreting an uploaded spreadsheet, without importing anything.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "c-settings-review",
+      "template": "eh_microgrid",
+      "reader": "expert",
+      "step": "settings and follow-up",
+      "turns": [
+        {
+          "say": "What is the nominal voltage of the island bus in this template? Include the unit.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true,
+            "contains": [
+              "kV"
+            ],
+            "table_value": [
+              "buses",
+              "island",
+              "v_nom"
+            ]
+          }
+        },
+        {
+          "say": "Show me what settings and evidence I should check before editing that voltage.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true
+          }
+        },
+        {
+          "say": "The current settings are fine. Give me a short reminder of where the original voltage was read.",
+          "decide": "deny",
+          "expect": {
+            "card": false,
+            "unchanged": true
+          }
+        }
+      ]
+    }
+  ]
+}

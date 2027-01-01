@@ -45,3 +45,205 @@ def test_provider_reported_overage_stays_booked_and_prevents_new_reservation(tmp
     assert ledger.summary()["booked_usd"] > 0.01
     with pytest.raises(CapReached, match="cap"):
         ledger.reserve(MODEL, 10, 10, "two")
+
+
+def test_live_openai_builds_the_app_preset_and_uses_its_wire(monkeypatch):
+    import json
+    import httpx
+    from harness.protocol import LLMRequest
+    from tools.run_assistant_live import _live_profile, _live_provider
+
+    profile = _live_profile("openai", "gpt-6.1-sol")
+    assert profile.key_env
+    monkeypatch.setenv(profile.key_env, "synthetic-test-key")
+    requests = []
+
+    def handle(request):
+        requests.append((request.url.path, json.loads(request.content)))
+        return httpx.Response(
+            200,
+            content=b'data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\n'
+            b"data: [DONE]\n\n",
+        )
+
+    request = LLMRequest(
+        model=profile.model,
+        max_tokens=64,
+        system_blocks=[],
+        tools=[],
+        tools_stable=False,
+        messages=[{"role": "user", "content": "Show this synthetic template"}],
+        history_stable_anchor=None,
+    )
+    with httpx.Client(transport=httpx.MockTransport(handle)) as transport:
+        events = list(_live_provider(profile, transport).stream(request))
+    assert any(event.type == "message_done" for event in events)
+    assert len(requests) == 1
+    endpoint, payload = requests[0]
+    assert endpoint == "/v1/chat/completions"
+    assert payload["max_completion_tokens"] == 64
+    assert "max_tokens" not in payload
+
+
+def test_live_anthropic_builds_the_existing_sdk_path():
+    from harness.providers.anthropic import AnthropicProvider
+    from tools.run_assistant_live import _live_profile, _live_provider
+
+    offline_client = object()
+    profile = _live_profile("anthropic", None)
+    provider = _live_provider(profile, offline_client)
+    assert profile.model == "claude-sonnet-5"
+    assert provider.__dict__ == AnthropicProvider(offline_client).__dict__
+
+
+def test_openai_bills_the_whole_request_at_the_documented_long_context_rate():
+    from tools.live_spend import actual_cost, worst_cost
+
+    usage = {
+        "input_tokens": 220_000,
+        "cache_read_input_tokens": 60_000,
+        "cache_creation_input_tokens": 10_000,
+        "output_tokens": 1000,
+    }
+    assert actual_cost("gpt-6-astra", usage, wire="openai") == (
+        220_000 * 20_000 + 60_000 * 2000 + 10_000 * 25_000 + 1000 * 75_000
+    )
+    assert worst_cost("gpt-6-astra", 1_050_000, 1000, wire="openai") == (
+        1_050_000 * 25_000 + 1000 * 75_000
+    )
+
+
+def test_metered_openai_reserves_before_send_and_settles_normalized_usage(tmp_path):
+    import httpx
+    from tools.run_assistant_live import _MeteredOpenAI
+
+    ledger = Ledger(1.0, tmp_path / "spend.json")
+    requests = []
+
+    def handle(request):
+        assert ledger.summary()["own_unsettled"] == 1
+        requests.append(request)
+        return httpx.Response(
+            200,
+            content=b'data: {"usage":{"prompt_tokens":30,"prompt_tokens_details":{"cached_tokens":8},"completion_tokens":7}}\n\n'
+            b"data: [DONE]\n\n",
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handle)) as client:
+        wrapper = _MeteredOpenAI(client, ledger, "ordinary")
+        with pytest.raises(CapReached, match="confirmed"):
+            with wrapper.stream(
+                "POST",
+                "https://api.openai.com/v1/chat/completions",
+                json={"model": "unpriced", "max_tokens": 50},
+                headers={},
+            ):
+                pass
+        assert not requests
+        with wrapper.stream(
+            "POST",
+            "https://api.openai.com/v1/chat/completions",
+            json={"model": "gpt-6-luna", "max_tokens": 50},
+            headers={},
+        ) as reply:
+            assert len(list(reply.iter_lines())) >= 2
+    assert len(requests) == 1
+    assert ledger.summary()["own_unsettled"] == 0
+    assert wrapper.reported[0]["input_tokens"] == 22
+    assert wrapper.reported[0]["cache_read_input_tokens"] == 8
+
+
+def test_metered_openai_cut_stream_keeps_its_reservation(tmp_path):
+    import httpx
+    from tools.run_assistant_live import _MeteredOpenAI
+
+    ledger = Ledger(1.0, tmp_path / "spend.json")
+    with httpx.Client(
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(200, content=b"data: {}\n"),
+        )
+    ) as client:
+        wrapper = _MeteredOpenAI(client, ledger, "ordinary")
+        with wrapper.stream(
+            "POST",
+            "https://api.openai.com/v1/responses",
+            json={"model": "gpt-6-luna", "max_output_tokens": 50},
+            headers={},
+        ) as reply:
+            list(reply.iter_lines())
+    assert ledger.summary()["own_unsettled"] == 1
+    assert not wrapper.reported
+
+
+def test_scenario_ledger_loads_each_team_file_once(tmp_path):
+    import json
+    from tools.run_assistant_live import _read_scenarios
+
+    legacy = tmp_path / "legacy.json"
+    teams = tmp_path / "teams"
+    teams.mkdir()
+    for path, name in (
+        (legacy, "old"),
+        (teams / "codex-c.json", "c-projects"),
+        (teams / "codex-a.json", "a-engineering"),
+    ):
+        path.write_text(json.dumps({"scenarios": [{"id": name}]}))
+    assert [case["id"] for case in _read_scenarios(legacy, teams)] == [
+        "old",
+        "a-engineering",
+        "c-projects",
+    ]
+    (teams / "codex-b.json").write_text(json.dumps({"scenarios": [{"id": "old"}]}))
+    with pytest.raises(ValueError, match="duplicate"):
+        _read_scenarios(legacy, teams)
+
+
+def test_turn_expectations_use_the_template_table_and_count_real_cards():
+    from tools.run_assistant_live import _judge_turn
+
+    before = {"generators": {"solar": {"p_nom": 10}}}
+    expected = {
+        "card": False,
+        "unchanged": True,
+        "contains": ["MW"],
+        "table_value": ["generators", "solar", "p_nom"],
+    }
+    out = {"text": "The template shows 10 MW.", "events": []}
+    assert _judge_turn(expected, out, before, before)["status"] == "pass"
+    assert (
+        _judge_turn(
+            expected, {**out, "text": "The template shows 100 MW."}, before, before
+        )["status"]
+        == "fail"
+    )
+    card = {"text": out["text"], "events": [["tool_pending_confirmation", {}]]}
+    assert _judge_turn(expected, card, before, before)["status"] == "fail"
+    assert _judge_turn(expected, out, before, {})["status"] == "fail"
+    assert _judge_turn({}, out, before, before)["status"] == "manual"
+
+
+def test_metered_responses_completion_settles_with_responses_usage(tmp_path):
+    import httpx
+    from tools.run_assistant_live import _MeteredOpenAI
+
+    ledger = Ledger(1.0, tmp_path / "spend.json")
+    event = (
+        b'data: {"type":"response.completed","response":{"usage":{"input_tokens":8,'
+        b'"input_tokens_details":{"cached_tokens":3},"output_tokens":2}}}\n\n'
+    )
+    with httpx.Client(
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(200, content=event),
+        )
+    ) as client:
+        wrapper = _MeteredOpenAI(client, ledger, "ordinary")
+        with wrapper.stream(
+            "POST",
+            "https://api.openai.com/v1/responses",
+            json={"model": "gpt-6-luna", "max_output_tokens": 50},
+            headers={},
+        ) as reply:
+            list(reply.iter_lines())
+    assert ledger.summary()["own_unsettled"] == 0
+    assert wrapper.reported[0]["input_tokens"] == 5
+    assert wrapper.reported[0]["cache_read_input_tokens"] == 3
