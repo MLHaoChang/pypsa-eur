@@ -125,11 +125,10 @@ const components: Components = {
   td: ({ node, ...p }) => <td className="border border-border px-2 py-1 align-top" {...p} />,
 }
 
-// The report viewer keeps its earlier link and image rendering (its prose is a
-// report the user exports, not a chat reply).
-const { img: _chatImg, ...shared } = components
+// The report viewer keeps its earlier link rendering (its prose is a report the
+// user exports, not a chat reply). Pictures follow the chat's rule.
 const reportComponents: Components = {
-  ...shared,
+  ...components,
   a: ({ node, ...p }) => (guideLinkId(p.href)
     ? <button type="button" className="text-accent underline hover:no-underline"
         onClick={e => { const id = guideLinkId(p.href); if (id) openGuide(id, e.currentTarget) }}>{p.children}</button>
