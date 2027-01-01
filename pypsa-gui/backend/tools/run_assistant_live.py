@@ -146,6 +146,58 @@ def _live_provider(profile: llm_config.LLMProfile, client):
     return provider
 
 
+@contextmanager
+def _report_provider_context(profile: llm_config.LLMProfile, provider):
+    """Route the report route's runtime factory to one offline QA provider.
+
+    Report generation resolves ``services.chat_service._provider_for_profile``
+    when the route runs, rather than accepting a provider from the runner.  A
+    live QA run may therefore bind that exact seam for its pinned profile, but
+    must refuse a profile drift or any alternate factory arguments.  The
+    original module attribute is restored even when report setup fails.
+    """
+    from services import chat_service
+
+    original = chat_service._provider_for_profile
+
+    def pinned(candidate, *args, **kwargs):
+        if candidate != profile or args or kwargs:
+            raise ValueError("unexpected fallback for pinned report profile")
+        return provider, None
+
+    chat_service._provider_for_profile = pinned
+    try:
+        yield provider
+    finally:
+        chat_service._provider_for_profile = original
+
+
+def _probe_anthropic_client(profile: llm_config.LLMProfile, key: str):
+    """Build the probe client through the app's credential/factory seam.
+
+    The runner's probe slot is deliberately copied only for the duration of
+    the existing factory call.  This keeps its established key routing while
+    ensuring the SDK cannot retry a request behind the spend ledger.
+    """
+    from harness.providers import wiring
+
+    previous = os.environ.get("ANTHROPIC_API_KEY")
+    os.environ["ANTHROPIC_API_KEY"] = key
+    try:
+        client, reason = wiring._anthropic_client_for_profile(profile)
+    finally:
+        if previous is None:
+            os.environ.pop("ANTHROPIC_API_KEY", None)
+        else:
+            os.environ["ANTHROPIC_API_KEY"] = previous
+    if client is None:
+        raise ValueError(f"Anthropic client cannot be built: {reason}")
+    with_options = getattr(client, "with_options", None)
+    if not callable(with_options):
+        raise ValueError("Anthropic client does not support disabling retries")
+    return with_options(max_retries=0)
+
+
 class _OpenAIUsage:
     """Collect a completed response's usage without changing its wire events."""
 
@@ -478,27 +530,28 @@ def play(
             record["turns"].append(out)
             started = time.monotonic()
             first_request = len(metered.offered)
-            for event, data in chat_service.run_turn(
-                session,
-                turn["say"],
-                provider=provider,
-                ui_context=ui,
-                attachment_file_ids=files or None,
-            ):
-                if event == "token":
-                    out["text"] += data.get("delta", "")
-                elif event == "thinking":
-                    continue
-                else:
-                    out["events"].append([event, _short(data)])
-                if event == "tool_pending_confirmation":
-                    session.record_decision(data["confirmation_token"], out["decide"])
-                if event == "turn_done":
-                    usage = data.get("usage") or {}
-                    out["usage"] = {
-                        k: usage.get(k, 0) - last_usage.get(k, 0) for k in usage
-                    }
-                    last_usage = dict(usage)
+            with _report_provider_context(profile, provider):
+                for event, data in chat_service.run_turn(
+                    session,
+                    turn["say"],
+                    provider=provider,
+                    ui_context=ui,
+                    attachment_file_ids=files or None,
+                ):
+                    if event == "token":
+                        out["text"] += data.get("delta", "")
+                    elif event == "thinking":
+                        continue
+                    else:
+                        out["events"].append([event, _short(data)])
+                    if event == "tool_pending_confirmation":
+                        session.record_decision(data["confirmation_token"], out["decide"])
+                    if event == "turn_done":
+                        usage = data.get("usage") or {}
+                        out["usage"] = {
+                            k: usage.get(k, 0) - last_usage.get(k, 0) for k in usage
+                        }
+                        last_usage = dict(usage)
             out["duration_s"] = time.monotonic() - started
             _raise_if_blocked(metered)
             out["tools_offered"] = metered.offered[first_request:]
@@ -584,10 +637,12 @@ def main() -> int:
         key = os.environ.get("PROBE_ANTHROPIC_KEY")
         if not key:
             parser.error("PROBE_ANTHROPIC_KEY is not set")
-        import anthropic
-
-        # Every actual send needs its own reservation.
-        sdk_context = nullcontext(anthropic.Anthropic(api_key=key, max_retries=0))
+        # Every actual send needs its own reservation. Build through the same
+        # harness factory as the app, with retries explicitly disabled.
+        try:
+            sdk_context = nullcontext(_probe_anthropic_client(profile, key))
+        except ValueError as exc:
+            parser.error(str(exc))
     else:
         if profile.preset != "openai":
             parser.error("this OpenAI-wire preset does not have confirmed prices")
