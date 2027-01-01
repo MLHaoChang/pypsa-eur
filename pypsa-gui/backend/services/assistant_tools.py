@@ -234,7 +234,7 @@ def inspect_import(file_id: str) -> dict:
         base["delimiter"] = "comma (not detected)"  # AA-05 S3 (R9): never sniffed
         sheets = {"csv": pd.read_csv(path, nrows=200)}
     else:
-        from gridspine.ingest.xlsx_safe import check_excel
+        from services.excel_workbook import check_excel
 
         # Bound decompressed office data before pandas parses the workbook.
         if zipfile.is_zipfile(path):

@@ -61,7 +61,7 @@ def _expected_frame(tool: str, args: dict):
     if tool in _MULTI and str(args.get("filename") or "").lower().endswith(
         (".xlsx", ".xls")
     ):
-        from gridspine.ingest.xlsx_safe import check_excel
+        from services.excel_workbook import check_excel
 
         check_excel(raw)
         df = pd.read_excel(io.BytesIO(raw), index_col=0)
