@@ -51,7 +51,7 @@ In work: 0. Waiting in the queue: 21.
 
 ## CODEX-B: Codex (`gridspine-codex-b`)
 
-In work: 0. Waiting in the queue: 26.
+In work: 0. Waiting in the queue: 27.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -100,6 +100,7 @@ In work: 0. Waiting in the queue: 26.
 | CX-187-r1 | Guided steps 9 and 10: what must never be exceeded, and how clean it must be | 51 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-188-r1 | Guided step 11: how much may it cost | 51 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
 | CX-200-r1 | A clickable mock-up: try a value at several others and compare with the base case | 110 | OFFERED | CODEX-B: check, then ACK or BLOCKED |
+| CX-203-r1 | The second look at the collected library values against their sources, part 2 of 2 | 76 | RESERVED_CODEX | CODEX-B: check, then ACK or BLOCKED |
 
 ## CODEX-C: Codex (`gridspine-codex-c`)
 
@@ -178,7 +179,7 @@ In work: 0. Waiting in the queue: 35.
 
 ## CODEX-D: Codex (`gridspine-codex-d`)
 
-In work: 0. Waiting in the queue: 25.
+In work: 0. Waiting in the queue: 26.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -217,6 +218,7 @@ In work: 0. Waiting in the queue: 25.
 | CX-194-r1 | The list of all solve calls follows #3601 | 26 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-196-r1 | What changes when the calculation also chooses a battery's hours: measured on every template | 30 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-198-r1 | In which order, how many together, ready when | 107 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
+| CX-202-r1 | The second look at the collected library values against their sources, part 1 of 2 | 76 | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
 
 ## Details
 
@@ -3117,3 +3119,29 @@ In work: 0. Waiting in the queue: 25.
 - **Depends on:** nothing
 - **Tests and mutants:** build the table with `many.table` as in `tests/test_compare_many.py`; the points above; one deliberate fault each for: failed counted as 0, two-value case ranked, swing without the base, precision ignored.
 - **Reviewers outside Codex:** GK app, finance, second pass.
+
+### CX-202-r1: The second look at the collected library values against their sources, part 1 of 2
+
+- **Team:** CODEX-D, session `gridspine-codex-d`
+- **Specification:** `.scratch/library-review-2026-12-31/matrix.tsv` (the table), `decisions.md` and `checked.md` beside it, on claude/merge-batches-list
+- **Accepted when:**
+  - every row of your part has one verdict for each filled side; each "right" has a page or cell; the count of each verdict is in the HANDOFF, with the ten most important wrong ones in plain words.
+- **Allowed files:** `.scratch/library-review-2026-12-31/second-check-1.tsv`
+- **Not allowed:** everything else. matrix.tsv itself isn't changed: I put the results in.
+- **Branch and base:** `codex/cx-202-library-second-check-1` from `e09511f58484c1ab521938e575b4664cf1648e01`
+- **Depends on:** nothing
+- **Tests and mutants:** a count that no row of your part is missing or double
+- **Reviewers outside Codex:** GK A2 repeats twenty rows, chosen by A2
+
+### CX-203-r1: The second look at the collected library values against their sources, part 2 of 2
+
+- **Team:** CODEX-B, session `gridspine-codex-b`
+- **Specification:** `.scratch/library-review-2026-12-31/matrix.tsv` (the table), `decisions.md` and `checked.md` beside it, on claude/merge-batches-list
+- **Accepted when:**
+  - every row of your part has one verdict for each filled side; each "right" has a page or cell; the count of each verdict is in the HANDOFF, with the ten most important wrong ones in plain words.
+- **Allowed files:** `.scratch/library-review-2026-12-31/second-check-2.tsv`
+- **Not allowed:** everything else. matrix.tsv itself isn't changed: I put the results in.
+- **Branch and base:** `codex/cx-203-library-second-check-2` from `e09511f58484c1ab521938e575b4664cf1648e01`
+- **Depends on:** nothing
+- **Tests and mutants:** a count that no row of your part is missing or double
+- **Reviewers outside Codex:** GK A2 repeats twenty rows, chosen by A2

@@ -1,8 +1,8 @@
 # Task register
 
-Written by `tools/register.py` on 01 January 2027, 14:24 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `e09511f58484`.
+Written by `tools/register.py` on 01 January 2027, 15:03 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `e09511f58484`.
 
-**112 tasks**, and 84 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
+**112 tasks**, and 86 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
 **Ready does not mean free.** Only UNASSIGNED_READY is free. "Who" is the end of the session's id; its note is `work/<id>.md`. No reservation ends by itself: silence frees nothing.
 
@@ -198,6 +198,8 @@ Written by `tools/register.py` on 01 January 2027, 14:24 UTC; don't edit by hand
 | CX-197-r1 | 105 a list or range to differences | `codex/cx-197-scenario-values` | `pypsa-gui/backend/services/scenario_values.py`, `pypsa-gui/backend/tests/test_scenario_values.py`, `doc/release-notes.d/codex-cx-197-scenario-values.md` | OFFERED |
 | CX-198-r1 | 107 order and times of the runs | `codex/cx-198-scenario-order` | `pypsa-gui/backend/services/scenario_order.py`, `pypsa-gui/backend/tests/test_scenario_order.py`, `doc/release-notes.d/codex-cx-198-scenario-order.md` | OFFERED |
 | CX-199-r1 | 109 which value matters most | `codex/cx-199-compare-matters` | `pypsa-gui/backend/services/compare/matters.py`, `pypsa-gui/backend/tests/test_compare_matters.py`, `doc/release-notes.d/codex-cx-199-compare-matters.md` | OFFERED |
+| CX-202-r1 | 76 second check 1 | `codex/cx-202-library-second-check-1` | `.scratch/library-review-2026-12-31/second-check-1.tsv` | RESERVED_CODEX |
+| CX-203-r1 | 76 second check 2 | `codex/cx-203-library-second-check-2` | `.scratch/library-review-2026-12-31/second-check-2.tsv` | RESERVED_CODEX |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 
@@ -315,7 +317,7 @@ Written by `tools/register.py` on 01 January 2027, 14:24 UTC; don't edit by hand
 | [02](../../.scratch/integrated-tool-2026-12-31/issues/02-the-five-faults-that-can-show-a-false-pass.md) | The five faults that can show a false pass | claude | `gJeq1hCR` | [#3606](https://github.com/MLHaoChang/pypsa-eur/pull/3606), `claude/checks-cable-loading`, `claude/unit-trip-every-source` | - | faults 2, 3, 4 (weak loads by size, backup proof per period, recording gap); finish fault 5 | WAIT: two builders of this team are on it | finish #3606 first, then fault 5 from its branch, then 2 to 4 |
 | [17](../../.scratch/integrated-tool-2026-12-31/issues/17-realistic-models-and-example-sites-filled.md) | Realistic models and example sites filled | claude | `RbYATLge` | [#3600](https://github.com/MLHaoChang/pypsa-eur/pull/3600), `claude/site3d-examples` | 06 | realistic models; the parts that are pages | WAIT: #3600 is planned for batch 88; the rest waits for the owner | after the yes: rest of the task, with 06 |
 | [26](../../.scratch/integrated-tool-2026-12-31/issues/26-load-flow-for-every-stage.md) | Load flow for every stage | claude CX-194-r1 | `oXUbTB8R` | [#3601](https://github.com/MLHaoChang/pypsa-eur/pull/3601), [#3615](https://github.com/MLHaoChang/pypsa-eur/pull/3615), [#3632](https://github.com/MLHaoChang/pypsa-eur/pull/3632) | 25 | reviews of #3615 and #3632; all three land in one batch; then exports and the load flow page | WAIT: builder at work | drive #3615, then the next slice |
-| [76](../../.scratch/integrated-tool-2026-12-31/issues/76-library-wrong-and-outdated-values-corrected.md) | Library: wrong and outdated values corrected | claude | `xZdT9vfc` | [#3604](https://github.com/MLHaoChang/pypsa-eur/pull/3604), [#3605](https://github.com/MLHaoChang/pypsa-eur/pull/3605), [#3627](https://github.com/MLHaoChang/pypsa-eur/pull/3627), `claude/library-grid-code-citations` | - | the new values themselves: old and new table with the effect on ten templates, then the owner | WAIT: builder at work | drive the three PRs; the values need the private repository |
+| [76](../../.scratch/integrated-tool-2026-12-31/issues/76-library-wrong-and-outdated-values-corrected.md) | Library: wrong and outdated values corrected | claude CX-202-r1 | `xZdT9vfc` | [#3604](https://github.com/MLHaoChang/pypsa-eur/pull/3604), [#3605](https://github.com/MLHaoChang/pypsa-eur/pull/3605), [#3627](https://github.com/MLHaoChang/pypsa-eur/pull/3627), `claude/library-grid-code-citations` | - | the new values themselves: old and new table with the effect on ten templates, then the owner | WAIT: builder at work | drive the three PRs; the values need the private repository |
 | [83](../../.scratch/integrated-tool-2026-12-31/issues/83-planned-stops-and-restarts-of-process-units-count.md) | Planned stops and restarts of process units count | claude | `JjYn3nW2` | [#3625](https://github.com/MLHaoChang/pypsa-eur/pull/3625), `claude/process-planned-stops` | - | part 1b: planned stops in the plan; part 2: restart time after a failure | WAIT: builder at work; "waits for a machine" is out of date | drive #3625, then 1b and 2 |
 | [87](../../.scratch/integrated-tool-2026-12-31/issues/87-needs-from-arrivals-and-calls.md) | Needs made from arrivals, calls and counts | claude | `DEjDwVqP` | [#3622](https://github.com/MLHaoChang/pypsa-eur/pull/3622), [#3626](https://github.com/MLHaoChang/pypsa-eur/pull/3626) | - | reviews | WAIT: builder at work | drive both PRs, #3622 first |
 
