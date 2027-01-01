@@ -2890,9 +2890,10 @@ def campus_frequency_study(campus, hourly, hours, island_unit_hourly=None, load_
                       n_workers=workers, should_stop=should_stop, progress=progress)
     ev, losses, bridge, planned, ups, keep, whole, trips = (
         [{**row, "period": p, "hour": h} for p, h in hours for row in ran[(p, h)][i]] for i in range(8))
-    return FrequencyStudy(*(pd.DataFrame(t, columns=list(c)) for t, c in (
+    tables = tuple((pd.DataFrame(t, columns=list(c)) for t, c in (
         (ev, EVENT_COLUMNS), (losses, LOSSES_COLUMNS), (bridge, BRIDGE_COLUMNS), (planned, PLANNED_COLUMNS),
-        (ups, UPS_COLUMNS), (keep, KEEP_COLUMNS), (whole, EVENT_COLUMNS), (trips, EVENT_COLUMNS))))
+        (ups, UPS_COLUMNS), (keep, KEEP_COLUMNS), (whole, EVENT_COLUMNS))))
+    return FrequencyStudy(*tables, unit_trips=pd.DataFrame(trips, columns=list(EVENT_COLUMNS)))
 
 
 # ── I7: frequency cuts back into sizing ─────────────────────────────────────
