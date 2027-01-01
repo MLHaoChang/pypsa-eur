@@ -1,14 +1,16 @@
 # hvoffYqe: builder, off-grid frequency and reserves, and the engine changes of the closed sessions
 
-Session session_01G7qCuivkC63sLKhvoffYqe. State of 1 January 2027, 02:00 UTC. The one Claude builder that stays (SESSIONS-6); order of the coordinator: #3416, #3385, cap of 256,000 years, #3668, #3560. Then the engine pull requests of `eR6JHCau.md`, first #3392.
+Session session_01G7qCuivkC63sLKhvoffYqe. State of 1 January 2027, 03:40 UTC. The one Claude builder that stays (SESSIONS-6); order of the coordinator: #3416, #3385, cap of 256,000 years, #3668, #3560. Then the engine pull requests of `eR6JHCau.md`, first #3392.
 
 ## Now
 
 | PR | Where | State |
 |---|---|---|
-| #3385 failed starts | `claude/gensets-fail-to-start` @d306e023; next head on `-wip2` @c759f76cb2 | GK A2, UX and Security: one small ask each, all built with tests; second pass open. Left: test files around it, prepush, one push, the PR text (`.scratch/gensets-fail-to-start/pr-body.md`), renewals. Lands after #3677 |
-| #3416 real starts | `claude/real-starts` @d6bbdcc4; join with master 951c152f on `claude/real-starts-join-wip` @0f0ad461 | Prepush passed; related test files running. Then one push with the PR text (`.scratch/real-starts/pr.md`), and the exact head to the coordinator: the owner must approve it, since `template-journeys.mjs` changes. GK A2 (engine and finance line), second pass, GK app, Security renew |
-| Up to 256,000 years per case | `claude/more-simulated-years` @2904c037 (holds both above) | GK A2 approved the plan. Done: code, texts, tests. Left: the staged microgrid and two sites as weak grid measured, PR text, open it after the two above |
+| #3385 failed starts (engine revision 19) | `claude/gensets-fail-to-start` @fbf41969, CI green. Join with batch 97 on `-wip2` @85637d0f0c | GK A2 and UX OK on fbf41969. **Push the join only when the coordinator says that batch 97 is live**, with that master merged in. Then prepush, renewals, premerge |
+| #3497 branches inside the site (20), then #3508 capacity credits (no number of its own) | `claude/branch-outages-join-wip` @7ebf5490cd, `claude/capacity-credits-join-wip` @79027785f1 (holds all three) | Joined by hand, both sides kept; GK A2's three points on #3508 done with tests. Related tests running. Push right after #3385; call each reviewer once for all three, with the lines the joins changed. One batch |
+| #3416 real starts | `claude/real-starts` @0f0ad4611eeba8525b2ed0ceca67e421249a8c6d | Pushed, CI green, related tests pass. UX OK; GK A2 (engine and finance), second pass, Security asked. The owner must approve this exact head (`template-journeys.mjs`). Then premerge |
+| #3392 assumed fault level | 0aa5e421 | All OKs; premerge running, then "ready for batch" |
+| Up to 256,000 years per case | `claude/more-simulated-years` @9f361e90df (holds #3385 and #3416) | GK A2 approved the plan. Done: code, texts, tests. Measured: longest known study 16 minutes, staged microgrid 51 minutes. Left: PR text, prepush, open it after the two above |
 | #3238 motors | `claude/fault-motors-wip` @82a7d44d | campus tests running on the join, then prepush, push, reviews |
 
 ## Tasks
@@ -33,7 +35,7 @@ Merged: #3095 #3124 #3172 #3219 #3241 #3261 #3267 #3290 #3318 #3329 #3436 #3480 
 1. **#3238:** the joined tree passed the gridspine suite; after the backend campus tests one push; GK GridSpine, Security and second pass read the join.
 2. **54 and 55:** plan with both gatekeepers' conditions in `.scratch/integrated-design/plans/54-55.md` on the branch. The coordinator wants the figures before and after for the owner before it lands. Then the first 500 ms after a loss, as an issue of its own.
 3. **#3385, #3416 and the cap:** see the table above.
-4. Then #3448, #3273 (after #3269), #3231, #3276, #3497, #3508, #3430, #3547, #3401, #3473, #3404, #3170, E8-10, and last #3157.
+4. The other pull requests of `eR6JHCau.md` in its order (#3408, #3296, #3661, #3336, #3269), then #3448, #3273 (after #3269), #3231, #3276, #3430, #3547, #3401, #3473, #3404, #3170, E8-10, and last #3157.
 5. **#3304:** no master merge until the merge lead names the batch and the revision number. Seven conflicts: `copt.py`, `copt_endpoint.py`, `engine_revision.py`, `views_adequacy.py`, `FmeaTab.tsx`, `adequacy.tsx`, `fmea.ts`.
 6. **E9-01 PR 3:** use #3216's `planning_hours.hour_ranges`; list every reader of the six result tables in the PR text.
 
