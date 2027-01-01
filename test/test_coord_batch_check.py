@@ -85,7 +85,13 @@ class Hub:
             self.remote / "scripts/coord",
             ignore=shutil.ignore_patterns("__pycache__"),
         )
-        self.commit({"a.txt": "a\n", "b.txt": "b\n"})
+        self.commit(
+            {
+                "a.txt": "a\n",
+                "b.txt": "b\n",
+                ".github/workflows/quick-checks.yaml": "name: Quick checks\n",
+            }
+        )
         git(tmp_path, "clone", "-q", str(self.remote), str(self.clone))
 
     def commit(self, files, msg="change"):
@@ -150,6 +156,17 @@ class Hub:
         self.test_run(head, 100, branch=branch, repo=repo)
         return head
 
+    def quick_checks(self, head):
+        self.api[f"commits/{head}/check-runs"]["check_runs"] += [
+            {
+                "id": job_id,
+                "name": f"Quick checks: {name}",
+                "status": "completed",
+                "conclusion": "success",
+            }
+            for job_id, name in enumerate(("app build", "lists"), start=1000)
+        ]
+
     def test_run(
         self, head, run_id, jobs=None, branch="claude/batch-x", repo=REPO, **run
     ):
@@ -161,7 +178,11 @@ class Hub:
             {"id": i, "name": n, "status": "completed", "conclusion": c}
             for i, (n, c) in enumerate(jobs.items())
         ]
-        self.api[f"commits/{head}/check-runs"]["check_runs"] += rows
+        checks = self.api[f"commits/{head}/check-runs"]["check_runs"]
+        first_run = not checks
+        checks.extend(rows)
+        if first_run:
+            self.quick_checks(head)
         self.api[f"actions/runs/{run_id}/jobs?filter=latest"] = {"jobs": rows}
         self.api[f"actions/runs?head_sha={head}"]["workflow_runs"].append(
             {
@@ -224,6 +245,13 @@ def test_a_batch_of_reviewed_members_can_be_merged_by_its_exact_head(hub):
     assert f"-f merge_method=merge -f sha={head}" in res.stdout
     assert f"merges #1 @{one}" in res.stdout
     assert f"merges #2 @{two}" in res.stdout
+
+
+def test_a_batch_with_missing_quick_checks_blocks(hub):
+    head = hub.batch(hub.member(1, {"gridspine/x.py": "x\n"}))
+    checks = hub.api[f"commits/{head}/check-runs"]["check_runs"]
+    checks[:] = [row for row in checks if not row["name"].startswith("Quick checks:")]
+    hub.blocked("checks: Quick checks requirements not met")
 
 
 def test_a_batch_may_merge_master(hub):

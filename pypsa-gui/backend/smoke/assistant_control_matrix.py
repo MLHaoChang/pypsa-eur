@@ -238,7 +238,7 @@ AR_RESOLUTION = {
 }
 
 
-def _parse_fields_from_block(block: str, *, carrier: str | None = None, hours: str | None = None) -> list[dict]:
+def _parse_fields_from_block(block: str, *, carrier: str | None = None) -> list[dict]:
     """Parse `{ key, label, type, ... }` objects; single- or multi-line."""
     fields = []
     for fm in re.finditer(
@@ -255,8 +255,6 @@ def _parse_fields_from_block(block: str, *, carrier: str | None = None, hours: s
             raw = default_m.group(1).strip()
             if raw in ('carrier',) and carrier is not None:
                 default = carrier
-            elif raw in ('hours',) and hours is not None:
-                default = hours
             elif raw.startswith("'") and raw.endswith("'"):
                 default = raw[1:-1]
         fields.append({
@@ -269,7 +267,7 @@ def _parse_fields_from_block(block: str, *, carrier: str | None = None, hours: s
     return fields
 
 
-def _helper_fields(source: str, name: str, carrier: str, hours: str | None = None) -> list[dict]:
+def _helper_fields(source: str, name: str, carrier: str) -> list[dict]:
     m = re.search(
         rf'const {re.escape(name)}\s*=\s*\([^)]*\)\s*:\s*[^\n]*=>\s*\[(.*?)\n\]',
         source,
@@ -277,7 +275,7 @@ def _helper_fields(source: str, name: str, carrier: str, hours: str | None = Non
     )
     if m is None:
         raise ValueError(f'Cannot find helper {name}; update the control-matrix reader.')
-    return _parse_fields_from_block(m.group(1), carrier=carrier, hours=hours)
+    return _parse_fields_from_block(m.group(1), carrier=carrier)
 
 
 def _parse_field_map(source: str) -> dict[str, list[dict]]:
@@ -324,8 +322,7 @@ def _parse_field_map(source: str) -> dict[str, list[dict]]:
             fields = _helper_fields(source, 'genFields', carrier=args[0])
         elif rhs.startswith('storFields('):
             args = re.findall(r"'([^']+)'", rhs)
-            hours = args[1] if len(args) > 1 else '4'
-            fields = _helper_fields(source, 'storFields', carrier=args[0], hours=hours)
+            fields = _helper_fields(source, 'storFields', carrier=args[0])
         else:
             raise ValueError(f'Unsupported FIELD_MAP[{key!r}] rhs {rhs!r}; update the reader.')
         if not fields:

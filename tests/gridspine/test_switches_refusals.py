@@ -64,6 +64,15 @@ KNOWS = {
         "fault_positions",
         "position_fault_levels",
     },
+    # with switches, each level is calculated over every position
+    "static/fault_level_assumed.py": {
+        "annotate_faults",
+        "annotate_ratings",
+        "annotate_short_circuit",
+        "assumed_sk_max",
+        "assumption",
+        "fault_tables",
+    },
     "static/island_sc.py": {"machine_net"},
     "static/campus_compliance.py": {"supply_of"},
     "static/campus_flow.py": {
@@ -136,7 +145,12 @@ ALL_PERIODS = {
     "drivers/campus_study.py": {"campus_rerun", "_planning_hour"},
     "handoff/test_battery.py": {"plant_ratings"},
     "static/campus_invest.py": {"_study_hour", "study_from"},
-    "static/frequency.py": {"campus_frequency_study", "e1_every_hour", "propose_cuts"},
+    "static/frequency.py": {
+        "campus_frequency_study",
+        "e1_every_hour",
+        "every_trip",
+        "propose_cuts",
+    },
     "static/governor.py": {"frequency_notes", "screen"},
     "static/island_hours.py": {"island_static_study"},
     "static/separation.py": {"separations"},
@@ -161,6 +175,8 @@ METHODS = {
         "ts_values",
     },
     "static/campus_taps.py": {"__init__", "at", "settle"},
+    # hands the campus to ``fault_tables``, which knows switches
+    "static/fault_level_assumed.py": {"__init__"},
 }
 
 #: The methods that hand a campus net to a net function: ``_Problem`` builds

@@ -33,6 +33,7 @@ from deps import current_session, optional_user
 from services import active_project, attribute_catalog, provenance_graph
 from services.adequacy import assumed_ranges
 from services.asset_schema import fields as asset_fields
+from services.asset_schema import new_unit_defaults
 from services.asset_schema.schema import CLASS_ATTR
 from services.transient_rows import filter_transient_names
 # Phase 12f's write-path guards live in `services/user_timeseries.py` beside
@@ -453,7 +454,19 @@ def get_storage_units():
 @router.post("/storage_units", status_code=201)
 def create_storage_unit(su: StorageUnitCreate, cost_basis: CostBasisHeader = None):
     unset_lazy = STORAGE_UNIT_LAZY_COLUMNS - su.model_fields_set
-    return _create_component("StorageUnit", "storage_units", su.name, su.model_dump(exclude={"name"} | unset_lazy), cost_basis)
+    values = su.model_dump(exclude={"name"} | unset_lazy)
+    out = _create_component("StorageUnit", "storage_units", su.name, values, cost_basis)
+    # A new battery's efficiency is the library's (new_unit_defaults.BATTERY): the unit says so, with the pack and
+    # the row, until the user enters one. The value is written now; a later library change does not move it.
+    stamps = new_unit_defaults.library_stamps(su.carrier, values)
+    if stamps:
+        from services.asset_schema import provenance
+
+        with PyPSAService.get_lock():
+            n = PyPSAService.get_network()
+            for column, source in stamps.items():
+                provenance.record(n, "StorageUnit", su.name, column, status="default", source=source)
+    return out
 
 
 @router.put("/storage_units/{name}")
@@ -814,6 +827,14 @@ def get_asset_schema(component: str) -> dict:
             f"No asset schema for '{component}'. Expected one of: "
             f"{', '.join(asset_fields.known_components())}.",
         )
+
+
+@router.get("/new_unit_defaults")
+def get_new_unit_defaults() -> dict:
+    """What a new unit of each class starts from when nothing is entered, by the way it is added
+    (services/asset_schema/new_unit_defaults.py). The creation form, the quick add on a bus and the connect dialogs
+    read it here and hold no value of their own. The same for every project."""
+    return new_unit_defaults.payloads()
 
 
 @router.get("/assumed_ranges")

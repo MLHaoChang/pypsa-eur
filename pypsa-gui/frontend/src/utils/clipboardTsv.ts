@@ -29,19 +29,20 @@ export function parseTsv(text: string): string[][] {
   return rows.map(r => r.split(CELL_SEP))
 }
 
-/** Leading characters a spreadsheet would execute as a formula. */
-const INJECTION_PREFIXES = ['=', '+', '-', '@']
+// Spaces (including no-break spaces), quotes, zero-width marks and BOMs
+// can appear before the first visible character in copied text.
+const FORMULA_START = /^["\p{Zs}\u200B-\u200D\u2060\uFEFF]*[=+@-]/u
+const NEGATIVE_NUMBER = /^\p{Zs}*-(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?\p{Zs}*$/u
 
 /**
  * CSV-injection guard, scoped to string columns (D6).
  *
- * Numeric and boolean columns are never prefixed, so a negative number
- * round-trips byte-exactly (success criterion 12) — guarding them would turn
- * -3.5 into '-3.5 and break the paste back.
+ * Numeric and boolean columns round-trip byte-exactly (success criterion 12).
+ * A complete negative numeric literal in a string column also stays as written.
  */
 export function guardCell(text: string, isStringColumn: boolean): string {
-  if (!isStringColumn) return text
-  return INJECTION_PREFIXES.some(p => text.startsWith(p)) ? `'${text}` : text
+  if (!isStringColumn || !FORMULA_START.test(text) || NEGATIVE_NUMBER.test(text)) return text
+  return `'${text}`
 }
 
 /** Strip exactly one leading single quote, string columns only. */

@@ -1,0 +1,19 @@
+{
+  "entries": [
+    {
+      "id": "library_years_and_regions",
+      "title": "Library values over the years and by region",
+      "disposition": "unbuilt",
+      "reason": "Values over the years and by region will be in the new Library pages. Chat cannot read them yet.",
+      "page": "Library",
+      "panel": null,
+      "keywords": ["years", "yearly", "region", "regional"],
+      "routes": [
+        ["GET", "/api/library/shelves/{entry_id}/years"],
+        ["GET", "/api/library/shelves/{entry_id:path}/years"],
+        ["GET", "/api/library/regions/{technology}"],
+        ["GET", "/api/library/regions/{technology:path}"]
+      ]
+    }
+  ]
+}

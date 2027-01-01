@@ -176,8 +176,16 @@ def apply_undo():
     with tempfile.NamedTemporaryFile(suffix=".nc", delete=False) as f:
         tmp = pathlib.Path(f.name)
         f.write(netcdf_bytes)
+    undone = False
     try:
         with PyPSAService.get_lock():
+            # First, so that what follows takes the project as it is after the read.
+            n = PyPSAService.read_network_file(tmp)
+            with PyPSAService.get_solver_state_lock():
+                solve = PyPSAService.get_solver_state().get("thread")
+            if solve is not None and solve.is_alive():  # started during the read: its results belong to the network as it is
+                raise HTTPException(409, "A solve is running on this project, so nothing was undone. "
+                                         "Undo again when it has finished.")
             # Undo is an in-place edit of the CURRENT project (not a project
             # switch), so identity must survive it. `reset_network()` clears
             # the binding to None; capture it first and restore it after the
@@ -203,10 +211,8 @@ def apply_undo():
                 and not record_is_running(prev_state.get(k))
             }
             had = unit_size_entry.names(PyPSAService.get_network())
-            PyPSAService.reset_network(carry="same")  # same project, in place
-            n = PyPSAService.get_network()
-            with PyPSAService.get_netcdf_io_lock():
-                PyPSAService.import_network_from_netcdf(n, tmp)
+            PyPSAService.reset_network(carry="same", network=n)  # same project, in place
+            undone = True
             PyPSAService.set_binding(prev_binding)
             # ★ P33b step 0 (D-5): under session routing `reset_network()`
             # published the re-imported ctx into the session's SCRATCH slot
@@ -230,6 +236,8 @@ def apply_undo():
             candidate_plan.rollback()
         if taken is not None:
             taken.rollback()
+        if not undone:
+            keep_the_step()
         raise
     finally:
         tmp.unlink(missing_ok=True)
