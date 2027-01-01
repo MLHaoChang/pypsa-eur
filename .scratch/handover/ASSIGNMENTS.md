@@ -139,7 +139,7 @@ In work: 0. Waiting in the queue: 20.
 
 ## CODEX-D: Codex (`gridspine-codex-d`)
 
-In work: 0. Waiting in the queue: 21.
+In work: 0. Waiting in the queue: 22.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -166,6 +166,7 @@ In work: 0. Waiting in the queue: 21.
 | CX-147-r1 | steam in tonnes per hour, energy and let-down between two pressures | 70 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-148-r1 | keep, overhaul, convert, replace or retire an existing unit: years and cost | 34 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-149-r1 | an electrolyser with smallest load, standby, part load and stack change | 90 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
+| CX-150-r1 | Planning with real starts: the six corrections before it can land | - | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
 
 ## Details
 
@@ -2313,3 +2314,18 @@ In work: 0. Waiting in the queue: 21.
 - **Depends on:** nothing
 - **Tests and mutants:** written first; the acceptance criteria. Mutants: "straight line between efficiencies", "standby power also while off", "HHV and LHV factor upside down", "change by full-load hours", "a rising slope accepted".
 - **Reviewers outside Codex:** GK A2, Finance (stack change), second pass. Your own internal review before that.
+
+### CX-150-r1: Planning with real starts: the six corrections before it can land
+
+- **Team:** CODEX-D, session `gridspine-codex-d`
+- **Specification:** `.scratch/real-starts/plan.md`, `pr.md` and `status.md` on branch claude/real-starts; `.scratch/handover/work/claude-real-starts.md` on claude/merge-batches-list
+- **Accepted when:**
+  - All six pass, and each passes for a stated reason: list entry checked, behaviour meant, or code corrected.
+  - No figure of a template changes against the pull request's text; if one does, stop and send a table with the cause.
+  - The joined commit contains 0f0ad461 and the master with batch 100; hand-changed lines are named per file.
+- **Allowed files:** `pypsa-gui/backend/tests/test_catalogue_settings.py`, `pypsa-gui/backend/tests/test_energization_extendable.py`, `pypsa-gui/backend/tests/test_hourly_assumption_audit.py`, `pypsa-gui/backend/tests/test_switched_off_on_off_units.py`, `pypsa-gui/backend/tests/test_window_state.py`
+- **Not allowed:** everything else. Engine numbers, templates' figures and goals stay as they are.
+- **Branch and base:** `codex/cx-150-real-starts-corrections` from `0f0ad4611eeba8525b2ed0ceca67e421249a8c6d`
+- **Depends on:** nothing
+- **Tests and mutants:** the five named files on the base and on the joined commit; the tests of the files you change; pinned list and hash tests; Guards. No full suite.
+- **Reviewers outside Codex:** GK A2 (decides point 5), Security with second pass, GK app; then the owner's yes at the exact head.

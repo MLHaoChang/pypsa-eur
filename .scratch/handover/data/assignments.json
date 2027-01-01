@@ -6314,6 +6314,39 @@
    "validation": "written first; the acceptance criteria. Mutants: \"straight line between efficiencies\", \"standby power also while off\", \"HHV and LHV factor upside down\", \"change by full-load hours\", \"a rising slope accepted\".",
    "reviewers": "GK A2, Finance (stack change), second pass. Your own internal review before that.",
    "offer": "posted"
+  },
+  {
+   "id": "CX-150-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 0,
+   "part": "landing",
+   "title": "Planning with real starts: the six corrections before it can land",
+   "branch": "codex/cx-150-real-starts-corrections",
+   "files": [
+    "pypsa-gui/backend/tests/test_catalogue_settings.py",
+    "pypsa-gui/backend/tests/test_energization_extendable.py",
+    "pypsa-gui/backend/tests/test_hourly_assumption_audit.py",
+    "pypsa-gui/backend/tests/test_switched_off_on_off_units.py",
+    "pypsa-gui/backend/tests/test_window_state.py"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T09:41Z",
+   "start": "queue",
+   "next": "CODEX-D: check, then ACK or BLOCKED",
+   "team": "CODEX-D",
+   "session": "gridspine-codex-d",
+   "base": "0f0ad4611eeba8525b2ed0ceca67e421249a8c6d",
+   "specification": "`.scratch/real-starts/plan.md`, `pr.md` and `status.md` on branch claude/real-starts; `.scratch/handover/work/claude-real-starts.md` on claude/merge-batches-list",
+   "acceptance": [
+    "All six pass, and each passes for a stated reason: list entry checked, behaviour meant, or code corrected.",
+    "No figure of a template changes against the pull request's text; if one does, stop and send a table with the cause.",
+    "The joined commit contains 0f0ad461 and the master with batch 100; hand-changed lines are named per file."
+   ],
+   "not_allowed": "everything else. Engine numbers, templates' figures and goals stay as they are.",
+   "validation": "the five named files on the base and on the joined commit; the tests of the files you change; pinned list and hash tests; Guards. No full suite.",
+   "reviewers": "GK A2 (decides point 5), Security with second pass, GK app; then the owner's yes at the exact head."
   }
  ]
 }
