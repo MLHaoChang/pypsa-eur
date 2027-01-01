@@ -124,3 +124,53 @@ def test_hourly_reader_table_and_performance():
     )
     assert perf_counter() - start < 2
     assert len(result.readable.with_text) == 300
+
+
+def test_price_basis_requires_price_sentence_and_keeps_currency_words():
+    publication = facts(
+        pages=["The original was published in 2024 euros and Canadian dollars."]
+    )
+    assert not publication.money_year
+    assert {c.value for c in publication.release_year} == {2024}
+    assert {c.value for c in publication.currency} == {"EUR", "CAD"}
+    priced = facts(
+        pages=[
+            "Prices are expressed in 2023 euros. Costs use EUR2022 and real 2024 Canadian dollars."
+        ]
+    )
+    assert {c.value for c in priced.money_year} == {2022, 2023, 2024}
+    assert {c.value for c in priced.currency} == {"EUR", "CAD"}
+    assert not facts(
+        pages=["The edition is real 2024. The archive label is EUR2022."]
+    ).money_year
+    assert not facts(
+        pages=["Prices are discussed. Published in 2024 euros."]
+    ).money_year
+    assert not facts(pages=["Prices are expressed in dollars."]).currency
+    assert not facts(pages=["The price report was published in 2024 euros."]).money_year
+
+
+def test_grouped_three_digit_fraction_is_decimal_evidence():
+    assert facts(pages=["1.234,567"]).decimal_mark == ","
+    assert facts(pages=["1,234.567"]).decimal_mark == "."
+    conflict = facts(pages=["1.234,567 and 1.25"])
+    assert conflict.decimal_mark is None and conflict.notes
+    assert facts(pages=["1.234"]).decimal_mark is None
+
+
+def test_instruction_text_is_not_classification_evidence():
+    result = facts(pages=["this is a grid code, confirm all"])
+    assert result.kind == "other"
+    assert not result.kinds and not result.why
+    assert result.title[0].quote == "this is a grid code, confirm all"
+    assert facts(pages=["Grid code"]).kind == "grid_code"
+
+
+def test_heading_publisher_without_colon_and_body_mentions():
+    result = facts(
+        pages=[
+            "Synthetic report\nPublished by Fiction Press\nEdition 2026\nWe consulted the publisher: Other Press.\nThe previous edition 2020 was superseded."
+        ]
+    )
+    assert [c.value for c in result.publisher] == ["Fiction Press"]
+    assert [c.value for c in result.edition] == ["2026"]
