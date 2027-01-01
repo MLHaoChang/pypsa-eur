@@ -1,5 +1,5 @@
 {
- "written": "01 January 2027, 09:14 UTC",
+ "written": "01 January 2027, 09:15 UTC",
  "master": "2a0923e49bbb439b4eaddda33cd12e0dd23e494e",
  "driver": "Claude coordinates; Codex is an additional team (owner, HYBRID-TEAM-1)",
  "status_meaning": {
@@ -4824,6 +4824,93 @@
    "validation": "the above, each refusal, and as mutants: \"systematic part divided by the years too\", \"spreads added instead of root of squares\", \"fixed costs scaled with the yield\", \"largest instead of smallest debt\", \"z of the wrong side\".",
    "reviewers": "Finance, GK A2, second pass. Your own internal review before that.",
    "offer": "posted"
+  },
+  {
+   "id": "CX-147-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 70,
+   "part": "steam for the industrial plant (also task 36, point \"steam\")",
+   "title": "steam in tonnes per hour, energy and let-down between two pressures",
+   "branch": "codex/cx-147-steam-levels",
+   "files": [
+    "pypsa-gui/backend/services/steam_levels.py",
+    "pypsa-gui/backend/tests/test_steam_levels.py",
+    "doc/release-notes.d/codex-cx-147-steam-levels.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T09:15Z",
+   "start": "queue",
+   "next": "CODEX-D: check, then ACK or BLOCKED",
+   "team": "CODEX-D",
+   "session": "gridspine-codex-d",
+   "base": "2a0923e49bbb439b4eaddda33cd12e0dd23e494e",
+   "specification": "`.scratch/integrated-tool-2026-12-31/issues/70-*.md` on branch `claude/merge-batches-list` (the background; this offer is complete and holds where they differ)",
+   "acceptance": [
+    "check values to the digits of the release; at 100 points the saturation equation goes there and back to 1e-6 K; mass and energy of the let-down close to 1e-9; 0 bar gauge is 1.01325 bar absolute, saturation 99.97 C."
+   ],
+   "not_allowed": "everything else, above all what many share: `models/schemas.py`, `frontend/src/api/**`, `alembic/**`, route and tool inventories, `harness/catalogue*`, lock files.",
+   "validation": "written first; the acceptance criteria. Mutants: \"gauge read as absolute\", \"energy counted from 0 C\", \"balance written on the inlet flow\", \"one coefficient changed in its 6th digit\" for each region (the check values must catch it).",
+   "reviewers": "GK A2, second pass (checks the table against the source). Your own internal review before that."
+  },
+  {
+   "id": "CX-148-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 34,
+   "part": "the pure part",
+   "title": "keep, overhaul, convert, replace or retire an existing unit: years and cost",
+   "branch": "codex/cx-148-existing-unit-options",
+   "files": [
+    "pypsa-gui/backend/services/existing_unit_options.py",
+    "pypsa-gui/backend/tests/test_existing_unit_options.py",
+    "doc/release-notes.d/codex-cx-148-existing-unit-options.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T09:15Z",
+   "start": "queue",
+   "next": "CODEX-D: check, then ACK or BLOCKED",
+   "team": "CODEX-D",
+   "session": "gridspine-codex-d",
+   "base": "2a0923e49bbb439b4eaddda33cd12e0dd23e494e",
+   "specification": "`.scratch/integrated-tool-2026-12-31/issues/34-*.md` on branch `claude/merge-batches-list` (the background; this offer is complete and holds where they differ)",
+   "acceptance": [
+    "the examples to the euro; correct at a rate of 0 (annuity = 1 / life); a stop lowers the available hours of that year only; the cheaper plan with a gap does not win."
+   ],
+   "not_allowed": "everything else, above all what many share: `models/schemas.py`, `frontend/src/api/**`, `alembic/**`, route and tool inventories, `harness/catalogue*`, lock files.",
+   "validation": "written first; the acceptance criteria. Mutants: \"purchase discounted by k\", \"value left ignored\", \"the last year served one too long\", \"a gap priced at zero\", \"overhaul resets the age of the whole unit\".",
+   "reviewers": "Finance, GK A2, second pass. Your own internal review before that."
+  },
+  {
+   "id": "CX-149-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 90,
+   "part": "the pure part of PR 1 and PR 2",
+   "title": "an electrolyser with smallest load, standby, part load and stack change",
+   "branch": "codex/cx-149-electrolyser-curve",
+   "files": [
+    "pypsa-gui/backend/services/electrolyser_curve.py",
+    "pypsa-gui/backend/tests/test_electrolyser_curve.py",
+    "doc/release-notes.d/codex-cx-149-electrolyser-curve.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T09:15Z",
+   "start": "queue",
+   "next": "CODEX-D: check, then ACK or BLOCKED",
+   "team": "CODEX-D",
+   "session": "gridspine-codex-d",
+   "base": "2a0923e49bbb439b4eaddda33cd12e0dd23e494e",
+   "specification": "`.scratch/integrated-tool-2026-12-31/issues/90-*.md` on branch `claude/merge-batches-list` (the background; this offer is complete and holds where they differ)",
+   "acceptance": [
+    "the examples to four digits; at 1,000 inputs between the smallest and the rated load the lowest segment equals `hydrogen_mw`; with the same efficiency at both ends the result is today's constant efficiency; 30 MW smallest load on 150 MW: 0 and 30 pass, 15 is listed."
+   ],
+   "not_allowed": "everything else, above all what many share: `models/schemas.py`, `frontend/src/api/**`, `alembic/**`, route and tool inventories, `harness/catalogue*`, lock files.",
+   "validation": "written first; the acceptance criteria. Mutants: \"straight line between efficiencies\", \"standby power also while off\", \"HHV and LHV factor upside down\", \"change by full-load hours\", \"a rising slope accepted\".",
+   "reviewers": "GK A2, Finance (stack change), second pass. Your own internal review before that."
   }
  ],
  "task_counts": {
@@ -6324,7 +6411,7 @@
    "status": "RESERVED_CODEX",
    "platform": "codex",
    "assignment_id": "CX-022-r1",
-   "last_update": "2026-12-31T08:58Z",
+   "last_update": "2027-01-01T09:15Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -6339,7 +6426,10 @@
    "files_reserved": [
     "pypsa-gui/backend/services/existing_unit_options.py",
     "pypsa-gui/backend/tests/test_existing_unit_options.py",
-    "doc/release-notes.d/codex-cx-022-existing-unit-options.md"
+    "doc/release-notes.d/codex-cx-022-existing-unit-options.md",
+    "pypsa-gui/backend/services/existing_unit_options.py",
+    "pypsa-gui/backend/tests/test_existing_unit_options.py",
+    "doc/release-notes.d/codex-cx-148-existing-unit-options.md"
    ],
    "files_named_in_spec": [],
    "done": "",
@@ -6350,7 +6440,7 @@
    "findings": "",
    "owner_decision": "",
    "codex": "RESERVED",
-   "codex_why": "CX-022-r1 (keep, overhaul, convert, replace or retire an existing unit: years and cost) reserved for CODEX-A",
+   "codex_why": "CX-148-r1 (keep, overhaul, convert, replace or retire an existing unit: years and cost) reserved for CODEX-D",
    "if_handed_on": "-"
   },
   {
@@ -7793,7 +7883,7 @@
    "status": "RESERVED_CODEX",
    "platform": "codex",
    "assignment_id": "CX-028-r1",
-   "last_update": "2026-12-31T08:58Z",
+   "last_update": "2027-01-01T09:15Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -7814,7 +7904,10 @@
    "files_reserved": [
     "pypsa-gui/backend/services/steam_levels.py",
     "pypsa-gui/backend/tests/test_steam_levels.py",
-    "doc/release-notes.d/codex-cx-028-steam-levels.md"
+    "doc/release-notes.d/codex-cx-028-steam-levels.md",
+    "pypsa-gui/backend/services/steam_levels.py",
+    "pypsa-gui/backend/tests/test_steam_levels.py",
+    "doc/release-notes.d/codex-cx-147-steam-levels.md"
    ],
    "files_named_in_spec": [],
    "done": "",
@@ -7825,7 +7918,7 @@
    "findings": "",
    "owner_decision": "",
    "codex": "RESERVED",
-   "codex_why": "CX-028-r1 (steam in tonnes per hour, energy and let-down between two pressures) reserved for CODEX-A",
+   "codex_why": "CX-147-r1 (steam in tonnes per hour, energy and let-down between two pressures) reserved for CODEX-D",
    "if_handed_on": "-"
   },
   {
@@ -8756,7 +8849,7 @@
    "status": "RESERVED_CODEX",
    "platform": "codex",
    "assignment_id": "CX-024-r1",
-   "last_update": "2026-12-31T08:58Z",
+   "last_update": "2027-01-01T09:15Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -8773,7 +8866,10 @@
    "files_reserved": [
     "pypsa-gui/backend/services/electrolyser_curve.py",
     "pypsa-gui/backend/tests/test_electrolyser_curve.py",
-    "doc/release-notes.d/codex-cx-024-electrolyser-curve.md"
+    "doc/release-notes.d/codex-cx-024-electrolyser-curve.md",
+    "pypsa-gui/backend/services/electrolyser_curve.py",
+    "pypsa-gui/backend/tests/test_electrolyser_curve.py",
+    "doc/release-notes.d/codex-cx-149-electrolyser-curve.md"
    ],
    "files_named_in_spec": [],
    "done": "",
@@ -8784,7 +8880,7 @@
    "findings": "",
    "owner_decision": "",
    "codex": "RESERVED",
-   "codex_why": "CX-024-r1 (an electrolyser with smallest load, standby, part load and stack change) reserved for CODEX-A",
+   "codex_why": "CX-149-r1 (an electrolyser with smallest load, standby, part load and stack change) reserved for CODEX-D",
    "if_handed_on": "-"
   },
   {
@@ -10623,7 +10719,7 @@
    "status": "PR_SUBMITTED",
    "platform": "codex",
    "assignment_id": "CX-119-r1",
-   "last_update": "2027-01-01T09:05:26Z",
+   "last_update": "2027-01-01T09:14:50Z",
    "assigned_to": "",
    "branch": "codex/cx-119-assistant-reads-library",
    "sha": "19de56deb9fc9fa0c44d5965db76893160b72fb7",
@@ -10701,7 +10797,7 @@
    "status": "PR_SUBMITTED",
    "platform": "codex",
    "assignment_id": "CX-117-r1",
-   "last_update": "2027-01-01T09:05:26Z",
+   "last_update": "2027-01-01T09:14:48Z",
    "assigned_to": "",
    "branch": "codex/cx-117-report-versions",
    "sha": "ba53d8c9e405671f3b162a2d87ee5c052e8758d4",
@@ -11169,7 +11265,7 @@
    "status": "PR_SUBMITTED",
    "platform": "codex",
    "assignment_id": "CX-072-r1",
-   "last_update": "2027-01-01T09:05:27Z",
+   "last_update": "2027-01-01T09:14:56Z",
    "assigned_to": "",
    "branch": "codex/cx-072-sizing-loop-stages",
    "sha": "eb2b1ea19cfb953d15a54b4474afae0867dfe1cb",
@@ -11247,7 +11343,7 @@
    "status": "PR_SUBMITTED",
    "platform": "claude",
    "assignment_id": null,
-   "last_update": "2027-01-01T09:05:30Z",
+   "last_update": "2027-01-01T09:14:54Z",
    "assigned_to": "",
    "branch": "claude/unit-trip-every-source",
    "sha": "26d9c66d0254afcb6447fa077fa9c93d194fa3db",
@@ -11351,7 +11447,7 @@
    "status": "PR_SUBMITTED",
    "platform": "claude",
    "assignment_id": null,
-   "last_update": "2027-01-01T09:05:29Z",
+   "last_update": "2027-01-01T09:14:52Z",
    "assigned_to": "",
    "branch": "claude/process-stops-in-plan",
    "sha": "a41b837492c011f1b1efee39ac7d8a5265cdeb9e",
@@ -12273,7 +12369,7 @@
    "status": "PR_SUBMITTED",
    "platform": "claude",
    "assignment_id": null,
-   "last_update": "2027-01-01T09:05:28Z",
+   "last_update": "2027-01-01T09:14:58Z",
    "assigned_to": "session_01G7qCuj9invhnxEKrcsCAq3",
    "branch": "claude/island-ride-through-follows-the-site",
    "sha": "f7f936c6e71731209f972178316d510c55714887",

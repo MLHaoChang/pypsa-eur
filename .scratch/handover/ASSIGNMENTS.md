@@ -139,7 +139,7 @@ In work: 0. Waiting in the queue: 25.
 
 ## CODEX-D: Codex (`gridspine-codex-d`)
 
-In work: 0. Waiting in the queue: 20.
+In work: 0. Waiting in the queue: 23.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -163,6 +163,9 @@ In work: 0. Waiting in the queue: 20.
 | CX-144-r1 | Which stages a scenario can take from its parent | 108 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-145-r1 | groups of loads, switched off in an order, with a limit for each break | 88 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-146-r1 | a poor year's yield (P90) and the debt it carries | 91 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
+| CX-147-r1 | steam in tonnes per hour, energy and let-down between two pressures | 70 | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
+| CX-148-r1 | keep, overhaul, convert, replace or retire an existing unit: years and cost | 34 | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
+| CX-149-r1 | an electrolyser with smallest load, standby, part load and stack change | 90 | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
 
 ## Details
 
@@ -2271,3 +2274,42 @@ In work: 0. Waiting in the queue: 20.
 - **Depends on:** nothing
 - **Tests and mutants:** the above, each refusal, and as mutants: "systematic part divided by the years too", "spreads added instead of root of squares", "fixed costs scaled with the yield", "largest instead of smallest debt", "z of the wrong side".
 - **Reviewers outside Codex:** Finance, GK A2, second pass. Your own internal review before that.
+
+### CX-147-r1: steam in tonnes per hour, energy and let-down between two pressures
+
+- **Team:** CODEX-D, session `gridspine-codex-d`
+- **Specification:** `.scratch/integrated-tool-2026-12-31/issues/70-*.md` on branch `claude/merge-batches-list` (the background; this offer is complete and holds where they differ)
+- **Accepted when:**
+  - check values to the digits of the release; at 100 points the saturation equation goes there and back to 1e-6 K; mass and energy of the let-down close to 1e-9; 0 bar gauge is 1.01325 bar absolute, saturation 99.97 C.
+- **Allowed files:** `pypsa-gui/backend/services/steam_levels.py`, `pypsa-gui/backend/tests/test_steam_levels.py`, `doc/release-notes.d/codex-cx-147-steam-levels.md`
+- **Not allowed:** everything else, above all what many share: `models/schemas.py`, `frontend/src/api/**`, `alembic/**`, route and tool inventories, `harness/catalogue*`, lock files.
+- **Branch and base:** `codex/cx-147-steam-levels` from `2a0923e49bbb439b4eaddda33cd12e0dd23e494e`
+- **Depends on:** nothing
+- **Tests and mutants:** written first; the acceptance criteria. Mutants: "gauge read as absolute", "energy counted from 0 C", "balance written on the inlet flow", "one coefficient changed in its 6th digit" for each region (the check values must catch it).
+- **Reviewers outside Codex:** GK A2, second pass (checks the table against the source). Your own internal review before that.
+
+### CX-148-r1: keep, overhaul, convert, replace or retire an existing unit: years and cost
+
+- **Team:** CODEX-D, session `gridspine-codex-d`
+- **Specification:** `.scratch/integrated-tool-2026-12-31/issues/34-*.md` on branch `claude/merge-batches-list` (the background; this offer is complete and holds where they differ)
+- **Accepted when:**
+  - the examples to the euro; correct at a rate of 0 (annuity = 1 / life); a stop lowers the available hours of that year only; the cheaper plan with a gap does not win.
+- **Allowed files:** `pypsa-gui/backend/services/existing_unit_options.py`, `pypsa-gui/backend/tests/test_existing_unit_options.py`, `doc/release-notes.d/codex-cx-148-existing-unit-options.md`
+- **Not allowed:** everything else, above all what many share: `models/schemas.py`, `frontend/src/api/**`, `alembic/**`, route and tool inventories, `harness/catalogue*`, lock files.
+- **Branch and base:** `codex/cx-148-existing-unit-options` from `2a0923e49bbb439b4eaddda33cd12e0dd23e494e`
+- **Depends on:** nothing
+- **Tests and mutants:** written first; the acceptance criteria. Mutants: "purchase discounted by k", "value left ignored", "the last year served one too long", "a gap priced at zero", "overhaul resets the age of the whole unit".
+- **Reviewers outside Codex:** Finance, GK A2, second pass. Your own internal review before that.
+
+### CX-149-r1: an electrolyser with smallest load, standby, part load and stack change
+
+- **Team:** CODEX-D, session `gridspine-codex-d`
+- **Specification:** `.scratch/integrated-tool-2026-12-31/issues/90-*.md` on branch `claude/merge-batches-list` (the background; this offer is complete and holds where they differ)
+- **Accepted when:**
+  - the examples to four digits; at 1,000 inputs between the smallest and the rated load the lowest segment equals `hydrogen_mw`; with the same efficiency at both ends the result is today's constant efficiency; 30 MW smallest load on 150 MW: 0 and 30 pass, 15 is listed.
+- **Allowed files:** `pypsa-gui/backend/services/electrolyser_curve.py`, `pypsa-gui/backend/tests/test_electrolyser_curve.py`, `doc/release-notes.d/codex-cx-149-electrolyser-curve.md`
+- **Not allowed:** everything else, above all what many share: `models/schemas.py`, `frontend/src/api/**`, `alembic/**`, route and tool inventories, `harness/catalogue*`, lock files.
+- **Branch and base:** `codex/cx-149-electrolyser-curve` from `2a0923e49bbb439b4eaddda33cd12e0dd23e494e`
+- **Depends on:** nothing
+- **Tests and mutants:** written first; the acceptance criteria. Mutants: "straight line between efficiencies", "standby power also while off", "HHV and LHV factor upside down", "change by full-load hours", "a rising slope accepted".
+- **Reviewers outside Codex:** GK A2, Finance (stack change), second pass. Your own internal review before that.
