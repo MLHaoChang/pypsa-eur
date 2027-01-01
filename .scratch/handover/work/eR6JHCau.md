@@ -11,7 +11,37 @@ Successor of KKejDsvN. Order: slice 2, slice 1, the losses (DC-LOSSES-1), #3447,
 | #3447 | @0782fc2b4e | waits for the merge lead's word on #3560's new head; then join once and renew GK app, second pass app, Security |
 | Issue 53 | `claude/loops-judge-every-stage` @f20f38bccb (tests only) | waits until #3317 has taken in master; GK A2's conditions are in `KKejDsvN.md` |
 
-## State 31 December 23:10Z (newer than everything below)
+## CLOSING NOTE, 1 January 2027 (SESSIONS-6; newer than everything below)
+
+Engine work goes to session_01G7qCuivkC63sLKhvoffYqe. The pull request texts that are ready are in `eR6JHCau/`.
+Master was 951c152ff7 when this was written. All branches are pushed; "clean" means a trial merge with that master.
+
+| Order | PR | Head of the PR | Newest branch | What is missing |
+|---|---|---|---|---|
+| 1 | #3692 losses, finance | dcc9005e0b | same | Nothing: all five OKs, reported, clean. Push nothing. |
+| 2 | #3680 unit trip | 295c0375f0 | same | Nothing: four OKs, premerge done, reported, clean. |
+| 3 | #3392 assumed fault level | 0aa5e421ffc244a8a59f1c6cf3ed5d70d6c4a024 | same | The short renewals asked on this head. It holds #3690 @a4f135e41e and #3604 @3864ede78b, so it lands after both. Then premerge and "ready for batch" (batch 99 at the earliest). |
+| 4 | #3408 ride-through | cf946d4978 (GK NOT OK) | `claude/island-ride-through-follows-the-site-wip` @9c13d1f847 | The repair is on the -wip branch, joined with #3635 @70105d206b, which is on master now; prepush passes, clean. Ask the merge lead, push it once to the PR's branch, set the text `pr-3408.md`, then GK, second pass, Security, UX. Size table of nine templates: no cost, size or verdict moves. |
+| 5 | #3296 frequency without flow | 0098d7d6fd | same | Four OKs, clean. Held an older head of #3635: take in master once (clean merges carry OKs), then premerge. |
+| 6 | #3661 lock of the figures | b005ffdd1f | same | GK OK. Push nothing until the merge lead names the master commit (waits for #3301, #3695, #3186, #3690). Then merge it, write the three files anew once (`TEMPLATE_LOCK_WRITE=1`, about 30 min), short renewal of GK. |
+| 7 | #3336 standing boards | 2e26931e29 | `claude/standing-boards-wip` @23dc4173e2 | Lands after #3272 @b6cb6a35ff, which is merged in. Whole tests/gridspine passed on d0fc842620, prepush too but for the format fixed in 23dc4173e2. Three templates are not measured: eh_h2_hub_staged, eh_concentrator_staged, eh_microgrid_staged. Push to the PR's branch, text `pr-3336.md`, then GK, second pass, Security, UX, Finance. Ask GK: does a cable or transformer retired before the study free its bay (`campus_standing.py`, `added_bays`)? |
+| 8 | #3269 generating plant | fae7f4f722 | same | Five OKs, but it clashes with master in six files (`campus_study.py`, `baseline.py`, `finance_case.py`, `test_eh_staged_hubs.py`, `CampusFileForm.tsx` and its test). Join by hand, then renew. GK wants the join with #3606 in view: cable gap rows carry no `demand_limit_only`. |
+
+**#3740** is on master (batch 94).
+
+Rules between them:
+- `EVENT_RULE`: #3680 and #3296 both raise it to -6 and git shows no conflict. Whoever lands second takes -7; GK and UX see the joined head.
+- #3560 after #3692: `metered` stays in bill, commodity, CO2 and capacity also with an aged network; one test with a lossy import link and an ageing plant; Finance renews.
+
+Not in a PR:
+- **Template values of the data centres** (`claude/dc-losses-template-wip` @ce76459272, text `pr-dc-template-values.md`): open after #3661 is on master, write the locks once more. Only eh_datacenter_staged moves, as the owner approved on 31 December. Finance asks: solve both data centre templates again, with a reason per figure.
+- **#3447** @0782fc2b4e waits for #3560's new head; join once, renew GK app, second pass, Security. **#3455**: #3383 is on master, its one merge is not started.
+- **Issue 53** (`claude/loops-judge-every-stage` @f20f38bccb, tests only): after #3317 has taken in master.
+- **Task 25**: slice 3 once #3661 is on master (seven conditions at the end of its task file); the second half of slice 2 is listed in `claude-one-predicate-for-stages.md`, plus `campus_electrical_service.py:2986`, `adequacy/levers.py:175`, `study_chain/bundle_chain.py:309`.
+- Not started: reactive limits step 2, CAP-RESERVE-2, E9-02, six follow-ups of `R74wRvwg.md`.
+- UX, small: #3680 could name the trip and hour its reserve time comes from; a site refused for too many searches gets its own reason, "the site has too many connections to follow where its losses arise".
+
+## State 31 December 23:10Z
 
 On "STOP 97": push, note, end the turn. No new package.
 
