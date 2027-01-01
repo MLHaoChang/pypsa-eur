@@ -18,7 +18,7 @@ Merged, with their last heads:
   @9fc6de29bfaf7dafcd0d5ac2a4295dcb0b9f6157, folder `.scratch/integrated-design/pages/`. `prototype/build.mjs` makes the page.
 - Notes, tools and the results of the real runs: `claude/integrated-design-notes-wip`
   @2b47cb3dceccbf642ddbf059d434af1ad945fe50, folder `.scratch/integrated-design/session-notes/`
-  (`later-pr.md`, `tools/`, `real-runs/`).
+  (later-pr.md, its own tools folder, real-runs).
 
 ## Open
 

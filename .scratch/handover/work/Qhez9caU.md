@@ -34,7 +34,7 @@ Role: tester of the in-app assistant with a real Claude model (owner decision AS
 
 - Waiting for CI and the verdicts on the six PRs; then `scripts/coord/premerge.sh <pr>` and `ready for batch <sha>` to the merge lead.
 - No paid run before the fixes have landed and the ASSISTANT-TEST-1 row (PR #3623) is on master.
-- Then, in this order: repeat the failed turns of round one (`tools/run_assistant_live.py --only <ids>`); round two, the other templates, one short conversation each, with a wait of about three minutes before the question on the grid study's results; the default model against `claude-opus-5` on six conversations.
+- Then, in this order: repeat the failed turns of round one (done 1 January 2027); round two, the other templates, one short conversation each, with a wait of about three minutes before the question on the grid study's results; the default model against `claude-opus-5` on six conversations.
 - Not fixed by these PRs: the second half of ALT-07 (the study years are in the template's ledger rows that belong to no component; `get_eh_template` returns them, `why_this_number` does not).
 
 ## Findings not on GitHub elsewhere
@@ -59,4 +59,4 @@ All in `.scratch/assistant-live-tests/` at `af455421e`. Shortest form:
 
 ## Files only I should change now
 
-- `pypsa-gui/backend/tools/live_spend.py`, `tools/run_assistant_live.py`, `tools/assistant_live_scenarios.json`, `tests/test_live_spend.py`, `.scratch/assistant-live-tests/`.
+- The runner and its tests: in #3633, continued by CX-159 to CX-162 (1 January 2027). Nothing here is held any more.
