@@ -230,6 +230,35 @@ describe('ProjectsPage', () => {
     expect(networkApi.resetNetwork).toHaveBeenCalledTimes(Number(closesActive))
   })
 
+  it('corroborates the old active ID if a same-name replacement opens while refresh is pending', async () => {
+    const root = project('Example root', { id: 'root', owner_email: 'fixture@invalid.test' })
+    const child = project('Example child', { id: 'old', owner_email: root.owner_email, parent_project: root.name })
+    const replacement = { ...child, id: 'replacement', parent_project: null }
+    let resolveRefresh!: (rows: ProjectInfo[]) => void
+    list().mockReturnValueOnce(new Promise(resolve => { resolveRefresh = resolve })).mockResolvedValue([replacement])
+    useUIStore.getState().setCurrentProject(child.name, child.id)
+    const remove = vi.spyOn(projectActions, 'deleteProjectStoppingItsRun')
+      .mockRejectedValueOnce({ response: { status: 409, data: { detail: {
+        error_kind: 'descendants_exist', descendants: [child.name],
+      } } } })
+      .mockResolvedValueOnce({ deleted: [root.name], failed: [] })
+    const user = userEvent.setup()
+    show({}, [root, child])
+    await user.click(screen.getByRole('button', { name: /more for Example root/i }))
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }))
+    await user.click(screen.getByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(list()).toHaveBeenCalledOnce())
+    await act(async () => {
+      useUIStore.getState().setCurrentProject(replacement.name, replacement.id)
+      resolveRefresh([root, replacement])
+    })
+    await user.click(await screen.findByRole('button', { name: 'Delete all' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(remove.mock.calls).toEqual([['root', false, false], ['root', true, false]])
+    expect(networkApi.resetNetwork).not.toHaveBeenCalled()
+    expect(useUIStore.getState().lastProjectId).toBe(replacement.id)
+  })
+
   it.each(['missing selected ID', 'renamed active ID', 'partial success', 'binding closes at confirmation', 'binding changes during reset'])(
     'uses the current binding after cascade: %s', async scenario => {
       const root = project('Example selected', { id: 'selected', owner_email: 'fixture@invalid.test' })
