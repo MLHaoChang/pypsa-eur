@@ -1830,11 +1830,10 @@ def test_the_hand_off_run_on_each_template(
 ):
     """The shipped profile on its shipped template (no seeded battery), the
     EH study with its off-grid stress, the island check and the LOLE coupling
-    loop all real, to the run's terminal state: handoff/completed, every
-    stage passed but explore (skipped), with the 3 h/yr the templates propose and,
-    staged, with this test's own 2 h/yr. The one-year template misses 2 h/yr,
-    of which its hospital's feeder alone takes 1.95, so that run stops at the
-    result gate (E4-13). All three:
+    loop all real, to the run's terminal state. With failed starts, both
+    microgrid templates miss the reliability goal and stop at the result
+    gate. The hospital's feeder alone takes 1.95 h/yr. CX-156 and CX-157
+    track the follow-up planning and template corrections. In every case:
     - the EH
       study is carded (the envelope lists no run_eh_study: one `unlisted_tool`
       refusal, then the click), so the only click is solve.2;
@@ -1865,7 +1864,7 @@ def test_the_hand_off_run_on_each_template(
     clicks = Clicks(refs={"solve.2"})
     record = go(run_runner(clicks), path, task)
     run = record["run"]
-    met = goal_h == 3.0 or template != "eh_microgrid"
+    met = template not in {"eh_microgrid", "eh_microgrid_staged"}
     assert (run["stage"], run["status"]) == (
         ("handoff", "completed") if met else ("result_gate", "needs_user")
     ), run.get("reason")
@@ -1937,7 +1936,7 @@ def test_the_hand_off_run_on_each_template(
     assert lole.get("reason") == (
         None
         if met
-        else "No plan that the search tried meets the goal. The goal allows 2 h/yr, and outages of “hospital_feeder” "
+        else f"No plan that the search tried meets the goal. The goal allows {goal_h:g} h/yr, and outages of “hospital_feeder” "
         "alone take 1.95 h/yr. They cut off loads that must stay on. More capacity on the grid side can only lower "
         "the other hours. Against these outages, add a second supply path or supply on the load's own side, or use "
         "equipment with fewer outages."
