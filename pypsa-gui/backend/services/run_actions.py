@@ -446,6 +446,12 @@ def _ppa(name):
 
 def stage_of(step) -> str:
     """The stage a native action runs in (its registry row)."""
+    if (
+        step
+        and step.get("tool") == MG_SURVIVAL
+        and step.get("guided_native_recheck") is True
+    ):
+        return "result_gate"
     return (REGISTRY.get((step or {}).get("tool")) or {}).get("stage", STAGE)
 
 

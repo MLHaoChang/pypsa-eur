@@ -44,6 +44,7 @@ and the run `needs_user` with the failing rules (C7); the loop never nests.
 from __future__ import annotations
 
 import contextlib
+import copy
 import json
 import logging
 import math
@@ -327,10 +328,79 @@ def _guided_margin_ready(task, rule_id):
     return isinstance(loop, dict) and loop.get("applied") is True and loop.get("guided_plateau") is True
 
 
+def _guided_native_rechecks(task, gate, profile):
+    """Reuse the granted reads after an applied margin, never their receipts."""
+    from harness import run_eh
+    from services import run_actions
+
+    run = task["run"]
+    if not _microgrid_profile(profile) or run.get("guided_native_recheck"):
+        return []
+    engine_ids = {rule["id"] for rule in engine_rules(profile)}
+    if not engine_ids or not engine_ids <= {
+        rule["rule"] for rule in gate["rules"] if rule["verdict"] == "pass"
+    }:
+        return []
+    if not any(
+        (step := engine_step(task, rule_id))
+        and step.get("guided_margin")
+        and (step.get("result") or {}).get("loop", {}).get("applied") is True
+        for rule_id in engine_ids
+    ):
+        return []
+    stale_values = {
+        "mg.island.survival": "edited",
+        "mg.island.critical_served": "inputs_changed",
+    }
+    failing = set(_failing(gate))
+    stale = {
+        rule["rule"]
+        for rule in gate["rules"]
+        if rule["verdict"] == "not_evaluated"
+        and rule["rule"] in stale_values
+        and any(
+            fact.get("value") == stale_values[rule["rule"]] for fact in rule["facts"]
+        )
+    }
+    if not failing or not failing <= stale:
+        return []
+
+    start = 1 + sum(step["id"].startswith(RESULT_STAGE + ".") for step in task["steps"])
+    steps = []
+    for offset, tool in enumerate((run_eh.TOOL, run_actions.MG_SURVIVAL)):
+        prior = next(
+            (
+                step
+                for step in reversed(task["steps"])
+                if step["tool"] == tool
+                and step["status"] == "completed"
+                and not step.get("superseded")
+            ),
+            None,
+        )
+        if not prior or not isinstance(prior.get("frozen"), dict):
+            return []
+        payload = {
+            key: copy.deepcopy(prior[key])
+            for key in ("tool", "args", "native", "frozen", "card")
+            if key in prior
+        }
+        steps.append(
+            {
+                **payload,
+                "id": f"{RESULT_STAGE}.{start + offset}",
+                "status": "pending",
+                "guided_native_recheck": True,
+            }
+        )
+    return steps
+
+
 def after_failed_result(path, task, gate, profile):
     """The solve stage's or the result gate's gate failed (L2, §6.2). True
     when a round is now due (the stage stays active); False when the stage
     fails, the loop's ending (if one ran) on `run.loop` and the stage."""
+    from harness import run_eh
     from services import run_envelope, run_gates
     run = task["run"]
     name = run["stage"]
@@ -357,6 +427,20 @@ def after_failed_result(path, task, gate, profile):
             for r in gate["rules"]
         ):
             return stop(run_gates.GUIDED_MARGIN_OUT_OF_DATE)
+        rechecks = _guided_native_rechecks(task, gate, profile)
+        if rechecks:
+            short = run_eh.pass_short(path, rechecks)
+            if short is not None:
+                run["stages"][name]["refused"] = {
+                    "kind": run_eh.BUDGET_KIND,
+                    "need": short[0],
+                    "left": short[1],
+                }
+                run["reason"] = run_eh.BUDGET_KIND
+                return stop(run_eh.BUDGET_KIND)
+            task["steps"].extend(rechecks)
+            run["guided_native_recheck"] = True
+            return True
         moved = any(r["rule"] in engines and r["facts"][0].get("value") == "inputs_changed" for r in gate["rules"])
         # Study harness 12c (GK B (47) Q4): a loop the cap cut short ends on the cap, not as unconverged.
         capped = any(r["rule"] in engines and r["facts"][0].get("value") == run_gates.LOOP_BUDGET_SPENT
