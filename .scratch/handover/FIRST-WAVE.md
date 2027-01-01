@@ -1,6 +1,6 @@
 # First packages for Codex
 
-Written by `tools/register.py` on 01 January 2027, 04:52 UTC. Codex is an additional team; Claude stays the coordinator, gives out the work and merges (`CODEX-TEAM.md`).
+Written by `tools/register.py` on 01 January 2027, 05:23 UTC. Codex is an additional team; Claude stays the coordinator, gives out the work and merges (`CODEX-TEAM.md`).
 
 **The first two packages are CX-001-r1 (task 105 part 1) and CX-002-r1 (task 106 part 1).** Both are reserved and start with Codex's ACK. The candidates below come later and only by an OFFER; being on this list is no permission. W1, W7 and W8 stay with Claude.
 
@@ -146,7 +146,7 @@ All of it is Claude's. Also: the branches without a pull request in `TASK-REGIST
 
 - **02** The five faults that can show a false pass: #3606 (PR_SUBMITTED)
 - **04** Shape: unit: #3607 (MERGED)
-- **05** Shape: years, growth and judged years: #3608 (AWAITING_MERGE)
+- **05** Shape: years, growth and judged years: #3608 (MERGED)
 - **11** Shape: branch: #3613 (PR_SUBMITTED)
 - **17** Realistic models and example sites filled: #3600 (MERGED)
 - **26** Load flow for every stage: #3601 (APPROVED), #3615 (PR_SUBMITTED), #3632 (PR_SUBMITTED)

@@ -5933,6 +5933,33 @@
    "validation": "`ci_required` with each job missing, skipped, cancelled, failed and green; an older head; a batch head; the short run has the goal step once and the full run is unchanged",
    "reviewers": "GK app (merge rules), Security, second pass. Then **the owner says yes to the exact head** before it lands; a push after that needs a new yes. The coordinator asks.",
    "offer": "posted"
+  },
+  {
+   "id": "CX-139-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 0,
+   "part": "stable tests",
+   "title": "The data table test waits for its scroll timer",
+   "branch": "codex/cx-139-table-test-waits",
+   "files": [
+    "pypsa-gui/frontend/src/ui/table/DataTable.edit.test.tsx"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T05:23Z",
+   "start": "queue",
+   "next": "CODEX-D: check, then ACK or BLOCKED",
+   "team": "CODEX-D",
+   "session": "gridspine-codex-d",
+   "base": "5f46227c2f5cc4bb6df3a01febe9cee66d1567a4",
+   "specification": "none; this offer is complete",
+   "acceptance": [
+    "show the fault first, for example by running the file many times or by ending the environment at once, then show it is gone in the same way. Look whether another test in the same folder scrolls and ends the same way: name it, don't change it."
+   ],
+   "not_allowed": "everything else.",
+   "validation": "this file 20 times in a row; the whole folder `src/ui/table` once; `tsc`",
+   "reviewers": "GK app only (test files)."
   }
  ]
 }

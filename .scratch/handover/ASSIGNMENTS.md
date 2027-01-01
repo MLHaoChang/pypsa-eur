@@ -139,7 +139,7 @@ In work: 0. Waiting in the queue: 30.
 
 ## CODEX-D: Codex (`gridspine-codex-d`)
 
-In work: 0. Waiting in the queue: 12.
+In work: 0. Waiting in the queue: 13.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -155,6 +155,7 @@ In work: 0. Waiting in the queue: 12.
 | CX-135-r1 | Helpers of a grid study end with the study | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-133-r1 | Helper processes of a solve end with the app | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-137-r1 | Every pull request builds the app and runs the tests that hold lists | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
+| CX-139-r1 | The data table test waits for its scroll timer | - | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
 
 ## Details
 
@@ -2146,3 +2147,16 @@ In work: 0. Waiting in the queue: 12.
 - **Depends on:** nothing
 - **Tests and mutants:** `ci_required` with each job missing, skipped, cancelled, failed and green; an older head; a batch head; the short run has the goal step once and the full run is unchanged
 - **Reviewers outside Codex:** GK app (merge rules), Security, second pass. Then **the owner says yes to the exact head** before it lands; a push after that needs a new yes. The coordinator asks.
+
+### CX-139-r1: The data table test waits for its scroll timer
+
+- **Team:** CODEX-D, session `gridspine-codex-d`
+- **Specification:** none; this offer is complete
+- **Accepted when:**
+  - show the fault first, for example by running the file many times or by ending the environment at once, then show it is gone in the same way. Look whether another test in the same folder scrolls and ends the same way: name it, don't change it.
+- **Allowed files:** `pypsa-gui/frontend/src/ui/table/DataTable.edit.test.tsx`
+- **Not allowed:** everything else.
+- **Branch and base:** `codex/cx-139-table-test-waits` from `5f46227c2f5cc4bb6df3a01febe9cee66d1567a4`
+- **Depends on:** nothing
+- **Tests and mutants:** this file 20 times in a row; the whole folder `src/ui/table` once; `tsc`
+- **Reviewers outside Codex:** GK app only (test files).
