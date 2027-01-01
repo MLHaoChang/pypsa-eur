@@ -255,3 +255,17 @@ def test_the_lever_leaves_the_link_as_it_was():
     assert mutation["sized_links"] == [LINK]
     undo()
     assert n.links.equals(before)
+
+
+def test_a_rung_is_too_large_once_one_fixed_link_gets_more_than_its_size():
+    """30 + 10 MW: 20 MW on each fits the 40 MW together, not the 10 MW connection."""
+    n = network(None, p_nom_extendable=False, p_nom=30.0)
+    n.add("Link", "fixed", bus0="grid", bus1="site", p_nom=10.0, eh_role="grid_import")
+    n.links.loc[LINK, "p_max_pu"] = 0.5
+    within, above = table(n, (10.0, 20.0))
+    assert within["exceeds_pack_cap"] is False
+    assert above["exceeds_pack_cap"] is True
+    assert above["autonomy_note"] == (
+        "above the current 10 MW rating of “fixed” (20 MW on each of 2 connections): "
+        "the pack does not permit this plan"
+    )
