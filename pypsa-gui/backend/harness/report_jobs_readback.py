@@ -174,8 +174,9 @@ def _stored(root, rid: str) -> dict:
 
     with store.report_lock(root, rid):
         rdir = store.report_dir(root, rid)
-        meta = store.load_meta(root, rid)
-        raw = json.loads((rdir / "meta.json").read_text(encoding="utf-8"))
+        meta = store._read_meta(rdir / "meta.json")
+        if meta is None:
+            raise store.ReportNotFound(f"report {rid} has an unreadable meta.json")
         versions = store._version_numbers(rdir)
         latest = meta.latest_version
         shas = {n: store.version_sha256(root, rid, n) for n in versions}
@@ -187,7 +188,7 @@ def _stored(root, rid: str) -> dict:
             "plan": meta.mapping_plan,
             "template_mode": meta.template_mode,
             "template_language": meta.template_language,
-            "generation": raw.get("generation"),
+            "generation": meta.generation,
             "doc": None
             if doc is None
             else {

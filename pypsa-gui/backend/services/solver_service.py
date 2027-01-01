@@ -828,6 +828,10 @@ def build_lp_chain(network, config, log_queue):
     from services.adequacy import energization
 
     extra_fn = energization.wrap_lp(network, extra_fn)
+    # Planned stops of process units (task 83): a unit with on/off states is off in its stop. No-op without one.
+    from services.adequacy import planned_stops
+
+    extra_fn = planned_stops.wrap_lp(network, extra_fn)
     # Battery wear (REAL-RATE issue 05): the cells' yearly cost at the life their use leaves them, as the
     # finance step replaces them. No-op without priced cells or under a fixed replacement rule.
     extra_fn = _battery_wear.wrap_lp(network, extra_fn, config, log_queue=log_queue)
@@ -1003,6 +1007,9 @@ def run_simulation(
             # deletes the network attribute, so an infeasible PRM run would
             # otherwise get the generic "no obvious structural cause" hint.
             _margin_targets = None
+            # Task 83: the planned stops that are in this solve, to name them
+            # if it finds no plan (their record goes with the undo).
+            _stop_causes: list[str] = []
             # A run that failed between the wrapper and the report step left
             # its stash on the network: the delete at the report step is inside
             # the try body and none of the outer handlers touch it, and each
@@ -1261,11 +1268,20 @@ def run_simulation(
                 # agreement so its cap composes; undone before it.
                 from services.adequacy.energization import apply_energization
 
+                # Planned stops of process units (task 83): out in the hours
+                # of their windows, for this solve; after the schedule, undone
+                # before it.
+                from services.adequacy import planned_stops
+
                 _energization_undo = lambda: None   # noqa: E731
+                _stops_undo = lambda: None   # noqa: E731
                 try:
                     _energization_undo = apply_energization(network)
+                    _stops_undo = planned_stops.apply(network)
+                    _stop_causes = planned_stops.causes(network)
                     _real_restore, captured = _apply_modelling_assumptions(network, config, phase, sclopf=use_sclopf)
                 except BaseException:
+                    _stops_undo()
                     _energization_undo()
                     _ic_conn.undo()
                     _unfreeze()
@@ -1277,7 +1293,10 @@ def run_simulation(
                         _assumptions_restore()
                     finally:
                         try:
-                            _energization_undo()
+                            try:
+                                _stops_undo()
+                            finally:
+                                _energization_undo()
                         finally:
                             try:
                                 _ic_conn.undo()
@@ -2077,6 +2096,10 @@ def run_simulation(
                         margin_targets=_margin_targets)
                 except Exception as _dexc:
                     phase(f"Infeasibility diagnosis skipped: {_dexc}")
+                from services.solver.diagnostics import add_constraint_hint
+                for _cause in _stop_causes:
+                    phase(f"[PLANNED STOP] {_cause}")
+                    add_constraint_hint("planned_stop", _cause, "maintenance")
 
             # CO2 limit goal (DC review 02): its caps and duals, and after a
             # confirmed-infeasible solve its typed refusal with the least

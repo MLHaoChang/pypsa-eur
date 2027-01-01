@@ -740,6 +740,13 @@ async function journey(t) {
     // template (the data-centre hub, which has the campus grid study and the business-case preset).
     if (t.id === 'eh_datacenter' && isShortSkip(mode, STEP_EXTRA_JOURNEYS)) L.skip(ctx, STEP_EXTRA_JOURNEYS, shortSkipReason(STEP_EXTRA_JOURNEYS))
     if (t.id === 'eh_datacenter' && !isShortSkip(mode, STEP_EXTRA_JOURNEYS)) await extraJourneys(ctx, t, name)
+    if (mode === 'short' && t.id === 'eh_datacenter') {
+      await L.step(ctx, 'decide: save a goal of 2 h/yr in section 8', async () => {
+        await L.goSection(ctx, 'Scenarios & optimisation')
+        await L.saveGoal(ctx, 'Guided', '2')
+        await L.waitForGoal(ctx, '2')
+      })
+    }
     assert.equal(ctx.problems.length, 0, `page errors: ${ctx.problems.slice(0, 2).join(' | ')}`)
     return ctx
   } catch (error) {

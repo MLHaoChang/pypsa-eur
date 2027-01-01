@@ -340,6 +340,11 @@ def finance(cfg: dict, tpl, tid: str, planning, spec, keys: list[str]) -> dict:
 _CONFIG_FIELDS = ("finance", "commercial", "finance_assumed")
 
 
+def config_fields() -> tuple[str, ...]:
+    """The solver-config fields that ``config_dict`` reads."""
+    return _CONFIG_FIELDS
+
+
 def config_dict(cfg) -> dict:
     """The three solver-config fields ``finance`` reads, from a SolverConfig."""
     return {

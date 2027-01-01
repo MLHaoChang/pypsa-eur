@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from dataclasses import dataclass
 from typing import Any
 from collections.abc import Callable
@@ -311,6 +312,24 @@ def _require_mw(n, selected: list[str]) -> None:
                 "weak-grid study's import cap cannot be applied to it")
 
 
+def _connection_shares(n, selected: list[str], total: float) -> dict[str, float]:
+    """Each import Link's part of the weak-grid cap, in proportion to its
+    ``p_nom``: with its ``p_max_pu`` kept, the Links then bring the share of the
+    limit that readiness shows (an even split gave a derated Link more). The
+    network's own summed rating keeps every ``p_nom``, to the last digit."""
+    if len(selected) == 1:
+        return {selected[0]: float(total)}
+    own = {s: float(n.links.at[s, "p_nom"]) for s in selected}
+    rating = sum(own.values())
+    if not rating > 0:
+        raise ArchetypePackError(
+            "your grid connections have a total size of 0 MW, so the weak-grid "
+            "study cannot share its cap between them: give each a size first")
+    if math.isclose(float(total), rating, rel_tol=1e-12):
+        return own
+    return {s: float(total) * v / rating for s, v in own.items()}
+
+
 def _connection_writes(n, pack: ArchetypePack, selected: list[str],
                        *, keep_connection: bool) -> list[dict[str, Any]]:
     """Every write the pack overlay makes to a user value, before it is made:
@@ -347,8 +366,9 @@ def _connection_writes(n, pack: ArchetypePack, selected: list[str],
         if total is None:
             raise ArchetypePackError(
                 "the weak-grid study needs a grid connection cap in MW")
-        each = float(total) / float(len(selected))
+        shares = _connection_shares(n, selected, total)
         for name in selected:
+            each = shares[name]
             put(name, "p_nom", float(n.links.at[name, "p_nom"]), each)
             cur = _link_float(n, name, "p_nom_max")
             # Only an existing max is tightened (inf included); NaN is left.
@@ -391,26 +411,20 @@ def _rows(n, pack: ArchetypePack, selected: list[str],
         new = {w["link"]: w["after"] for w in ws}
         ends = [limit(new.get(s, _link_float(n, s, attr))) for s in selected]
         cap = pack.import_overlay.import_p_nom_mw
-        if pack.archetype == "weak_flexible" and cap is not None and all(
-                e == float(cap) / k for e in ends):
-            # Every Link ends at the pack's share: the summed limit is the
-            # pack's cap itself (no float drift from summing cap/k k times).
+        if pack.archetype == "weak_flexible" and cap is not None and ends == list(
+                _connection_shares(n, selected, cap).values()):
+            # Every Link ends at its share: the summed limit is the pack's
+            # cap itself (no float drift from summing the shares).
             return float(cap)
         return sum(ends)
 
     if "connection_limit" in by_kind:
         before = sum(float(n.links.at[s, "p_nom"]) for s in selected)
         after = total_after("p_nom", by_kind["connection_limit"])
-        if before != after:
-            def say(v: str) -> str:
-                return (f"The study {v} your grid connection limit to "
-                        f"{_mw(after)}{many} (your project: {_mw(before)}).")
-            text = (say("would set"), say("set"))
-        else:
-            def say(v: str) -> str:
-                return (f"The study {v} your {_mw(after)} grid connection "
-                        f"limit evenly{many} ({_mw(after / k)} each).")
-            text = (say("would share"), say("shared"))
+        def say(v: str) -> str:
+            return (f"The study {v} your grid connection limit to "
+                    f"{_mw(after)}{many} (your project: {_mw(before)}).")
+        text = (say("would set"), say("set"))
         rows.append({"kind": "connection_limit", "before_mw": before,
                      "after_mw": after, "needs_accept": True, "text": text[0],
                      "done": text[1], "writes": by_kind["connection_limit"]})
@@ -504,14 +518,16 @@ def apply_archetype_pack_detailed(n, pack: ArchetypePack, *,
             warnings.append(
                 f"The study kept your grid connection limit of {_mw(limit)}.")
         else:
-            each = float(overlay.import_p_nom_mw) / float(len(selected))
-            floors = [f for f in (_link_float(n, s, "p_nom_min") for s in selected)
-                      if f is not None and f == f]
-            if floors and max(floors) > each + 1e-9:
+            # The apply has written the shares, so each p_nom now is one.
+            over = [(f, float(n.links.at[s, "p_nom"])) for s in selected
+                    if (f := _link_float(n, s, "p_nom_min")) is not None and f == f]
+            over = [(f, each) for f, each in over if f > each + 1e-9]
+            if over:
+                floor, each = max(over)
                 warnings.append(
                     f"Your grid connection has a minimum size of "
-                    f"{_mw(max(floors))}, above the study's cap of {_mw(each)}"
-                    f"{' per connection' if len(selected) > 1 else ''}; the "
+                    f"{_mw(floor)}, above the study's cap of {_mw(each)}"
+                    f"{' on that connection' if len(selected) > 1 else ''}; the "
                     "study may find no solution.")
 
     def undo() -> None:

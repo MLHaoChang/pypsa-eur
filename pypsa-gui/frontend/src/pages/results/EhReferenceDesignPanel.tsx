@@ -310,6 +310,8 @@ export const CERTIFICATION_NEXT = {
   // A study from before E4-32; a newer one says why itself (`undecided`).
   inconclusive: 'Next: run the study again: it now draws outages until the goal is decided. Not decided is not a failure.',
   noTarget: 'Next: set an allowed shortfall in the reliability goal to get a verdict.',
+  // E6-04: the critical load is below the IT load, so a pass is withheld.
+  criticalLoad: 'Next: let the critical bus carry the IT load in the Data centre card, then run the study again.',
   // GK A F6': a must-stay-on bus behind one feeder holds the pass back; the
   // interval may sit under the goal, so more draws would not settle it.
   feederBound: 'Next: add a second feeder to the must-stay-on bus or make its feeder more reliable; more draws would not settle this verdict.',
@@ -373,7 +375,8 @@ export function certificationHeadline(report: EhReferenceDesignReport): {
   const next = holds ?? (assumed?.text ? `${assumed.text} Shortfall: ${assumed.figure}.${verdict === 'fail' ? ` ${CERTIFICATION_NEXT.fail}` : ''}`
     : verdict === 'fail' ? CERTIFICATION_NEXT.fail
     : verdict === 'inconclusive'
-      ? (payload.feeder_bound ? feederNext(payload.feeder_bound)
+      ? (payload.critical_load_note ? `${payload.critical_load_note} ${CERTIFICATION_NEXT.criticalLoad}`
+        : payload.feeder_bound ? feederNext(payload.feeder_bound)
         : typeof (payload.rare_outages_held as EhRareOutagesHeld | null | undefined)?.text === 'string'
           ? (payload.rare_outages_held as EhRareOutagesHeld).text
         : typeof payload.undecided === 'string' ? payload.undecided

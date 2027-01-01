@@ -48,6 +48,7 @@ import re
 import pathlib
 from typing import Any
 
+from services.adequacy import critical_load_gate
 from services.adequacy.lole_verdict import STAGES_UNREADABLE, STUDY_UNREADABLE, read_stages, readable_report
 
 logger = logging.getLogger(__name__)
@@ -2701,7 +2702,23 @@ def _island_rows(inp: _Inputs) -> list[dict]:
                          project_value=value, verdict=verdict,
                          assumed=_sidecar_assumed(inp.island_raw), note=note, section="assets",
                          target=target))
-    return [*rows, fuel] if fuel else rows
+    if fuel:
+        rows.append(fuel)
+    # E6-04: the study read a critical load that is too small, so what it survives proves nothing.
+    if short := critical_load_gate.short_note(inp.dir):
+        # An assumed tank that holds reads "Reached, if ..." under the verdict "unknown": it was judged for the smaller
+        # load too. Read from the study's facts, as `_fuel_row` does: the first checked scenario with a tank answers.
+        tanks = [v["facts"] for sc in scenarios if (v := variants.get(sc)) and v.get("status") == "ok"
+                 and study_rules.fuel_if_assumed(v.get("facts"))]
+        reached_if = not unrun and bool(tanks) and study_rules.assumed_tank_holds(tanks[0])
+        for row in rows:
+            fuel_row = row["id"] == "fuel_on_site"
+            if (row["verdict"] == "pass" and (row["id"].startswith("ride_through:") or fuel_row)
+                    or fuel_row and row["verdict"] == "unknown" and reached_if):
+                row.update(verdict="unknown", project_value="not decided",
+                           note=f"Not decided. {short} Correct it in the Data centre card, "
+                                "then run the island study again.")
+    return rows
 
 
 NO_ISLAND_STUDY = "No island study since the island requirements were saved"
@@ -2843,6 +2860,7 @@ def _lole_row(inp: _Inputs) -> dict:
     if inp.study_edited is not False:
         return unknown("Stale: the network was edited since the study, re-run it" if inp.study_edited
                        else "The study's network revision is not known")
+    payload = critical_load_gate.withheld(payload, critical_load_gate.short_note(inp.dir))
     lo, hi = _ends(payload.get("lole_ci"), years)
     if hi == math.inf and not payload.get("goal"):
         lo = hi = None  # only a study that draws until it is decided leaves the top open
@@ -2897,6 +2915,9 @@ def _lole_row(inp: _Inputs) -> dict:
                         f"{', '.join(map(str, p.get('feeders') or []))} could add "
                         + (f"up to {pb:.3g} h/yr the study did not resolve" if pb is not None
                            else "hours the study did not resolve, and its bound was not recorded"))
+    if load_note := critical_load_gate.stored_note(payload):
+        why += (f"; {load_note} Correct it in the Data centre card, "
+                "then run the Energy Hub study again.")
     if payload.get("common_cause_note"):
         # DC chain 72 1b: the certification it reads did not model the
         # project's stored common-cause groups, and this verdict says so.
@@ -3719,7 +3740,13 @@ def readiness_count(summary: dict, after_run_rows: list[dict] | None, *, stale: 
         after = {"state": "stale" if stale else "ready",
                  "pass": sum(r.get("status_with_measures") == "pass" for r in judged), "judged": len(judged),
                  "without_limit": no_limit, "not_checked": len(rows) - len(judged) - no_limit}
+        # a pass that rests on an assumed value is still a pass, and is never counted without saying so (E6-24)
+        if on := sum(r.get("status_with_measures") == "pass" and bool(r.get("on_assumed_with_measures"))
+                     for r in judged):
+            after["pass_on_assumed"] = on
     said = f"{after['pass']} of {after['judged']} pass" if after["judged"] else "none could be judged"
+    if on := after.get("pass_on_assumed"):
+        said += f" ({on} on an assumed value)" if on == 1 else f" ({on} on assumed values)"
     if after["judged"] and after["not_checked"]:
         said += f", {after['not_checked']} not judged"
     late = {"not_run": "grid study not run yet",

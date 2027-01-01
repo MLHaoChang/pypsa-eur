@@ -1,0 +1,49 @@
+{
+ "publisher": "ENTSO-E and ENTSOG",
+ "publication": "TYNDP 2026 Scenarios, National Trends",
+ "licence": "CC BY 4.0, attribution \"TYNDP 2026 Scenarios\" (as recorded by the library review; the workbooks themselves state no licence)",
+ "read_on": "2026-12-31",
+ "money": "real, money of 2024",
+ "kind": "projection",
+ "money_note": "The methodology report (section 5.2, Table 6) gives 2024 euros for fuel and CO2; the power sheet names no money year and is read the same way.",
+ "series": {
+  "gas": {
+   "publication": "TYNDP2026Scenarios_Fuel_CO2_Prices.xlsx, sheet NT, row \"Natural Gas\"",
+   "url": "https://2026-data.entsos-tyndp-scenarios.eu/input/model-input/national-trends/TYNDP2026Scenarios_Fuel_CO2_Prices.xlsx",
+   "label": "Natural gas, before delivery",
+   "unit": "EUR/GJ",
+   "note": "Lower heating value.",
+   "values": {
+    "2030": 9.234,
+    "2035": 8.4132,
+    "2040": 10.3626,
+    "2050": 9.8496
+   }
+  },
+  "co2": {
+   "publication": "TYNDP2026Scenarios_Fuel_CO2_Prices.xlsx, sheet NT, row \"CO2 price\"",
+   "url": "https://2026-data.entsos-tyndp-scenarios.eu/input/model-input/national-trends/TYNDP2026Scenarios_Fuel_CO2_Prices.xlsx",
+   "label": "CO2 price",
+   "unit": "EUR/t CO2",
+   "values": {
+    "2030": 97.4703,
+    "2035": 197.5055,
+    "2040": 297.5408,
+    "2050": 502.7413
+   }
+  },
+  "power": {
+   "publication": "NT+_KPI_Dashboard.xlsx, sheet DE, \"Prices [€/MWh]\", Electricity, row \"Load-Weighted Average\", column \"Weighted WS\"",
+   "url": "https://2026-data.entsos-tyndp-scenarios.eu/output/model-results/kpi-dashboards/NT+_KPI_Dashboard.xlsx",
+   "label": "Electricity price Germany, load-weighted, weighted over three weather cases",
+   "unit": "EUR/MWh",
+   "note": "A model result. Load-weighted: a flat load pays the plain mean, which is lower. The three weather cases of 2040 give 82.77, 154.16 and 108.62.",
+   "values": {
+    "2030": 62.483,
+    "2035": 58.986,
+    "2040": 121.668,
+    "2050": 78.1451
+   }
+  }
+ }
+}

@@ -3,8 +3,11 @@
 import copy
 import io
 import json
+import random
+import tracemalloc
 import zipfile
 
+import pandas as pd
 import pytest
 import yaml
 from fastapi import HTTPException
@@ -23,7 +26,13 @@ from services import (
 )
 from services.solver import island
 from tests.test_campus_island_service import _config
-from tests.test_campus_electrical_service import hub, user_and_db  # noqa: F401 - fixtures
+from tests.test_campus_electrical_service import (  # noqa: F401 - fixtures
+    C14_COLUMNS,
+    c14_rows,
+    fake_c14,
+    hub,
+    user_and_db,
+)
 
 ODD = {
     "deep list": "[" * 100_000,
@@ -270,3 +279,208 @@ def test_a_campus_file_too_large_for_the_app_is_not_imported(name):
         and name in said.value.detail["message"]
     )
     assert pc.MAX_YAML_BYTES > max(ce.MAX_CAMPUS_BYTES, ce.MAX_LIBRARY_BYTES)
+
+
+PURCHASE_TABLES = ["", "x", b"\xff\xfe\x00", "a,b\n1,2\n", "9" * 5_000]
+PURCHASE_CELLS = [
+    (column, value)
+    for column in (
+        "units",
+        "length_km",
+        "invest_period",
+        "build_year",
+        "purchase",
+        "service_to",
+    )
+    for value in ("text", "inf", "-inf", "1e300", "9" * 400)
+] + [("units", ""), ("invest_period", "")]
+
+
+UNREADABLE = (
+    "The purchase table of this campus run cannot be read. Run the campus study again."
+)
+
+
+def _purchase_table(case):
+    if not isinstance(case, tuple):
+        return case
+    rows = pd.DataFrame(c14_rows(), columns=C14_COLUMNS).astype(object)
+    rows.loc[rows["status"] == "chosen", case[0]] = case[1]
+    return rows.to_csv(index=False)
+
+
+@pytest.mark.parametrize(
+    "case",
+    [*PURCHASE_TABLES, *PURCHASE_CELLS],
+    ids=map(str, range(len(PURCHASE_TABLES) + len(PURCHASE_CELLS))),
+)
+def test_a_purchase_table_that_cannot_be_read_is_refused(tmp_path, case):
+    table = tmp_path / ce.cs.INVESTMENT_CSV
+    _put(table, _purchase_table(("units", 2)))
+    assert len(ce._purchases(table)) == len(c14_rows())
+    _put(table, _purchase_table(case))
+    with pytest.raises(HTTPException) as refused:
+        ce._purchases(table)
+    assert (refused.value.status_code, refused.value.detail) == (422, UNREADABLE)
+
+
+def test_the_campus_page_says_that_the_purchase_table_cannot_be_read(hub):  # noqa: F811
+    ce.draft(hub)
+    ce.run(hub, {"k": 1})
+    table = fake_c14(hub, c14_rows()) / ce.cs.INVESTMENT_CSV
+    assert ce.get_state(hub)["owner_assets_count"] > 0
+    for case in ("", ("units", "text"), ("service_to", "inf")):
+        _put(table, _purchase_table(case))
+        state = ce.get_state(hub)
+        json.dumps(state, allow_nan=False, default=str)
+        assert state["results"]["purchases"] == {"error": UNREADABLE}
+        assert state["results"]["investment"] is None
+        assert state["owner_assets_unresolved"] == 0
+        assert state["owner_assets_count"] is None
+        assert state["owner_assets_error"] == UNREADABLE.split(".")[0]
+        with pytest.raises(HTTPException) as refused:
+            ce.owner_assets_response(hub)
+        assert refused.value.detail == UNREADABLE
+
+
+def test_a_purchase_table_with_fewer_columns_is_shown_and_not_counted(tmp_path):
+    table = tmp_path / ce.cs.INVESTMENT_CSV
+    _put(table, "need,status,reason,asset\ntransformer,kept,,one\n")
+    assert list(ce._purchases(table, counted=False)["asset"]) == ["one"]
+    with pytest.raises(HTTPException) as refused:
+        ce._purchases(table)
+    assert refused.value.detail == UNREADABLE
+
+
+def _nested(levels, inside=""):
+    return "[" * levels + inside + "]" * levels
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "metadata.json",
+        "campus_electrical/run/campus_invest_scope.json",
+        "uploads/A.JSON",
+    ],
+)
+def test_a_bundle_file_with_too_many_levels_is_not_imported(name):
+    def bundle(content):
+        data = io.BytesIO()
+        with zipfile.ZipFile(data, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr(name, content)
+        return zipfile.ZipFile(data)
+
+    most = pc.MAX_JSON_DEPTH
+    fine = [
+        _nested(most),
+        "[" + _nested(most - 1) + "," + _nested(most - 1) + "]",
+        json.dumps({"a": "[" * 500, "b": '\\"' + "{" * 500, "c": "\\"}),
+        "not json",
+        "\\ [\\",
+        '"open \\',
+        "",
+        "x" * (1 << 20) + _nested(3),
+        json.dumps({"a": "line\n" + "[" * 500, "b": "\n" * 500}),
+    ]
+    for content in fine:
+        assert pc.screen_members(bundle(content)) == ([name], [])
+    for content in (
+        _nested(most + 1),
+        _nested(100_000),
+        '{"a":' * 5_000,
+        json.dumps({"a": "]" * 500}) + _nested(most + 1),
+        '{"a": "line\\n", "b": ' + _nested(most) + "}",
+        ('{"a": "\\"\u2230", "b": ' + _nested(most) + "}").encode("utf-16"),
+        _nested(most + 1).encode("utf-16"),
+    ):
+        with pytest.raises(pc.BundleRefused) as said:
+            pc.screen_members(bundle(content))
+        assert said.value.detail["error_kind"] == "bundle_corrupt"
+        assert name in said.value.detail["message"]
+
+
+def test_json_lines_are_counted_line_by_line():
+    def nested(name, content):
+        data = io.BytesIO()
+        with zipfile.ZipFile(data, "w") as zf:
+            zf.writestr(name, content)
+        with zipfile.ZipFile(data) as zf:
+            return pc._nested(zf, zf.getinfo(name))
+
+    torn = '{"a": [\n' * 200
+    assert nested("a.jsonl", torn) == 2
+    assert nested("a.json", torn) == 400
+    assert nested("a.jsonl", "{}\n" + _nested(7) + "\n{}") == 7
+
+
+def _marks_as_parsed(content):
+    """The levels ``json`` meets in ``content``, which it can read."""
+    value = json.loads(content)
+    deepest, now = 0, [(value, 1)]
+    while now:
+        value, level = now.pop()
+        if isinstance(value, (dict, list)):
+            deepest = max(deepest, level)
+            now += [
+                (v, level + 1)
+                for v in (value.values() if isinstance(value, dict) else value)
+            ]
+    return deepest
+
+
+@pytest.mark.parametrize("piece", [1, 2, 7, 1 << 20])
+def test_the_levels_are_the_ones_of_the_file_however_it_is_split(monkeypatch, piece):
+    monkeypatch.setattr(pc, "_CHUNK", piece)
+    draw = random.Random(piece)
+
+    def value(left):
+        kind = draw.randrange(4) if left else 3
+        if kind == 0:
+            return [value(left - 1) for _ in range(draw.randrange(4))]
+        if kind == 1:
+            return {text(): value(left - 1) for _ in range(draw.randrange(4))}
+        return text() if kind == 2 else 5
+
+    def text():
+        return "".join(
+            draw.choice('[]{}"\\\n\r\u2230\u5b22a') for _ in range(draw.randrange(9))
+        )
+
+    for _ in range(100):
+        ascii_only = draw.random() < 0.5
+        content = json.dumps(value(6), ensure_ascii=ascii_only)
+        for code in ("utf-8", "utf-16", "utf-16-be", "utf-32"):
+            data = io.BytesIO()
+            with zipfile.ZipFile(data, "w") as zf:
+                zf.writestr("a.json", content.encode(code))
+                zf.writestr("a.jsonl", content.encode(code))
+            for name in ("a.json", "a.jsonl"):
+                assert pc._nested(
+                    zf := zipfile.ZipFile(data), zf.getinfo(name)
+                ) == _marks_as_parsed(content)
+
+
+@pytest.mark.parametrize("inside", ["[", '\\"', '","', "[]", "\n"])
+def test_a_large_file_is_counted_in_little_memory(inside):
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w", zipfile.ZIP_DEFLATED) as zf:
+        content = inside * (20_000_000 // len(inside))
+        zf.writestr("uploads/a.jsonl", content if inside == "[]" else '"' + content)
+    tracemalloc.start()
+    try:
+        assert pc.screen_members(zipfile.ZipFile(data)) == (["uploads/a.jsonl"], [])
+        assert tracemalloc.get_traced_memory()[1] < 150e6
+    finally:
+        tracemalloc.stop()
+
+
+@pytest.mark.parametrize("name", ["uploads/" + "n" * 300, "uploads/a\x1b[31m\n\u202eb"])
+def test_a_refusal_shows_the_files_name_as_a_sentence_can_hold_it(name):
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w") as zf:
+        zf.writestr(name + ".json", _nested(pc.MAX_JSON_DEPTH + 1))
+    with pytest.raises(pc.BundleRefused) as said:
+        pc.screen_members(zipfile.ZipFile(data))
+    message = said.value.detail["message"]
+    assert message.isprintable() and "uploads/" in message and len(message) < 180

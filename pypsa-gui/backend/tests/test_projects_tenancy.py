@@ -30,6 +30,7 @@ from services import project_registry
 from services.solve_queue import solve_queue
 from services.storage_paths import storage_path_for
 from settings import get_settings
+from tests.own_database import db_engine  # noqa: F401
 
 pytestmark = pytest.mark.auth_smoke
 

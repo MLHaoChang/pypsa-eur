@@ -335,7 +335,7 @@ describe('CampusElectricalPanel', () => {
     api.state.mockResolvedValue({ ...empty, campus_yaml: YAML })
     api.run.mockResolvedValue(sized())
     renderPanel()
-    const box = (await screen.findByLabelText('PCC switchgear owned by the grid operator (not costed)')) as HTMLInputElement
+    const box = (await screen.findByLabelText('Grid operator pays the bay of the grid connection (not costed)')) as HTMLInputElement
     expect(box.checked).toBe(false)
     await userEvent.click(box)
     await userEvent.click(screen.getByRole('button', { name: 'Run study' }))
@@ -382,7 +382,7 @@ describe('CampusElectricalPanel', () => {
     })
     const first = renderPanel()
     expect(((await screen.findByLabelText('Buy assets from the library (least cost, AC-checked)')) as HTMLInputElement).checked).toBe(false)
-    expect((screen.getByLabelText('PCC switchgear owned by the grid operator (not costed)') as HTMLInputElement).checked).toBe(true)
+    expect((screen.getByLabelText('Grid operator pays the bay of the grid connection (not costed)') as HTMLInputElement).checked).toBe(true)
     first.unmount()
     useCampusSettingsDraft.setState({ drafts: {} })
     api.state.mockResolvedValue({
@@ -391,7 +391,7 @@ describe('CampusElectricalPanel', () => {
     })
     renderPanel()
     expect(((await screen.findByLabelText('Buy assets from the library (least cost, AC-checked)')) as HTMLInputElement).checked).toBe(true)
-    expect((screen.getByLabelText('PCC switchgear owned by the grid operator (not costed)') as HTMLInputElement).checked).toBe(false)
+    expect((screen.getByLabelText('Grid operator pays the bay of the grid connection (not costed)') as HTMLInputElement).checked).toBe(false)
   })
 
   it('shows the library section between the grid codes and the settings', async () => {
@@ -1268,7 +1268,7 @@ describe('the study split over three panels (3 → 8 → 10)', () => {
     renderPanel(OnePart)
     expect(await screen.findByLabelText('Grid code')).toBeTruthy()
     expect(screen.getByLabelText('Connection-agreement power factor')).toBeTruthy()
-    expect(screen.getByLabelText('PCC switchgear owned by the grid operator (not costed)')).toBeTruthy()
+    expect(screen.getByLabelText('Grid operator pays the bay of the grid connection (not costed)')).toBeTruthy()
     expect(screen.queryByLabelText('Hours per criterion')).toBeNull()
     expect(screen.queryByRole('button', { name: /Run study/ })).toBeNull()
   })
@@ -1364,5 +1364,46 @@ describe('campus panel_section', () => {
     await screen.findByText('Island')
     expect(store.panelSectionRequest).not.toBeNull()
     expect(scrolled).toEqual([])
+  })
+})
+
+describe('a switchgear pass on an assumed highest fault level (E6-24)', () => {
+  const ASSUMED = 'The highest grid fault level is assumed (3000 MVA). Enter your grid operator\'s figure in '
+    + '“Maximum short-circuit power (MVA)”.'
+  const HOLDS = 'This rating holds up to 4100 MVA.'
+  const SAID = `${ASSUMED} ${HOLDS}`
+
+  it('never reads as a bare pass, in the scorecard or the short-circuit table', async () => {
+    const st = sized()
+    st.results!.compliance = [{ check: 'switchgear', status_as_is: 'pass', status_with_measures: 'pass', value: 23.4,
+      limit: 25, unit: 'kA', worst_period: 2030, worst_hour: null, clause: 'equipment rating', source: 'assumed',
+      detail: `${SAID} every rated bus within its rating`, on_assumed: SAID, on_assumed_with_measures: SAID }]
+    st.results!.short_circuit = [{ ...st.results!.short_circuit[0], on_assumed: SAID }]
+    st.results!.requirement = { ...st.results!.requirement, assumed_fault_said: ASSUMED }
+    api.state.mockResolvedValue(st)
+    renderPanel()
+    const row = await screen.findByTestId('compliance-switchgear')
+    expect(row.textContent!.match(/pass, on 1 assumed value/g)).toHaveLength(2)
+    expect(row.textContent).toContain(SAID)
+    expect(screen.getByTestId('fault-IT_BUS-2030').querySelector('td:last-child')!.textContent)
+      .toBe(`within rating at the assumed level${HOLDS}`)
+    expect(screen.getByTestId('fault-assumed').textContent).toBe(ASSUMED)
+  })
+
+  it('keeps a failing rating failing, and says it is at the assumed level', async () => {
+    const st = sized()
+    st.results!.requirement = { ...st.results!.requirement, assumed_fault_rule: 'assumed-fault-level-1',
+      assumed_fault_said: ASSUMED }
+    st.results!.short_circuit = [{ ...st.results!.short_circuit[0], adequate: false, on_assumed: null }]
+    st.results!.compliance = [{ check: 'switchgear', status_as_is: 'fail', status_with_measures: 'fail', value: 43.4,
+      limit: 25, unit: 'kA', worst_period: 2030, worst_hour: null, clause: 'equipment rating', source: 'assumed',
+      detail: `${ASSUMED} over rating`, on_assumed: ASSUMED, on_assumed_with_measures: ASSUMED }]
+    api.state.mockResolvedValue(st)
+    renderPanel()
+    const row = await screen.findByTestId('fault-IT_BUS-2030')
+    expect(row.querySelector('td:last-child')!.textContent).toBe('over rating at the assumed level')
+    expect(screen.getByTestId('compliance-switchgear').textContent!.match(/fail, on 1 assumed value/g)).toHaveLength(2)
+    expect(screen.getByTestId('compliance-switchgear').textContent).toContain(ASSUMED)
+    expect(screen.getByTestId('fault-assumed').textContent).toBe(ASSUMED)
   })
 })

@@ -33,6 +33,3 @@ export const SITE_SCENE_ROOT = 'site-scene'
  * (run progress slice 3, GK B3 (3) #1716).
  */
 export const SOLVE_QUEUE_ROOT = 'solveQueue'
-
-/** Query roots whose data belongs to the signed-in user: dropped when that user changes (SC-07 J5). */
-export const USER_SCOPED_ROOTS: readonly string[] = [SITE_SCENE_ROOT, SOLVE_QUEUE_ROOT]

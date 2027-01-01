@@ -1120,6 +1120,12 @@ def fuel_if_assumed(facts) -> str | None:
             + ". Enter your tank's size to check it." + also + more)
 
 
+def assumed_tank_holds(facts) -> bool:
+    """The study's answer on the fuel is "reached, if the assumed tank is that large" (`fuel_if_assumed`)."""
+    tank = ((facts or {}).get("fuel") or {}).get("tank")
+    return bool(tank and tank.get("holds"))
+
+
 def fuel_level_words(facts) -> str | None:
     """Where a plan has no solution and no row names the cause: the fuel its tanks must hold in every hour."""
     fuel = (facts or {}).get("fuel") or {}
@@ -1387,9 +1393,13 @@ def island_study(n, island, *, scenarios=None, solve=None, tol=1e-6) -> dict:
     # Every variant solves a disposable copy outside run_simulation, so each
     # copy gets a connection's energization schedule the way run_simulation
     # applies it (E2E slice 8); the copies are dropped, nothing to undo.
+    # Task 83: and the planned stops of process units, with their rows.
+    from services.adequacy import planned_stops
+
     base = n.copy()
     apply_energization(base)
-    status, cond = solve(base, wrap_lp(base, None))
+    planned_stops.apply(base)
+    status, cond = solve(base, planned_stops.wrap_lp(base, wrap_lp(base, None)))
     variants["baseline"] = {"status": status, "condition": cond,
                             "objective": float(base.objective) if status == "ok" else None}
 
@@ -1403,9 +1413,11 @@ def island_study(n, island, *, scenarios=None, solve=None, tol=1e-6) -> dict:
             continue
         c = n.copy()
         apply_energization(c)
+        planned_stops.apply(c)
         try:
             with linearised_uc(c, one) as kw:
-                status, cond = solve(c, wrap_lp(c, island_extra_functionality(one)), **kw)
+                status, cond = solve(
+                    c, planned_stops.wrap_lp(c, wrap_lp(c, island_extra_functionality(one))), **kw)
         except IslandRefusal as exc:
             variants[sc] = {"status": "refused", "objective": None, "reason": str(exc)}
             continue
