@@ -957,6 +957,13 @@ def _inputs_moved(task, current):
         return not current or any(
             step.get("guided_recheck_fingerprint") != current for step in pending
         )
+    if stage == "report" and run.get("guided_native_recheck"):
+        result = run["stages"].get("result_gate") or {}
+        accepted = (result.get("gate") or {}).get("fingerprint")
+        if result.get("status") == "passed" and accepted:
+            # The result gate checked the retained margin and both new receipts.
+            # The original input gate describes the pre-margin plan.
+            gate = result["gate"]
     return (stage != "input_gate" and run["stages"].get("input_gate", {}).get("status") == "passed"
             and gate is not None and any(_carded(s) for s in pending) and gate["fingerprint"] != current)
 
