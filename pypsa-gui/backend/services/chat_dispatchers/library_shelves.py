@@ -59,7 +59,7 @@ def _row(entry):
         ]
         if isinstance(entry.get("size"), (list, tuple)) and len(entry["size"]) == 2
         else None,
-        "mark": entry.get("mark"),
+        "mark": "missing" if entry.get("unreadable") else entry.get("mark"),
         "source": clipped_source,
         "source_year": entry.get("source_year"),
         "figure_count": len(entry.get("figures", ())),

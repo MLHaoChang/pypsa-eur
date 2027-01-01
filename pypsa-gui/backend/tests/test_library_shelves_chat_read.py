@@ -28,6 +28,35 @@ def test_tool_is_registered_with_read_only_actions_and_routes():
     assert spec.ORDER == 2026123102
 
 
+def test_tool_is_discoverable_for_library_shelf_and_equipment_requests(monkeypatch):
+    from types import SimpleNamespace
+
+    from harness.catalogue import TOOLS
+    from harness.providers import wiring
+    from services import assistant_tools, chat_tools
+
+    session = SimpleNamespace(toolset="all", discovered_tools=())
+    monkeypatch.setattr(chat_tools, "chat_session", lambda: session)
+    monkeypatch.setattr(wiring, "_tools_payload", lambda: TOOLS)
+
+    for goal in ("Library shelf", "electrolyser", "Library transformer"):
+        result = assistant_tools.find_capabilities(goal, limit=8)
+        assert "read_library_shelves" in {item["name"] for item in result["items"]}
+
+
+def test_unreadable_entry_row_is_marked_missing():
+    row = dispatch._row(
+        {
+            "id": "unreadable:0",
+            "name": "Unreadable entry",
+            "mark": "sourced",
+            "unreadable": True,
+            "figures": [],
+        }
+    )
+    assert row["mark"] == "missing"
+
+
 def test_list_and_search_use_user_org_and_fit_uses_open_project(monkeypatch):
     calls = []
     project = type("Project", (), {"id": "project-uuid"})()
