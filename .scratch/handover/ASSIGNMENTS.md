@@ -139,7 +139,7 @@ In work: 0. Waiting in the queue: 27.
 
 ## CODEX-D: Codex (`gridspine-codex-d`)
 
-In work: 0. Waiting in the queue: 14.
+In work: 0. Waiting in the queue: 15.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -157,6 +157,7 @@ In work: 0. Waiting in the queue: 14.
 | CX-137-r1 | Every pull request builds the app and runs the tests that hold lists | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-139-r1 | The data table test waits for its scroll timer | - | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-140-r1 | does the exported grid file hold the design it says it holds? | 59 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
+| CX-141-r1 | A time series from twelve months and a typical day | 47 | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
 
 ## Details
 
@@ -2174,3 +2175,20 @@ In work: 0. Waiting in the queue: 14.
 - **Depends on:** nothing
 - **Tests and mutants:** written first; the acceptance criteria. Mutants: "extra units ignored", "power compared without the status", "`scale0` ignored", "empty list counts as ok", "nearest rating hides a missing unit".
 - **Reviewers outside Codex:** GK A2 and second pass. Not Security: the module opens no file and has no route; the package that connects it asks Security.
+
+### CX-141-r1: A time series from twelve months and a typical day
+
+- **Team:** CODEX-D, session `gridspine-codex-d`
+- **Specification:** this text; `.scratch/integrated-tool-2026-12-31/orders/47-*.md` on `claude/page-lead-orders` (last paragraph, "Monthly values")
+- **Accepted when:**
+  - `monthly_values(set_monthly(x))` gives the targets back within 1e-9 relative, for all three kinds.
+  - Setting a month to the value it has changes nothing beyond 1e-9.
+  - The hours of the months sum to the year, also with a time zone; the last UTC hours that already belong to next year's January locally count as January (as `_Clock` does).
+  - The spring and autumn change shift the local pattern: days of 23 and 25 hours, no hour empty.
+  - Results are deterministic, no random part, the input is not changed.
+- **Allowed files:** `pypsa-gui/backend/services/profile_gen/calendar_shape.py`, `pypsa-gui/backend/tests/test_profile_gen_calendar_shape.py`, `doc/release-notes.d/codex-cx-141-calendar-shape.md`
+- **Not allowed:** everything else. Shared by many and never in a package: the tool catalogue and its inventories (`harness/catalogue*`, `services/chat_tools*.py`, `services/not_via_chat.d`), route lists, generated API types, schema snapshots, migrations, dependency files. If a check asks you to change one: BLOCKED, with its name.
+- **Branch and base:** `codex/cx-141-calendar-shape` from `5f46227c2f5cc4bb6df3a01febe9cee66d1567a4`
+- **Depends on:** nothing
+- **Tests and mutants:** "month by UTC despite a time zone", "peak scaled as mean", "cap clips and misses the mean", "holiday ignored".
+- **Reviewers outside Codex:** GK A2 (energy, clock), second pass.

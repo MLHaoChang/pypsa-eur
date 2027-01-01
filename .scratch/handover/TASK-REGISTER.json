@@ -1,5 +1,5 @@
 {
- "written": "01 January 2027, 05:35 UTC",
+ "written": "01 January 2027, 05:36 UTC",
  "master": "5f46227c2f5cc4bb6df3a01febe9cee66d1567a4",
  "driver": "Claude coordinates; Codex is an additional team (owner, HYBRID-TEAM-1)",
  "status_meaning": {
@@ -4605,6 +4605,39 @@
    "validation": "written first; the acceptance criteria. Mutants: \"extra units ignored\", \"power compared without the status\", \"`scale0` ignored\", \"empty list counts as ok\", \"nearest rating hides a missing unit\".",
    "reviewers": "GK A2 and second pass. Not Security: the module opens no file and has no route; the package that connects it asks Security.",
    "offer": "posted"
+  },
+  {
+   "id": "CX-141-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 47,
+   "part": "monthly values and day patterns",
+   "title": "A time series from twelve months and a typical day",
+   "branch": "codex/cx-141-calendar-shape",
+   "files": [
+    "pypsa-gui/backend/services/profile_gen/calendar_shape.py",
+    "pypsa-gui/backend/tests/test_profile_gen_calendar_shape.py",
+    "doc/release-notes.d/codex-cx-141-calendar-shape.md"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T05:36Z",
+   "start": "queue",
+   "next": "CODEX-D: check, then ACK or BLOCKED",
+   "team": "CODEX-D",
+   "session": "gridspine-codex-d",
+   "base": "5f46227c2f5cc4bb6df3a01febe9cee66d1567a4",
+   "specification": "this text; `.scratch/integrated-tool-2026-12-31/orders/47-*.md` on `claude/page-lead-orders` (last paragraph, \"Monthly values\")",
+   "acceptance": [
+    "`monthly_values(set_monthly(x))` gives the targets back within 1e-9 relative, for all three kinds.",
+    "Setting a month to the value it has changes nothing beyond 1e-9.",
+    "The hours of the months sum to the year, also with a time zone; the last UTC hours that already belong to next year's January locally count as January (as `_Clock` does).",
+    "The spring and autumn change shift the local pattern: days of 23 and 25 hours, no hour empty.",
+    "Results are deterministic, no random part, the input is not changed."
+   ],
+   "not_allowed": "everything else. Shared by many and never in a package: the tool catalogue and its inventories (`harness/catalogue*`, `services/chat_tools*.py`, `services/not_via_chat.d`), route lists, generated API types, schema snapshots, migrations, dependency files. If a check asks you to change one: BLOCKED, with its name.",
+   "validation": "\"month by UTC despite a time zone\", \"peak scaled as mean\", \"cap clips and misses the mean\", \"holiday ignored\".",
+   "reviewers": "GK A2 (energy, clock), second pass."
   }
  ],
  "task_counts": {
@@ -6642,7 +6675,7 @@
    "status": "RESERVED_CODEX",
    "platform": "codex",
    "assignment_id": "CX-040-r1",
-   "last_update": "2026-12-31T08:59Z",
+   "last_update": "2027-01-01T05:36Z",
    "assigned_to": "",
    "session_started": null,
    "branches": [],
@@ -6662,7 +6695,10 @@
     "doc/release-notes.d/codex-cx-040-series-views.md",
     "pypsa-gui/backend/services/profile_gen/calendar_shape.py",
     "pypsa-gui/backend/tests/test_profile_gen_calendar_shape.py",
-    "doc/release-notes.d/codex-cx-033-calendar-shape.md"
+    "doc/release-notes.d/codex-cx-033-calendar-shape.md",
+    "pypsa-gui/backend/services/profile_gen/calendar_shape.py",
+    "pypsa-gui/backend/tests/test_profile_gen_calendar_shape.py",
+    "doc/release-notes.d/codex-cx-141-calendar-shape.md"
    ],
    "files_named_in_spec": [],
    "done": "",
@@ -6673,7 +6709,7 @@
    "findings": "",
    "owner_decision": "",
    "codex": "RESERVED",
-   "codex_why": "CX-033-r1 (A time series from twelve months and a typical day) reserved for CODEX-C",
+   "codex_why": "CX-141-r1 (A time series from twelve months and a typical day) reserved for CODEX-D",
    "if_handed_on": "-"
   },
   {
