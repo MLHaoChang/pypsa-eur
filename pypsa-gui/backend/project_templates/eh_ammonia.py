@@ -52,7 +52,9 @@ HB_P_MIN_PU = 0.4
 HB_MIN_UP_H = 24
 HB_MIN_DOWN_H = 8
 HB_RAMP = 0.2
-#: Grey NH3 buy-in (EUR/MWh_NH3): config.default.yaml:982 (``imports.price.NH3``).
+#: Grey NH3 buy-in (EUR/MWh_NH3). Assumed, no market source: the figure is PyPSA-Eur's ``imports.price.NH3``
+#: (config.default.yaml:982), "Price for importing renewable energy of carrier" (scripts/lib/validation/config/
+#: sector.py:371, doc/configuration.md:726): a green ammonia price.
 BUY_EUR_PER_MWH = 97.0
 #: The offtake contract's shortfall penalty (EUR/t, demo); above the buy-in price (validator).
 LOST_EUR_PER_T = 800.0
@@ -324,9 +326,11 @@ def _ledger(plan) -> list[dict]:
                  "about four times that period's small running cost (0.9 M EUR), the 2035 gap 0.4 %", plan)},
         {"item": "grey NH3 buy-in (__buy_nh3)", "value": f"{BUY_EUR_PER_MWH:g} EUR/MWh_NH3 "
                                                          f"(about {BUY_EUR_PER_MWH * MWH_PER_T:.0f} EUR/t)",
-         "source": "sourced",
-         "note": "upstream PyPSA-Eur default import price, config.default.yaml:982 "
-                 "(imports.price.NH3); a model default, not a market quote. In the plan the purchase "
+         "source": "assumed",
+         "note": "assumed, no market source: the figure is PyPSA-Eur's default import price, "
+                 "config.default.yaml:982 (imports.price.NH3), which that model describes as the 'price "
+                 "for importing renewable energy of carrier' (scripts/lib/validation/config/sector.py:371, "
+                 "doc/configuration.md:726), so a green ammonia price; no market quote for grey ammonia has been read. In the plan the purchase "
                  "also pays the CO2 of grey ammonia at the period's CO2 price: "
                  + ("128 EUR/MWh_NH3 in 2027, 143 from 2030" if plan.is_native else
                     "128 EUR/MWh_NH3 at 80 EUR/t, 143 at 120 EUR/t")

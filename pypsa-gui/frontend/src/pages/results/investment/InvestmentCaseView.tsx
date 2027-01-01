@@ -297,7 +297,10 @@ function CostConversionBlock({ report }: { report: InvestmentCaseReportPayload }
                 <td className="text-left">{c.item}</td>
                 <td className="text-right font-mono whitespace-nowrap">{c.amount}</td>
                 <td className="text-left pl-3">{c.year}
-                  {c.yearAssumed && <>, taken from its investment cost <AssumedChip bare /></>}</td>
+                  {c.yearAssumed && <>, taken from its investment cost <AssumedChip bare /></>}
+                  {c.yearCorrected && <>. The reference labelled this price {c.year} money by mistake; its source says{' '}
+                    {c.yearCorrected}, so the converted figure is wrong. Open the asset, compare with references and
+                    apply it again to correct the year.</>}</td>
                 <td className="text-right font-mono whitespace-nowrap">{c.converted}</td>
               </tr>
             ))}</tbody>

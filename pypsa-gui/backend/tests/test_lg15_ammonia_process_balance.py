@@ -79,7 +79,10 @@ REAL_RATE_ROWS = (
 )
 #: The existing NH3 tank came later: one row more, the others as they were.
 LATER_ROWS = ("existing NH3 tank",)
-PIN_LEDGER_SHA256 = "7a56d976470574f044dc6d8989a60f6937f74791bd899f482e57bc87a1e0fe66"
+#: Library review M7 marked the grey NH3 price "assumed" and reworded its note. With that row put back as
+#: master had it the ledger hashed to 7a56d976…0fe66 (measured 2026-12-31); the pin is the ledger without it.
+RELABELLED_ROWS = ("grey NH3 buy-in (__buy_nh3)",)
+PIN_LEDGER_SHA256 = "e9ec49b770d3b78b6b7cab564e9c76130e96981c880776a5c57f2ea95b40c98c"
 
 
 @pytest.fixture(scope="module")
@@ -206,7 +209,8 @@ def test_lg15_p3_template_output_is_byte_identical_to_master(net):
     blob = json.dumps(payload, sort_keys=True, default=str).encode()
     assert hashlib.sha256(blob).hexdigest() == PIN_BUILD_SHA256
     rows = T.TEMPLATE_META[TID]["ledger"]
-    kept = [r for r in rows if r["item"] not in REAL_RATE_ROWS + LATER_ROWS]
-    assert len(kept) == len(rows) - len(REAL_RATE_ROWS) - len(LATER_ROWS)
+    left_out = REAL_RATE_ROWS + LATER_ROWS + RELABELLED_ROWS
+    kept = [r for r in rows if r["item"] not in left_out]
+    assert len(kept) == len(rows) - len(left_out)
     ledger = json.dumps(kept, sort_keys=True).encode()
     assert hashlib.sha256(ledger).hexdigest() == PIN_LEDGER_SHA256

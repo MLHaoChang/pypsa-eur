@@ -12,7 +12,7 @@
  "licence_url": "https://creativecommons.org/licenses/by/4.0/",
  "licence_evidence": "The renewable-fuels workbook Intro sheet states Attribution 4.0 International; owner clearance DEA-FUELS (common, 2026-10-21)",
  "attribution": "Danish Energy Agency / Energinet technology catalogues, August 2026; selected cached cells extracted and transformed by GridSpine. No endorsement is implied.",
- "modifications": "Selected cells of two sheets only; no conversion, interpolation, inflation or FX. Stack replacement cost is not published by the source and is not established here.",
+ "modifications": "Selected cells of two sheets only; no conversion, interpolation, inflation or FX. Stack replacement cost is not published by the source and is not established here. Corrected 2026-12-31: the electrolysis entries were labelled 2020 money; the workbook's Intro sheet says 'All cost data is in 2020 EURO. Except the chapters on pyrolysis and electrolysis which are in 2025 EURO', so they now state 2025. No price changed.",
  "status": "display_only_lifecycle_boundary_not_project_defaults",
  "entries": [
   {
@@ -20,7 +20,7 @@
    "projection_year": 2025,
    "sheet": "80 AEC 100 MW",
    "currency": "EUR",
-   "currency_year": 2020,
+   "currency_year": 2025,
    "price_basis": "real",
    "cells": {
     "plant_size_mw_input": {
@@ -111,28 +111,28 @@
      "cell": "C27",
      "label_cell": "B27",
      "label": "Specific investment [€/kW of total input_e]",
-     "unit": "EUR2020/kW total input_e",
+     "unit": "EUR2025/kW total input_e",
      "value": 1254.04085660402
     },
     "stack_eur_per_kw_input": {
      "cell": "C28",
      "label_cell": "B28",
      "label": "- hereof electrolyser stack [€/kW of total input_e]",
-     "unit": "EUR2020/kW total input_e",
+     "unit": "EUR2025/kW total input_e",
      "value": 177.31003870444542
     },
     "bop_eur_per_kw_input": {
      "cell": "C30",
      "label_cell": "B30",
      "label": "- hereof BOP [€/kW of total input_e]",
-     "unit": "EUR2020/kW total input_e",
+     "unit": "EUR2025/kW total input_e",
      "value": 101.32002211682595
     },
     "compression_eur_per_kw_input": {
      "cell": "C31",
      "label_cell": "B31",
      "label": "- hereof compression [€/kW of total input_e]",
-     "unit": "EUR2020/kW total input_e",
+     "unit": "EUR2025/kW total input_e",
      "value": 42
     },
     "fixed_om_pct_of_investment": {
@@ -180,7 +180,7 @@
    "projection_year": 2030,
    "sheet": "80 AEC 100 MW",
    "currency": "EUR",
-   "currency_year": 2020,
+   "currency_year": 2025,
    "price_basis": "real",
    "cells": {
     "plant_size_mw_input": {
@@ -271,28 +271,28 @@
      "cell": "D27",
      "label_cell": "B27",
      "label": "Specific investment [€/kW of total input_e]",
-     "unit": "EUR2020/kW total input_e",
+     "unit": "EUR2025/kW total input_e",
      "value": 989.5694620642815
     },
     "stack_eur_per_kw_input": {
      "cell": "D28",
      "label_cell": "B28",
      "label": "- hereof electrolyser stack [€/kW of total input_e]",
-     "unit": "EUR2020/kW total input_e",
+     "unit": "EUR2025/kW total input_e",
      "value": 147.09490364018396
     },
     "bop_eur_per_kw_input": {
      "cell": "D30",
      "label_cell": "B30",
      "label": "- hereof BOP [€/kW of total input_e]",
-     "unit": "EUR2020/kW total input_e",
+     "unit": "EUR2025/kW total input_e",
      "value": 84.05423065153369
     },
     "compression_eur_per_kw_input": {
      "cell": "D31",
      "label_cell": "B31",
      "label": "- hereof compression [€/kW of total input_e]",
-     "unit": "EUR2020/kW total input_e",
+     "unit": "EUR2025/kW total input_e",
      "value": 40
     },
     "fixed_om_pct_of_investment": {
@@ -340,7 +340,7 @@
    "projection_year": 2035,
    "sheet": "80 AEC 100 MW",
    "currency": "EUR",
-   "currency_year": 2020,
+   "currency_year": 2025,
    "price_basis": "real",
    "cells": {
     "plant_size_mw_input": {
@@ -431,28 +431,28 @@
      "cell": "E27",
      "label_cell": "B27",
      "label": "Specific investment [€/kW of total input_e]",
-     "unit": "EUR2020/kW total input_e",
+     "unit": "EUR2025/kW total input_e",
      "value": 897.9886959943815
     },
     "stack_eur_per_kw_input": {
      "cell": "E28",
      "label_cell": "B28",
      "label": "- hereof electrolyser stack [€/kW of total input_e]",
-     "unit": "EUR2020/kW total input_e",
+     "unit": "EUR2025/kW total input_e",
      "value": 140.9225745273238
     },
     "bop_eur_per_kw_input": {
      "cell": "E30",
      "label_cell": "B30",
      "label": "- hereof BOP [€/kW of total input_e]",
-     "unit": "EUR2020/kW total input_e",
+     "unit": "EUR2025/kW total input_e",
      "value": 80.52718544418502
     },
     "compression_eur_per_kw_input": {
      "cell": "E31",
      "label_cell": "B31",
      "label": "- hereof compression [€/kW of total input_e]",
-     "unit": "EUR2020/kW total input_e",
+     "unit": "EUR2025/kW total input_e",
      "value": 39.5
     },
     "fixed_om_pct_of_investment": {
@@ -500,7 +500,7 @@
    "projection_year": 2040,
    "sheet": "80 AEC 100 MW",
    "currency": "EUR",
-   "currency_year": 2020,
+   "currency_year": 2025,
    "price_basis": "real",
    "cells": {
     "plant_size_mw_input": {
@@ -591,28 +591,28 @@
      "cell": "F27",
      "label_cell": "B27",
      "label": "Specific investment [€/kW of total input_e]",
-     "unit": "EUR2020/kW total input_e",
+     "unit": "EUR2025/kW total input_e",
      "value": 806.4079299244817
     },
     "stack_eur_per_kw_input": {
      "cell": "F28",
      "label_cell": "B28",
      "label": "- hereof electrolyser stack [€/kW of total input_e]",
-     "unit": "EUR2020/kW total input_e",
+     "unit": "EUR2025/kW total input_e",
      "value": 134.75024541446365
     },
     "bop_eur_per_kw_input": {
      "cell": "F30",
      "label_cell": "B30",
      "label": "- hereof BOP [€/kW of total input_e]",
-     "unit": "EUR2020/kW total input_e",
+     "unit": "EUR2025/kW total input_e",
      "value": 77.00014023683636
     },
     "compression_eur_per_kw_input": {
      "cell": "F31",
      "label_cell": "B31",
      "label": "- hereof compression [€/kW of total input_e]",
-     "unit": "EUR2020/kW total input_e",
+     "unit": "EUR2025/kW total input_e",
      "value": 39
     },
     "fixed_om_pct_of_investment": {
@@ -660,7 +660,7 @@
    "projection_year": 2050,
    "sheet": "80 AEC 100 MW",
    "currency": "EUR",
-   "currency_year": 2020,
+   "currency_year": 2025,
    "price_basis": "real",
    "cells": {
     "plant_size_mw_input": {
@@ -751,28 +751,28 @@
      "cell": "G27",
      "label_cell": "B27",
      "label": "Specific investment [€/kW of total input_e]",
-     "unit": "EUR2020/kW total input_e",
+     "unit": "EUR2025/kW total input_e",
      "value": 652.3620405106578
     },
     "stack_eur_per_kw_input": {
      "cell": "G28",
      "label_cell": "B28",
      "label": "- hereof electrolyser stack [€/kW of total input_e]",
-     "unit": "EUR2020/kW total input_e",
+     "unit": "EUR2025/kW total input_e",
      "value": 124.50121325681143
     },
     "bop_eur_per_kw_input": {
      "cell": "G30",
      "label_cell": "B30",
      "label": "- hereof BOP [€/kW of total input_e]",
-     "unit": "EUR2020/kW total input_e",
+     "unit": "EUR2025/kW total input_e",
      "value": 71.14355043246367
     },
     "compression_eur_per_kw_input": {
      "cell": "G31",
      "label_cell": "B31",
      "label": "- hereof compression [€/kW of total input_e]",
-     "unit": "EUR2020/kW total input_e",
+     "unit": "EUR2025/kW total input_e",
      "value": 38
     },
     "fixed_om_pct_of_investment": {
@@ -820,7 +820,7 @@
    "projection_year": 2025,
    "sheet": "80 PEMEC 100 MW",
    "currency": "EUR",
-   "currency_year": 2020,
+   "currency_year": 2025,
    "price_basis": "real",
    "cells": {
     "plant_size_mw_input": {
@@ -911,28 +911,28 @@
      "cell": "C27",
      "label_cell": "B27",
      "label": "Specific investment [€/kW of total input_e]",
-     "unit": "EUR2020/kW total input_e",
+     "unit": "EUR2025/kW total input_e",
      "value": 1765.26543998952
     },
     "stack_eur_per_kw_input": {
      "cell": "C28",
      "label_cell": "B28",
      "label": "- hereof electrolyser stack [€/kW of total input_e]",
-     "unit": "EUR2020/kW total input_e",
+     "unit": "EUR2025/kW total input_e",
      "value": 311.9603763540285
     },
     "bop_eur_per_kw_input": {
      "cell": "C30",
      "label_cell": "B30",
      "label": "- hereof BOP [€/kW of total input_e]",
-     "unit": "EUR2020/kW total input_e",
+     "unit": "EUR2025/kW total input_e",
      "value": 100.25098757458497
     },
     "compression_eur_per_kw_input": {
      "cell": "C31",
      "label_cell": "B31",
      "label": "- hereof compression [€/kW of total input_e]",
-     "unit": "EUR2020/kW total input_e",
+     "unit": "EUR2025/kW total input_e",
      "value": 38.41876556084095
     },
     "fixed_om_pct_of_investment": {
@@ -980,7 +980,7 @@
    "projection_year": 2030,
    "sheet": "80 PEMEC 100 MW",
    "currency": "EUR",
-   "currency_year": 2020,
+   "currency_year": 2025,
    "price_basis": "real",
    "cells": {
     "plant_size_mw_input": {
@@ -1071,28 +1071,28 @@
      "cell": "D27",
      "label_cell": "B27",
      "label": "Specific investment [€/kW of total input_e]",
-     "unit": "EUR2020/kW total input_e",
+     "unit": "EUR2025/kW total input_e",
      "value": 1249.722102635491
     },
     "stack_eur_per_kw_input": {
      "cell": "D28",
      "label_cell": "B28",
      "label": "- hereof electrolyser stack [€/kW of total input_e]",
-     "unit": "EUR2020/kW total input_e",
+     "unit": "EUR2025/kW total input_e",
      "value": 233.86091224931192
     },
     "bop_eur_per_kw_input": {
      "cell": "D30",
      "label_cell": "B30",
      "label": "- hereof BOP [€/kW of total input_e]",
-     "unit": "EUR2020/kW total input_e",
+     "unit": "EUR2025/kW total input_e",
      "value": 75.15309374252242
     },
     "compression_eur_per_kw_input": {
      "cell": "D31",
      "label_cell": "B31",
      "label": "- hereof compression [€/kW of total input_e]",
-     "unit": "EUR2020/kW total input_e",
+     "unit": "EUR2025/kW total input_e",
      "value": 28.800604956811817
     },
     "fixed_om_pct_of_investment": {
@@ -1140,7 +1140,7 @@
    "projection_year": 2035,
    "sheet": "80 PEMEC 100 MW",
    "currency": "EUR",
-   "currency_year": 2020,
+   "currency_year": 2025,
    "price_basis": "real",
    "cells": {
     "plant_size_mw_input": {
@@ -1231,28 +1231,28 @@
      "cell": "E27",
      "label_cell": "B27",
      "label": "Specific investment [€/kW of total input_e]",
-     "unit": "EUR2020/kW total input_e",
+     "unit": "EUR2025/kW total input_e",
      "value": 1035.1127752623206
     },
     "stack_eur_per_kw_input": {
      "cell": "E28",
      "label_cell": "B28",
      "label": "- hereof electrolyser stack [€/kW of total input_e]",
-     "unit": "EUR2020/kW total input_e",
+     "unit": "EUR2025/kW total input_e",
      "value": 206.63331926719454
     },
     "bop_eur_per_kw_input": {
      "cell": "E30",
      "label_cell": "B30",
      "label": "- hereof BOP [€/kW of total input_e]",
-     "unit": "EUR2020/kW total input_e",
+     "unit": "EUR2025/kW total input_e",
      "value": 66.40328673934575
     },
     "compression_eur_per_kw_input": {
      "cell": "E31",
      "label_cell": "B31",
      "label": "- hereof compression [€/kW of total input_e]",
-     "unit": "EUR2020/kW total input_e",
+     "unit": "EUR2025/kW total input_e",
      "value": 25.44745311172347
     },
     "fixed_om_pct_of_investment": {
@@ -1300,7 +1300,7 @@
    "projection_year": 2040,
    "sheet": "80 PEMEC 100 MW",
    "currency": "EUR",
-   "currency_year": 2020,
+   "currency_year": 2025,
    "price_basis": "real",
    "cells": {
     "plant_size_mw_input": {
@@ -1391,28 +1391,28 @@
      "cell": "F27",
      "label_cell": "B27",
      "label": "Specific investment [€/kW of total input_e]",
-     "unit": "EUR2020/kW total input_e",
+     "unit": "EUR2025/kW total input_e",
      "value": 851.1543782755587
     },
     "stack_eur_per_kw_input": {
      "cell": "F28",
      "label_cell": "B28",
      "label": "- hereof electrolyser stack [€/kW of total input_e]",
-     "unit": "EUR2020/kW total input_e",
+     "unit": "EUR2025/kW total input_e",
      "value": 180.54482674179283
     },
     "bop_eur_per_kw_input": {
      "cell": "F30",
      "label_cell": "B30",
      "label": "- hereof BOP [€/kW of total input_e]",
-     "unit": "EUR2020/kW total input_e",
+     "unit": "EUR2025/kW total input_e",
      "value": 58.01953887184217
     },
     "compression_eur_per_kw_input": {
      "cell": "F31",
      "label_cell": "B31",
      "label": "- hereof compression [€/kW of total input_e]",
-     "unit": "EUR2020/kW total input_e",
+     "unit": "EUR2025/kW total input_e",
      "value": 22.23458457411242
     },
     "fixed_om_pct_of_investment": {
@@ -1460,7 +1460,7 @@
    "projection_year": 2050,
    "sheet": "80 PEMEC 100 MW",
    "currency": "EUR",
-   "currency_year": 2020,
+   "currency_year": 2025,
    "price_basis": "real",
    "cells": {
     "plant_size_mw_input": {
@@ -1551,28 +1551,28 @@
      "cell": "G27",
      "label_cell": "B27",
      "label": "Specific investment [€/kW of total input_e]",
-     "unit": "EUR2020/kW total input_e",
+     "unit": "EUR2025/kW total input_e",
      "value": 563.4726302476439
     },
     "stack_eur_per_kw_input": {
      "cell": "G28",
      "label_cell": "B28",
      "label": "- hereof electrolyser stack [€/kW of total input_e]",
-     "unit": "EUR2020/kW total input_e",
+     "unit": "EUR2025/kW total input_e",
      "value": 137.94163133864342
     },
     "bop_eur_per_kw_input": {
      "cell": "G30",
      "label_cell": "B30",
      "label": "- hereof BOP [€/kW of total input_e]",
-     "unit": "EUR2020/kW total input_e",
+     "unit": "EUR2025/kW total input_e",
      "value": 44.32865779612573
     },
     "compression_eur_per_kw_input": {
      "cell": "G31",
      "label_cell": "B31",
      "label": "- hereof compression [€/kW of total input_e]",
-     "unit": "EUR2020/kW total input_e",
+     "unit": "EUR2025/kW total input_e",
      "value": 16.987885632837862
     },
     "fixed_om_pct_of_investment": {

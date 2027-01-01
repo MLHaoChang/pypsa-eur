@@ -57,6 +57,8 @@ class _Money:
 
 
 _UNKNOWN = _Money(None, None)
+#: `note` of a cost whose reference corrected its money year since; the right year follows a colon.
+REFERENCE_YEAR_CORRECTED = "reference_year_corrected"
 
 
 @dataclass(frozen=True)
@@ -78,8 +80,13 @@ def _stamp_money(entry: dict | None) -> _Money:
     ):  # "+uk": a regional pack
         currency = "EUR"
     currency = money_text.short(currency, money_text.MAX_CURRENCY)
+    from services.provenance_graph.money import reference_money_years
+
+    years = reference_money_years(entry)
     return _Money(
-        money_text.year(entry.get("currency_year")), currency and currency.upper()
+        money_text.year(entry.get("currency_year")),
+        currency and currency.upper(),
+        note=f"{REFERENCE_YEAR_CORRECTED}:{years[1]}" if years else None,
     )
 
 

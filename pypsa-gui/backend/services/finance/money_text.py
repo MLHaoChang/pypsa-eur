@@ -104,6 +104,14 @@ def kept(row: dict, to_year: int | None = None) -> str:
     return f"{asset(row['asset'])}, {item(row)}: {why}"
 
 
+def reference_year_corrected(labelled: int, right: int) -> str:
+    """The sentence of the page's Money year cell for a cost whose reference corrected its money year since."""
+    return (
+        f"The reference labelled this price {labelled} money by mistake; its source says {right}, so the "
+        "converted figure is wrong. Open the asset, compare with references and apply it again to correct the year"
+    )
+
+
 def converted(row: dict, to_year: int) -> str:
     """One converted cost in the files: both amounts, each with its money year."""
     unit = (
@@ -115,6 +123,12 @@ def converted(row: dict, to_year: int) -> str:
         + (
             f" ({row['money_year']}, taken from its investment cost)"
             if row.get("year_from_investment")
+            else ""
+        )
+        + (
+            ". "
+            + reference_year_corrected(row["money_year"], row["reference_right_year"])
+            if row.get("reference_year_corrected") and row.get("reference_right_year")
             else ""
         )
     )
@@ -246,6 +260,8 @@ def stored_block(payload) -> dict | None:
         return {
             "converted": v,
             "year_from_investment": x.get("year_from_investment") is True,
+            "reference_year_corrected": x.get("reference_year_corrected") is True,
+            "reference_right_year": year(x.get("reference_right_year")),
         }
 
     def as_recorded(x, row):

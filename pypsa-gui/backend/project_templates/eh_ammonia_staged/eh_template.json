@@ -136,8 +136,8 @@
     },
     {
       "item": "grey NH3 buy-in (__buy_nh3)",
-      "note": "upstream PyPSA-Eur default import price, config.default.yaml:982 (imports.price.NH3); a model default, not a market quote. In the plan the purchase also pays the CO2 of grey ammonia at the period's CO2 price: 128 EUR/MWh_NH3 in 2027, 143 from 2030 (still below the lost-production value)",
-      "source": "sourced",
+      "note": "assumed, no market source: the figure is PyPSA-Eur's default import price, config.default.yaml:982 (imports.price.NH3), which that model describes as the 'price for importing renewable energy of carrier' (scripts/lib/validation/config/sector.py:371, doc/configuration.md:726), so a green ammonia price; no market quote for grey ammonia has been read. In the plan the purchase also pays the CO2 of grey ammonia at the period's CO2 price: 128 EUR/MWh_NH3 in 2027, 143 from 2030 (still below the lost-production value)",
+      "source": "assumed",
       "value": "97 EUR/MWh_NH3 (about 501 EUR/t)"
     },
     {

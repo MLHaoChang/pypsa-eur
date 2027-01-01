@@ -178,7 +178,7 @@ def test_lg_07_03_replacement_cost_is_not_established_and_the_stack_share_is_not
         == "P. Stack replacement costs are not included."
     )
     assert b.stack_share_note == (
-        "Stack share of the 2025 investment (EUR2020/kW input); not a replacement "
+        "Stack share of the 2025 investment (EUR2025/kW input); not a replacement "
         "quote; DEA publishes no replacement cost (note P)"
     )
     assert not hasattr(b, "stack_replacement_cost_eur_per_kw")
@@ -243,7 +243,7 @@ def test_lg_07_05_projection_edition_and_money_year_are_labelled_distinctly():
         b.currency,
         b.currency_year,
         b.price_basis,
-    ) == (2030, "August 2026", "EUR", 2020, "real")
+    ) == (2030, "August 2026", "EUR", 2025, "real")
     shipped = R._LIFECYCLE_FILE.read_text(encoding="utf-8").lower()
     assert "measured" not in shipped and "quote" not in shipped.replace(
         "not a replacement quote", ""
@@ -274,18 +274,18 @@ def test_lg_07_05_reading_the_boundary_changes_no_pack_comparison_or_template():
 
 # ── G2: display-only wiring leaves existing output byte-equal ────────────────
 
-PINNED = {  # sha256 of the existing comparison / reference, measured on master 8c52627a
+PINNED = {  # sha256 of the existing comparison / reference, measured on master 8c52627a; measured again on 2026-12-31, when the electrolysis money year became 2025 and the file hash moved (library review T4)
     (AEC, 2025): (
-        "bca7db113365c7fa9987e3e78ad573564b59aa793e39e588cc44cc34a6fa10d2",
-        "d6c9bbd5882853666407ef27108315872c210d5a32c80c918d2d9b0b813d0602",
+        "69b231788a7f71999cf8a662377ae5bc3f315b7887b6dc451650faea9ae6bf93",
+        "ea5a77e03d817ecafc97b8dc9ad6ce334f833f033b16d8f2039f08cc0eb51472",
     ),
     (PEM, 2030): (
-        "a541874fb16ce1fc3115e1a99f298c28b3de5712c1668a56b2852dfa589f7c7c",
-        "e160716ab01fd09b7dc2eea8c8d2e8e51ba45ba53be8b9f84dbddcb1d89ba665",
+        "c8559b2e90fd9fa1a843147ef85343685c9d09c4780fc12f11bcf7f40d0dfd53",
+        "be61d580ae1b15c00fd598379d812005d698796582ed7d6f670e26c9df350685",
     ),
     ("onwind", 2030): (
         "b9d84f7dc4bca1ef028b85a9437e84cfd481082e76d41ce2342f9964b08d2c8f",
-        "05916e52abb61aa508487d8af2899f19ede7c099c0bf2385883293eed594a611",
+        "66921e66608b4a0d10362624f3844e196d1d01a1882a1b40328452a6de695d72",
     ),
 }
 
@@ -321,12 +321,12 @@ def test_detail_adds_a_separate_lifecycle_key_for_electrolysers_only():
 def test_pins_existing_constant_and_both_files_are_exact():
     assert (
         R._EXPECTED_SHA256
-        == "902258be6632a18bc050b604eae1275b3c181124e88af6a6e9bcd3f67a18a11c"
+        == "6135ea4ad612564461db1d516b003a638170fa819a3209d52ad1c1753867c6fa"
     )
     assert hashlib.sha256(R._DATA_FILE.read_bytes()).hexdigest() == R._EXPECTED_SHA256
     assert (
         R._LIFECYCLE_SHA256
-        == "2a6290fb7919dd74cdd4bd1e7dbf270803573dedc6689716bd5a9f177c3ab8c6"
+        == "b9423023aaac5126621c61d9162293ff563edcb3fa6f1edf679871ff2c00fe23"
     )
     assert (
         hashlib.sha256(R._LIFECYCLE_FILE.read_bytes()).hexdigest()
@@ -390,7 +390,7 @@ def test_every_value_cites_sheet_cell_hash_licence_and_money_year(tech, year):
     assert b.source_url == "https://ens.dk/media/6444/download"
     assert b.licence == "CC-BY-4.0" and "No endorsement is implied" in b.attribution
     assert b.source_sheet == ("80 AEC 100 MW" if tech == AEC else "80 PEMEC 100 MW")
-    assert b.currency_year == 2020
+    assert b.currency_year == 2025
     for v in b.cells.values():
         assert (
             v.cell.startswith(col)

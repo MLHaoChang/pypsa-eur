@@ -64,7 +64,7 @@ def test_input_priced_electrolyser_overnight_is_written_unscaled(efficiency):
 
 def test_changing_efficiency_after_apply_does_not_move_the_cost():
     n = _net()
-    # 2020 EUR beside the pack's 2025 EUR (MONEY-YEAR-1): confirmed, as the user would
+    # the confirm is still passed, as a user would; since the label is 2025 EUR like the pack, none is asked
     p = A.plan(n, {}, "Link", "electrolyser", "electrolysis-aec-100mw", 2030, confirm=["money_year"])
     A.require_confirmed(p)
     _apply(n, p)
@@ -179,7 +179,7 @@ def test_stamp_records_source_money_year_currency_and_approval_per_field():
     assert set(stamps) == {"overnight_cost", "lifetime", "fom_cost", "efficiency"}
     over = stamps["overnight_cost"]
     assert over["source"].startswith(f"eu-dea-2026-08#{ref.reference_hash[:16]}")
-    assert (over["status"], over["currency"], over["currency_year"]) == ("customised", "EUR", 2020)
+    assert (over["status"], over["currency"], over["currency_year"]) == ("customised", "EUR", 2025)
     assert over["approved_by"] == "tester@example.com"
     assert stamps["lifetime"].get("currency") is None
     P.mark_customised(n, "Link", "electrolyser", ["overnight_cost"])
@@ -214,7 +214,8 @@ def test_wrong_class_unknown_asset_and_storage_are_refused():
 
 ROUTE = "/api/network/library_reference"
 PREVIEW = "/api/library_reference/preview"
-# The DEA electrolyser is 2020 EUR beside the pack's 2025 EUR (MONEY-YEAR-1): confirmed up front.
+# The DEA electrolyser is 2025 EUR like the pack (library review T4; it was labelled 2020 before): the confirmation
+# sent up front is no longer asked for, and sending it is harmless.
 AEC = {"component_class": "Link", "name": "electrolyser",
        "technology": "electrolysis-aec-100mw", "projection_year": 2030, "confirm": ["money_year"]}
 

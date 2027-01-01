@@ -89,6 +89,43 @@ _REFERENCE_SOURCE = re.compile(
 )
 
 
+#: The lead of the reason on a cost whose reference corrected its money year after the cost was applied.
+MONEY_YEAR_CORRECTED = "money year corrected"
+
+
+def reference_money_years(entry: dict) -> tuple[int, int] | None:
+    """(labelled, right) for a cost of any component class applied from a Library reference entry whose
+    money year was corrected since, and that still records the old year. None otherwise: once the user
+    has applied the reference again (which records today's pin and year), and for a price typed by hand."""
+    if entry.get("status") != "customised":
+        return None
+    # A price the user typed over an applied reference keeps that reference's source and money year
+    # (`mark_customised` drops only the approval). It is the user's own figure: nothing to apply again.
+    if not entry.get("approved_at"):
+        return None
+    m = _REFERENCE_SOURCE.match(str(entry.get("source")))
+    if m is None:
+        return None
+    from services.library import europe_reference as R
+
+    years = R.money_year_correction(m["id"], m["hash"], m["technology"])
+    return (
+        years if years is not None and entry.get("currency_year") == years[0] else None
+    )
+
+
+def reference_money_year_corrected(entry: dict) -> str | None:
+    """The reason for the out-of-date mark of such a cost, in plain words; None when there is none."""
+    from services.library import europe_reference as R
+
+    years = reference_money_years(entry)
+    return (
+        None
+        if years is None
+        else f"{MONEY_YEAR_CORRECTED} ({R.money_year_corrected_text(*years)})"
+    )
+
+
 def _dc_reference_unrecorded(component_class: str, entry: dict) -> str | None:
     """A Library reference applied before TCU-05 recorded no scale input. Only a Generator takes
     a DC-priced reference (every other class refuses `output_electric_dc`), so its source is
@@ -109,7 +146,10 @@ def _dc_reference_unrecorded(component_class: str, entry: dict) -> str | None:
         ref = R.load_europe_technology_reference(m["technology"], int(m["year"]))
     except Exception:  # noqa: BLE001 - any failure to read it back: the basis is unknown
         return f"{NOT_RECORDED} (the applied reference cannot be read back)"
-    if ref.reference_id != m["id"] or ref.reference_hash[:16] != m["hash"]:
+    same = ref.reference_hash[:16] == m["hash"] or R.unchanged_since(
+        m["id"], m["hash"], m["technology"]
+    )
+    if ref.reference_id != m["id"] or not same:
         return f"{NOT_RECORDED} (the applied reference is from another release)"
     return NOT_RECORDED if ref.capacity_basis_code == "output_electric_dc" else None
 
@@ -143,6 +183,11 @@ def _priced_with(component_class: str, field: str, entries: dict[str, dict]):
         scaled, basis = _recorded_input(over), over
     if scaled is not None:
         return scaled
+    # Judged by the field's own record, not the investment's: an applied upkeep beside a typed
+    # investment keeps its line, and a typed upkeep beside an applied investment gets none.
+    corrected = reference_money_year_corrected(entry)
+    if corrected is not None:
+        return Unrecorded(corrected)
     if _priced_by_scaling_rule(component_class, basis):
         return Unrecorded(NOT_RECORDED)
     why = _dc_reference_unrecorded(component_class, basis)

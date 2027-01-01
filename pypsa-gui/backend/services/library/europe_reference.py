@@ -17,11 +17,20 @@ from pydantic import BaseModel, ConfigDict, StrictBool, ValidationError
 from services.library.defaults_pack.loader import CostPart, DefaultsPack, DefaultsPackError, PackValue
 
 _DATA_FILE = Path(__file__).with_name("reference_data") / "eu-dea-2026-08.json"
-_EXPECTED_SHA256 = "902258be6632a18bc050b604eae1275b3c181124e88af6a6e9bcd3f67a18a11c"
+_EXPECTED_SHA256 = "6135ea4ad612564461db1d516b003a638170fa819a3209d52ad1c1753867c6fa"
+#: Earlier pins of this file, and what the correction after each one changed (README, "Corrections"). A cost applied
+#: under an earlier pin keeps that pin in its source id: an entry no correction touched is today's entry, and one
+#: whose money year was corrected says so wherever the cost is shown. Nothing stored is changed.
+_EARLIER_PINS: dict[str, dict] = {
+    "902258be6632a18bc050b604eae1275b3c181124e88af6a6e9bcd3f67a18a11c": {
+        "money_year": (2020, 2025),
+        "technologies": ("electrolysis-aec-100mw", "electrolysis-pem-100mw"),
+    },
+}
 # LG-07: the display-only electrolyser lifecycle boundary has its own file and its own pin, so
 # a wrong or missing file refuses only that loader, never the reference above (C3).
 _LIFECYCLE_FILE = Path(__file__).with_name("reference_data") / "eu-dea-2026-08-h2-lifecycle.json"
-_LIFECYCLE_SHA256 = "2a6290fb7919dd74cdd4bd1e7dbf270803573dedc6689716bd5a9f177c3ab8c6"
+_LIFECYCLE_SHA256 = "b9423023aaac5126621c61d9162293ff563edcb3fa6f1edf679871ff2c00fe23"
 # LG-06: the display-only utility Li-ion battery reference; own file, own pin (a wrong or
 # missing file refuses only the battery loader).
 _BATTERY_FILE = Path(__file__).with_name("reference_data") / "eu-dea-2026-08-storage-battery.json"
@@ -68,6 +77,31 @@ def _catalogue() -> dict:
     if hashlib.sha256(raw).hexdigest() != _EXPECTED_SHA256:
         raise DefaultsPackError("European technology reference bytes differ from the pinned release")
     return json.loads(raw)
+
+
+def _earlier_pin(reference_id: str, hash16: str) -> dict | None:
+    if reference_id != _DATA_FILE.stem:
+        return None
+    return next((what for pin, what in _EARLIER_PINS.items() if pin[:16] == hash16), None)
+
+
+def unchanged_since(reference_id: str, hash16: str, technology: str) -> bool:
+    """A cost applied from `technology` under an earlier pin of the reference reads today's entry: no
+    correction since that pin touched it."""
+    pin = _earlier_pin(reference_id, hash16)
+    return pin is not None and technology not in pin["technologies"]
+
+
+def money_year_correction(reference_id: str, hash16: str, technology: str) -> tuple[int, int] | None:
+    """(labelled, right) when `technology` was applied under a pin whose money year was corrected later."""
+    pin = _earlier_pin(reference_id, hash16)
+    return pin["money_year"] if pin is not None and technology in pin["technologies"] else None
+
+
+def money_year_corrected_text(labelled: int, right: int) -> str:
+    """The one sentence for a cost applied before a money-year correction, wherever that cost is shown."""
+    return (f"The reference labelled this price {labelled} money, but its source says {right}. The price is the "
+            "same, but the investment case converts it from the wrong year. Apply it again to correct the year.")
 
 
 def available_europe_technology_references() -> tuple[tuple[str, int], ...]:

@@ -531,6 +531,14 @@ def _converted(case) -> tuple:
     return tuple(c for c in getattr(case, "money_conversions", ()) or () if c.converted is not None)
 
 
+
+def _reference_year(note: str | None) -> dict:
+    """Whether the cost's reference corrected its money year since (library review T4), and to which year."""
+    flag, _, right = (note or "").partition(":")
+    on = flag == "reference_year_corrected" and right.isdigit()
+    return {"reference_year_corrected": on, "reference_right_year": int(right) if on else None}
+
+
 def _money_conversion_block(case) -> dict[str, Any]:
     """The costs recorded in another money year than the case's (MONEY-YEAR-2, -3): the
     `converted` ones with what they were, and the `kept` ones, used as recorded, with the
@@ -560,7 +568,8 @@ def _money_conversion_block(case) -> dict[str, Any]:
         "assumed": bool(converted),
         "sized_as_recorded": any(c.asset not in outside for c in converted),
         "converted": [{**row(c), "converted": _num(c.converted),
-                       "year_from_investment": c.note == "year_from_investment"} for c in converted],
+                       "year_from_investment": c.note == "year_from_investment",
+                       **_reference_year(c.note)} for c in converted],
         "kept": [kept(c) for c in case.money_conversions if c.converted is None],
     }
     return money_text.with_sentences(block)

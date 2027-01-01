@@ -1412,7 +1412,7 @@ function quantityText(q: unknown, basis: unknown): string {
 
 /** One cost the case converted to its own money year. */
 export interface MoneyCost {
-  id: string; name: string; item: string; amount: string; year: string; yearAssumed: boolean; converted: string
+  id: string; name: string; item: string; amount: string; year: string; yearAssumed: boolean; yearCorrected: string | null; converted: string
 }
 
 export interface MoneyConversionView {
@@ -1444,6 +1444,8 @@ export function costConversion(report: InvestmentCaseReportPayload | null | unde
       name: assetLabel(String(c.asset ?? NOT_ESTABLISHED)), item: text(c.item_text) ?? '',
       amount: said(c.amount), converted: said(c.converted), year: String(c.money_year),
       yearAssumed: c.year_from_investment === true,
+      yearCorrected: c.reference_year_corrected === true && typeof c.reference_right_year === 'number'
+        ? String(c.reference_right_year) : null,
     }
   })
   const kept = rows(b.kept).map(c => text(c.text)).filter(t => t !== null)
