@@ -365,7 +365,8 @@ def _values(text: str, ident: str, place: str) -> list[dict[str, str]]:
         while index < len(text) and text[index].isalpha():
             index += 1
         unit = text[unit_start:index]
-        if unit.lower() not in _UNITS:
+        suffix = text[_space_end(text, index) :]
+        if unit.lower() not in _UNITS or suffix.startswith("/"):
             continue
         try:
             for part in value.replace(" x ", "/").split("/"):

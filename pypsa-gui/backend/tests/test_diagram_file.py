@@ -270,7 +270,7 @@ def test_wrapped_cell_and_custom_layer_keep_explicit_link():
 
 
 def test_numbers_and_shape_evidence_are_not_partial_matches():
-    label = "Outline 1e3 MW, 1..2 MW, 3×2.5 MW"
+    label = "Outline 1e3 MW, 1..2 MW, 3×2.5 MW, 5 MW/h, 4 MW / h"
     result = _propose(_vertex("x", label, style="shape=load;tooltip=solar"))
     assert result["units"][0]["kind"] == "load"
     assert [row["value"] for row in result["values"]] == ["1e3", "3 x 2.5"]
