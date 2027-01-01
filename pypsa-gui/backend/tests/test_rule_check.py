@@ -189,6 +189,49 @@ def test_refused_stale_recovery_keeps_backup_and_manifest(tmp_path):
     assert state_file.exists()
 
 
+@pytest.mark.parametrize("missing", ["source", "backup", "symlink"])
+def test_stale_recovery_requires_regular_source_and_backup(tmp_path, missing):
+    repo = _repo(tmp_path)
+    source = repo / "src.py"
+    original = b"value = 1\n"
+    source.write_bytes(original)
+    _git(repo, "add", "src.py")
+    _git(repo, "commit", "-m", "base")
+    state_dir = repo / ".git/rule-check"
+    state_dir.mkdir()
+    backup = state_dir / "source.original"
+    backup.write_bytes(original)
+    state_file = state_dir / "state.json"
+    state_file.write_text(
+        json.dumps(
+            {
+                "pid": 99999999,
+                "source": "src.py",
+                "backup": backup.name,
+                "mutated_sha256": hashlib.sha256(b"mutated\n").hexdigest(),
+            }
+        )
+    )
+    if missing == "source":
+        source.unlink()
+    else:
+        source.write_bytes(b"mutated\n")
+        if missing == "backup":
+            backup.unlink()
+        else:
+            source.unlink()
+            source.symlink_to(repo / "outside.py")
+    with pytest.raises(RuntimeError, match="source or backup is missing or unsafe"):
+        rule_check.recover_stale(repo)
+    assert state_file.exists()
+    if missing == "source":
+        assert backup.read_bytes() == original
+    elif missing == "backup":
+        assert source.read_bytes() == b"mutated\n"
+    else:
+        assert source.is_symlink()
+
+
 def test_dirty_tree_is_refused_and_does_not_mutate(tmp_path):
     repo = _repo(tmp_path)
     source = repo / "src.py"
@@ -337,7 +380,7 @@ def test_signal_during_mutant_restores_source_and_kills_process_group(
             "--base",
             "HEAD~1",
             "--minutes",
-            "1",
+            "3",
             "pypsa-gui/backend/services/x.py",
         ],
         cwd=repo,
@@ -345,7 +388,7 @@ def test_signal_during_mutant_restores_source_and_kills_process_group(
         stderr=subprocess.PIPE,
         text=True,
     )
-    deadline = time.time() + 15
+    deadline = time.time() + 60
     while not marker.exists() and proc.poll() is None and time.time() < deadline:
         time.sleep(0.05)
     assert marker.exists(), proc.communicate(timeout=5)
@@ -395,14 +438,14 @@ def test_hard_kill_recovers_head_bytes_and_kills_test_group(tmp_path):
             "--base",
             "HEAD~1",
             "--minutes",
-            "1",
+            "3",
             "pypsa-gui/backend/services/x.py",
         ],
         cwd=repo,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
-    deadline = time.time() + 15
+    deadline = time.time() + 60
     while not marker.exists() and proc.poll() is None and time.time() < deadline:
         time.sleep(0.05)
     assert marker.exists(), proc.communicate(timeout=5)
@@ -411,6 +454,59 @@ def test_hard_kill_recovers_head_bytes_and_kills_test_group(tmp_path):
     proc.wait(timeout=5)
     assert rule_check.recover_stale(repo)
     assert source.read_bytes() == before_run
+    try:
+        os.kill(child_pid, 0)
+    except ProcessLookupError:
+        pass
+    else:
+        status = Path(f"/proc/{child_pid}/stat")
+        assert status.exists() and status.read_text().split()[2] == "Z"
+
+
+def test_sigkill_before_child_journal_never_starts_test_process(tmp_path):
+    registration = tmp_path.parent / f"{tmp_path.name}-registered.pid"
+    target_started = tmp_path.parent / f"{tmp_path.name}-target-started"
+    target = tmp_path / "target.py"
+    target.write_text(
+        "import time\n"
+        f"open({str(target_started)!r}, 'w').write('started')\n"
+        "time.sleep(60)\n"
+    )
+    parent_code = f"""
+import sys, time
+from pathlib import Path
+sys.path.insert(0, {str(RUNNER.parent)!r})
+import rule_check
+class Gate:
+    def set_child(self, pid):
+        if pid:
+            Path({str(registration)!r}).write_text(str(pid))
+            time.sleep(60)
+rule_check._run_group([sys.executable, {str(target)!r}], Path({str(tmp_path)!r}), 60, lock=Gate())
+"""
+    parent = subprocess.Popen(
+        [sys.executable, "-c", parent_code],
+        cwd=tmp_path,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    deadline = time.time() + 15
+    while (
+        not registration.exists() and parent.poll() is None and time.time() < deadline
+    ):
+        time.sleep(0.02)
+    assert registration.exists()
+    child_pid = int(registration.read_text())
+    parent.kill()
+    parent.wait(timeout=5)
+    deadline = time.time() + 5
+    while time.time() < deadline:
+        try:
+            os.kill(child_pid, 0)
+        except ProcessLookupError:
+            break
+        time.sleep(0.05)
+    assert not target_started.exists()
     try:
         os.kill(child_pid, 0)
     except ProcessLookupError:

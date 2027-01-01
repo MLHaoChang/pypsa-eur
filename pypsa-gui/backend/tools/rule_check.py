@@ -144,18 +144,6 @@ def apply_site(source: str, record: dict, replacement: str) -> str:
     return source[:start] + replacement + source[end:]
 
 
-def _pid_alive(pid: int) -> bool:
-    if pid <= 0:
-        return False
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
-
-
 def recover_stale(repo: Path) -> bool:
     """Restore an interrupted run under the persistent worktree flock."""
     state_dir = _lock_directory(repo)
@@ -188,46 +176,56 @@ def _recover_stale_locked(repo: Path, state_dir: Path) -> bool:
         except ProcessLookupError:
             pass
     if state.get("source"):
-        source = repo / state["source"]
-        backup = state_dir / state["backup"]
-        if backup.exists() and source.exists():
-            original = backup.read_bytes()
-            head = subprocess.run(
-                ["git", "cat-file", "blob", f"HEAD:{state['source']}"],
-                cwd=repo,
-                capture_output=True,
+        rel = Path(state["source"])
+        backup_name = Path(state.get("backup", ""))
+        if (
+            rel.is_absolute()
+            or ".." in rel.parts
+            or backup_name.name != state.get("backup")
+        ):
+            raise RuntimeError("unsafe recovery journal paths")
+        source = repo / rel
+        backup = state_dir / backup_name
+        if (
+            source.is_symlink()
+            or backup.is_symlink()
+            or not source.is_file()
+            or not backup.is_file()
+        ):
+            raise RuntimeError("recovery journal source or backup is missing or unsafe")
+        original = backup.read_bytes()
+        head = subprocess.run(
+            ["git", "cat-file", "blob", f"HEAD:{rel.as_posix()}"],
+            cwd=repo,
+            capture_output=True,
+        )
+        if head.returncode or head.stdout != original:
+            raise RuntimeError(
+                "stale backup does not match tracked HEAD; refusing recovery"
             )
-            if head.returncode or head.stdout != original:
-                raise RuntimeError(
-                    "stale backup does not match tracked HEAD; refusing recovery"
-                )
-            current = source.read_bytes()
-            allowed = {
-                hashlib.sha256(original).hexdigest(),
-                state.get("mutated_sha256"),
-            }
-            if hashlib.sha256(current).hexdigest() not in allowed:
-                raise RuntimeError(
-                    "source changed outside rule-check; refusing recovery"
-                )
-            if source.is_symlink() or source.stat().st_dev != state_dir.stat().st_dev:
-                raise RuntimeError("unsafe source path or recovery filesystem")
-            fd, temp_name = tempfile.mkstemp(
-                prefix="rule-check-restore-", dir=state_dir
-            )
-            temp = Path(temp_name)
+        current = source.read_bytes()
+        allowed = {
+            hashlib.sha256(original).hexdigest(),
+            state.get("mutated_sha256"),
+        }
+        if hashlib.sha256(current).hexdigest() not in allowed:
+            raise RuntimeError("source changed outside rule-check; refusing recovery")
+        if source.stat().st_dev != state_dir.stat().st_dev:
+            raise RuntimeError("unsafe source path or recovery filesystem")
+        fd, temp_name = tempfile.mkstemp(prefix="rule-check-restore-", dir=state_dir)
+        temp = Path(temp_name)
+        try:
+            with os.fdopen(fd, "wb") as out:
+                out.write(original)
+                out.flush()
+                os.fsync(out.fileno())
+            os.chmod(temp, int(state.get("mode", source.stat().st_mode & 0o777)))
+            os.replace(temp, source)
+        finally:
             try:
-                with os.fdopen(fd, "wb") as out:
-                    out.write(original)
-                    out.flush()
-                    os.fsync(out.fileno())
-                os.chmod(temp, int(state.get("mode", source.stat().st_mode & 0o777)))
-                os.replace(temp, source)
-            finally:
-                try:
-                    temp.unlink()
-                except FileNotFoundError:
-                    pass
+                temp.unlink()
+            except FileNotFoundError:
+                pass
     _clean_recovery_files(state_dir)
     return True
 
@@ -382,19 +380,26 @@ def _run_group(command: list[str], cwd: Path, timeout: float, env=None, lock=Non
         )
     proc = None
     registered = False
+    read_fd, write_fd = os.pipe()
     try:
         proc = subprocess.Popen(
-            command,
+            [sys.executable, "-c", _CHILD_GATE, str(read_fd), *command],
             cwd=cwd,
             env=env,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
             start_new_session=True,
+            pass_fds=(read_fd,),
         )
+        os.close(read_fd)
+        read_fd = -1
         if lock:
             lock.set_child(proc.pid)
             registered = True
+        os.write(write_fd, b"G")
+        os.close(write_fd)
+        write_fd = -1
         if blocked is not None:
             signal.pthread_sigmask(signal.SIG_SETMASK, blocked)
             blocked = None
@@ -421,10 +426,28 @@ def _run_group(command: list[str], cwd: Path, timeout: float, env=None, lock=Non
                     pass
                 proc.communicate()
         finally:
+            for fd in (read_fd, write_fd):
+                if fd >= 0:
+                    os.close(fd)
             if lock and registered:
                 lock.set_child(None)
             if blocked is not None:
                 signal.pthread_sigmask(signal.SIG_SETMASK, blocked)
+
+
+_CHILD_GATE = """
+import os, signal, sys
+gate = int(sys.argv[1])
+command = sys.argv[2:]
+try:
+    proceed = os.read(gate, 1)
+finally:
+    os.close(gate)
+if proceed != b'G':
+    raise SystemExit(0)
+signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGINT, signal.SIGTERM})
+os.execvpe(command[0], command, os.environ)
+"""
 
 
 def _mapped_targets(repo: Path, path: str):
