@@ -1046,28 +1046,14 @@ def test_k1_a_final_re_solve_that_raises_is_reported(
     monkeypatch.setattr(solver_service, "run_simulation", _raise_on_live)
     start(client, restore="final")
     body = _poll_url(client, url)
-    if which == "margin":
-        assert body["status"] == "failed", body
-        assert body["confident"] is False, body
-        assert body["base_restored"] is False
-        assert body["base_restore_status"] == "raised: boom"
-        assert body["final"] is None and body["nearest"] is None
-        assert body["lever_star"] is None
-        assert (
-            body["verdict"] == "The last calculation failed, results are out of date."
-        )
-        assert _cfg(client)[field] == before[field]
-        return
-    assert body["status"] == "met", body
+    assert body["status"] == "failed", body
+    assert body["confident"] is False, body
     assert body["base_restored"] is False
     assert body["base_restore_status"] == "raised: boom"
-    # UX (47): the exception stays in the log and the restore word only.
-    assert "the final re-solve failed, so your network" in body["verdict"]
-    assert "raised:" not in body["verdict"] and "boom" not in body["verdict"]
-    assert "does not hold that plan yet. Re-solve to hold it." in body["verdict"]
-    assert "APPLIED" not in body["verdict"]
-    # The setting was written before the solve (the user asked to hold it).
-    assert _cfg(client)[field] == pytest.approx(body[star_key])
+    assert body["final"] is None and body["nearest"] is None
+    assert body[star_key] is None
+    assert body["verdict"] == "The last calculation failed, results are out of date."
+    assert _cfg(client)[field] == before[field]
 
 
 def test_k5_a_marked_eh_record_keeps_the_eh_report_rule(tmp_path):
