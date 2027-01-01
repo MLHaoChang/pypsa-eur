@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import time
 from datetime import date
 
 import numpy as np
@@ -593,12 +594,580 @@ def test_a_counterfactual_above_the_poc_and_the_supply_is_flagged(reset_backend)
     assert all(ln.amount is not None for ln in cf.lines)       # flagged, rated as metered
 
 
+# ── losses between the meter and the load (owner decision DC-LOSSES-1) ───────
+
+CO2 = {"eur_per_t_by_year": {2030: 100.0}, "money_year": 2030, "source": "test",
+       "grid_t_per_mwh": 0.4, "grid_source": "test"}
+
+
+def _lossy_f6(cable=1.0, transformer=1.0, by_hour=None):
+    """The F6 site with losses on its import link and on the one-way link behind the meter."""
+    n = _f6_network()
+    n.links.loc["poc_site", "p_min_pu"] = 0.0
+    n.links.loc["import", "efficiency"] = cable
+    n.links.loc["poc_site", "efficiency"] = transformer
+    if by_hour is not None:
+        n.links_t["efficiency"] = pd.DataFrame({"poc_site": by_hour}, index=n.snapshots)
+    return n
+
+
+def _f6_case(n, com=None, **kw):
+    n, cfg = _solve(n, com or _f6_com(), **kw)
+    return _case(n, cfg, _fin(cod_by_asset={"pv": COD}))
+
+
 @pytest.mark.live_solve
-def test_a_lossy_poc_chain_refuses_the_case(reset_backend):
-    n, cfg = _solve(_edge7(), _commercial(OWNED, contracts=[]))
-    n.links.loc["poc_site", "efficiency"] = 0.98       # the structure check reads the network
-    assert _refused(n, cfg, _fin(annualise=True)).code == \
-        "counterfactual_not_established:lossy_poc"
+@pytest.mark.parametrize("cable, transformer", [(0.98, 1.0), (1.0, 0.98), (0.995, 0.99)])
+def test_with_losses_a_plant_that_makes_nothing_saves_nothing(reset_backend, cable, transformer):
+    """The plan and the site without it buy the losses alike: bill, commodity and CO2 net to 0 line by line."""
+    n = _lossy_f6(cable, transformer)
+    n.generators_t.p_max_pu["pv"] = 0.0
+    case = _f6_case(n, {**_f6_com(), "co2_price": CO2})
+    (t,), (cf,) = case.templates, case.counterfactual
+    act, cfl = _lines(t), _lines(cf)
+    keys = ["bill:energy", "bill:demand", "asset:opex:Generator:grid_supply", "co2:grid_import"]
+    assert [cfl[k].amount for k in keys] == pytest.approx([act[k].amount for k in keys], rel=1e-7)
+    assert cfl["co2:grid_import"].amount == pytest.approx(
+        -100.0 * 0.4 * 26 * 365 / (cable * transformer), rel=1e-6)
+
+
+@pytest.mark.live_solve
+def test_the_site_without_the_plant_buys_its_losses_by_hand(reset_backend):
+    """The F6 figures over 0.995 × 0.99: every load hour is bought with the losses on the way."""
+    case = _f6_case(_lossy_f6(0.995, 0.99))
+    (cf,) = case.counterfactual
+    cfl, way = _lines(cf), 0.995 * 0.99
+    assert cfl["bill:energy"].amount == pytest.approx(-3_960.0 * 365 / way, abs=0.01)
+    assert cfl["bill:demand"].amount == pytest.approx(-1_500 * 9.0 * 12 / way, abs=0.01)
+    assert cfl["asset:opex:Generator:grid_supply"].amount == pytest.approx(
+        -50.0 * 26 * 365 / way, abs=0.01)
+    assert _flag_num(case.flags, "counterfactual_includes_losses:2030:") == pytest.approx(
+        26 * 365 * (1 / way - 1), abs=0.01)
+
+
+@pytest.mark.live_solve
+def test_the_losses_named_for_a_week_are_a_years_when_the_case_is(reset_backend):
+    n = _lossy_f6(0.98)
+    n.set_snapshots(n.snapshots[:168])
+    n, cfg = _solve(n, _f6_com())
+    case = _case(n, cfg, _fin(cod_by_asset={"pv": COD}, annualise=True))
+    assert _flag_num(case.flags, "counterfactual_includes_losses:2030:") == pytest.approx(
+        26 * 365 * (1 / 0.98 - 1), rel=1e-4)
+
+
+@pytest.mark.live_solve
+def test_the_losses_named_take_the_factor_of_the_cases_own_lines(reset_backend):
+    """364 days count as a year (within 0.5 %): the lines are not scaled, so neither is the loss beside them."""
+    n = _lossy_f6(0.98)
+    n.set_snapshots(n.snapshots[:8736])
+    n, cfg = _solve(n, _f6_com())
+    case = _case(n, cfg, _fin(cod_by_asset={"pv": COD}, annualise=True))
+    assert not any(f.startswith("template_annualised") for f in case.flags)
+    (cf,) = case.counterfactual
+    assert _lines(cf)["asset:opex:Generator:grid_supply"].amount == pytest.approx(-50.0 * 26 * 364 / 0.98, abs=0.01)
+    assert _flag_num(case.flags, "counterfactual_includes_losses:2030:") == pytest.approx(
+        26 * 364 * (1 / 0.98 - 1), abs=0.01)
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("price,named", [(50.0, True), (0.0, False)])
+def test_a_site_that_buys_nothing_says_the_energy_of_the_comparison_has_no_line(reset_backend, price, named):
+    """The PV covers every hour: the plan has no commodity line to set the comparison's against."""
+    n = _lossy_f6(1.0)
+    n.generators_t.p_max_pu["pv"] = 1.0
+    n.generators.loc["grid_supply", "marginal_cost"] = price
+    case = _f6_case(n)
+    assert ("counterfactual_commodity_omitted:no_actual_import" in case.flags) is named
+
+
+@pytest.mark.live_solve
+def test_losses_that_differ_by_hour_are_bought_in_their_hour(reset_backend):
+    hours = np.tile(np.arange(24), 365)
+    case = _f6_case(_lossy_f6(by_hour=np.where(hours < 6, 0.8, 1.0)))
+    (cf,) = case.counterfactual
+    assert _lines(cf)["bill:energy"].amount == pytest.approx(
+        -(6 * 60 / 0.8 + 3_600.0) * 365, abs=0.01)
+
+
+@pytest.mark.live_solve
+def test_a_converter_behind_the_losses_is_bought_with_them(reset_backend):
+    """A heat pump of the site takes its 0.5 MW behind the same lossy link as the load."""
+    n = _lossy_f6(1.0, 0.98)
+    n.add("Bus", "heat", carrier="heat")
+    n.add("Link", "pump", bus0="site", bus1="heat", p_nom=5.0, efficiency=2.0)
+    n.add("Load", "heat_load", bus="heat", p_set=1.0)
+    case = _f6_case(n)
+    (cf,) = case.counterfactual
+    assert _lines(cf)["asset:opex:Generator:grid_supply"].amount == pytest.approx(
+        -50.0 * (26 + 12) * 365 / 0.98, abs=0.01)
+
+
+@pytest.mark.live_solve
+def test_what_the_connection_cannot_carry_is_priced_at_the_load(reset_backend):
+    """The connection limits the meter: 1.3 MW there is 1.04 MW at the load. The rest is unserved load, not import."""
+    n = _lossy_f6(0.8, 1.0)
+    n.links.loc["import", "p_nom"] = 1.3            # 1.04 MW at the load: the plan carries every hour
+    n, cfg = _solve(n, _f6_com(), voll=1000.0)
+    case = _case(n, cfg, _fin(cod_by_asset={"pv": COD}), lost_load={"lost_load_t": pd.DataFrame()})
+    (cf,) = case.counterfactual
+    unserved = (1.5 - 1.3 * 0.8) * 4 * 365
+    assert _flag_num(case.flags, "counterfactual_shed_at_voll:") == pytest.approx(unserved, abs=0.01)
+    assert _lines(cf)["counterfactual:shed_at_voll"].amount == pytest.approx(-1000.0 * unserved, rel=1e-6)
+    assert _lines(cf)["asset:opex:Generator:grid_supply"].amount == pytest.approx(
+        -50.0 * (20 / 0.8 + 4 * 1.3) * 365, abs=0.01)
+
+
+@pytest.mark.live_solve
+def test_the_load_behind_the_largest_losses_is_shed_first(reset_backend):
+    """10 MW connection, 6 MW behind 0.90 and 5 MW without losses: 11.667 MW at the meter. 1.5 MW behind the losses
+    frees the 1.667 MW, as a solve would choose; shared over both loads it would be 1.571 MW."""
+    n = _lossy_f6()
+    n.links.loc["import", "p_nom"] = 10.0
+    n.links.loc["poc_site", "p_nom"] = 20.0
+    n.generators.loc["grid_supply", "p_nom"] = 20.0
+    n.generators.loc["pv", "p_nom"] = 5.0
+    n.generators_t.p_max_pu["pv"] = 1.0
+    n.loads_t.p_set["load"] = 5.0
+    n.add("Bus", "hall", carrier="AC")
+    n.add("Link", "feeder", bus0="site", bus1="hall", p_nom=10.0, efficiency=0.9)
+    n.add("Load", "hall_load", bus="hall", p_set=6.0)
+    n, cfg = _solve(n, _f6_com(), voll=1000.0)
+    case = _case(n, cfg, _fin(cod_by_asset={"pv": COD}), lost_load={"lost_load_t": pd.DataFrame()})
+    assert _flag_num(case.flags, "counterfactual_shed_at_voll:") == pytest.approx(1.5 * 8760, rel=1e-6)
+    (cf,) = case.counterfactual
+    assert _lines(cf)["asset:opex:Generator:grid_supply"].amount == pytest.approx(-50.0 * 10 * 8760, rel=1e-6)
+    # Lost after the shed: 4.5 MW behind 0.90.
+    assert _flag_num(case.flags, "counterfactual_includes_losses:2030:") == pytest.approx(0.5 * 8760, rel=1e-6)
+
+
+@pytest.mark.live_solve
+def test_a_site_whose_whole_load_is_shed_names_no_losses(reset_backend):
+    """An island: its lossy connection is closed, so nothing passes it and nothing is lost."""
+    n = _lossy_f6(0.98)
+    n.links.loc["import", "p_max_pu"] = 0.0
+    n.generators.loc["pv", "p_nom"] = 5.0
+    n.generators_t.p_max_pu["pv"] = 1.0
+    n, cfg = _solve(n, _f6_com(), voll=1000.0)
+    case = _case(n, cfg, _fin(cod_by_asset={"pv": COD}), lost_load={"lost_load_t": pd.DataFrame()})
+    assert _flag_num(case.flags, "counterfactual_shed_at_voll:") == pytest.approx(26 * 365, abs=0.01)
+    assert not any(f.startswith("counterfactual_includes_losses") for f in case.flags)
+
+
+def test_the_shed_goes_on_to_the_next_load_and_follows_the_hour():
+    from services.results.finance_case import _shed_most_lossy_first
+
+    load = np.array([[6.0, 6.0], [5.0, 5.0]])
+    eff = np.array([[0.9, 1.0], [1.0, 0.5]])
+    # Hour 1: all 6 MW (6.667 metered), then 1 MW more. Hour 2: the other load is the lossy one.
+    assert _shed_most_lossy_first(load, eff, np.array([6.0 / 0.9 + 1.0, 2.0])) == pytest.approx([7.0, 1.0])
+
+
+def _owner_builds(n, efficiency):
+    n.links.loc["poc_site", ["efficiency", "overnight_cost", "discount_rate", "lifetime"]] = [
+        efficiency, 1_000.0, 0.07, 25.0]
+    vf = copy.deepcopy(F6_VF)
+    vf["asset_owners"].append({"asset_id": "poc_site", "component": "Link", "owner": "site"})
+    return _f6_com(vf=vf), _fin(cod_by_asset={"pv": COD, "poc_site": COD})
+
+
+@pytest.mark.live_solve
+def test_the_losses_of_a_link_the_owner_builds_are_not_charged_to_the_site_without_it(reset_backend):
+    """Its only way in is the owner's own link: refused in its own words. Loss-free it stays as it was, and a second
+    way that is not the owner's is the one that counts."""
+    n = _lossy_f6()
+    com, fin = _owner_builds(n, 0.98)
+    n, cfg = _solve(n, com)
+    err = _refused(n, cfg, fin)
+    assert err.code == "counterfactual_not_established:lossy_poc"
+    assert "link of the owner" in str(err) and "stands today" in str(err)
+
+    n = _lossy_f6()
+    com, fin = _owner_builds(n, 1.0)
+    n, cfg = _solve(n, com)
+    case = _case(n, cfg, fin)
+    assert _lines(case.counterfactual[0])["asset:opex:Generator:grid_supply"].amount == pytest.approx(
+        -50.0 * 26 * 365, abs=0.01)
+    assert not any(f.startswith("counterfactual_includes_losses") for f in case.flags)
+
+    n = _lossy_f6()
+    com, fin = _owner_builds(n, 0.98)
+    n.add("Link", "old", bus0="poc", bus1="site", p_nom=5.0, efficiency=0.9)
+    n, cfg = _solve(n, com)
+    assert _lines(_case(n, cfg, fin).counterfactual[0])["asset:opex:Generator:grid_supply"].amount == \
+        pytest.approx(-50.0 * 26 * 365 / 0.9, abs=0.01)
+
+
+@pytest.mark.live_solve
+def test_line_losses_the_solve_counts_are_named(reset_backend):
+    n = _lossy_f6()
+    n.remove("Link", "poc_site")
+    n.add("Line", "cable", bus0="poc", bus1="site", x=0.1, r=0.01, s_nom=10.0)
+    n, cfg = _solve(n, _f6_com())
+    fin = _fin(cod_by_asset={"pv": COD})
+    assert "counterfactual_without_line_losses" not in _case(n, cfg, fin).flags
+    counted = dataclasses.replace(cfg, transmission_losses=True)
+    assert "counterfactual_without_line_losses" in _case(n, counted, fin).flags
+    # The security-constrained solve counts no line losses, whatever the setting says.
+    secured = dataclasses.replace(counted, sclopf=True)
+    assert "counterfactual_without_line_losses" not in _case(n, secured, fin).flags
+
+
+def test_a_stored_case_of_a_site_with_losses_reads_out_of_date():
+    """Its comparison site was refused or bought no losses. A heat pump's own efficiency is no loss on the way."""
+    from services.results.finance_case import network_rules
+
+    n = _lossy_f6()
+    n.add("Bus", "heat", carrier="heat")
+    n.add("Link", "pump", bus0="site", bus1="heat", p_nom=5.0, efficiency=3.0)
+    assert "losses_on_the_way" not in network_rules(n, _f6_com())
+    hour = np.asarray(n.snapshots.hour)
+    for lossy in (_lossy_f6(0.98), _lossy_f6(1.0, 0.98), _lossy_f6(by_hour=np.where(hour < 1, 0.9, 1.0))):
+        assert network_rules(lossy, _f6_com())["losses_on_the_way"] == 1
+        assert "losses_on_the_way" not in network_rules(lossy, {"poc_link": "import"})
+    lossy.links.loc["poc_site", "active"] = False
+    assert "losses_on_the_way" not in network_rules(lossy, _f6_com())
+
+
+def _two_cables(n):
+    n.add("Link", "import2", bus0="grid", bus1="poc", p_nom=5.0, efficiency=0.9, eh_role="grid_import")
+
+
+def _two_ways(n):
+    n.links.loc["poc_site", "efficiency"] = 0.99
+    n.add("Link", "second", bus0="poc", bus1="site", p_nom=1.0, efficiency=0.98)
+
+
+def _both_directions(n):
+    n.links.loc["poc_site", ["efficiency", "p_min_pu"]] = [0.99, -1.0]
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("change", [_two_cables, _two_ways, _both_directions])
+def test_losses_that_depend_on_the_flow_refuse_the_case(reset_backend, change):
+    """Which way the power takes is not known without a solve of that site."""
+    n = _lossy_f6()
+    change(n)
+    com = _f6_com()
+    if "import2" in n.links.index:
+        com.update(group_contract="hub", group_members=["import", "import2"], group_cap_mw=60.0)
+    n, cfg = _solve(n, com)
+    assert _refused(n, cfg, _fin(cod_by_asset={"pv": COD})).code == "counterfactual_not_established:lossy_poc"
+
+
+def test_a_load_behind_two_ways_of_other_losses_is_refused_too():
+    """The two ways meet one bus before the load: what arrives there is as unknown as at the bus itself. Behind a
+    loss-free way of its own it is known again."""
+    from services.commercial import lp_bindings as lp
+    from services.results.finance_case import FinanceRefused, _efficiency_from_meter
+
+    n = _lossy_f6()
+    for b in ("m", "hall"):
+        n.add("Bus", b, carrier="AC")
+    n.add("Link", ["w1", "w2"], bus0="site", bus1="m", p_nom=5.0, efficiency=[0.9, 0.8])
+    n.add("Link", "feeder", bus0="m", bus1="hall", p_nom=5.0, efficiency=1.0)
+    parsed, load = lp._parse(_f6_com()), {"hall": np.ones(len(n.snapshots))}
+    with pytest.raises(FinanceRefused, match="“hall” depends on the way"):
+        _efficiency_from_meter(n, parsed, set(), load)
+    n.add("Link", "clean", bus0="site", bus1="hall", p_nom=5.0, efficiency=1.0)
+    assert _efficiency_from_meter(n, parsed, set(), load) == {}
+
+
+def _arrives(n, *owned, load=1.5):
+    """What arrives at the F6 site per MW the meter bills, without the `owned` parts: one number, or per hour."""
+    from services.commercial import lp_bindings as lp
+    from services.results.finance_case import _efficiency_from_meter
+
+    com = _f6_com()
+    if "import2" in n.links.index:
+        com.update(group_contract="hub", group_members=["import", "import2"], group_cap_mw=60.0)
+    got = _efficiency_from_meter(n, lp._parse(com), set(owned), {"site": np.full(len(n.snapshots), load)})
+    eff = got.get("site", np.ones(1))
+    return float(eff[0]) if np.ptp(eff) == 0.0 else eff
+
+
+@pytest.mark.parametrize("comp", ["Line", "Transformer"])
+def test_a_line_the_owner_builds_takes_no_losses_off_the_site_without_it(comp):
+    n = _lossy_f6(1.0, 0.9)
+    if comp == "Transformer":
+        n.buses.loc["poc", "v_nom"] = 110.0
+    n.add(comp, "new", bus0="poc", bus1="site", x=0.1, s_nom=10.0)
+    assert _arrives(n) == 1.0
+    assert _arrives(n, (comp, "new")) == pytest.approx(0.9)
+    # The only way in, and it loses nothing: the figure stays as it was.
+    n.remove("Link", "poc_site")
+    assert _arrives(n, (comp, "new")) == 1.0
+
+
+def test_an_import_link_the_owner_builds_is_no_way_of_the_site_without_it():
+    from services.results.finance_case import FinanceRefused
+
+    n = _lossy_f6()
+    n.add("Link", "import2", bus0="grid", bus1="poc", p_nom=5.0, efficiency=0.95, eh_role="grid_import")
+    mine = ("Link", "import2")
+    with pytest.raises(FinanceRefused, match="import links lose different shares"):
+        _arrives(n, mine)                               # uncosted: it is the connection the site has
+    n.links.loc["import2", "overnight_cost"] = 1_000.0
+    assert _arrives(n, mine) == 1.0
+
+    n = _lossy_f6(0.98)
+    assert _arrives(n, ("Link", "import")) == pytest.approx(0.98)
+    n.links.loc["import", "overnight_cost"] = 1_000.0
+    with pytest.raises(FinanceRefused, match="only an import link the owner builds"):
+        _arrives(n, ("Link", "import"))
+    n.links.loc["import", "efficiency"] = 1.0
+    assert _arrives(n, ("Link", "import")) == 1.0
+
+
+def test_an_import_link_that_delivers_nothing_is_refused():
+    from services.results.finance_case import FinanceRefused
+
+    with pytest.raises(FinanceRefused, match="import links lose different shares"):
+        _arrives(_lossy_f6(0.0))
+
+
+@pytest.mark.parametrize("link", ["import", "poc_site"])
+def test_a_link_that_delivers_without_limit_is_no_way_without_cost(link):
+    from services.results.finance_case import FinanceRefused
+
+    n = _lossy_f6()
+    n.links.loc[link, "efficiency"] = np.inf
+    with pytest.raises(FinanceRefused) as err:
+        _arrives(n)
+    assert err.value.code == "counterfactual_not_established:lossy_poc"
+
+
+def test_a_second_output_without_a_figure_is_none():
+    """A `bus2` column without `efficiency2`, and one whose name only looks like a port."""
+    from services.results.finance_case import _further_outputs
+
+    n = _lossy_f6()
+    n.links["bus2"], n.links["bus\u00b2"] = "site", "site"
+    n.links = n.links.drop(columns="efficiency2", errors="ignore")
+    assert _further_outputs(n, "poc_site") == []
+    n.links_t["efficiency2"] = pd.DataFrame({"poc_site": 0.5}, index=n.snapshots)
+    assert _further_outputs(n, "poc_site") == ["site"]
+
+
+def _row_of_buses(count, second_way):
+    """The F6 site with `count` buses in a row behind it; `second_way`: each also feeds the next but one."""
+    n = _lossy_f6()
+    n.set_snapshots(n.snapshots[:24])
+    row = [f"r{i}" for i in range(count)]
+    n.add("Bus", row, carrier="AC")
+    n.add("Link", "first", bus0="site", bus1="r0", p_nom=5.0, efficiency=0.99)
+    n.add(
+        "Link",
+        [f"a{i}" for i in range(count - 1)],
+        bus0=row[:-1],
+        bus1=row[1:],
+        p_nom=5.0,
+        efficiency=0.99,
+    )
+    if second_way:
+        n.add(
+            "Link",
+            [f"b{i}" for i in range(count - 2)],
+            bus0=row[:-2],
+            bus1=row[2:],
+            p_nom=5.0,
+            efficiency=0.97,
+        )
+    return n
+
+
+@pytest.mark.parametrize("second_way", [False, True])
+def test_a_large_site_with_losses_answers_in_seconds(second_way):
+    """The case is built under the network lock: 1,600 buses with two ways each took two minutes."""
+    from services.commercial import lp_bindings as lp
+    from services.results import finance_case as fc
+
+    n, last = _row_of_buses(1_600, second_way), "r1599"
+    started = time.process_time()
+    args = n, lp._parse(_f6_com()), set(), {last: np.ones(24)}
+    if second_way:
+        with pytest.raises(
+            fc.FinanceRefused, match=f"“{last}” depends on the way"
+        ) as err:
+            fc._efficiency_from_meter(*args)
+        assert err.value.code == "counterfactual_not_established:lossy_poc"
+    else:
+        assert fc._efficiency_from_meter(*args)[last] == pytest.approx(0.99**1_600)
+    assert time.process_time() - started < 20.0
+
+
+def test_past_the_limit_a_second_way_of_other_losses_is_unknown_unsearched(monkeypatch):
+    """The feed back from the hall to the site is no way of its own, which only the search can tell."""
+    from services.results import finance_case as fc
+
+    n = _lossy_f6(1.0, 0.98)
+    n.add("Bus", "hall", carrier="AC")
+    n.add(
+        "Link",
+        ["out", "back"],
+        bus0=["site", "hall"],
+        bus1=["hall", "site"],
+        p_nom=5.0,
+        efficiency=0.9,
+    )
+    assert _arrives(n) == pytest.approx(0.98)
+    monkeypatch.setattr(fc, "_MAX_WAY_SEARCHES", 0)
+    with pytest.raises(fc.FinanceRefused, match="“site” depends on the way"):
+        _arrives(n)
+
+
+def test_a_link_that_runs_both_ways_is_a_way_only_without_losses():
+    from services.results.finance_case import FinanceRefused
+
+    n = _lossy_f6(0.98)
+    n.links.loc["poc_site", "p_min_pu"] = -1.0
+    assert _arrives(n) == pytest.approx(0.98)
+    n.links.loc["poc_site", "efficiency"] = 0.9
+    with pytest.raises(FinanceRefused, match="depends on the way the power takes"):
+        _arrives(n)
+    # Beside a way with a fixed loss, whichever the search finds first.
+    n.add("Link", "second", bus0="poc", bus1="site", p_nom=5.0, efficiency=0.9)
+    with pytest.raises(FinanceRefused, match="depends on the way the power takes"):
+        _arrives(n)
+
+
+def test_a_connection_without_size_brings_nothing_so_nothing_is_lost():
+    n = _lossy_f6(0.98, 0.9)
+    n.links.loc["import", "p_nom"] = 0.0
+    assert _arrives(n) == 1.0                           # the whole load is shed
+
+
+def test_a_way_counts_in_the_periods_it_is_in_service():
+    """A loss-free link from 2040 on takes no losses off 2030; one that retires brings them back."""
+    n = _network(multi=True)
+    n.links["p_nom_extendable"] = False
+    n.links.loc["poc_site", ["efficiency", "p_min_pu"]] = [0.9, 0.0]
+    n.add("Link", "later", bus0="poc", bus1="site", p_nom=99.0, build_year=2040, lifetime=30.0)
+    first = n.snapshots.get_level_values(0) == 2030
+    assert _arrives(n) == pytest.approx(np.where(first, 0.9, 1.0))
+    n.links.loc["later", ["build_year", "lifetime"]] = [2030, 10.0]
+    assert _arrives(n) == pytest.approx(np.where(first, 1.0, 0.9))
+
+
+def test_a_way_counts_with_the_size_it_has():
+    """A candidate that is not built leads nowhere; a loss-free one too narrow for the load leaves the split open."""
+    from services.results.finance_case import FinanceRefused
+
+    n = _lossy_f6(1.0, 0.9)
+    n.add("Link", "second", bus0="poc", bus1="site", p_nom_extendable=True, efficiency=1.0)
+    assert _arrives(n) == pytest.approx(0.9)
+    n.links.loc["second", "efficiency"] = 0.95
+    assert _arrives(n) == pytest.approx(0.9)
+    n.links.loc["second", ["efficiency", "p_nom_opt"]] = [1.0, 0.1]
+    with pytest.raises(FinanceRefused, match="“site” depends on the way"):
+        _arrives(n)
+    n.links.loc["second", "p_nom_opt"] = 1.5
+    assert _arrives(n) == 1.0
+    # Two side by side carry it together; alone, the narrow one is the only way and keeps its figure.
+    n.links.loc["second", "p_nom_opt"] = 0.8
+    n.add("Link", "third", bus0="poc", bus1="site", p_nom=0.7)
+    assert _arrives(n) == 1.0
+    n.remove("Link", ["poc_site", "third"])
+    assert _arrives(n) == 1.0
+
+
+def test_a_line_counts_with_the_share_of_its_size_it_may_carry():
+    from services.results.finance_case import FinanceRefused
+
+    n = _lossy_f6(1.0, 0.9)
+    n.add("Line", "beside", bus0="poc", bus1="site", x=0.1, s_nom=2.0)
+    assert _arrives(n) == 1.0
+    n.lines.loc["beside", "s_max_pu"] = 0.5             # 1 MW, less than the load
+    with pytest.raises(FinanceRefused, match="“site” depends on the way"):
+        _arrives(n)
+
+
+def test_a_link_counts_with_the_share_of_its_size_it_may_carry():
+    from services.results.finance_case import FinanceRefused
+
+    n = _lossy_f6(1.0, 0.9)
+    n.add("Link", "second", bus0="poc", bus1="site", p_nom=2.0)
+    assert _arrives(n) == 1.0
+    n.links.loc["second", "p_max_pu"] = 0.5             # 1 MW, less than the load
+    with pytest.raises(FinanceRefused, match="“site” depends on the way"):
+        _arrives(n)
+
+
+def test_a_link_that_runs_both_ways_counts_backwards_with_what_it_may_carry_that_way():
+    from services.results.finance_case import FinanceRefused
+
+    n = _lossy_f6(1.0, 0.9)
+    n.add("Link", "second", bus0="site", bus1="poc", p_nom=2.0, p_min_pu=-1.0)
+    assert _arrives(n) == 1.0
+    n.links.loc["second", "p_min_pu"] = -0.5            # 1 MW towards the site, less than the load
+    with pytest.raises(FinanceRefused, match="“site” depends on the way"):
+        _arrives(n)
+
+
+def test_a_battery_behind_a_charging_and_a_discharging_link_is_no_second_way():
+    n = _lossy_f6(1.0, 0.98)
+    n.add("Bus", "cells", carrier="AC")
+    n.add("Link", ["charge", "discharge"], bus0=["site", "cells"], bus1=["cells", "site"], p_nom=5.0, efficiency=0.95)
+    assert _arrives(n) == pytest.approx(0.98)
+
+
+def test_a_load_further_behind_a_lossy_link_that_runs_both_ways_is_refused():
+    from services.commercial import lp_bindings as lp
+    from services.results.finance_case import FinanceRefused, _efficiency_from_meter
+
+    n = _lossy_f6(1.0, 0.98)
+    n.links.loc["poc_site", "p_min_pu"] = -1.0
+    n.add("Bus", "hall", carrier="AC")
+    n.add("Link", "feeder", bus0="site", bus1="hall", p_nom=5.0, efficiency=0.9)
+    with pytest.raises(FinanceRefused, match="“hall” depends on the way"):
+        _efficiency_from_meter(n, lp._parse(_f6_com()), set(), {"hall": np.ones(len(n.snapshots))})
+
+
+def test_a_load_that_only_a_conversion_or_a_dead_link_reaches_is_refused():
+    from services.results.finance_case import FinanceRefused
+
+    n = _lossy_f6(1.0, 0.0)
+    with pytest.raises(FinanceRefused, match="“site” depends on the way"):
+        _arrives(n)
+    n = _lossy_f6()
+    n.add("Bus", "tank", carrier="hydrogen")
+    n.remove("Link", "poc_site")
+    n.add("Link", "electrolyser", bus0="poc", bus1="tank", p_nom=5.0, efficiency=0.7)
+    n.add("Link", "fuel_cell", bus0="tank", bus1="site", p_nom=5.0, efficiency=0.5)
+    with pytest.raises(FinanceRefused, match="“site” depends on the way"):
+        _arrives(n)
+
+
+def test_the_owners_part_without_losses_counts_where_nothing_else_leads():
+    n = _lossy_f6()
+    n.add("Bus", "mid", carrier="AC")
+    n.add("Link", "old", bus0="poc", bus1="mid", p_nom=5.0, efficiency=0.9)
+    n.links.loc["poc_site", "bus0"] = "mid"
+    assert _arrives(n, ("Link", "poc_site")) == pytest.approx(0.9)
+
+
+def test_a_load_on_a_further_output_of_a_link_is_refused():
+    """How much import that output takes depends on what the first one delivers."""
+    from services.results.finance_case import FinanceRefused, network_rules
+
+    n = _lossy_f6()
+    n.add("Bus", "mid", carrier="heat")
+    n.remove("Link", "poc_site")
+    n.add("Link", "unit", bus0="poc", bus1="mid", bus2="site", p_nom=5.0, efficiency=0.5, efficiency2=0.4)
+    with pytest.raises(FinanceRefused, match="“site” depends on the way"):
+        _arrives(n)
+    assert network_rules(n, _f6_com())["losses_on_the_way"] == 1
+    n.links.loc["unit", "efficiency2"] = -0.4           # an input: it leads nowhere
+    assert _arrives(n) == 1.0
+    assert "losses_on_the_way" not in network_rules(n, _f6_com())
+
+
+@pytest.mark.live_solve
+def test_two_ways_with_the_same_losses_are_one(reset_backend):
+    n = _lossy_f6(1.0, 0.98)
+    n.add("Link", "second", bus0="poc", bus1="site", p_nom=1.0, efficiency=0.98)
+    (cf,) = _f6_case(n).counterfactual
+    assert _lines(cf)["asset:opex:Generator:grid_supply"].amount == pytest.approx(
+        -50.0 * 26 * 365 / 0.98, abs=0.01)
 
 
 # ── multi-period, staged builds ─────────────────────────────────────────────
@@ -986,7 +1555,8 @@ def test_b9_the_counterfactual_hash(reset_backend):
     n, cfg = _solve(_f6_network(), _f6_com())
     case = _case(n, cfg, _fin(cod_by_asset={"pv": COD}))
     h = case.counterfactual_hash
-    assert isinstance(h, str) and len(h) == 16
+    # A site that loses nothing keeps the hash it had before losses were bought (DC-LOSSES-1).
+    assert h == "0bb08d99faf17eee"
     assert _case(n, cfg, _fin(cod_by_asset={"pv": COD})).counterfactual_hash == h
     # Not the finance inputs: the tariff, the served load, the connection, the commodity.
     assert _case(n, cfg, _fin(cod_by_asset={"pv": COD}, wacc_nominal=0.08)) \

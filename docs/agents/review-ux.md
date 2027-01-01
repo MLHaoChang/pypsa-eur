@@ -12,6 +12,12 @@ Post each verdict as a PR comment, with the attribution footer: `UX OK @<full sh
 - A PNG added under `.scratch/` that is not a `.small.png` (longest side at most 800 px, from `scripts/coord/shots.sh`) is NOT OK: ask the builder to commit the `.small` copy and keep the full-size image in its own scratch (SHOTS-SMALL-1). The Guards job fails it too; full-size PNGs already on master are left alone.
 - Harness temp files (`*.tmp.tsx`) are never committed under `src/`; a shot script removes them in a `finally` block (#1195, UX-RULES-1107).
 
+## Rebuilt pages
+
+- The pages of the C and D tasks in `.scratch/integrated-tool-2026-12-31/` are read by the Design check (see its `who.md`), against `.scratch/one-template-2026-12-30/design-rules.md` and the approved pictures. This file goes on for today's pages.
+- The Design check posts `UX OK @<full sha>: …` or `UX NOT OK @<full sha>: …`, in the form above: the merge check reads no other word for a page. On these PRs only the Design check posts them.
+- Every rule of this file holds on a rebuilt page too; only where `design-rules.md` says something different, `design-rules.md` holds.
+
 ## Navigation
 
 - Every jump in `layout/flowNavigation.ts` that leaves the user's view goes through `withReturn(...)`, so "Back to <origin>" is set. In Guided, Back restores the origin slide panel (`o.panel ?? 'hubDesign'`).

@@ -44,7 +44,7 @@ import logging
 
 from fastapi import HTTPException
 
-from services import campus_electrical_service as ce, campus_island_sync
+from services import campus_electrical_service as ce, campus_island_sync, campus_island_verdict
 from services.adequacy.lole_verdict import finite
 
 logger = logging.getLogger(__name__)
@@ -122,6 +122,10 @@ def _state(project) -> dict:
     if not events.is_file() or events.stat().st_mtime > path.stat().st_mtime:
         return {"state": "stale", "recommendation": rec,
                 "reason": f"The campus run changed since these settings were recommended; {again}"}
+    if campus_island_verdict.older_plan(run):
+        return {"state": "stale", "recommendation": rec,
+                "reason": f"These settings are out of date: {campus_island_verdict.OLDER_PLAN}. Run the campus study, then "
+                          f"{again}"}
     if ce._stale(project, ce.campus_dir(project)):
         return {"state": "stale", "recommendation": rec,
                 "reason": "The campus file, the island settings, the network or the library changed since the campus run "
@@ -250,6 +254,9 @@ def enqueue_settings(project, user=None, *, allow_i_max: bool = False) -> dict:
     if not (_run_dir(project) / ce.cs.FREQ_EVENTS_CSV).is_file():
         raise HTTPException(status_code=422, detail="the last campus run has no frequency check; run "
                                                     "the campus study with island requirements first")
+    if campus_island_verdict.older_plan(_run_dir(project)):
+        raise HTTPException(status_code=422, detail=f"The last campus run is out of date: {campus_island_verdict.OLDER_PLAN}. "
+                                                    "Run the campus study again first")
     job, created = sq.solve_queue.enqueue_unique(
         project.name, project_key=project_registry.registry_key(project),
         storage_dir=str(project_registry.ensure_project_dir(project)),

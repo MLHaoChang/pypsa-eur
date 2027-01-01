@@ -43,18 +43,20 @@ Rules — strict on what cannot be known, explicit about every repair:
 """
 from __future__ import annotations
 
+import csv
 import datetime as _dt
 import hashlib
 import io
 import math
 import re
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import pandas as pd
 
 from services.profile_gen.engine import ProfileGenError
+from services.text_times import read_times
 
 PROVENANCE = "measured"
 MAX_INTERPOLATE_H = 6
@@ -67,6 +69,13 @@ _ENERGY = {"Wh": 1e-6, "kWh": 1e-3, "MWh": 1.0, "GWh": 1e3}
 _CANONICAL = {u.lower(): u for u in (*_POWER, *_ENERGY)}
 _UNIT_IN_HEADER = re.compile(r"^(.*?)\s*[\[(]\s*([A-Za-z]+)\s*[\])]\s*$")
 _OFFSET = re.compile(r"(?:[+-]\d{2}:?\d{2}|Z)$")
+_HYPHEN_DATE_ONLY = re.compile(r"\d{1,2}\s*-\s*\d{1,2}\s*-\s*\d{4}")
+_AMBIGUOUS_DOT = re.compile(r"[+-]?[1-9]\d{0,2}\.\d{3}")
+_CLEAR_DOT = re.compile(
+    r"[+-]?(?:[0-9]+\.(?:[0-9]{1,2}|[0-9]{4,})|(?:0|[1-9][0-9]{3,})\.[0-9]{3})"
+)
+_MAX_LOAD_COLUMNS = 2_000
+_GROUPED_COMMA = re.compile(r"[+-]?\d{1,3}(?:(?:\.\d{3})+,\d+|(?:\.\d{3}){2,})")
 
 
 class LoadUploadError(ProfileGenError):
@@ -99,19 +108,78 @@ class MeasuredLoad:
     unmatched: list[str] = field(default_factory=list)
 
 
-def _read_table(blob: bytes, filename: str) -> pd.DataFrame:
+def _check_load_columns(count: int) -> None:
+    if count > _MAX_LOAD_COLUMNS:
+        raise UploadFormatError("A load file may hold up to 2,000 columns.")
+
+
+def _read_table(
+    blob: bytes, filename: str
+) -> tuple[pd.DataFrame, Literal["workbook", "semicolon", "comma"]]:
     name = (filename or "").lower()
     try:
         if name.endswith((".xlsx", ".xls")):
-            return pd.read_excel(io.BytesIO(blob), index_col=0)
+            from gridspine.ingest import xlsx_safe
+
+            if name.endswith(".xlsx") or blob.startswith(b"PK"):
+                try:
+                    xlsx_safe.check_xlsx(blob)
+                except xlsx_safe.NotXlsxArchiveError as exc:
+                    if blob.startswith(b"PK\x03\x04"):
+                        raise exc.__cause__ from None
+                    # Pandas still classifies non-ZIP input, including legacy .xls.
+            with pd.ExcelFile(io.BytesIO(blob)) as workbook:
+                _check_load_columns(len(workbook.parse(index_col=0, nrows=0).columns))
+                # Keep workbook text distinct from native numeric cells.
+                return workbook.parse(index_col=0, dtype=object), "workbook"
         head = blob[:4096].decode("utf-8-sig", errors="replace").splitlines()[:1]
         first = head[0] if head else ""
         european = first.count(";") > first.count(",")
-        return pd.read_csv(io.BytesIO(blob), index_col=0,
-                           sep=";" if european else ",",
-                           decimal="," if european else ".")
+        separator = ";" if european else ","
+        with io.TextIOWrapper(io.BytesIO(blob), encoding="utf-8-sig", newline="") as header:
+            rows = csv.reader(header, delimiter=separator)
+            columns = next((row for row in rows if row and (len(row) > 1 or row[0].strip())), ())
+            _check_load_columns(len(columns) - 1)
+        # The comma-decimal parser keeps dot spellings as text for the ambiguity check.
+        table = pd.read_csv(
+            io.BytesIO(blob), index_col=0, sep=separator, decimal="," if european else ".",
+            low_memory=not european,
+        )
+        return table, "semicolon" if european else "comma"
+    except UploadFormatError:
+        raise
     except Exception as exc:  # noqa: BLE001 — every parser error is a refusal
         raise UploadFormatError(f"could not read {filename!r}: {exc}") from None
+
+
+def _read_number_text(table: pd.DataFrame, *, decimal_comma: bool) -> None:
+    first = None
+    for column in table.select_dtypes(include=["object", "string"]).columns:
+        cells = table[column].map(lambda value: value.strip() if isinstance(value, str) else None)
+        ambiguous = cells.str.fullmatch(_AMBIGUOUS_DOT, na=False)
+        if ambiguous.any() and (
+            not cells.str.fullmatch(_CLEAR_DOT, na=False).any()
+            or cells.str.contains(r",|\..*\.", na=False).any()
+        ):
+            row = int(ambiguous.to_numpy(dtype=bool).argmax())
+            if first is None or row < first[0]:
+                first = row, column, cells.iloc[row]
+        if decimal_comma:
+            grouped = cells.str.fullmatch(_GROUPED_COMMA, na=False)
+            cells = cells.mask(grouped, cells.str.replace(".", "", regex=False))
+            normalized = cells.str.replace(",", ".", regex=False)
+            table[column] = normalized.where(cells.notna(), table[column]).astype(object)
+    if first is not None:
+        row, column, value = first
+        instruction = (
+            "Write the number without thousands separators and use a comma for decimals."
+            if decimal_comma
+            else "Type the value as a number in the workbook."
+        )
+        raise UploadFormatError(
+            f"row {row + 2}, column {column}: {value} can be a decimal or use a "
+            f"thousands separator. {instruction}"
+        )
 
 
 def _utc_index(raw: pd.Index, timezone: str | None, default_timezone: str | None,
@@ -121,18 +189,20 @@ def _utc_index(raw: pd.Index, timezone: str | None, default_timezone: str | None
     as_text = pd.Index(raw).astype(str).str.strip()
     has_offset = as_text.str.contains(_OFFSET)
     if has_offset.any():
+        has_offset &= ~as_text.str.fullmatch(_HYPHEN_DATE_ONLY)
+    if has_offset.any():
         if not has_offset.all():
             raise UploadFormatError(
                 "some timestamps carry a UTC offset and some do not; export "
                 "them all with offsets, or all on one wall clock")
         try:
-            idx = pd.to_datetime(as_text, utc=True, format="mixed")
+            idx = read_times(raw, utc=True)
         except (TypeError, ValueError) as exc:
             raise UploadFormatError(f"unreadable timestamps ({exc})") from None
         notes = ["timezone_ignored_file_has_offsets"] if timezone else []
         return idx.tz_localize(None), "UTC (from the file's offsets)", notes, None
     try:
-        idx = pd.DatetimeIndex(pd.to_datetime(raw, format="mixed"))
+        idx = read_times(raw)
     except (TypeError, ValueError) as exc:
         raise UploadFormatError(f"unreadable timestamps ({exc})") from None
     if idx.tz is not None:
@@ -259,7 +329,7 @@ def read_load_upload(blob: bytes, filename: str, *, unit: str | None,
     if annual_mwh is not None and not (math.isfinite(float(annual_mwh))
                                        and float(annual_mwh) > 0):
         raise UploadFormatError(f"annual_mwh must be a positive number, got {annual_mwh!r}")
-    table = _read_table(blob, filename)
+    table, file_kind = _read_table(blob, filename)
     if table.shape[1] == 0:
         raise UploadFormatError("the file needs a timestamp column and at least one load column")
     keep, unmatched = _columns(table.columns, unit, only)
@@ -269,6 +339,12 @@ def read_load_upload(blob: bytes, filename: str, *, unit: str | None,
             f"loads {sorted(only or [])[:20]})")
     idx, basis, notes, zone = _utc_index(table.index, timezone, default_timezone)
     table = table[[k[0] for k in keep]]
+    if file_kind == "semicolon":
+        table = table.copy()
+    if file_kind == "workbook":
+        table = table.infer_objects()
+    if file_kind != "comma":
+        _read_number_text(table, decimal_comma=file_kind == "semicolon")
     table.columns = [k[1] for k in keep]
     table.index = idx
     table = table[table.index.notna()].sort_index()
@@ -287,13 +363,22 @@ def read_load_upload(blob: bytes, filename: str, *, unit: str | None,
             f"the file's step is {median_min:g} min; a load profile needs hourly "
             "or finer readings (a coarser mean loses the shape)")
 
+    values = table.to_numpy(copy=False)
+    if values.dtype.kind in "biuf":
+        numeric = table
+        bad = np.isinf(values)
+    else:
+        numeric = table.apply(pd.to_numeric, errors="coerce")
+        bad = ~np.isfinite(numeric.to_numpy()) & table.notna().to_numpy()
+    if bad.any():
+        column = int(bad.any(axis=0).argmax())
+        row = int(bad[:, column].argmax())
+        name = table.columns[column]
+        raise UploadFormatError(f"column {name}: {table.iat[row, column]} is not a number")
+
     cols: dict[str, pd.Series] = {}
-    for col, name, u in zip(table.columns, table.columns, (k[2] for k in keep)):
-        raw = pd.to_numeric(table[col], errors="coerce")
-        bad = raw.isna() & table[col].notna()
-        if bad.any():
-            raise UploadFormatError(
-                f"column {name!r}: {table[col][bad].iloc[0]!r} is not a number")
+    for name, u in zip(table.columns, (k[2] for k in keep)):
+        raw = numeric[name]
         if (raw < 0).any():
             raise UploadFormatError(
                 f"column {name!r} has a negative reading at {raw[raw < 0].index[0]}; "

@@ -135,6 +135,8 @@ function stagedGoalText(g: McGoalVerdict, worst: EhStage): string {
       : missed.length > 1 ? `${missed.slice(0, -1).join(', ')} and ${missed[missed.length - 1]}` : worst.period
     return `Reliability goal not reached in ${years}${missed.length > 1 ? `, worst in ${worst.period}` : ''}: ${hours}${g.store_order ? `, ${g.store_order}` : ''}. ${goal}`
   }
+  // A verdict held back for the critical load names that reason, as for a plan of one period.
+  if (g.withheld) return `${verdictWord('inconclusive')} in ${worst.period}: ${hours}, but not a pass. ${g.withheld} ${goal}`
   if (g.undecided) return g.undecided
   const settle = g.settle_draws != null
     ? ` About ${g.settle_draws.toLocaleString('en-GB')} draws would settle it.` : ''
@@ -150,6 +152,7 @@ export function mcGoalText(g: McGoalVerdict): string {
   const goal = `${trim(g.target_lole_h)} h/yr goal`
   if (g.verdict === 'pass') return `${verdictWord('pass')}: at or under the ${goal}`
   if (g.verdict === 'miss') return `Reliability goal not reached: above the ${goal}${g.store_order ? `, ${g.store_order}` : ''}`
+  if (g.withheld) return `${verdictWord('inconclusive')}: at or under the ${goal}, but not a pass. ${g.withheld}`
   if (g.undecided) return g.undecided
   const settle = g.settle_draws != null
     ? `; about ${g.settle_draws.toLocaleString('en-GB')} draws would settle it` : ''
@@ -817,7 +820,8 @@ export function McPanel() {
           {m && <BatteryNote batteries={m.batteries} unit={basisSuffix(m)} />}
           <SiteAssumedNote rows={m?.site_assumed} settled={payload?.sites_marked} />
 
-          <AssumedDataLines said={result?.assumed_ranges} noData={result?.no_failure_data?.holds ? null : result?.no_failure_data?.text} testId="mc-assumed-data" />
+          <AssumedDataLines said={result?.assumed_ranges} noData={result?.no_failure_data?.holds ? null : result?.no_failure_data?.text}
+            notCounted={result?.not_counted} testId="mc-assumed-data" />
 
           <div className="flex flex-col gap-1">
             <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">

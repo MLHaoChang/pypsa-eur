@@ -393,7 +393,7 @@ export function worstPeriod(m: CoptPayload['metrics']): string | null {
 
 export interface ScopeStatement {
   id: 'storage' | 'link_counted' | 'link_never_fails' | 'link_open' | 'link_more' | 'link_bypassed'
-    | 'link_unmarked' | 'feeder_not_counted' | 'no_limits' | 'import_rounded' | 'mc_differs' | 'grid_limited' | 'site_assumed' | 'ranking' | 'ranking_events'
+    | 'link_unmarked' | 'feeder_not_counted' | 'no_limits' | 'import_rounded' | 'grid_limited' | 'site_assumed' | 'ranking' | 'ranking_events'
   text: string
   /** The links the sentence quotes, each as “name”. */
   names: string[]
@@ -415,7 +415,7 @@ export function ScopeStatements({ lines, testId, ranking = false }: {
   ranking?: boolean
 }) {
   const guided = useUIStore(s => s.uiMode !== 'expert')
-  const shown = lines?.filter(s => ranking ? s.id !== 'mc_differs' : !s.id.startsWith('ranking'))
+  const shown = lines?.filter(s => ranking || !s.id.startsWith('ranking'))
   if (!shown?.length) return null
   const words = (s: ScopeStatement) => guided
     ? s.names.reduce((text, name) => text.replace(`“${name}”`, () => `“${displayName(name)}”`), s.text)

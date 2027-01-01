@@ -530,10 +530,11 @@ def test_a_fifteen_minute_range_is_read_back_with_its_step_in_hours(baseline):
     assert set(_net().snapshot_weightings["objective"]) == {0.25}
 
 
-def test_a_calendar_frequency_weighs_each_row_one(baseline):
+def test_a_calendar_frequency_weighs_each_row_its_hours(baseline):
     args = {"start": "2026-01-01", "end": "2026-04-01", "freq": "MS"}
     _check(_run("set_snapshots", args), "completed")
-    assert set(_net().snapshot_weightings["objective"]) == {1.0}
+    # January, February, March, and the one day of April the window holds
+    assert list(_net().snapshot_weightings["objective"]) == [744, 672, 744, 24]
 
 
 def test_another_range_is_not_the_requested_one(baseline):

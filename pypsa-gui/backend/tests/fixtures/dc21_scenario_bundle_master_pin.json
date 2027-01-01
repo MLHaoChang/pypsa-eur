@@ -624,7 +624,7 @@
          "value": null
         },
         "frequency_band": {
-         "cite": "EU RfG (2016/631) and DCC (2016/1388), Continental Europe: DCC Art. 12(1) and Annex I, Table 1 (demand facilities); RfG Art. 13(1)(a) Table 2 (generating modules)",
+         "cite": "EU RfG (2016/631) and DCC (2016/1388), Continental Europe: DCC Art. 12(1) and Annex I, Table 1 (demand facilities); RfG Art. 13(1)(a) Table 2 (generating modules); the DCC binds new sites connected to the transmission system (Art. 3(1)); on a distribution grid the value is indicative and the national rule decides; that is the demand side: the RfG binds generating modules from type A on any grid (Art. 13(1)(a))",
          "pass_rule": "within",
          "source": "code",
          "unit": "Hz",
@@ -1050,7 +1050,7 @@
          "value": null
         },
         "frequency_band": {
-         "cite": "EU RfG (2016/631) and DCC (2016/1388), Continental Europe: DCC Art. 12(1) and Annex I, Table 1 (demand facilities); RfG Art. 13(1)(a) Table 2 (generating modules)",
+         "cite": "EU RfG (2016/631) and DCC (2016/1388), Continental Europe: DCC Art. 12(1) and Annex I, Table 1 (demand facilities); RfG Art. 13(1)(a) Table 2 (generating modules); the DCC binds new sites connected to the transmission system (Art. 3(1)); on a distribution grid the value is indicative and the national rule decides; that is the demand side: the RfG binds generating modules from type A on any grid (Art. 13(1)(a))",
          "pass_rule": "within",
          "source": "code",
          "unit": "Hz",
@@ -1476,7 +1476,7 @@
          "value": null
         },
         "frequency_band": {
-         "cite": "EU RfG (2016/631) and DCC (2016/1388), Continental Europe: DCC Art. 12(1) and Annex I, Table 1 (demand facilities); RfG Art. 13(1)(a) Table 2 (generating modules)",
+         "cite": "EU RfG (2016/631) and DCC (2016/1388), Continental Europe: DCC Art. 12(1) and Annex I, Table 1 (demand facilities); RfG Art. 13(1)(a) Table 2 (generating modules); the DCC binds new sites connected to the transmission system (Art. 3(1)); on a distribution grid the value is indicative and the national rule decides; that is the demand side: the RfG binds generating modules from type A on any grid (Art. 13(1)(a))",
          "pass_rule": "within",
          "source": "code",
          "unit": "Hz",

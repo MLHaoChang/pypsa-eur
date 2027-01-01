@@ -13,6 +13,7 @@ import pytest
 
 from services import dirty_state, study_state
 from services.adequacy import engine_revision as R
+from services.adequacy import metrics
 
 
 def _net(p_nom=100.0, freq="h", rate=0.05, **gen):
@@ -198,6 +199,58 @@ def test_an_older_verdict_is_old_on_any_network(made_with, by_period, old):
     assert R.outdated(rec(None), _net()) is False
     # Revision 2's own corrections do not mark a study made with it.
     assert R.outdated(rec(None), _net(p_nom=33.3)) is (made_with is None)
+
+
+def _named_like_a_bus(load, bus):
+    """``_net`` with a hydrogen bus "tank" and a load called ``load`` on ``bus``;
+    "b" and "c" are electric. A load counts by its bus (E1-46)."""
+    n = _net()
+    n.add("Bus", "tank", carrier="H2")
+    n.add("Load", load, bus=bus, p_set=1.0)
+    return n
+
+
+@pytest.mark.parametrize(
+    "load, bus, old",
+    [
+        ("tank", "b", True),
+        ("c", "tank", True),
+        ("c", "b", False),
+        ("pump", "tank", False),
+    ],
+)
+@pytest.mark.parametrize("made_with", [None, 3, 16])
+def test_a_load_named_like_a_bus_of_another_carrier_marks_it(load, bus, old, made_with):
+    # Revision 17 (E4-50): the load stood for the bus of its name.
+    n = _named_like_a_bus(load, bus)
+    assert metrics.name_clash(n) is old
+    rec = _record(**{R.ENGINE_KEY: made_with})
+    # A study without a Monte Carlo has other figures by bus.
+    plain = {**rec, "report": {"achieved_ens_permyriad": 1.0}}
+    if old or made_with == 16:  # an older one has other reasons too
+        assert R.outdated(rec, n) is old
+    assert R.outdated(plain, n) is old
+    assert R.outdated({**rec, "report": None}, n) is False
+
+
+def test_a_name_clash_is_marked_only_with_the_network_at_hand(monkeypatch):
+    clash = _named_like_a_bus("tank", "b")
+    made_with_it = _record(**{R.ENGINE_KEY: 17})
+    assert R.outdated(made_with_it, clash) is False
+    monkeypatch.setattr(R, "ENGINE_REVISION", 99)  # nor does a later correction
+    assert R.outdated(made_with_it, clash) is False
+    plain = {"achieved_ens_permyriad": 1.0}  # no Monte Carlo: no other reason
+    before = _record(report=plain, **{R.ENGINE_KEY: 16})
+    assert R.outdated(before, clash) is True
+    for n in (None, object()):
+        assert R.outdated(before, n) is False
+
+
+def test_the_open_project_marks_a_study_with_a_name_clash(open_project):
+    rec = _record(report=STAMPED, **{R.ENGINE_KEY: 16})
+    assert study_state.corrected_since(rec) is False
+    open_project.network = _named_like_a_bus("tank", "b")
+    assert study_state.corrected_since(rec) is True
 
 
 @pytest.mark.parametrize("damaged", ["text", ["a"], 3, True])
@@ -521,6 +574,37 @@ def test_a_store_alone_is_storage_too():
     assert R.outdated(_record(**{R.ENGINE_KEY: 9}), n)
 
 
+def _two_batteries(control="automatic", role="grid_import", **second):
+    n = _battery_net(role=role, relief_control=control)
+    n.add("StorageUnit", "second", bus="b", p_nom=10.0, **{"max_hours": 4.0} | second)
+    return n
+
+
+def test_only_several_batteries_with_a_control_mark_a_study_for_the_order():
+    """E4-60: made after every other correction, so only this rule is asked."""
+    from services.solver.split_storage import migrate_storage_unit
+
+    old = _record(report={"mc_lole_h": 1.0}, **{R.ENGINE_KEY: 15})
+    assert R.outdated(old, _two_batteries())
+    assert R.outdated(old, _two_batteries(control="", relief_control="automatic"))
+    assert not R.outdated(old, _two_batteries(control="none"))
+    assert not R.outdated(old, _battery_net(relief_control="automatic"))
+    alone, split = _two_batteries(), _two_batteries()
+    alone.remove("Link", "tie")  # off the grid, with nothing left that hints at one
+    alone.remove("Generator", "grid")
+    assert not R.outdated(old, alone)
+    for name in ("bess", "second"):
+        migrate_storage_unit(split, name)
+    assert R.outdated(old, split) and split.storage_units.empty
+    assert not R.outdated(old, None)
+    # A study that was refused has no hours, but its stage ran.
+    refused = {
+        "mc_lole_h": None,
+        "pipeline": {"stages": [{"stage": "mc_certify", "status": "run"}]},
+    }
+    assert R.outdated(_record(report=refused, **{R.ENGINE_KEY: 15}), _two_batteries())
+
+
 def test_every_revision_has_its_rule(monkeypatch):
     """The number follows the merge order, and git may show no conflict where two branches raise it: a revision
     without a study that it alone marks is a rule lost on the way. Add yours here."""
@@ -569,6 +653,9 @@ def test_every_revision_has_its_rule(monkeypatch):
         13: ({"mc_lole_h": 1.0}, shut),
         14: ({"mc_lole_h": 1.0}, camp),
         15: ({"mc_lole_h": 1.0}, _staged_net()),
+        16: ({"mc_lole_h": 1.0}, _two_batteries()),
+        17: ({"mc_lole_h": 1.0}, _named_like_a_bus("tank", "b")),
+        18: ({"archetype": "weak_flexible"}, _two_imports(p_max_pu=0.5)),
     }
     # 12 marks every verdict and 9 every study with must-stay-on feeders, so 3, 4, 6
     # and 11 mark no study alone any more.
@@ -651,6 +738,37 @@ def test_only_a_study_that_used_a_changed_end_is_out_of_date(monkeypatch):
     monkeypatch.delitem(A.CLASSES, "battery")
     assert R.outdated(used)
     assert not R.outdated({**used, "report": {"mc_lole_h": None}})  # nothing to correct
+
+
+def test_a_study_of_the_first_kinds_of_machine_keeps_its_figures_and_is_not_marked(
+    monkeypatch,
+):
+    """Recorded from bc0f3e6c, before parks and the template values came in: the same draws, so the same figures to the
+    last digit, and no reason to mark such a study."""
+    from services.adequacy import assumed_ranges as A
+    from services.adequacy import range_certificate
+
+    from tests.test_adequacy_range_certificate import _certificate, _hub
+
+    n = _hub(local0="battery", local1="grinding_mill")
+    # 2,000 draws at the first look, as many as were recorded; the goal is far away, so there is no second one.
+    monkeypatch.setattr(range_certificate, "CASE_DRAWS", 256_000)
+    cert = _certificate(n, target=5000.0, mc_draws=2000)
+    said = cert["assumed_ranges"]
+    assert (cert["verdict"], cert["n_samples"]) == ("pass", 2000)
+    assert (cert["lole_h_per_year"], cert["eue_mwh"]) == (81.83821428571427, 156.95)
+    # The good case is drawn further, here as far as a study without ranges (E4-32): both out at once, 0.00114 x 0.00384 x 8,760 h.
+    assert said["good_case"]["lole_h_per_year"] == pytest.approx(0.0384, abs=0.003)
+    assert said["bad_case"]["lole_h_per_year"] == 81.83821428571427
+    ends = {"battery": [2.0, 5.0, 8.0, 126.0], "grinding_mill": [14.0, 2.4, 28.5, 22.6]}
+    assert A.ends_used(n) == ends
+    record = {
+        "study": "eh_study",
+        "report": {"mc_lole_h": cert["lole_h_per_year"]},
+        R.ENGINE_KEY: R.ENGINE_REVISION,
+        A.RECORD_KEY: ends,
+    }
+    assert not R.outdated(record, n)
 
 
 def test_an_unreadable_note_of_the_ends_marks_the_study():
@@ -777,3 +895,43 @@ def test_an_older_study_whose_supply_misses_a_load_is_old(made_with, old):
     n.add("Link", "shut", bus0="far", bus1="b", p_nom=20.0, p_max_pu=0.0, carrier="AC")
     n.generators.loc[n.generators.index[0], "bus"] = "far"
     assert R.outdated(rec, n) is old
+
+
+def _two_imports(second=10.0, **kw):
+    n = _net()
+    n.add(
+        "Link",
+        "imp",
+        bus0="c",
+        bus1="b",
+        p_nom=30.0,
+        carrier="AC",
+        eh_role="grid_import",
+    )
+    n.add("Link", "imp2", bus0="c", bus1="b", p_nom=second, carrier="AC",
+          eh_role="grid_import", **kw)  # fmt: skip
+    return n
+
+
+@pytest.mark.parametrize(
+    "net, marked",
+    [
+        (lambda: None, True),
+        (lambda: object(), True),
+        (lambda: _two_imports(p_max_pu=0.5), True),
+        (lambda: _two_imports(), True),  # alike but for size: a failure leaves 30 or 10
+        (lambda: _two_imports(second=30.0, p_max_pu=0.5), False),  # equal sizes
+    ],
+)
+def test_an_older_weak_grid_study_with_imports_of_different_size_is_old(net, marked):
+    # Revision 18: the cap is shared by size.
+    assert R._cap_shared_evenly({"archetype": "weak_flexible"}, net()) is marked
+
+
+def test_only_a_weak_grid_study_before_revision_18_is_marked_for_the_cap():
+    n = _two_imports(p_max_pu=0.5)
+    weak = {"archetype": "weak_flexible"}
+    assert R.outdated(_record(report=weak, **{R.ENGINE_KEY: 17}), n)
+    assert not R.outdated(_record(report=weak, **{R.ENGINE_KEY: 18}), n)
+    strong = {"archetype": "strong_grid"}
+    assert not R.outdated(_record(report=strong, **{R.ENGINE_KEY: 17}), n)

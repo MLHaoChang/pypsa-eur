@@ -40,9 +40,10 @@ generator keeps its positional CRN substream. A network with no trusted
 import Link and no firm-backup candidate gets ``snapshot_inputs``' result
 unchanged (AL-5).
 
-``assemble_fleet`` is the one builder of units, residual and notes;
-``sampled_fleet`` (the loops) and ``eh_stages.freeze_fixed_plan`` both call
-it, each with its own ``hub_fleet_scope``.
+``assemble_fleet`` is the one builder of units, residual and notes. The loops,
+the Monte Carlo study and the hub study reach it through ``eh_stages.read_plan``,
+which adds the grid's own side and the feeders of loads that must stay on
+(E4-13). ``sampled_fleet`` is the site's own fleet alone.
 
 ``nothing_to_sample`` is the refusal every loop site shares (AL-7).
 """
@@ -95,8 +96,9 @@ def loop_scope(n, *, keep_zero_capacity: bool = False):
         sample_links=True,
         keep_zero_capacity=keep_zero_capacity,
     )
-    # GK A F8 (walkthrough 2026-11-17 issue 02): these views keep the copper
-    # plate, so they say which must-stay-on feeders only certification adds.
+    # GK A F8 (walkthrough 2026-11-17 issue 02): the screening keeps the copper
+    # plate, so it says which must-stay-on feeders it leaves out. ``read_plan``
+    # counts them and clears this.
     scope.loop_note = loop_note(scope.critical_feeders)
     return scope
 
@@ -236,10 +238,9 @@ def sampled_fleet(
     vre_assets=(),
     island=None,
 ):
-    """``MCInputs`` for the loops and the MC study: ``snapshot_inputs`` plus
-    the supplying Links (module docstring). Call under the PyPSAService lock.
-    Joint failures of a plant's units are at their average: a loop puts them
-    at the bad case itself, once the lock is free (``joint_ends.at_bad_ends``)."""
+    """``MCInputs`` of the site's own fleet: ``snapshot_inputs`` plus the
+    supplying Links (module docstring), without the grid's side and the feeders
+    (``eh_stages.read_plan``). Call under the PyPSAService lock."""
     return assemble_fleet(
         n,
         loop_scope(n, keep_zero_capacity=keep_zero_capacity),
@@ -728,7 +729,8 @@ def firm_backup_units(
             f"outage rate outside [0, 1) on firm Link(s): {', '.join(bad)}. "
             "An outage rate is a probability-like unavailability; fix the "
             "value (or clear it) before running an adequacy engine on this "
-            "network."
+            "network.",
+            bad=bad,
         )
     return split_plants(units, n, "Link", rated, cfg, island), notes, cands
 

@@ -40,7 +40,7 @@ beforeEach(() => {
   useDesignGoalStore.setState({ edits: {}, request: null })
   http.get.mockImplementation(async (url: string) => {
     if (url.endsWith('/goal') && !readable) throw new Error('409')
-    return { data: url.endsWith('/goal') ? all.confirmed : url.endsWith('/run') ? { state: 'idle', steps: STEPS } : url.endsWith('/flow') ? { sections: [] } : { state: 'none', answer: null } }
+    return { data: url.endsWith('/goal') ? all.confirmed : url.endsWith('/run') ? { state: 'idle', steps: STEPS } : url.endsWith('/run/check') ? { ready: true, saved: true, reasons: [], more: 0 } : url.endsWith('/flow') ? { sections: [] } : { state: 'none', answer: null } }
   })
   http.post.mockResolvedValue({ data: all.typed })
   http.put.mockResolvedValue({ data: {} })

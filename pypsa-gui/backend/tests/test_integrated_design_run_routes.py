@@ -48,6 +48,8 @@ def engine(monkeypatch):
     solve_queue.solve_queue.reset_for_tests()
     standing = StandIn()
     monkeypatch.setattr(run, "ENGINE", standing)
+    # What the real one needs of a project has its own tests (``test_integrated_design_start_check``).
+    monkeypatch.setattr(run.engine, "missing", lambda *_: [])
     yield standing
     standing.go.set()
     solve_queue.solve_queue.reset_for_tests()

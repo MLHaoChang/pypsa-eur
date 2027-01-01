@@ -376,6 +376,24 @@ def test_the_rating_of_a_board_without_any_fault_level_says_why(tmp_path):
     assert "calculated switch position" not in chosen.at["A", "governing"]
 
 
+def test_the_bays_of_a_board_with_a_switch_say_that_the_switch_is_not_counted(tmp_path):
+    """The bay rule counts feeders; a missing bay must not read as a checked count (E6-10)."""
+    spec = rated(mill("A"))
+    run, *_ = study(tmp_path, spec, {0: {}})
+    notes = cs.rate_campus(run)["switchgear"].set_index("bus")["bays_note"]
+    at = {
+        str(bus)
+        for w in spec["campus"]["switches"].values()
+        for bus in [
+            *w.get("source_buses", ()),
+            *(w[k] for k in ("load_bus", "from_bus", "to_bus") if k in w),
+        ]
+    }
+    assert "PUMP_BOARD" in at and set(notes.index) - at
+    for bus, note in notes.items():
+        assert note.endswith(cs.SWITCH_BAYS) == (bus in at), (bus, note)
+
+
 def test_boards_whose_names_are_numbers_keep_their_fault_level_in_the_ratings(tmp_path):
     spec = rated(mill("A"))
     c = spec["campus"]
@@ -457,8 +475,7 @@ def test_the_files_of_the_switches_go_when_the_switches_go(tmp_path):
 
 
 CLOSED = (cs.load_run_campus, cs.invest_campus, cs.voltage_stability_campus, cs.voltage_control_campus,
-          cs.strength_campus, cs.planning_campus, cs.powerfactory_campus, cs.psse_campus, cs.harmonic_scan_campus,
-          cs.ssti_screens_campus)  # fmt: skip
+          cs.strength_campus, cs.planning_campus, cs.powerfactory_campus, cs.psse_campus, cs.ssti_screens_campus)  # fmt: skip
 
 
 def test_every_other_way_in_still_refuses_switches(tmp_path, monkeypatch):
@@ -483,10 +500,12 @@ def test_a_study_opens_a_run_with_switches_only_under_its_own_name():
         in ("_run_campus_spec", "load_run_campus", "_built")
         and len(call.args) + len(call.keywords) > 1
     }
-    own = ("rank_campus", "size_campus", "rate_campus", "run_unstated", "counted_unbuilt")  # fmt: skip
+    own = ("rank_campus", "size_campus", "rate_campus", "run_unstated", "counted_unbuilt",
+           "harmonic_scan_campus")  # fmt: skip
     assert named == {(n, n) for n in own} | {
         ("_compliance_not_judged", "run_unstated"),
         ("_size_context", "size_campus"),  # its worker processes
+        ("_with_bays", "rate_campus"),
     }
     mine = f"{cs.__name__}."
     assert {r.removeprefix(mine) for r in SWITCH_READERS if r.startswith(mine)} == {

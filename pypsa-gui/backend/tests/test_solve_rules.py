@@ -137,6 +137,7 @@ def test_no_merge_drops_a_rule():
     assert list(R.RULES) == [
         "budget_single_period",
         "budget_counts_additions",
+        "demand_charge_full_year",
         "limits_per_period",
         "power_flow_with_stages",
         "n1_with_stages",
@@ -153,6 +154,7 @@ def test_no_merge_drops_a_rule():
         "constant_load_growth",
         "schedule_on_sized_link",
         "electric_by_bus",
+        "bus_named_like_a_load",
         "converter_period_weights",
         "build_years",
         "earlier_results_stay_whole",
@@ -160,6 +162,7 @@ def test_no_merge_drops_a_rule():
         "reserve_buses",
         "module_response",
         "stopped_solve_needs_a_valid_plan",
+        "calendar_step_weights",
         "battery_wear",
         "shut_branch_opens_its_ring",
         "electric_rings_split_by_reactance",
@@ -173,4 +176,5 @@ def test_no_merge_drops_a_rule():
         "hourly_removal_unpaid",
         "smoothing_per_period",
         "fixed_sizes_hold_reserves",
+        "settled_frequency",
     ]

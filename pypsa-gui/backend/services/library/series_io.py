@@ -46,7 +46,9 @@ def series_from(timestamps: list[str], values: list[float], timezone: str | None
         raise SeriesInputError("timestamps mix offset-carrying and naive values; "
                                "send every timestamp with an offset, or none")
     try:
-        idx = pd.DatetimeIndex(pd.to_datetime(list(raw), utc=bool(aware.all())))
+        from services.text_times import read_times
+
+        idx = read_times(raw, utc=bool(aware.all()))
     except (ValueError, TypeError) as exc:
         raise SeriesInputError(f"unparseable timestamp: {exc}") from exc
     if idx.isna().any():
@@ -96,7 +98,15 @@ def _rows(data: bytes, filename: str, cap: int) -> list[list[str]]:
             raise SeriesInputError(f"malformed CSV: {exc}") from exc
     elif name.endswith((".xlsx", ".xlsm")):
         try:
+            from gridspine.ingest import excel_layout, xlsx_safe
             from openpyxl import load_workbook
+
+            try:
+                xlsx_safe.check_xlsx(data)
+            except xlsx_safe.NotXlsxArchiveError as exc:
+                raise exc.__cause__ from None
+            except excel_layout.ImportLimitError as exc:
+                raise SeriesInputError(str(exc)) from exc
 
             wb = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
             for r in wb.worksheets[0].iter_rows(values_only=True):
@@ -104,6 +114,8 @@ def _rows(data: bytes, filename: str, cap: int) -> list[list[str]]:
                     out.append([_cell(c) for c in r])
                     if len(out) > cap:
                         break
+        except SeriesInputError:
+            raise
         except Exception as exc:  # noqa: BLE001 — a corrupt workbook
             raise SeriesInputError(f"unreadable xlsx: {type(exc).__name__}") from exc
     else:

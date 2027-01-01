@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The confirmation card for a new load profile now names the hours its energy figure covers, for example "Load energy (weighted, 8,760 h)". Before, the row gave only "Load energy", and the assistant reported a year's energy as the energy of the modelled week.

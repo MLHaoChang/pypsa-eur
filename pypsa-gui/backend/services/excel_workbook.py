@@ -22,7 +22,7 @@ import logging
 import pathlib
 import shutil
 import tempfile
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 
 import numpy as np
 import pandas as pd
@@ -385,6 +385,8 @@ class Prepared:
     solver_config: object = None
     user_ts_json: str = ""
     user_ts_count: int = 0
+    #: What was filled in the file's empty storage cells, for the answer and the log.
+    notes: list[str] = field(default_factory=list)
 
     @property
     def suggested_name(self) -> str:
@@ -473,6 +475,18 @@ def refuse_bad_fuel_curves(n, unchanged: str = "") -> list[str]:
     return notices
 
 
+def _all_of_the_storage_sheet(line, open_cells) -> bool:
+    """The reader's one line for several storage units with the same empty column ("3 storage")."""
+    L = _gs()[0]
+    sheet = L.SHEET_OF["StorageUnit"].lower()
+    several = line.asset.endswith(f" {sheet}") and line.asset.split(" ")[0].isdigit()
+    return several and line.parameter in {
+        open_cells.labels.get(col)
+        for cols in open_cells.by_unit.values()
+        for col in cols
+    }
+
+
 def prepare(data: bytes, filename: str | None, *, new_project: bool) -> Prepared:
     """
     Read an uploaded workbook and run every check an import makes, writing nothing.
@@ -484,7 +498,9 @@ def prepare(data: bytes, filename: str | None, *, new_project: bool) -> Prepared
     """
     from routers.io import _refuse_invalid_names, _refuse_reserved_buses
     from services.adequacy.eh_columns import normalise_eh_columns
+    from services import new_unit_fill
     from services.network_crud import rederive_imported_parts
+    from services.pypsa_service import refuse_unreadable
 
     L, reader, _ = _gs()
     filename = pathlib.PurePath(filename or "workbook.xlsx").name or "workbook.xlsx"
@@ -511,6 +527,8 @@ def prepare(data: bytes, filename: str | None, *, new_project: bool) -> Prepared
             raise _unreadable(
                 f"The file is not a readable Excel workbook.{unchanged}"
             ) from exc
+        # A storage unit's empty cells get what a new unit gets in the app; the report lists each one.
+        open_cells = new_unit_fill.empty_cells_xlsx(path)
     res.report.source_files = [filename]
     input_workbook = L.SIDECAR_SOLVER in res.sidecars
     if input_workbook and not new_project:
@@ -527,8 +545,28 @@ def prepare(data: bytes, filename: str | None, *, new_project: bool) -> Prepared
         raise _unreadable(
             f"The workbook has no nodes, so there is nothing to import.{unchanged}"
         )
+    refuse_unreadable(n)
     _refuse_reserved_buses(n)
     _refuse_invalid_names(n)
+    notes = new_unit_fill.fill(n, open_cells)
+    res.report.warnings.extend(notes)
+    # The reader said of each of these cells "left empty: the model default"; they hold the app's value now.
+    filled = {
+        (unit, open_cells.labels.get(col))
+        for unit, cols in open_cells.by_unit.items()
+        for col in cols
+    }
+    res.report.assumed[:] = [
+        a
+        for a in res.report.assumed
+        if not (
+            a.why.startswith("left empty")
+            and (
+                (a.asset, a.parameter) in filled
+                or _all_of_the_storage_sheet(a, open_cells)
+            )
+        )
+    ]
     refuse_bad_form_values(n, unchanged)
     refuse_bad_technology(n, unchanged)
     refuse_bad_circuit(n, unchanged)
@@ -550,6 +588,7 @@ def prepare(data: bytes, filename: str | None, *, new_project: bool) -> Prepared
         input_workbook,
         filename,
         *checked,
+        notes=notes,
     )
 
 

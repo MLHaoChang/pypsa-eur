@@ -28,15 +28,17 @@ What it builds:
   `template_not_annual:<hours>`; `fin.annualise` scales every template line
   (actual and counterfactual) and the energy by 8,760 / hours, flagged
   `template_annualised:<factor>` — except a monthly-billed item (a demand
-  charge, a ratchet: billed once per month present), scaled by 12 / the
-  months present (`template_annualised_monthly:<item>:<factor>`), or None
+  charge, a ratchet: billed once per month present), whose modelled months
+  share twelve by how much of each is covered, as in the solve (`_month_shares`;
+  `template_annualised_monthly:<item>:<factor, or month=factor,...>`), or None
   when its periods are restricted to some months
   (`annualise_monthly_item_not_established:<item>`). A template that
   represents a year (factor 1: a week weighted to 8,760 h) but bills fewer
   than 12 months makes every monthly item's line None on both sides
   (`monthly_item_months_missing:<item>:<months present>`; the operating cash
-  is then not established), or with `annualise` scales it by 12 / the months
-  present as above (U1 follow-up g, owner rule). A leap weight-majority
+  is then not established), or with `annualise` shares twelve months as above
+  (U1 follow-up g, owner rule). A year that holds every month and touches a
+  thirteenth on the tariff's clock always pays twelve. A leap weight-majority
   year's 8,784-h template repeats every operating year (+0.27 % in common
   years; stated).
 * **The templates (C3, P3 WP3.1 mapping)** — one per period (`first_year` =
@@ -78,7 +80,10 @@ What it builds:
   bus − the VoLL shed per load + the actual electric draw of non-owner site
   conversion Links — a heat pump, an electrolyser —
   `counterfactual_includes_conversion_load:<mwh>`; export 0; shed disclosed
-  `load_shed_excluded:<mwh>`), the commodity on the meter basis (cross-checked
+  `load_shed_excluded:<mwh>`), plus what the Links on the way from the meter
+  lose (`_efficiency_from_meter`; `counterfactual_includes_losses:<year>:<mwh a
+  year>`; line losses are not in it, `counterfactual_without_line_losses`), the
+  commodity on the meter basis (cross-checked
   against the ledger's `commodity_from_grid_side_generator` line to
   max(a cent, 1e-9 relative)) KEYED LIKE the actual commodity line, the
   owner's connection-fee lines copied, the cost lines of assets outside the
@@ -220,7 +225,7 @@ from services.commercial.lp_bindings import same_party
 from services.finance import baseline_text as _baseline_text
 from services.finance.case import (
     CONTRACT_CLASS, CONTRACT_MARKET_SOURCE, DEGRADATION_SOURCE, UPFRONT_FROM_CAPITAL_COST, AssetFinance, AssetPart,
-    ExtraOwnerAsset, FinanceCase, FinanceRefused, LpBasis, ProductShortfall, StorageYear, Template,
+    CampusSummary, ExtraOwnerAsset, FinanceCase, FinanceRefused, LpBasis, ProductShortfall, StorageYear, Template,
     TemplateLine,
 )
 from services.finance.cashflow import REFERENCE_CLASS, esc_class_for
@@ -231,6 +236,7 @@ from services.finance.without_owner import without_owner_flag
 from services.period_utils import active_assets, in_the_run, reads_otherwise
 from services.results import battery_fade as _fade
 from services.solver import battery_wear
+from services.solver import line_losses as _line_losses
 from services.solver.bess_roles import cells_wear
 from services.solver.periodized_costs import basis_in_force
 from services.results.case_money import extras_to_case_money, to_case_money, worth_naming
@@ -864,6 +870,15 @@ def _gen_frame(n, result_df) -> pd.DataFrame | None:
     return p
 
 
+def _template_factor(hours: float, majority: int, annualise: bool) -> float | None:
+    """What a period's lines are multiplied by to be a year (C3): 1 where its hours are the year's, the scale to one
+    with `annualise`, None where it is not a year and may not be scaled."""
+    target = 8784.0 if calendar.isleap(majority) else 8760.0
+    if abs(hours - target) <= ANNUAL_TOL * target:
+        return 1.0
+    return 8760.0 / hours if annualise and hours > 0 else None
+
+
 def _annualised(mwh: dict[str, float | None], f: float) -> dict[str, float | None]:
     return {u: None if e is None else e * f for u, e in mwh.items()}
 
@@ -1088,50 +1103,191 @@ def _site_generation(n, parsed, result_df, mask) -> float | None:
 
 # ── C13: the counterfactual ──────────────────────────────────────────────────
 
-def _link_eff_is_one(n, link: str) -> bool:
-    eff = _series(n, "links_t", "efficiency", link, n.links.at[link, "efficiency"])
-    return bool(np.allclose(eff, 1.0, atol=1e-12))
+_SITE_TODAY_WAY_OUT = (". To get a case, enter the equipment the site already has, with an overnight cost of 0 and the "
+                       "same owner. The app then compares with the site as it stands today.")
+_NOT_BY_HOUR = "and the app does not calculate the site without the investment hour by hour"
+#: Buses with a second way of other losses that are searched one by one; with more, each counts as unknown. The search
+#: runs under the network lock.
+_MAX_WAY_SEARCHES = 200
 
 
-def _lossy_poc(n, parsed, sides, load_buses: set[str]) -> bool:
-    """A PoC import chain with efficiency ≠ 1: an import Link, or a site load
-    reachable from the meter's site bus only through a lossy Link."""
-    members = [m for m in _lp.import_links(parsed) if m in n.links.index]
-    if any(not _link_eff_is_one(n, m) for m in members):
-        return True
-    meter = set(members) | ({parsed.export_link} if parsed.export_link else set())
-    lossless: dict[str, set[str]] = {}
-    anyway: dict[str, set[str]] = {}
+def _lossy_poc(why: str) -> FinanceRefused:
+    return FinanceRefused("counterfactual_not_established:lossy_poc", why + _SITE_TODAY_WAY_OUT)
 
-    def edge(a, b, ok, both):
-        for g in ((anyway,) + ((lossless,) if ok else ())):
-            g.setdefault(a, set()).add(b)
-            if both:
-                g.setdefault(b, set()).add(a)
 
-    for comp in ("lines", "transformers"):
-        df = in_the_run(getattr(n, comp))
+def _efficiency_from_meter(n, parsed, owned, load: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
+    """What arrives at each bus of `load` (MW per snapshot there) per MW the meter bills, per snapshot; only the
+    buses where that is not 1 (owner decision DC-LOSSES-1). The meter reads the import Link's withdrawal, so its own
+    efficiency counts. Each period has the parts in service then."""
+    out = {b: np.ones(len(n.snapshots)) for b in sorted(load)}
+    for p in _periods(n):
+        at = _mask(n, p)
+        for b, eff in _efficiency_in_period(n, parsed, owned, load, p, at).items():
+            out[b][at] = eff
+    return {b: eff for b, eff in out.items() if not np.allclose(eff, 1.0, rtol=0.0, atol=1e-12)}
+
+
+def _efficiency_in_period(n, parsed, owned, load, period, at) -> dict[str, np.ndarray]:
+    """`_efficiency_from_meter` for the snapshots `at` of one period.
+
+    The ways are those of the site without the owner's assets: lines, transformers and the Links between electric
+    buses that the owner does not own and that have a size. An owner's part without losses changes no figure, so it
+    counts where nothing else leads. A loss-free way wins if it can carry the load. Refused, since only a solve of
+    that site would tell: ways with different losses, a lossy Link that can run backwards, a further output of a
+    Link, and a load that only an owner's lossy Link or a conversion reaches. A bus no way reaches counts as
+    loss-free."""
+    one = np.ones(int(at.sum()))
+
+    def in_service(comp, frame):
+        df = getattr(n, frame)
+        return in_the_run(df) if period is None else df[active_assets(n, comp, int(period)).reindex(df.index)]
+
+    links = in_service("Link", "links")
+
+    def series(attr, link):
+        return _series(n, "links_t", attr, link, n.links.at[link, attr])[at]
+
+    def size(comp, name):
+        return _built_capacity(n, comp, name) or 0.0
+
+    def same(a, b):
+        return a is not None and bool(np.allclose(a, b, rtol=0.0, atol=1e-12))
+
+    def a_share(eff):
+        return bool(np.all((eff > 0.0) & np.isfinite(eff)))
+
+    members = [m for m in _lp.import_links(parsed) if m in links.index and size("Link", m) > _EPS_MW]
+    # An import Link the owner builds is not there without the investment; an uncosted one is the connection.
+    built = {m for m in members if ("Link", m) in owned} - set(_uncosted_meter_links(n, parsed, owned))
+    there = [m for m in members if m not in built] or members
+    imports = [series("efficiency", m) for m in there] or [one]
+    if built == set(members) and not all(same(e, one) for e in imports):
+        raise _lossy_poc("only an import link the owner builds, one that loses energy, leads to the "
+                         "site: without the owner's assets it has no supply")
+    if not all(same(e, imports[0]) for e in imports) or not a_share(imports[0]):
+        raise _lossy_poc("the import links lose different shares of what they carry: how the "
+                         f"import splits between them is not known, {_NOT_BY_HOUR}")
+
+    electric = _lp._electric_bus_test(n, parsed)
+    meter = set(_lp.import_links(parsed)) | ({parsed.export_link} if parsed.export_link else set())
+    # (from, to, efficiency or None where it is no fixed share, the owner's, between electric buses, MW it carries)
+    edges: list[tuple[str, str, np.ndarray | None, bool, bool, np.ndarray]] = []
+    for comp, frame in (("Line", "lines"), ("Transformer", "transformers")):
+        df = in_service(comp, frame)
         for name in df.index:
-            edge(str(df.at[name, "bus0"]), str(df.at[name, "bus1"]), True, True)
-    for name in in_the_run(n.links).index:
+            a, b = str(df.at[name, "bus0"]), str(df.at[name, "bus1"])
+            mw = size(comp, name) * _series(n, f"{frame}_t", "s_max_pu", name, df.at[name, "s_max_pu"])[at]
+            edges += [(x, y, one, (comp, str(name)) in owned, True, mw) for x, y in ((a, b), (b, a))]
+    for name in links.index:
         if name in meter:
             continue
-        b0, b1 = str(n.links.at[name, "bus0"]), str(n.links.at[name, "bus1"])
-        rev = float(n.links.at[name, "p_min_pu"]) < 0
-        edge(b0, b1, _link_eff_is_one(n, name), rev)
+        a, b = str(links.at[name, "bus0"]), str(links.at[name, "bus1"])
+        eff: np.ndarray | None = series("efficiency", name)
+        back = -series("p_min_pu", name)
+        both = bool(np.any(back > 0.0))
+        if not same(eff, one) and (both or not a_share(eff)):
+            eff = None
+        mw, mine = size("Link", name), ("Link", str(name)) in owned
+        kind = (eff, mine, electric(a) and electric(b))
+        edges += [(a, b, *kind, mw * series("p_max_pu", name))] + ([(b, a, *kind, mw * back)] if both else [])
+        edges += [(a, c, None, mine, electric(a), mw * series("p_max_pu", name)) for c in _further_outputs(n, name)
+                  if electric(c)]
+    edges = [e for e in edges if np.any(e[5] > _EPS_MW)]
 
-    def reach(graph):
-        seen, todo = set(), [str(n.links.at[m, "bus1"]) for m in members]
+    def leaving(among) -> dict[str, list]:
+        out: dict[str, list] = {}
+        for e in among:
+            out.setdefault(e[0], []).append(e)
+        return out
+
+    def reach(among: dict[str, list], starts, closed=frozenset()) -> set[str]:
+        seen, todo = set(), [b for b in starts if b not in closed]
         while todo:
-            b = todo.pop()
-            if b in seen:
-                continue
-            seen.add(b)
-            todo.extend(graph.get(b, ()))
+            bus = todo.pop()
+            if bus not in seen:
+                seen.add(bus)
+                todo += [e[1] for e in among.get(bus, ()) if e[1] not in closed]
         return seen
 
-    clean, dirty = reach(lossless), reach(anyway)
-    return any(b in dirty and b not in clean for b in load_buses)
+    starts = [str(n.links.at[m, "bus1"]) for m in there]
+
+    def ways(among) -> tuple[dict[str, np.ndarray | None], set[str]]:
+        """The share that arrives at each bus `among` reaches, and the buses where it depends on the flow."""
+        free = [e for e in among if same(e[2], one)]
+        clean, by_bus = reach(leaving(free), starts), leaving(among)
+        share: dict[str, np.ndarray | None] = dict.fromkeys(clean, one)
+        todo = list(clean)
+        while todo:
+            bus = todo.pop()
+            for a, b, eff, *_ in by_bus.get(bus, ()):
+                if b not in share:
+                    share[b] = None if eff is None or share[a] is None else share[a] * eff
+                    todo.append(b)
+        # The loss-free ways that carry the whole load, metered: behind a narrower one a lossy way may run beside it.
+        need = sum((mw[at] / (1.0 if share.get(b) is None else share[b]) for b, mw in load.items()), 0.0 * one)
+        width: dict[tuple[str, str], np.ndarray] = {}
+        for a, b, _eff, _mine, _el, mw in free:
+            width[a, b] = width.get((a, b), 0.0) + mw
+        wide = reach(leaving(e for e in free if np.all(width[e[0], e[1]] >= need - _EPS_MW)), starts)
+        # A bus with a second way (one that does not pass the bus itself) of other losses, and all behind it.
+        second: dict[str, set[str]] = {}
+        for a, b, eff, *_ in among:
+            if a in share and b not in wide and (eff is None or share[a] is None or not same(share[b], share[a] * eff)):
+                second.setdefault(b, set()).add(a)
+        unsure = {b for b, froms in second.items()
+                  if len(second) > _MAX_WAY_SEARCHES or froms & reach(by_bus, starts, {b})}
+        return share, reach(by_bus, unsure, wide)
+
+    share, unsure = ways([e for e in edges if not e[3] and e[4]])
+    unowned = reach(leaving(e for e in edges if not e[3]), starts)
+    anyway = reach(leaving(edges), starts)
+    with_free, unsure_free = ways([e for e in edges if same(e[2], one) or (not e[3] and e[4])])
+    out: dict[str, np.ndarray] = {}
+    for b in sorted(load):
+        if b not in share and b in with_free:
+            way, depends = with_free[b], b in unsure_free
+        else:
+            way, depends = share.get(b, one), b in unsure or (b not in share and b in unowned)
+        if depends or way is None:
+            raise _lossy_poc(f"what is lost between the meter and “{b}” depends on the way the "
+                             f"power takes, {_NOT_BY_HOUR}")
+        if b not in share and b not in with_free and b in anyway:
+            raise _lossy_poc(f"only a link of the owner that loses energy leads to “{b}”: the site "
+                             "without the owner's assets has no way to supply it")
+        out[b] = imports[0] * way
+    return out
+
+
+def _further_outputs(n, link) -> list[str]:
+    """The buses beyond ``bus1`` that a Link delivers to (an input has a negative efficiency)."""
+    row = n.links.loc[link]
+    ports = [c[3:] for c in n.links.columns if re.fullmatch("bus[0-9]+", c) and int(c[3:]) > 1]
+    return [str(row[f"bus{k}"]) for k in ports
+            if str(row[f"bus{k}"]).strip() not in ("", "nan")
+            and np.any(_series(n, "links_t", f"efficiency{k}", link, row.get(f"efficiency{k}", 0.0)) > 0.0)]
+
+
+def _loses_on_the_way(n, commercial) -> bool:
+    """Whether a Link between two electric buses loses energy, so the site without the investment may now buy that
+    loss (or have a figure at all: it was refused): for the case's staleness key."""
+    if not isinstance(commercial, dict) or not commercial.get("value_flows"):
+        return False
+    electric = _lp._electric_bus_test(n, _lp._parse(commercial))
+    links = in_the_run(n.links)
+    return any(np.any(_series(n, "links_t", "efficiency", w, links.at[w, "efficiency"]) != 1.0) if electric(b) else
+               any(map(electric, _further_outputs(n, w)))
+               for w, a, b in zip(links.index, links["bus0"].astype(str), links["bus1"].astype(str)) if electric(a))
+
+
+def _shed_most_lossy_first(load: np.ndarray, efficiency: np.ndarray, excess: np.ndarray) -> np.ndarray:
+    """The load shed (MW per snapshot, at the load) to take `excess` off the meter. `load` and `efficiency` are one
+    row per bus. At one VoLL the load behind the largest losses goes first, as a solve would choose: it frees most
+    import per MWh shed."""
+    order = np.argsort(efficiency, axis=0, kind="stable")
+    eff = np.take_along_axis(efficiency, order, axis=0)
+    metered = np.take_along_axis(load, order, axis=0) / eff
+    before = np.cumsum(metered, axis=0) - metered
+    return (np.clip(excess - before, 0.0, metered) * eff).sum(axis=0)
 
 
 def _site_loads(n, parsed, sides) -> list[str]:
@@ -1288,17 +1444,19 @@ def _non_owner_site_assets(n, parsed, sides, owned: set[tuple[str, str]]) -> lis
     return sorted(out)
 
 
-def _conversion_draw(n, parsed, sides, owned) -> tuple[np.ndarray, list[str], list[str], bool]:
+def _conversion_draw(n, parsed, sides, owned
+                     ) -> tuple[np.ndarray, dict[str, np.ndarray], list[str], list[str], bool]:
     """Site conversion load (review B2): the electric draw of site Links that
     take site electricity into a non-electric bus (a heat pump, an
     electrolyser) — Σ over their ports on site-side electric buses of p_k
     (PyPSA: + = withdrawn from the bus). Returns (the non-owner Links' draw MW
-    per snapshot, those Links, the OWNER's such Links, whether a draw is
+    per snapshot, the same per bus, those Links, the OWNER's such Links, whether a draw is
     unknown). Meter Links and converting (generating) Links are not load."""
     electric = _lp._electric_bus_test(n, parsed)
     meter = set(_lp.import_links(parsed)) | ({parsed.export_link} if parsed.export_link else set())
     generating = set(_lp.site_generating_links(n, parsed))
     draw = np.zeros(len(n.snapshots))
+    by_bus: dict[str, np.ndarray] = {}
     names: list[str] = []
     owner: list[str] = []
     unknown = False
@@ -1320,19 +1478,23 @@ def _conversion_draw(n, parsed, sides, owned) -> tuple[np.ndarray, list[str], li
             owner.append(name)
             continue
         tot = np.zeros(len(n.snapshots))
+        at_bus: list[tuple[str, np.ndarray]] = []
         for k in e_ports:
             df = getattr(n.links_t, f"p{k}", None)
             if df is None or name not in getattr(df, "columns", []):
                 unknown = True
                 break
-            tot += df[name].reindex(n.snapshots).to_numpy(dtype=float)
+            at_bus.append((dict(ports)[k], df[name].reindex(n.snapshots).to_numpy(dtype=float)))
+            tot += at_bus[-1][1]
         else:
             if np.isnan(tot).any():
                 unknown = True
                 continue
             draw += tot
+            for b, mw in at_bus:
+                by_bus[b] = by_bus.get(b, 0.0) + mw
             names.append(name)
-    return draw, sorted(names), sorted(owner), unknown
+    return draw, by_bus, sorted(names), sorted(owner), unknown
 
 
 def _s_items(tariff) -> set[str]:
@@ -1354,18 +1516,75 @@ def _monthly_items(tariff) -> dict[str, bool]:
     bill)."""
     if tariff is None:
         return {}
-    return {it.id: any(getattr(per, "months", None) for per in it.periods)
+    return {it.id: _lp.month_restricted(it)
             for it in tariff.items
             if it.kind == "demand" or (it.measured_on == "peak_import" and it.kind != "capacity")}
 
 
-def _months_present(n, parsed, mask) -> int:
-    """Distinct billing months of the period's snapshots on the tariff clock
-    (as `bill_site` / `rate` see them)."""
-    ts = _times(n, mask)
-    idx = ts.tz_localize("UTC") if parsed.timezone and ts.tz is None else ts
-    local = idx.tz_convert(parsed.timezone) if (idx.tz is not None and parsed.timezone) else idx
-    return len(set(local.strftime("%Y-%m")))
+def _month_shares(n, parsed, fin) -> dict:
+    """{period: {billing month: months it stands for}} by which the case counts
+    a monthly-billed item: the solve's own rule (`lp_bindings.month_shares`).
+    A period that leaves out calendar months is in it only with `annualise`;
+    one that holds them all and touches a thirteenth month (a year read on
+    another clock) always: a year has twelve demand charges."""
+    months = _lp.local_months(n, parsed)
+    w = n.snapshot_weightings.objective.to_numpy(dtype=float)
+    out = {}
+    for p in _periods(n):
+        m = _mask(n, p)
+        shares = _lp.month_shares(months[m], w[m])
+        if shares and (fin.annualise or _lp.all_months(shares)):
+            out[p] = shares
+    return out
+
+
+def _months_of(n, parsed, fin) -> tuple[dict, dict]:
+    """What every `value_flow_ledger` of a case counts its monthly items by (its `month_shares`)."""
+    return _month_shares(n, parsed, fin), _monthly_items(parsed.import_tariff)
+
+
+def _demand_months_recounted(n, commercial, finance) -> bool:
+    """Whether the case's demand charge differs from what it was before it
+    shared the twelve months as the solve does (12 / the modelled months each,
+    thirteen for a year that touches a thirteenth, and without `annualise` a
+    figure from twelve labels of which one is a month twice; an item that lists
+    all twelve months had none for a partial year): for its staleness key."""
+    from models.finance import FinanceInputs
+
+    if finance is None or not _lp.has_import_tariff(commercial):
+        return False
+    parsed = _lp._parse(commercial)
+    monthly = _monthly_items(parsed.import_tariff)
+    for it in parsed.import_tariff.items if monthly else ():
+        if not any(r for per in it.periods for r in (per.rate, *(per.tier_rates or ()))) and not any(
+                t.rate for t in it.tiers or ()):
+            monthly.pop(it.id, None)  # charges nothing, then as now
+    if not monthly:
+        return False
+    lists_all = any(monthly.get(it.id) is False and any(per.months for per in it.periods)
+                    for it in parsed.import_tariff.items)
+    if not FinanceInputs.model_validate(finance).annualise:
+        months = _lp.local_months(n, parsed)
+        for p in _periods(n):
+            labels = set(months[_mask(n, p)])
+            if len(labels) >= 12 and not _lp.all_months(labels):
+                return True
+    shares = _month_shares(n, parsed, FinanceInputs.model_validate(finance))
+    for by_month in shares.values():
+        full = _lp.all_months(by_month)
+        if lists_all and not full:
+            return True
+        before = 1.0 if full else 12.0 / len(by_month)
+        if (full or not all(monthly.values())) and any(
+                abs(f - before) > 1e-9 for f in by_month.values()):
+            return True
+    return False
+
+
+def _shares_text(shares: dict[str, float]) -> str:
+    """The factors for a flag: one number when every month counts alike."""
+    alike = {_num(f) for f in shares.values()} or {"1"}
+    return alike.pop() if len(alike) == 1 else ",".join(f"{m}={_num(f)}" for m, f in shares.items())
 
 
 def _c5_pair(g: str, s: float | None, share: float | None, k: str, base_year: int,
@@ -1585,10 +1804,6 @@ def _counterfactual(n, cfg, parsed, sides, inputs, vf, ledger_accs: dict[str, di
     from services.commercial import hashing as _H
 
     loads = _site_loads(n, parsed, sides)
-    if _lossy_poc(n, parsed, sides, {str(n.loads.at[ld, "bus"]) for ld in loads}):
-        raise FinanceRefused("counterfactual_not_established:lossy_poc",
-                             "the PoC import chain has an efficiency ≠ 1: the served load is "
-                             "not the metered import")
     served, shed, shed_reasons = _served_load(n, cfg, loads, lost_load)
     w_all = n.snapshot_weightings.objective.to_numpy(dtype=float)
     shed_mwh = float((w_all * shed).sum())
@@ -1596,11 +1811,23 @@ def _counterfactual(n, cfg, parsed, sides, inputs, vf, ledger_accs: dict[str, di
         flags.append(f"load_shed_excluded:{_num(shed_mwh)}")
     # Site conversion load (review B2): it exists without the investment; P4
     # does not re-dispatch, so its actual draw is the counterfactual's.
-    draw, converters, owner_conv, draw_unknown = _conversion_draw(n, parsed, sides, owned)
+    draw, draw_at, converters, owner_conv, draw_unknown = _conversion_draw(n, parsed, sides, owned)
     if converters:
         served = np.clip(served + draw, 0.0, None)
         flags.append(f"counterfactual_includes_conversion_load:{_num(float((w_all * draw).sum()))}")
         flags.append("counterfactual_conversion_load_links:" + ",".join(converters))
+    # The site buys what is lost on the way from the meter too (owner decision DC-LOSSES-1): the bill, the
+    # commodity, the grid CO2 and the connection are on `metered`, the shed on the load itself.
+    load_at: dict[str, list[str]] = {}
+    for ld in loads:
+        load_at.setdefault(str(n.loads.at[ld, "bus"]), []).append(ld)
+    at_bus = {b: _served_load(n, cfg, load_at.get(b, []), lost_load)[0] + np.clip(draw_at.get(b, 0.0), 0.0, None)
+              for b in set(load_at) | set(draw_at)}
+    ways = _efficiency_from_meter(n, parsed, owned, at_bus)
+    lossy = np.array([at_bus[b] for b in ways]).reshape(len(ways), len(served))
+    metered = served + sum(mw * (1.0 / eff - 1.0) for mw, eff in zip(lossy, ways.values())) if ways else served
+    if _line_losses.touches(n, cfg) and not getattr(cfg, "sclopf", False):
+        flags.append("counterfactual_without_line_losses")
     others = _non_owner_site_assets(n, parsed, sides, owned)
     blockers = [f"counterfactual_not_established:{r}" for r in shed_reasons]
     if others:
@@ -1679,15 +1906,27 @@ def _counterfactual(n, cfg, parsed, sides, inputs, vf, ledger_accs: dict[str, di
     # at the case's VoLL, and the bill and the commodity are rated on the
     # rest. Without a VoLL the excess cannot be priced: the whole load stays
     # billed, flagged — a comparison against a site that could not run.
-    excess = _excess_above(served, _import_capacity(n, parsed))
+    excess = over = _excess_above(metered, _import_capacity(n, parsed))
+    if ways and excess.any():
+        excess = _shed_most_lossy_first(np.vstack([lossy, np.clip(served - lossy.sum(axis=0), 0.0, None)]),
+                                        np.vstack([*ways.values(), np.ones(len(served))]), over)
     excess_mwh = float((w_all * excess).sum())
     voll = float(getattr(cfg, "voll", 0.0) or 0.0)
     shed_priced = excess_mwh > 0.0 and voll > 0.0
     if shed_priced:
-        served = served - excess
+        served, metered = served - excess, metered - over
         flags.append(f"counterfactual_shed_at_voll:{_num(excess_mwh)}")
     elif excess_mwh > 0.0:
         flags += ["counterfactual_exceeds_connection", "counterfactual_shed_unpriced:no_voll"]
+
+    if ways:
+        for p in _periods(n):
+            year, hours, majority = _period_year_and_hours(n, p)
+            m = _mask(n, p)
+            per_year = _template_factor(hours, majority, getattr(fin, "annualise", False)) or 1.0
+            lost = float((w_all[m] * (metered - served)[m]).sum()) * per_year
+            if float(_num(lost)):   # nothing is lost where the whole load is shed
+                flags.append(f"counterfactual_includes_losses:{year}:{_num(lost)}")
 
     # The tariff bill on the served-load meter (C13; `rate_meter` = bill_site's rating).
     items = inputs.bill_items
@@ -1695,7 +1934,9 @@ def _counterfactual(n, cfg, parsed, sides, inputs, vf, ledger_accs: dict[str, di
     s_items = _s_items(parsed.import_tariff)
     bill = None
     if parsed.import_tariff is not None:
-        bill = _billing.rate_meter(n, parsed, served, np.zeros(len(n.snapshots)))
+        bill = _billing.count_months(
+            _billing.rate_meter(n, parsed, metered, np.zeros(len(n.snapshots))),
+            _month_shares(n, parsed, fin), _monthly_items(parsed.import_tariff))
         flags += [f"counterfactual_bill:{f}" for f in bill.flags]
 
     # The commodity on the meter basis, cross-checked against the ledger.
@@ -1708,7 +1949,7 @@ def _counterfactual(n, cfg, parsed, sides, inputs, vf, ledger_accs: dict[str, di
     if supply and why is None:
         g0 = supply[0]
         mc = _series(n, "generators_t", "marginal_cost", g0, n.generators.at[g0, "marginal_cost"])
-        if np.any(served > _supply_capacity(n, supply) + _EPS_MW):
+        if np.any(metered > _supply_capacity(n, supply) + _EPS_MW):
             flags.append("counterfactual_exceeds_supply")
 
     out: dict[str, list[TemplateLine]] = {}
@@ -1760,7 +2001,7 @@ def _counterfactual(n, cfg, parsed, sides, inputs, vf, ledger_accs: dict[str, di
             # Both sides, so only the difference counts (gatekeeper Q2); a
             # blocked counterfactual adds neither (no cost without its counterpart).
             act_t = float((w_all[m] * imp_actual[m]).sum()) * co2.grid_t_per_mwh
-            cf_t = float((w_all[m] * served[m]).sum()) * co2.grid_t_per_mwh
+            cf_t = float((w_all[m] * metered[m]).sum()) * co2.grid_t_per_mwh
             templates_actual[k].append(_co2_line("co2:grid_import", act_t, co2, fin, k, "co2",
                                                  "grid_import"))
             lines.append(_co2_line("co2:grid_import", cf_t, co2, fin, k, "counterfactual",
@@ -1809,7 +2050,7 @@ def _counterfactual(n, cfg, parsed, sides, inputs, vf, ledger_accs: dict[str, di
                 if ledger_comm is None or abs(actual - ledger_comm) > tol:
                     reason = "ledger_cross_check"
             if reason is None:
-                cf_comm = float((w_all[m] * served[m] * mc[m]).sum())
+                cf_comm = float((w_all[m] * metered[m] * mc[m]).sum())
                 act_comm = ledger_comm
             else:
                 cf_comm = act_comm = None
@@ -1825,7 +2066,7 @@ def _counterfactual(n, cfg, parsed, sides, inputs, vf, ledger_accs: dict[str, di
                     source="counterfactual", source_id="commodity", period=k,
                     money_year=base_year))
         elif supply and why is None and mc is not None and \
-                float((w_all[m] * served[m] * np.abs(mc[m])).sum()) > 0.0:
+                float((w_all[m] * metered[m] * np.abs(mc[m])).sum()) > 0.0:
             # The supply is priced but the actual side imports nothing: no
             # ledger commodity line to key or cross-check the counterfactual's.
             flags.append("counterfactual_commodity_omitted:no_actual_import")
@@ -1861,7 +2102,7 @@ def _counterfactual(n, cfg, parsed, sides, inputs, vf, ledger_accs: dict[str, di
     # C13: what the counterfactual was built from.
     blob = {
         "tariff": None if parsed.import_tariff is None else _H.digest(parsed.import_tariff),
-        "served_load": hashlib.sha256(np.ascontiguousarray(np.round(served, 9)).tobytes())
+        "served_load": hashlib.sha256(np.ascontiguousarray(np.round(metered, 9)).tobytes())
         .hexdigest(),
         "connection": {"agreement": None if parsed.connection is None
                        else _H.digest(parsed.connection), "lines": hash_connection},
@@ -2423,7 +2664,7 @@ def owner_assets_digest(n, commercial) -> str:
         return json_digest({"error": type(exc).__name__})
 
 
-#: The parts whose switch the case follows beside the owner's plants (`_supply`, `_lossy_poc`, `_converting_links` …).
+#: The parts whose switch the case follows beside the owner's plants (`_supply`, `_efficiency_from_meter`, `_converting_links` …).
 _BESIDE = {"Load": "loads", "Generator": "generators", "Link": "links", "Line": "lines",
            "Transformer": "transformers", "Store": "stores", "StorageUnit": "storage_units"}
 
@@ -2437,8 +2678,10 @@ def network_rules(n, commercial=None, finance=None) -> dict[str, int]:
     also without a build year or a lifetime (E1-47, E1-49). `running_costs` 1: the case counts start-up costs weighted
     like the objective (E5-06) and the opex sensitivity moves a generator's or a link's stand-by and fuel-curve costs
     (E5-05). `investment_year` 1 (E5-12): the first investment is paid at least a year before the first year of
-    operation (`investment_year_moved`). Never raises (what it cannot read is version 0); the caller holds the network
-    lock."""
+    operation (`investment_year_moved`). `demand_months` 1 (E1-07): a monthly demand charge shares the year's twelve
+    months as the solve does; for a case whose months were counted otherwise. `losses_on_the_way` 1 (DC-LOSSES-1):
+    the site without the investment buys what its Links lose between the meter and the load. Never raises (what one rule cannot read is
+    that rule's version 0); the caller holds the network lock."""
     from services.fuel_curve import running_costs
     from services.solver.process_uc import counts_starts
 
@@ -2453,7 +2696,9 @@ def network_rules(n, commercial=None, finance=None) -> dict[str, int]:
     out: dict[str, int] = {}
     for rule, touches in (("switched_off_beside", off), ("years_in_service", lambda: reads_otherwise(n)),
                           ("running_costs", lambda: counts_starts(n) or running_costs(n)),
-                          ("investment_year", lambda: investment_year_moved(n, commercial, finance))):
+                          ("investment_year", lambda: investment_year_moved(n, commercial, finance)),
+                          ("demand_months", lambda: _demand_months_recounted(n, commercial, finance)),
+                          ("losses_on_the_way", lambda: _loses_on_the_way(n, commercial))):
         try:
             if touches():
                 out[rule] = 1
@@ -2520,8 +2765,8 @@ def _asset_cods(n, fin, owned_list) -> tuple[dict[str, date], list[str]]:
 def _scale(lines, f: float, monthly: dict[str, float | None] | None = None
            ) -> tuple[TemplateLine, ...]:
     """Annualise (C3): every line × f, except a monthly-billed item's lines
-    (`monthly`: item → 12 / the months present, or None when that cannot be
-    stated) — review B5. Also on a template that represents a year (f == 1)
+    (`monthly`: item → 1, because its bill counts the months already, or None
+    when that cannot be stated) — review B5. Also on a template that represents a year (f == 1)
     with fewer than 12 billing months (U1 follow-up g)."""
     if f == 1.0 and not monthly:
         return tuple(lines)
@@ -2878,7 +3123,7 @@ def degradation_digest(n, commercial) -> str | None:
         return json_digest({"error": type(exc).__name__})
 
 
-def _battery_lines(n, cfg, parsed, vf, owner: str, owned_list, storage_years, factors: dict[str, float],
+def _battery_lines(n, cfg, fin, parsed, vf, owner: str, owned_list, storage_years, factors: dict[str, float],
                    kept: set[str] | None, result_df, lost_load, owner_side, actual: dict[str, list[TemplateLine]],
                    flags: list[str]):
     """A function (period key, its lines) → the lines with what the case's own batteries add to each
@@ -2906,7 +3151,9 @@ def _battery_lines(n, cfg, parsed, vf, owner: str, owned_list, storage_years, fa
     with _fade.in_force(n, alone.frames):
         from services.results.value_flows import value_flow_ledger
 
-        inputs, _vf, ledger, _ok = value_flow_ledger(n, cfg, result_df=_fade.live, lost_load=lost_load)
+        inputs, _vf, ledger, _ok = value_flow_ledger(
+            n, cfg, result_df=_fade.live, lost_load=lost_load,
+            month_shares=lambda parsed: _months_of(n, parsed, fin))
         _accs, then = owner_side(ledger, inputs, _fade.live, [], refuse=False)
     for _c, a in own:
         if stays := max(v.get(a, 0.0) * factors[k] for k, v in alone.stays.items()):
@@ -3258,7 +3505,9 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
     from services.results.value_flows import value_flow_ledger
 
     try:
-        got = value_flow_ledger(n, cfg, result_df=result_df, lost_load=lost_load)
+        got = value_flow_ledger(
+            n, cfg, result_df=result_df, lost_load=lost_load,
+            month_shares=lambda parsed: _months_of(n, parsed, fin))
     except P.ValueFlowsInvalid as exc:
         raise FinanceRefused("value_flows_invalid", str(exc)[:300]) from exc
     if got is None:
@@ -3324,14 +3573,13 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
     factors: dict[str, float] = {}
     for p in periods:
         year, hours, majority = _period_year_and_hours(n, p)
-        target = 8784.0 if calendar.isleap(majority) else 8760.0
         k = _key(p)
         info[k] = (year, hours)
-        if abs(hours - target) <= ANNUAL_TOL * target:
-            factors[k] = 1.0
-        elif fin.annualise and hours > 0:
-            factors[k] = 8760.0 / hours
-            flags.append(f"template_annualised:{_num(factors[k])}")
+        factor = _template_factor(hours, majority, fin.annualise)
+        if factor is not None:
+            factors[k] = factor
+            if factor != 1.0:
+                flags.append(f"template_annualised:{_num(factor)}")
         else:
             raise FinanceRefused(f"template_not_annual:{_num(hours)}",
                                  f"period {k} represents {hours:g} h, not a year: set "
@@ -3369,7 +3617,9 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
         if dated != parsed:
             parsed, cfg = dated, copy.copy(cfg)
             cfg.commercial = parsed.model_dump(mode="json", exclude_unset=True)
-            inputs, vf, ledger, conservation = value_flow_ledger(n, cfg, result_df=result_df, lost_load=lost_load)
+            inputs, vf, ledger, conservation = value_flow_ledger(
+                n, cfg, result_df=result_df, lost_load=lost_load,
+                month_shares=lambda parsed: _months_of(n, parsed, fin))
             contracts = {c.id: c for c in parsed.contracts}
     other_output = _other_output(n, parsed, owned - set(off))
     products = {x.name for x in inputs.assets if P._product_role(x) is not None}
@@ -3431,7 +3681,7 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
                                    result_df, accs, flags, factors) \
         if any(c in _STORAGE_FRAMES for c, _a in in_run) else {}
 
-    battery_lines = _battery_lines(n, cfg, parsed, vf, owner, in_run, storage_years, factors,
+    battery_lines = _battery_lines(n, cfg, fin, parsed, vf, owner, in_run, storage_years, factors,
                                    None if baseline is None else {a for _c, a in baseline.plan.kept},
                                    result_df, lost_load, owner_side, actual, flags)
 
@@ -3439,6 +3689,7 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
     # "the blocking ones make every period None"; review B3).
     blocking = P._blocking(inputs.input_flags)
     monthly_items = _monthly_items(parsed.import_tariff)
+    month_shares = _month_shares(n, parsed, fin)
 
     # C5: degradation's first-order bill effect, per owner generator.
     templates, counterfactual = [], []
@@ -3472,22 +3723,23 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
         lines = battery_lines(k, lines)
         f = factors[k]
         monthly: dict[str, float | None] = {}
-        months = _months_present(n, parsed, _mask(n, p)) if monthly_items else 12
-        if monthly_items and (f != 1.0 or months < 12):
+        labels = set(_lp.local_months(n, parsed)[_mask(n, p)])
+        if monthly_items and (f != 1.0 or not _lp.all_months(labels)):
             # A monthly item is billed for the months present only. A template
             # that represents a year (f == 1, a week weighted to 8,760 h) with
             # fewer than 12 billing months would book that month's charge as
             # the year's: None unless `annualise` (U1 follow-up g, owner rule).
             for item, restricted in monthly_items.items():
-                if f == 1.0 and not fin.annualise:
+                if f == 1.0 and not fin.annualise and not restricted:
                     monthly[item] = None
-                    flags.append(f"monthly_item_months_missing:{item}:{months}")
-                elif restricted or months <= 0:
+                    flags.append(f"monthly_item_months_missing:{item}:{len(labels)}")
+                elif restricted or not labels:
                     monthly[item] = None
                     flags.append(f"annualise_monthly_item_not_established:{item}")
                 else:
-                    monthly[item] = 12.0 / months
-                    flags.append(f"template_annualised_monthly:{item}:{_num(12.0 / months)}")
+                    monthly[item] = 1.0  # its bill counts the months already (`_month_shares`)
+                    flags.append(f"template_annualised_monthly:{item}:"
+                                 f"{_shares_text(month_shares.get(p, {}))}")
         # G-6: the extra assets' fixed O&M, after `_scale` (never annualised).
         templates.append(Template(first_year=year,
                                   lines=_scale(lines, f, monthly) + _extra_fom_lines(
@@ -3591,6 +3843,9 @@ def _canon(o):
         # campus-IC 02/05: no campus summary keeps the hash.
         if isinstance(o, FinanceCase) and o.campus is None:
             del out["campus"]
+        # E6-09: a campus study that does not say how many items it left out of its costs keeps the hash.
+        if isinstance(o, CampusSummary) and o.not_costed is None:
+            del out["not_costed"]
         # A line with no part of a battery keeps its hash (E5-23).
         if isinstance(o, TemplateLine) and o.battery == ():
             del out["battery"]

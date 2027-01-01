@@ -196,8 +196,11 @@ def test_the_bound_plus_the_ci_upper_bound_decides_a_pass(hi, u, want):
                 "own_units": False,
             }
         ]
-        # R6: the two-area treatment (issue 09) is one way to clear it.
-        assert "issue 09" in note and "its own area" in note
+        # R6: the two-area treatment is one way to clear it.
+        assert (
+            "A second feeder or a lower outage rate on the feeder would settle it"
+            in note
+        )
 
 
 def test_a_bound_never_turns_a_verdict_into_a_pass_or_a_fail():
@@ -372,11 +375,11 @@ def test_a_chained_pocket_alone_withholds_the_pass_and_names_the_feeder():
     )
     assert v == "inconclusive"
     assert held == {"pockets": [], "chained": ["g"], "target_h_per_year": 2.0}
-    assert note.startswith("g feeds a must-stay-on bus") and "straight from" in note
+    assert note.startswith("“g” feeds a must-stay-on bus") and "straight from" in note
     # template-e2e 42 (GK A TE42-3): the whole sentence, pinned byte for byte.
     assert note == (
-        "g feeds a must-stay-on bus through another bus with no supply of its "
-        "own, which this reliability check cannot bound. A feeder straight from a "
+        "“g” feeds a must-stay-on bus through another bus with no supply of its "
+        "own, so its hours are not known here. A feeder straight from a "
         "bus with supply would settle it."
     )
 
@@ -446,7 +449,10 @@ def test_a_no_data_pockets_bound_names_the_data_that_would_clear_it():
     assert v == "inconclusive"
     assert held["pockets"][0]["no_data"] == ["g"]
     assert held["pockets"][0]["bound_h_per_year"] == pytest.approx(2.0)
-    assert "outage rate is not known" in note and "Outage data for g" in note
+    assert note == (
+        "“g” has no outage data, and “h”, which must stay on, depends on it. So it can't be shown that this plan "
+        "meets the goal of 1 h/yr. Enter the outage data of “g”, then run again."
+    )
     assert "never failing" not in note and "own units" not in note
 
 

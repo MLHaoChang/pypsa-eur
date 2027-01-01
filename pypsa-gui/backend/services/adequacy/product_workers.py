@@ -41,8 +41,10 @@ class _Stoppable(Dispatch):
 
 
 def cores() -> int:
-    """How many years to follow at once when nobody says: every core but one, at least 1."""
-    return max(1, (os.cpu_count() or 1) - 1)
+    """How many years to follow at once, within the run's helper allocation."""
+    from services.helper_share import allowed
+
+    return allowed(max(1, (os.cpu_count() or 1) - 1))
 
 
 def _dispatch(known: dict, key: str, data: bytes) -> _Stoppable:

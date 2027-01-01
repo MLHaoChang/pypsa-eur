@@ -74,8 +74,8 @@ def _snapshots(monkeypatch) -> list:
     made: list = []
     real = front_runner._snapshot_sidecars
 
-    def _spy(project_dir):
-        out = real(project_dir)
+    def _spy(project_dir, **kw):
+        out = real(project_dir, **kw)
         made.append(out[0])
         return out
 
@@ -322,6 +322,12 @@ def test_an_unreadable_campus_file_reads_unknown(project):
 # reader on the solve path must fail here and widen `study_basis` first.
 _CAMPUS_READERS_ALLOWED = {
     ("services/solver/island.py", "campus_f_hz"),
+    # the steady limits it holds differently from the settings: `study_basis`
+    # holds them (test_island_settled_rows.py,
+    # test_a_limit_the_campus_file_holds_differently_is_an_input_of_the_solve)
+    ("services/solver/island.py", "steady_limits_with_two_values"),
+    # the refusal of a build without the grid study engine: it only names the file, it opens nothing
+    ("services/solver/island.py", "_no_engine_to_read"),
     # its module-level error-message mapping, not a read of the file
     ("services/adequacy/front.py", None),
     # the basis itself: it names the campus file to put its f_hz in its place
@@ -330,6 +336,9 @@ _CAMPUS_READERS_ALLOWED = {
     # after-rows): they read the project, never a study's solve
     ("services/adequacy/grid_readiness.py", "_poc_sk_min"),
     ("services/adequacy/grid_readiness.py", "_campus_after_run"),
+    # the note on frequency cuts of an earlier site: it hashes the file after the solve, for the words beside a result;
+    # no row, size or figure depends on it
+    ("services/solver/cut_origin.py", "campus_digest"),
 }
 
 

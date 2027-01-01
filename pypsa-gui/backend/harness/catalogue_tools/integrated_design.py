@@ -2,7 +2,9 @@
 Integrated design, issue 01: the assistant reads the stored result.
 
 - ``get_integrated_design``: what the result page shows
-  (``GET /api/projects/{name}/integrated-design``), one part at a time.
+  (``GET /api/projects/{name}/integrated-design``), one part at a time, and
+  with the part ``start_check`` what the Run page shows before a start
+  (``GET /api/projects/{name}/integrated-design/run/check``).
 
 Dispatcher: `services/chat_dispatchers/integrated_design.py`.
 """
@@ -13,9 +15,9 @@ from harness.catalogue_base import _t
 
 ORDER = 2026122501
 
-# The parts of the answer a call can ask for. The dispatcher's `PARTS` has the
-# same names; `tests/test_integrated_design_chat_read.py` pins the two equal.
-PART_ENUM = ["summary", "figures", "inputs", "curve"]
+# The parts of the answer a call can ask for. The dispatcher's `PARTS` and
+# `START_CHECK` have the same names; `tests/test_integrated_design_chat_read.py` pins the two equal.
+PART_ENUM = ["summary", "figures", "inputs", "curve", "start_check"]
 
 TOOLS = [
     _t(
@@ -35,7 +37,12 @@ TOOLS = [
         "what is missing for the word validated, what the calculation leaves "
         "out), figures (the units it adds, costs, the site before and after, the "
         "grid checks), inputs (every assumed input shown on the page), curve (what "
-        "each further upgrade costs and brings). "
+        "each further upgrade costs and brings), start_check (before a run: can "
+        "it start, and everything that is missing. Returns {part, ready, saved, "
+        "reasons: [{input, why, where, blocks}], more} instead; name every "
+        "reason. blocks true: no run starts; false: it starts, but the goal may "
+        "stay undecided. saved false: this is of the saved project, not the open "
+        "changes). "
         "Never runs, changes or judges a design. It is not the reliability study: "
         "get_results reads that. Safety: read.",
         {
@@ -51,5 +58,8 @@ TOOLS = [
 ]
 
 ROUTES = {
-    "get_integrated_design": [("GET", "/api/projects/{name}/integrated-design")],
+    "get_integrated_design": [
+        ("GET", "/api/projects/{name}/integrated-design"),
+        ("GET", "/api/projects/{name}/integrated-design/run/check"),
+    ],
 }

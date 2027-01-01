@@ -33,7 +33,15 @@ from fastapi import HTTPException
 
 from services import project_registry, project_write_gate
 from services.request_text import sendable
-from services.solver.island import CUTS_FILE, IslandRefusal, campus_f_hz, cut_estimates, load_applied_cuts
+from services.solver import cut_origin
+from services.solver.island import (
+    CUTS_FILE,
+    IslandRefusal,
+    aside_mark,
+    campus_f_hz,
+    cut_estimates,
+    read_cuts_file,
+)
 
 #: gridspine's frozen contract (``frequency.CUT_COLUMNS``,
 #: ``campus_study.FREQ_CUTS_CSV``).
@@ -56,15 +64,34 @@ def _cuts_path(project):
 
 
 def _state(project) -> dict:
-    path = _cuts_path(project)
-    if not path.is_file():
-        return {"cuts": [], "trials": []}
     try:
-        cuts = load_applied_cuts(path.parent)
+        data = read_cuts_file(_cuts_path(project).parent)
     except IslandRefusal as exc:
         raise HTTPException(422, {"error_kind": "island_cuts_unreadable", "message": str(exc)}) from None
-    trials = json.loads(path.read_text(encoding="utf-8")).get("trials")
-    return {"cuts": cuts, "trials": sendable(trials) if isinstance(trials, list) else []}
+    trials = data.get("trials")
+    found = {cut_origin.FOUND_FOR: data[cut_origin.FOUND_FOR]} if data.get(cut_origin.FOUND_FOR) else {}
+    return {"cuts": data.get("cuts") or [], "trials": sendable(trials) if isinstance(trials, list) else [], **found}
+
+
+def _origin(project) -> dict | None:
+    """Which site the applied cuts were found for (``cut_origin.of_project``); None without cuts."""
+    return cut_origin.of_project(project_registry.project_dir(project), lambda: _inputs(project))
+
+
+def _inputs(project) -> dict:
+    """The saved project's current inputs, edited since its last solve or not (``cut_origin.inputs_of``)."""
+    from services.workflow_tools import _load_context
+
+    return cut_origin.inputs_of(_load_context(project))
+
+
+def _found_for(project) -> dict:
+    return cut_origin.found_for(project_registry.project_dir(project), _inputs(project))
+
+
+def _of_another_site(origin) -> bool:
+    """Whether a search has to start without the applied cuts: they are not known to be found for this site."""
+    return origin is not None and origin["state"] != cut_origin.THIS_SITE
 
 
 def _write(project, state) -> None:
@@ -180,8 +207,12 @@ def get_cuts(project) -> dict:
         # the file can come with an imported project: an entry that is no object is served as it is
         if isinstance(trial, dict) and "judged" not in trial and trial.get("verdict") == OLD_PASS:
             trial["verdict"] = NO_CUT      # it read the cuts alone, never what fails without one
+    origin, closed = _origin(project), _closed(project)
+    if origin is not None:
+        origin["note"] = cut_origin.in_force_sentence(origin, can_search=closed is None)
     out = {"limit": LIMIT, "max_trials": MAX_TRIALS, "proposed": proposed,
-           "applied": state["cuts"], "trials": state["trials"], "not_calculated": _closed(project)}
+           "applied": state["cuts"], "trials": state["trials"], "origin": origin,
+           "new_search": closed is None and _of_another_site(origin), "not_calculated": closed}
     from services.campus_island_report import _finite
 
     return _finite(json.loads(json.dumps(out, default=ce._jsonable)))
@@ -212,6 +243,11 @@ def _cuts_to_apply(project, applied) -> list[dict]:
             "error_kind": "campus_cuts_out_of_date",
             "message": f"The proposed cuts are out of date: {campus_island_verdict.OLD_RULE}. Run the campus study "
                        "again."})
+    if campus_island_verdict.older_plan(campus_dir(project) / "run"):
+        raise HTTPException(status_code=422, detail={
+            "error_kind": "campus_cuts_out_of_date",
+            "message": f"The proposed cuts are out of date: {campus_island_verdict.OLDER_PLAN}. Run the campus study "
+                       "again."})
     proposed = _proposed_rows(project)
     new = _new_cuts(proposed, applied)
     if not new:
@@ -219,6 +255,20 @@ def _cuts_to_apply(project, applied) -> list[dict]:
             "Nothing to apply: the last campus run proposes no new cut that the hub solve can take"
             + _judge(project, proposed, new).refusal))
     return new
+
+
+def _refuse_an_older_plan(project) -> None:
+    """The cuts of a campus run whose plan the app now solves otherwise: they fix hours the new plan may not fail in."""
+    from services import campus_electrical_service as ce, saved_solve
+    from services.provenance_graph.runs import RULES_CHANGED
+
+    try:
+        ce.checked_solve(project, ce._network(project))
+    except HTTPException as exc:
+        if exc.status_code == 409 and RULES_CHANGED in saved_solve.sentence(exc):
+            raise saved_solve.out_of_date(
+                project.name, RULES_CHANGED, "Solve the project again and save it, run the campus study again, then "
+                                             "apply its cuts.") from exc
 
 
 def _idle_growth(project, cuts, proposed, refreshed) -> dict:
@@ -351,7 +401,9 @@ def refresh_ratings(project) -> list[dict]:
     if changed:
         text = yaml.safe_dump(spec, sort_keys=False)
         ce.check_campus_text(text)
+        before = _campus_digest(project)
         ce._write_campus(project, text)
+        _restamp_campus(project, before)
     gone = [name for name in mine if name not in drafted]
     if gone:
         with ce._netcdf_lock():
@@ -384,6 +436,49 @@ def _restore(snapshot: dict) -> None:
             atomic_write_bytes(path, data)
 
 
+CUTS_CHANGED = ("The frequency cuts were changed while the search ran, so it stopped. Those changes are kept. "
+                "Search again if you still need new cuts.")
+SITE_CHANGED = ("The project was changed while the search ran, so the next cuts would not fit the ones in force. Run the "
+                "campus study, then search again.")
+
+
+def _search_without(project, state, *, solve, rerun, may_write) -> dict:
+    """The round a search starts with when the applied cuts are not known to be this site's: solve and run the campus
+    without them. The file keeps them, marked as set aside (``island.aside_mark``), until that solve is saved, so a
+    round that does not get there, whatever ends it, leaves them in force. Returns the round's entry of the history.
+    Not one of the ``MAX_TRIALS``."""
+    path = _cuts_path(project)
+    before = path.read_bytes()
+    trial = {"trial": len(state["trials"]) + 1, "added": [], "without_cuts": True, "objective": None, "refreshed": [],
+             "verdict": UNFINISHED}
+    may_write()
+    _write(project, {**json.loads(before), "set_aside": aside_mark(path.parent)})
+    own = path.read_bytes()
+    try:
+        may_write()
+        trial["objective"] = solve(project)
+    except BaseException:
+        if path.is_file() and path.read_bytes() == own:     # else someone took a cut back meanwhile: theirs stays
+            _restore({path: before})
+        raise
+    if not path.is_file() or path.read_bytes() != own:
+        raise RuntimeError(CUTS_CHANGED)
+    state.pop(cut_origin.FOUND_FOR, None)
+    state["cuts"] = []
+    state["trials"].append(trial)
+    _write(project, state)              # the saved design was made without them
+    try:
+        may_write()
+        trial["refreshed"] = rerun(project) or []
+    except project_write_gate.RequesterViewOnly:
+        raise
+    except Exception as exc:  # noqa: BLE001 - said with what the project holds now
+        raise RuntimeError("The site was solved without the earlier frequency cuts, and those cuts are gone. The campus "
+                           f"study after it failed: {getattr(exc, 'detail', None) or exc}. Run the campus study, then "
+                           "search again.") from exc
+    return trial
+
+
 #: A trial written with its cuts before its solve, until the trial ends.
 UNFINISHED = "not finished"
 
@@ -413,14 +508,38 @@ def apply_loop(project, *, solve, rerun, stop_event, may_write=lambda: None) -> 
 
     _refuse_closed(project)
     state = _state(project)
-    new = _cuts_to_apply(project, state["cuts"])
     trials, stopped, refused = [], f"all {MAX_TRIALS} trials were used", None
+    if _of_another_site(_origin(project)):
+        first, trial = len(state["trials"]) + 1, None
+        try:
+            trial = _search_without(project, state, solve=solve, rerun=rerun, may_write=may_write)
+            may_write()
+        except project_write_gate.RequesterViewOnly:
+            return {"trials": [], "stopped": project_write_gate.KIND, "applied": _state(project)["cuts"],
+                    "refused": {"trial": first, "before": "record" if trial else
+                                "rerun" if len(state["trials"]) == first else "solve"}}
+        proposed = _proposed_rows(project)
+        new = _new_cuts(proposed, [])
+        found = _judge(project, proposed, new)
+        trial.update(verdict=found.verdict, judged=found.record)
+        trials.append(trial)
+        _write(project, state)
+        if not found.fails or not new or stop_event.is_set():
+            stopped = (found.stopped if not found.fails else found.dead_end if not new else "stopped by the user")
+            return {"trials": trials, "stopped": stopped, "applied": [], "refused": None}
+    else:
+        new = _cuts_to_apply(project, state["cuts"])
+    if not state["cuts"]:
+        state[cut_origin.FOUND_FOR] = _found_for(project)
     idle: dict = {}     # the cuts that only units that do not run have met: applying them again buys more of the same
     files = _trial_files(project)
     for i in range(MAX_TRIALS):
         before, read, step = _snapshot(files), set(), "cuts"
         try:
             may_write()
+            if _moved(state, project):
+                stopped = SITE_CHANGED
+                break
             state["cuts"] = _merge(state["cuts"], new)
             trial = {"trial": len(state["trials"]) + 1, "added": new, "objective": None,
                      "refreshed": [], "verdict": UNFINISHED}
@@ -433,6 +552,7 @@ def apply_loop(project, *, solve, rerun, stop_event, may_write=lambda: None) -> 
             step = "rerun"
             may_write()
             refreshed = rerun(project) or []
+            state[cut_origin.FOUND_FOR] = _state(project).get(cut_origin.FOUND_FOR)     # `_restamp_campus`
             proposed = _proposed_rows(project)
             here = _idle_growth(project, new, proposed, refreshed)
             idle |= here
@@ -460,6 +580,34 @@ def apply_loop(project, *, solve, rerun, stop_event, may_write=lambda: None) -> 
             stopped = "stopped by the user"
             break
     return {"trials": trials, "stopped": stopped, "applied": state["cuts"], "refused": refused}
+
+
+def _campus_digest(project) -> str | None:
+    return cut_origin.campus_digest(project_registry.project_dir(project))
+
+
+def _restamp_campus(project, before) -> None:
+    """After a refresh wrote the campus file: a size or unit it took from the solve makes no cut old. ``before`` is the
+    file's digest just before it, so a user's edit stays one."""
+    state = _state(project)
+    found = state.get(cut_origin.FOUND_FOR)
+    if state["cuts"] and isinstance(found, dict) and found.get("campus") == before:
+        found["campus"] = _campus_digest(project)
+        _write(project, state)
+
+
+def _moved(state, project) -> bool:
+    """Whether the site changed since the run that proposes the next cuts read it, or since the cuts in force."""
+    from services import campus_electrical_service as ce
+
+    if ce._stale(project, ce.campus_dir(project)):
+        return True
+    if not state["cuts"]:
+        return False
+    inputs = _inputs(project)
+    return cut_origin.compare(state.get(cut_origin.FOUND_FOR),
+                              cut_origin.found_for(project_registry.project_dir(project), inputs),
+                              project_known=inputs["known"])[0] == cut_origin.EARLIER_SITE
 
 
 def remove_cut(project, *, period, hour, kind, scenario="seamless") -> dict:
@@ -555,9 +703,16 @@ def _rerun(project, settings) -> list[dict]:
 
 def _run_job(project, user_id, settings, record, project_id) -> None:
     stop = record["stop_event"]
+
+    def rerun(p):
+        refreshed = _rerun(p, settings)
+        with _LOCK:
+            record["without_cuts"] = False
+        return refreshed
+
     try:
         out = apply_loop(project, solve=lambda p: _queue_solve(p, user_id, stop),
-                         rerun=lambda p: _rerun(p, settings), stop_event=stop,
+                         rerun=rerun, stop_event=stop,
                          may_write=lambda: project_write_gate.check_requester(user_id, project_id))
         refused = out["stopped"] == project_write_gate.KIND
         with _LOCK:
@@ -622,9 +777,18 @@ def start_apply_job(project, user_id) -> dict:
             "message": f"The last campus study ran on {known.get(settings.get('profile'), settings.get('profile'))}, "
                        f"and the project's grid code is now {known.get(set_code, set_code)}. Run the campus "
                        "study again first: each trial reruns it."})
-    _cuts_to_apply(project, _state(project)["cuts"])
+    new_search = _of_another_site(_origin(project))
+    if not new_search:                              # else the search makes its own campus run first
+        if ce._stale(project, ce.campus_dir(project)):
+            raise HTTPException(status_code=422, detail={
+                "error_kind": "campus_cuts_out_of_date",
+                "message": "The proposed cuts are out of date: the project changed after the last campus run. Run the "
+                           "campus study again."})
+        _cuts_to_apply(project, _state(project)["cuts"])
+        _refuse_an_older_plan(project)
     record = {"state": "running", "project": project.name, "started_at": time.time(), "finished_at": None,
               "trials": 0, "max_trials": MAX_TRIALS, "stopped": None, "error": None,
+              "without_cuts": new_search,           # True until the round without the earlier cuts is over
               "message": "applying the cuts", "thread": None, "stop_event": threading.Event()}
     with _LOCK:
         if _running(_JOBS.get(key)):
