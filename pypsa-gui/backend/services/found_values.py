@@ -1,4 +1,5 @@
 """Pure adapters for file values and their confirmation state."""
+
 from __future__ import annotations
 
 import hashlib
@@ -37,7 +38,13 @@ def _thaw(value: Any) -> Any:
 
 
 def _json(value: Any) -> str:
-    return json.dumps(_thaw(_freeze(value)), sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+    return json.dumps(
+        _thaw(_freeze(value)),
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+        allow_nan=False,
+    )
 
 
 @dataclass(frozen=True)
@@ -59,8 +66,15 @@ class FoundValue:
     notes: tuple[str, ...] = ()
 
     def __post_init__(self):
-        if self.state not in {"new", "same", "replaces", "replaces_typed", "not_confirmed",
-                              "quote_not_found", "conflict"}:
+        if self.state not in {
+            "new",
+            "same",
+            "replaces",
+            "replaces_typed",
+            "not_confirmed",
+            "quote_not_found",
+            "conflict",
+        }:
             raise ValueError(f"unknown found value state: {self.state}")
         object.__setattr__(self, "target", _freeze(self.target))
         object.__setattr__(self, "value", _freeze(self.value))
@@ -69,11 +83,23 @@ class FoundValue:
         object.__setattr__(self, "notes", tuple(self.notes))
 
     def to_dict(self) -> dict:
-        return {"id": self.id, "group": self.group, "target": _thaw(self.target), "label": self.label,
-                "value": _thaw(self.value), "unit": self.unit, "currency": self.currency,
-                "money_year": self.money_year, "now": _thaw(self.now), "now_known": self.now_known,
-                "place": _thaw(self.place), "quote": self.quote, "state": self.state, "ticked": self.ticked,
-                "notes": list(self.notes)}
+        return {
+            "id": self.id,
+            "group": self.group,
+            "target": _thaw(self.target),
+            "label": self.label,
+            "value": _thaw(self.value),
+            "unit": self.unit,
+            "currency": self.currency,
+            "money_year": self.money_year,
+            "now": _thaw(self.now),
+            "now_known": self.now_known,
+            "place": _thaw(self.place),
+            "quote": self.quote,
+            "state": self.state,
+            "ticked": self.ticked,
+            "notes": list(self.notes),
+        }
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> FoundValue:
@@ -92,8 +118,11 @@ class FoundList:
         object.__setattr__(self, "counts", _freeze(self.counts))
 
     def to_dict(self) -> dict:
-        return {"values": [x.to_dict() for x in self.values], "left_out": [_thaw(x) for x in self.left_out],
-                "counts": _thaw(self.counts)}
+        return {
+            "values": [x.to_dict() for x in self.values],
+            "left_out": [_thaw(x) for x in self.left_out],
+            "counts": _thaw(self.counts),
+        }
 
 
 def _canonical_target(target: Any) -> str:
@@ -105,7 +134,10 @@ def _now_for(now: Mapping | None, target: Any) -> tuple[Any, bool]:
         return None, False
     keys = (target, _canonical_target(target))
     if isinstance(target, Mapping):
-        keys += ((target.get("class"), target.get("name"), target.get("field")), target.get("path"))
+        keys += (
+            (target.get("class"), target.get("name"), target.get("field")),
+            target.get("path"),
+        )
     else:
         keys += (target,)
     for key in keys:
@@ -124,7 +156,11 @@ def _typed(typed: set | None, target: Any) -> bool | None:
         return False
     keys = {_canonical_target(target)}
     if isinstance(target, Mapping):
-        keys.add(_canonical_target((target.get("class"), target.get("name"), target.get("field"))))
+        keys.add(
+            _canonical_target(
+                (target.get("class"), target.get("name"), target.get("field"))
+            )
+        )
         keys.add(str(target.get("path", "")))
     else:
         keys.add(str(target))
@@ -132,11 +168,26 @@ def _typed(typed: set | None, target: Any) -> bool | None:
 
 
 def _same(a: Any, b: Any, unit: str | None) -> bool:
+    if isinstance(a, Mapping) and isinstance(b, Mapping):
+        return a.keys() == b.keys() and all(_same(a[key], b[key], unit) for key in a)
+    if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
+        return len(a) == len(b) and all(
+            _same(left, right, unit) for left, right in zip(a, b)
+        )
     if type(a) is not type(b):
-        if not (isinstance(a, (int, float, Decimal)) and not isinstance(a, bool)
-                and isinstance(b, (int, float, Decimal)) and not isinstance(b, bool)):
+        if not (
+            isinstance(a, (int, float, Decimal))
+            and not isinstance(a, bool)
+            and isinstance(b, (int, float, Decimal))
+            and not isinstance(b, bool)
+        ):
             return False
-    if isinstance(a, (int, float, Decimal)) and not isinstance(a, bool) and isinstance(b, (int, float, Decimal)) and not isinstance(b, bool):
+    if (
+        isinstance(a, (int, float, Decimal))
+        and not isinstance(a, bool)
+        and isinstance(b, (int, float, Decimal))
+        and not isinstance(b, bool)
+    ):
         x, y = float(a), float(b)
         if not math.isfinite(x) or not math.isfinite(y):
             return False
@@ -167,8 +218,27 @@ def _finite(value: Any) -> bool:
     return True
 
 
-def _make(group: str, target: Any, label: str, value: Any, *, unit=None, currency=None, money_year=None,
-          now=None, now_known=False, place, quote=None, state=None, typed=False, notes=(), identity=None, force_changed=False) -> FoundValue:
+def _make(
+    group: str,
+    target: Any,
+    label: str,
+    value: Any,
+    *,
+    unit=None,
+    currency=None,
+    money_year=None,
+    now=None,
+    now_known=False,
+    place,
+    quote=None,
+    state=None,
+    typed=False,
+    notes=(),
+    identity=None,
+    force_changed=False,
+) -> FoundValue:
+    if not now_known:
+        now = None
     if not _finite(value) or (now_known and not _finite(now)):
         raise ValueError("non_finite")
     if state is None:
@@ -177,14 +247,40 @@ def _make(group: str, target: Any, label: str, value: Any, *, unit=None, currenc
         elif _same(value, now, unit) and not force_changed:
             state, ticked = "same", False
         else:
-            state, ticked = ("replaces_typed", False) if typed is not False else ("replaces", True)
+            state, ticked = (
+                ("replaces_typed", False) if typed is not False else ("replaces", True)
+            )
     else:
         ticked = state in {"new", "replaces"}
-    basis = {"target": target, "value": value, "unit": unit, "currency": currency, "money_year": money_year,
-             "place": place, "now_known": now_known, "now": now, "identity": identity}
+    basis = {
+        "target": target,
+        "value": value,
+        "unit": unit,
+        "currency": currency,
+        "money_year": money_year,
+        "place": place,
+        "now_known": now_known,
+        "now": now,
+        "identity": identity,
+    }
     ident = hashlib.sha256(_json(basis).encode("utf-8")).hexdigest()
-    return FoundValue(ident, group, target, label, value, unit, currency, money_year, now, now_known,
-                      place, quote, state, ticked, tuple(notes))
+    return FoundValue(
+        ident,
+        group,
+        target,
+        label,
+        value,
+        unit,
+        currency,
+        money_year,
+        now,
+        now_known,
+        place,
+        quote,
+        state,
+        ticked,
+        tuple(notes),
+    )
 
 
 def _counts(values: list[FoundValue], left_out: list[dict]) -> dict:
@@ -194,7 +290,9 @@ def _counts(values: list[FoundValue], left_out: list[dict]) -> dict:
         bucket["values"] += 1
         bucket[row.state] = bucket.get(row.state, 0) + 1
     for row in left_out:
-        bucket = counts.setdefault(str(row.get("group") or "unmapped"), {"values": 0, "left_out": 0})
+        bucket = counts.setdefault(
+            str(row.get("group") or "unmapped"), {"values": 0, "left_out": 0}
+        )
         bucket["left_out"] += 1
     return counts
 
@@ -203,7 +301,9 @@ def _list(values: list[FoundValue], left_out: list[dict]) -> FoundList:
     return FoundList(tuple(values), tuple(left_out), _counts(values, left_out))
 
 
-def from_plan(plan: Mapping[str, Any], now: Mapping | None = None, typed: set | None = None) -> FoundList:
+def from_plan(
+    plan: Mapping[str, Any], now: Mapping | None = None, typed: set | None = None
+) -> FoundList:
     group = str(plan.get("component_class") or "values")
     source = plan.get("source") or {}
     values, left_out = [], []
@@ -211,22 +311,56 @@ def from_plan(plan: Mapping[str, Any], now: Mapping | None = None, typed: set | 
         src = cell.get("source") or source
         target = {"class": group, "name": cell.get("name"), "field": cell.get("field")}
         is_page = "page" in src and "cell" not in src
-        place = {"kind": "page" if is_page else "cell", "file": src.get("filename", source.get("filename", "")),
-                 "sha256": src.get("sha256", source.get("sha256", "")),
-                 "text": (f"Page {src.get('page')}" if is_page else
-                          f"Sheet {src.get('sheet', '')}, cell {src.get('cell', '')}".strip(", "))}
+        place = {
+            "kind": "page" if is_page else "cell",
+            "file": src.get("filename", source.get("filename", "")),
+            "sha256": src.get("sha256", source.get("sha256", "")),
+            "text": (
+                f"Page {src.get('page')}"
+                if is_page
+                else f"Sheet {src.get('sheet', '')}, cell {src.get('cell', '')}".strip(
+                    ", "
+                )
+            ),
+        }
         current, known = _now_for(now, target)
         try:
-            values.append(_make(group, target, str(cell.get("label") or cell.get("field") or ""), cell.get("value"),
-                                unit=cell.get("unit"), currency=cell.get("currency"), money_year=cell.get("money_year"),
-                                now=current, now_known=known, place=place, quote=src.get("quote"),
-                                typed=_typed(typed, target)))
+            values.append(
+                _make(
+                    group,
+                    target,
+                    str(cell.get("label") or cell.get("field") or ""),
+                    cell.get("value"),
+                    unit=cell.get("unit"),
+                    currency=cell.get("currency"),
+                    money_year=cell.get("money_year"),
+                    now=current,
+                    now_known=known,
+                    place=place,
+                    quote=src.get("quote"),
+                    typed=_typed(typed, target),
+                )
+            )
         except ValueError:
-            left_out.append({"group": group, "reason": "non_finite_value", "source": dict(src),
-                             "target": target, "message": "Value is not finite and cannot be confirmed."})
+            left_out.append(
+                {
+                    "group": group,
+                    "reason": "non_finite_value",
+                    "source": dict(src),
+                    "target": target,
+                    "message": "Value is not finite and cannot be confirmed.",
+                }
+            )
     for item in plan.get("unmapped", ()):
-        left_out.append({"group": group, "reason": item.get("kind", "unmapped"), "source": item.get("source", source),
-                         "item": dict(item), "message": item.get("message", "")})
+        left_out.append(
+            {
+                "group": group,
+                "reason": item.get("kind", "unmapped"),
+                "source": item.get("source", source),
+                "item": dict(item),
+                "message": item.get("message", ""),
+            }
+        )
     return _list(values, left_out)
 
 
@@ -240,26 +374,57 @@ def from_grid_code(draft: Mapping[str, Any], now: Mapping | None = None) -> Foun
         quote = data.get("quote")
         page = data.get("page")
         check = limits_review.get(path) or {}
-        state = ("quote_not_found" if check.get("quote_found") is False else
-                 ("not_confirmed" if data.get("source") != "code" else None))
+        state = (
+            "quote_not_found"
+            if check.get("quote_found") is False
+            else ("not_confirmed" if data.get("source") != "code" else None)
+        )
         place_text = f"Page {page}" if page else "Page not stated"
         if data.get("clause"):
             place_text += f", clause {data['clause']}"
         if check.get("found_on_page") is not None:
             place_text += f", quote found on page {check['found_on_page']}"
-        place = {"kind": "clause", "file": document.get("filename", ""), "sha256": document.get("sha256", ""),
-                 "text": place_text}
+        place = {
+            "kind": "clause",
+            "file": document.get("filename", ""),
+            "sha256": document.get("sha256", ""),
+            "text": place_text,
+        }
         current, known = _now_for(now, path)
         value = {k: v for k, v in data.items() if k not in {"clause", "page", "quote"}}
         try:
-            values.append(_make("grid_code", path, path, value, unit=None, now=current, now_known=known,
-                                place=place, quote=quote, state=state,
-                                notes=(f"Clause {data.get('clause', '')}".strip(),)))
+            values.append(
+                _make(
+                    "grid_code",
+                    path,
+                    path,
+                    value,
+                    unit=None,
+                    now=current,
+                    now_known=known,
+                    place=place,
+                    quote=quote,
+                    state=state,
+                    notes=(f"Clause {data.get('clause', '')}".strip(),),
+                )
+            )
         except ValueError:
-            gaps.append({"group": "grid_code", "reason": "non_finite_value", "target": path,
-                         "message": "Limit contains a non-finite value and cannot be confirmed."})
+            gaps.append(
+                {
+                    "group": "grid_code",
+                    "reason": "non_finite_value",
+                    "target": path,
+                    "message": "Limit contains a non-finite value and cannot be confirmed.",
+                }
+            )
     if not values and not gaps and profile:
-        gaps.append({"group": "grid_code", "reason": "no_limits", "message": "No limits were found in the draft."})
+        gaps.append(
+            {
+                "group": "grid_code",
+                "reason": "no_limits",
+                "message": "No limits were found in the draft.",
+            }
+        )
     return _list(values, gaps)
 
 
@@ -268,11 +433,28 @@ def _limits(profile: Mapping[str, Any]):
     for i, row in enumerate(bands if isinstance(bands, list) else []):
         if isinstance(row, Mapping):
             yield f"voltage_bands[{i}]", row
-    for key in ("q_range_demand", "rvc_limit_pct", "campus_voltage", "q_range_ibr", "rvc_limit_infrequent_pct",
-                "q_capability_pq", "pf_min_lagging", "pf_min_leading", "thd_limit_pct", "harmonic_limits_pct",
-                "unbalance_limit_pct", "harmonic_resonance_clearance_h", "q_capability_unit",
-                "voltage_deadband_pct", "pst_limit", "plt_limit", "current_tdd_standard", "angle_limit_deg",
-                "pv_margin_min_pct", "qv_margin_min_mvar"):
+    for key in (
+        "q_range_demand",
+        "rvc_limit_pct",
+        "campus_voltage",
+        "q_range_ibr",
+        "rvc_limit_infrequent_pct",
+        "q_capability_pq",
+        "pf_min_lagging",
+        "pf_min_leading",
+        "thd_limit_pct",
+        "harmonic_limits_pct",
+        "unbalance_limit_pct",
+        "harmonic_resonance_clearance_h",
+        "q_capability_unit",
+        "voltage_deadband_pct",
+        "pst_limit",
+        "plt_limit",
+        "current_tdd_standard",
+        "angle_limit_deg",
+        "pv_margin_min_pct",
+        "qv_margin_min_mvar",
+    ):
         row = profile.get(key)
         if isinstance(row, Mapping):
             yield key, row
@@ -293,7 +475,9 @@ def _file_info(file: Any) -> tuple[str, str, Any]:
         path = Path(file)
         filename, sha = path.name, hashlib.sha256(path.read_bytes()).hexdigest()
     else:
-        raise ValueError("a source sha256 digest is required; pass source bytes or filename, sha256 metadata")
+        raise ValueError(
+            "a source sha256 digest is required; pass source bytes or filename, sha256 metadata"
+        )
     if not re.fullmatch(r"[0-9a-fA-F]{64}", sha):
         raise ValueError("a valid source sha256 digest is required")
     return filename, sha.lower(), report
@@ -302,17 +486,27 @@ def _file_info(file: Any) -> tuple[str, str, Any]:
 def _report_rows(report: Any) -> list[dict]:
     if report is None:
         return []
-    entries = report.get("unmapped", ()) if isinstance(report, Mapping) else getattr(report, "unmapped", ())
+    entries = (
+        report.get("unmapped", ())
+        if isinstance(report, Mapping)
+        else getattr(report, "unmapped", ())
+    )
     rows = []
     for entry in entries:
         if isinstance(entry, Mapping):
             item = dict(entry)
         else:
-            item = {key: getattr(entry, key) for key in ("source_item", "reason") if hasattr(entry, key)}
+            item = {
+                key: getattr(entry, key)
+                for key in ("source_item", "reason")
+                if hasattr(entry, key)
+            }
             if not item and hasattr(entry, "__dict__"):
                 item = dict(entry.__dict__)
         reason = str(item.get("reason", "unmapped"))
-        rows.append({"group": "workbook", "reason": "unmapped", "item": item, "message": reason})
+        rows.append(
+            {"group": "workbook", "reason": "unmapped", "item": item, "message": reason}
+        )
     return rows
 
 
@@ -331,7 +525,10 @@ def _index_identity(index: Any) -> dict:
         pass
     else:
         value = repr(index)
-    return {"type": f"{type(index).__module__}.{type(index).__qualname__}", "value": value}
+    return {
+        "type": f"{type(index).__module__}.{type(index).__qualname__}",
+        "value": value,
+    }
 
 
 def _series_identity(series: Any) -> list[dict]:
@@ -350,8 +547,14 @@ def _missing_series(series: Any) -> bool:
     return any(_series_sample_missing(sample) for sample in series.tolist())
 
 
-def from_networks(imported: Any, current: Any, file: Any = None, typed: set | None = None) -> FoundList:
-    prepared = imported if hasattr(imported, "network") and hasattr(imported, "report") else None
+def from_networks(
+    imported: Any, current: Any, file: Any = None, typed: set | None = None
+) -> FoundList:
+    prepared = (
+        imported
+        if hasattr(imported, "network") and hasattr(imported, "report")
+        else None
+    )
     if prepared is not None:
         imported = prepared.network
         if file is None:
@@ -372,14 +575,30 @@ def from_networks(imported: Any, current: Any, file: Any = None, typed: set | No
                 value = imp.at[name, field]
                 field_exists = field in cur.columns
                 old = cur.at[name, field] if exists and field_exists else None
-                if exists and field_exists and _same(value, old, None):
+                now_known = exists and field_exists and _finite(old)
+                if now_known and _same(value, old, None):
                     continue
                 if not _finite(value):
-                    gaps.append({"group": component, "reason": "non_finite_value", "target": {"class": component,
-                                 "name": str(name), "field": field}, "message": "Value is not finite."})
+                    gaps.append(
+                        {
+                            "group": component,
+                            "reason": "non_finite_value",
+                            "target": {
+                                "class": component,
+                                "name": str(name),
+                                "field": field,
+                            },
+                            "message": "Value is not finite.",
+                        }
+                    )
                     continue
                 target = {"class": component, "name": str(name), "field": field}
-                place = {"kind": "row", "file": filename, "sha256": sha, "text": f"Row {name}, column {field}"}
+                place = {
+                    "kind": "row",
+                    "file": filename,
+                    "sha256": sha,
+                    "text": f"Row {name}, column {field}",
+                }
                 unit = None
                 try:
                     defaults = imported.components[key].defaults
@@ -390,11 +609,28 @@ def from_networks(imported: Any, current: Any, file: Any = None, typed: set | No
                 except (AttributeError, KeyError, TypeError):
                     pass
                 try:
-                    values.append(_make(component, target, str(field), value, unit=unit, now=old,
-                                        now_known=exists and field_exists, place=place, typed=_typed(typed, target)))
+                    values.append(
+                        _make(
+                            component,
+                            target,
+                            str(field),
+                            value,
+                            unit=unit,
+                            now=old,
+                            now_known=now_known,
+                            place=place,
+                            typed=_typed(typed, target),
+                        )
+                    )
                 except ValueError:
-                    gaps.append({"group": component, "reason": "non_finite_value", "target": target,
-                                 "message": "Value is not finite."})
+                    gaps.append(
+                        {
+                            "group": component,
+                            "reason": "non_finite_value",
+                            "target": target,
+                            "message": "Value is not finite.",
+                        }
+                    )
         imported_dynamic = imported.components[key].dynamic
         current_dynamic = current.components[key].dynamic
         for field, table in imported_dynamic.items():
@@ -403,34 +639,97 @@ def from_networks(imported: Any, current: Any, file: Any = None, typed: set | No
             for name in sorted(table.columns):
                 series = table[name]
                 target = {"class": component, "name": str(name), "field": field}
-                place = {"kind": "row", "file": filename, "sha256": sha, "text": f"Row {name}, column {field}"}
+                place = {
+                    "kind": "row",
+                    "file": filename,
+                    "sha256": sha,
+                    "text": f"Row {name}, column {field}",
+                }
                 if series.empty:
-                    gaps.append({"group": component, "reason": "empty_time_series", "target": target,
-                                 "message": "The imported time series has no samples."})
+                    gaps.append(
+                        {
+                            "group": component,
+                            "reason": "empty_time_series",
+                            "target": target,
+                            "message": "The imported time series has no samples.",
+                        }
+                    )
                     continue
                 if _missing_series(series):
-                    gaps.append({"group": component, "reason": "missing_time_series_values", "target": target,
-                                 "message": "The imported time series contains a missing or non-finite sample."})
+                    gaps.append(
+                        {
+                            "group": component,
+                            "reason": "missing_time_series_values",
+                            "target": target,
+                            "message": "The imported time series contains a missing or non-finite sample.",
+                        }
+                    )
                     continue
                 old_table = current_dynamic.get(field)
-                exists = old_table is not None and name in getattr(old_table, "columns", ())
+                exists = old_table is not None and name in getattr(
+                    old_table, "columns", ()
+                )
                 current_series = old_table[name] if exists else None
                 if exists and current_series.equals(series):
                     continue
-                value = {"lowest": float(series.min()), "average": float(series.mean()), "highest": float(series.max())}
-                old_finite = (current_series[current_series.map(_finite)] if exists else None)
-                old = ({"lowest": float(old_finite.min()), "average": float(old_finite.mean()),
-                        "highest": float(old_finite.max())} if exists and old_finite is not None and not old_finite.empty else None)
-                identity = {"current": _series_identity(current_series) if exists else None,
-                            "imported": _series_identity(series)}
+                value = {
+                    "lowest": float(series.min()),
+                    "average": float(series.mean()),
+                    "highest": float(series.max()),
+                }
+                old_finite = (
+                    current_series[current_series.map(_finite)] if exists else None
+                )
+                old = (
+                    {
+                        "lowest": float(old_finite.min()),
+                        "average": float(old_finite.mean()),
+                        "highest": float(old_finite.max()),
+                    }
+                    if exists and old_finite is not None and not old_finite.empty
+                    else None
+                )
+                identity = {
+                    "current": _series_identity(current_series) if exists else None,
+                    "imported": _series_identity(series),
+                }
+                unit = None
                 try:
-                    values.append(_make(component, target, str(field), value, now=old, now_known=bool(old),
-                                        place=place, typed=_typed(typed, target), identity=identity,
-                                        force_changed=True,
-                                        notes=("Time series summarized by lowest, average and highest.",)))
+                    defaults = imported.components[key].defaults
+                    if field in defaults.index:
+                        unit = defaults.at[field, "unit"]
+                        if unit == "n/a":
+                            unit = None
+                except (AttributeError, KeyError, TypeError):
+                    pass
+                try:
+                    values.append(
+                        _make(
+                            component,
+                            target,
+                            str(field),
+                            value,
+                            unit=unit,
+                            now=old,
+                            now_known=bool(old),
+                            place=place,
+                            typed=_typed(typed, target),
+                            identity=identity,
+                            force_changed=True,
+                            notes=(
+                                "Time series summarized by lowest, average and highest.",
+                            ),
+                        )
+                    )
                 except ValueError:
-                    gaps.append({"group": component, "reason": "non_finite_value", "target": target,
-                                 "message": "Time series contains a non-finite value."})
+                    gaps.append(
+                        {
+                            "group": component,
+                            "reason": "non_finite_value",
+                            "target": target,
+                            "message": "Time series contains a non-finite value.",
+                        }
+                    )
     return _list(values, gaps)
 
 
@@ -451,15 +750,33 @@ def join(*lists: Any) -> FoundList:
             continue
         for i in indices:
             others = [values[j] for j in indices if j != i]
-            name = ", ".join(f"{x.place.get('file', 'source')} ({x.id[:12]})" for x in others)
+            name = ", ".join(
+                f"{x.place.get('file', 'source')} ({x.id[:12]})" for x in others
+            )
             row = values[i]
-            values[i] = FoundValue(row.id, row.group, row.target, row.label, row.value, row.unit, row.currency,
-                                   row.money_year, row.now, row.now_known, row.place, row.quote, "conflict", False,
-                                   row.notes + (f"Conflicts with {name}.",))
+            values[i] = FoundValue(
+                row.id,
+                row.group,
+                row.target,
+                row.label,
+                row.value,
+                row.unit,
+                row.currency,
+                row.money_year,
+                row.now,
+                row.now_known,
+                row.place,
+                row.quote,
+                "conflict",
+                False,
+                row.notes + (f"Conflicts with {name}.",),
+            )
     return _list(values, gaps)
 
 
-def chosen(found: FoundList | Any, ids: list[str] | tuple[str, ...]) -> list[FoundValue]:
+def chosen(
+    found: FoundList | Any, ids: list[str] | tuple[str, ...]
+) -> list[FoundValue]:
     values = found.values if isinstance(found, FoundList) else tuple(found)
     seen: set[str] = set()
     for ident in ids:
@@ -470,7 +787,9 @@ def chosen(found: FoundList | Any, ids: list[str] | tuple[str, ...]) -> list[Fou
             raise ValueError(f"unknown confirmation id {ident}")
     for ident in ids:
         if sum(row.id == ident for row in values) > 1:
-            raise ValueError(f"ambiguous confirmation id {ident} appears in multiple rows")
+            raise ValueError(
+                f"ambiguous confirmation id {ident} appears in multiple rows"
+            )
     picked = [row for row in values if row.id in seen]
     picked_targets: dict[str, int] = {}
     for row in picked:
