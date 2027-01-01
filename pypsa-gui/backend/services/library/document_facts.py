@@ -77,9 +77,21 @@ _MONEY = re.compile(
     re.I,
 )
 _RELEASE = re.compile(
-    rf"\b(?:published|released|edition|publication(?: year)?)\s*[:,-]?\s*({_YEAR})\b",
+    rf"\b(?:published|released|edition|publication(?: year)?)\s*[:,-]?\s*(?:in\s+)?({_YEAR})\b",
     re.I,
 )
+_PRICE_CONTEXT = re.compile(
+    r"\b(?:prices?|costs?|capex|opex|tariffs?|charges?)\b", re.I
+)
+_CURRENCY_WORDS = {
+    "EUR": r"\beuros?\b",
+    "CAD": r"\bCanadian dollars?\b",
+    "USD": r"\b(?:US|U\.S\.|United States) dollars?\b",
+    "AUD": r"\bAustralian dollars?\b",
+    "NZD": r"\bNew Zealand dollars?\b",
+    "GBP": r"\b(?:British pounds?|pounds? sterling)\b",
+    "CHF": r"\bSwiss francs?\b",
+}
 _MARK = re.compile(
     r"\b(?:confidential|all rights reserved|licensed to\b[^.;\n]*)", re.I
 )
@@ -151,8 +163,8 @@ def facts(pages=None, table=None, filename="") -> DocumentFacts:
                 ):
                     add("title", title[1] if title else line, page, line)
                 for name, pattern in (
-                    ("publisher", r"(?:publisher|published by)\s*:\s*(.+)"),
-                    ("edition", r"\bedition\s*:?\s*([^,;.]+)"),
+                    ("publisher", r"^(?:publisher\s*:|published by\b\s*:?)\s*(.+)$"),
+                    ("edition", r"^edition\s*:?\s*([^,;.]+)"),
                 ):
                     match = re.search(pattern, line, re.I)
                     if match:
@@ -160,12 +172,34 @@ def facts(pages=None, table=None, filename="") -> DocumentFacts:
         # Lines preserve numeric separators and sentence context for provenance.
         for line in [_clean(line) for line in str(raw).splitlines() if _clean(line)]:
             for kind, pattern in _KIND_PATTERNS.items():
-                if pattern.search(line) and not evidence[kind]:
+                if (
+                    pattern.search(line)
+                    and not evidence[kind]
+                    and not re.search(r"\bconfirm all\b", line, re.I)
+                ):
                     evidence[kind].append(Candidate(kind, page, line))
             for match in _RELEASE.finditer(line):
                 add("release_year", int(match[1]), page, line)
-            for match in _MONEY.finditer(line):
-                add("money_year", int(next(v for v in match.groups() if v)), page, line)
+            for sentence in re.split(r"(?<=[.!?])\s+", line):
+                if _PRICE_CONTEXT.search(sentence):
+                    for match in _MONEY.finditer(sentence):
+                        # Publication dates do not establish a price basis even
+                        # when the publication happens to be a price report.
+                        if re.search(
+                            r"\b(?:published|released)\s*$",
+                            sentence[: match.start()],
+                            re.I,
+                        ):
+                            continue
+                        add(
+                            "money_year",
+                            int(next(v for v in match.groups() if v)),
+                            page,
+                            sentence,
+                        )
+            for code, pattern in _CURRENCY_WORDS.items():
+                if re.search(pattern, line, re.I):
+                    add("currency", code, page, line)
             for code in sorted(
                 quoted_currencies(
                     re.sub(r"\b(EUR|USD|GBP|CHF)(?=\d{4}\b)", r"\1 ", line)
@@ -186,9 +220,9 @@ def facts(pages=None, table=None, filename="") -> DocumentFacts:
                     parts = re.split(r"[.,]", token["text"])
                     if len(parts) == 2 and (len(parts[1]) != 3 or parts[0] == "0"):
                         decimal.add(next(c for c in token["text"] if c in ".,"))
-                elif re.fullmatch(r"\d{1,3}(?:\.\d{3})+,\d{1,2}", token["text"]):
+                elif re.fullmatch(r"\d{1,3}(?:\.\d{3})+,\d+", token["text"]):
                     decimal.add(",")
-                elif re.fullmatch(r"\d{1,3}(?:,\d{3})+\.\d{1,2}", token["text"]):
+                elif re.fullmatch(r"\d{1,3}(?:,\d{3})+\.\d+", token["text"]):
                     decimal.add(".")
     if table:
         headers = [str(h) for h in table.get("headers", [])]
