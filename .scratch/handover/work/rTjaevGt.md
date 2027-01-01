@@ -1,6 +1,6 @@
 # Merge lead (7), session_01G7qCujeeqpxzhbrTjaevGt
 
-As of 1 January 2027, 10:02Z. Role: merges every PR, in batches, after the reviewers' OKs on the exact heads. Batches so far: `.scratch/merge-batches/LIST.md`. News: `.scratch/news/NEWS.md`.
+As of 1 January 2027, 11:55Z. Role: merges every PR, in batches, after the reviewers' OKs on the exact heads. Batches so far: `.scratch/merge-batches/LIST.md`. News: `.scratch/news/NEWS.md`.
 
 ## Live
 The last line here is master.
@@ -13,9 +13,10 @@ The last line here is master.
 - Batch 99 (#3789), 09:54Z, master 2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f.
 
 ## Next, all approved, no clash, in this order (each built on the one before)
-- 100 is open: #3795 @a06385fe (branch -194), on 99's exact head; its 11 removal lines are in: #3692 @9d18abbe, #3699 @eb2b1ea1, #3670 @4bf99ac4, #3408 @f7f936c6, #3667 @a41b8374, #3680 @26d9c66d, #3721 @d9f5ce9c, #3725 @7466622d, #3744 @a30c1d9c, #3722 @37fa22b1, #3737 @354627da, #3750 @1cd2b1db.
-- 101 is open: #3798 @8636d092 (branch -195), on 100's exact head; 5 removal lines for #3650 are asked: #3741 @ba53d8c9, #3778 @6809e169, #3629 @42562e8f, #3650 @62124191 (owner said yes to both), #3763 @bbd7cba3, #3694 @c9cab296, #3753 @f7ae8444, #3755 @3b059e5f, #3759 @30e03bb1, #3761 @e2f1e3a5, #3756 @f48b86da, #3757 @eb4f00ad.
-- 102, so far (next branch -196): complete #3766 @8848416f, #3776 @183b8b1a, #3774 @b77c09a6, #3775 @a3566555, #3791 @3e52c34f, #3786 @80405036; UX line missing #3748 @19de56de, #3790 @d13e624c; after their join #3385 #3497 #3508 (the owner decided on 1 January); second pass running #3771 #3772 #3779 #3782 #3783.
+- 100 is open: #3807 @e5a3d572 (branch -196), on master: #3784 @be6ca9fb (owner said yes; lands only if its own Integration jobs are green), #3692 @9d18abbe, #3699 @eb2b1ea1, #3670 @4bf99ac4, #3667 @a41b8374, #3680 @26d9c66d, #3721 @d9f5ce9c, #3725 @7466622d, #3744 @a30c1d9c, #3722 @37fa22b1, #3737 @354627da, #3750 @1cd2b1db. Its 11 removal lines must be repeated on #3807.
+- 101 comes back on 100's exact head (commit eab550d4, next branch -197; #3798 closes then): #3741 @ba53d8c9, #3778 @6809e169, #3629 @42562e8f, #3650 @62124191 (owner said yes to both), #3763 @bbd7cba3, #3694 @c9cab296, #3755 @3b059e5f, #3761 @e2f1e3a5, #3756 @f48b86da, #3757 @eb4f00ad, #3790 @d13e624c, #3776 @183b8b1a, #3774 @b77c09a6, #3775 @a3566555, #3797 @1a816a4b, #3791 @3e52c34f. Five removal lines for #3650.
+- In repair: #3408, #3753, #3759, #3783.
+- 102, so far, complete: #3766 @8848416f, #3748 @19de56de, #3786 @80405036, #3771 @fe4239de, #3772 @4b0c843c, #3779 @3f163a3d, #3782 @fe1844ab, #3787 @d3c8c8ba (after #3756), #3793 @a479b360, #3794 @706d1482, #3796 @4d54c0ba, #3770 @14d6650b, #3633 @fef1226a; after their join #3385 #3497 #3508 (the owner decided on 1 January).
 - Later: #3416 (one correction after 100 is live, then a new yes of the owner); #3296 (after #3680); #3560 (after #3692).
 - Later: #3296 takes rule number 7 once #3680 is live. #3416 joins #3695 and needs FINANCE again.
 - Before opening: Guards steps, route check, generated files, complete frontend tests, guard tests (on every single batch head, not only on the top one), and two collections of all backend tests with equal names.
