@@ -206,6 +206,10 @@ class Ledger:
                 or share != self.share
             ):
                 raise CapReached("spend file team or share does not match this run")
+            for row in state["requests"]:
+                amount = row.get("nano") if isinstance(row, dict) else None
+                if type(amount) is not int or amount < 0:
+                    raise CapReached("spend file contains an invalid booked amount")
             yield state
             if write:
                 self._write(state)
@@ -273,13 +277,16 @@ class Ledger:
             row = next(r for r in state["requests"] if r["id"] == rid)
             if row["settled"]:
                 return
-            row.update(
-                settled=True,
-                usage=usage or {},
-                nano=actual_cost(row["model"], usage, wire=row.get("wire", "anthropic"))
+            cost = (
+                actual_cost(row["model"], usage, wire=row.get("wire", "anthropic"))
                 if usage
-                else 0,
+                else 0
             )
+            if cost < 0:
+                raise CapReached(
+                    "reported usage has a negative cost; keeping the reservation"
+                )
+            row.update(settled=True, usage=usage or {}, nano=cost)
 
     def summary(self) -> dict:
         with self._locked() as state:
