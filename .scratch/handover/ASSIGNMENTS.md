@@ -99,7 +99,7 @@ In work: 0. Waiting in the queue: 25.
 
 ## CODEX-C: Codex (`gridspine-codex-c`)
 
-In work: 0. Waiting in the queue: 34.
+In work: 0. Waiting in the queue: 35.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -170,10 +170,11 @@ In work: 0. Waiting in the queue: 34.
 | CX-192-r1 | What is this file: a price report, a data sheet, a grid code, or a scan nobody can read | 115 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-191-r1 | Confirm values from a file one by one into your own library, with history and undo | 115 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-193-r1 | The assistant answers in the user's words, not in the app's inner names | 23 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-195-r1 | A copied text stays one cell when it is pasted into a spreadsheet | 58 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
 
 ## CODEX-D: Codex (`gridspine-codex-d`)
 
-In work: 0. Waiting in the queue: 22.
+In work: 0. Waiting in the queue: 23.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -209,6 +210,7 @@ In work: 0. Waiting in the queue: 22.
 | CX-183-r1 | N-1, running without the grid and the load flow after the plan: what each way of planning years does today | 96 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-184-r1 | Port with shore power and truck charging: the parts as data, and one day worked out by hand | 69 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
 | CX-185-r1 | One command takes a template from a new project to a written report, with no paid service | 72 | OFFERED | CODEX-D: check, then ACK or BLOCKED |
+| CX-194-r1 | The list of all solve calls follows #3601 | 26 | RESERVED_CODEX | CODEX-D: check, then ACK or BLOCKED |
 
 ## Details
 
@@ -3006,3 +3008,27 @@ In work: 0. Waiting in the queue: 22.
 - **Depends on:** nothing
 - **Tests and mutants:** the new file with one deliberate fault for each kind; test_harness_prompts.py; the tests that pin the prompt by hash; listtests.sh once
 - **Reviewers outside Codex:** GK app with UX, second pass
+
+### CX-194-r1: The list of all solve calls follows #3601
+
+- **Team:** CODEX-D, session `gridspine-codex-d`
+- **Specification:** this offer
+- **Accepted when:**
+- **Allowed files:** `pypsa-gui/backend/tests/test_energization_extendable.py`
+- **Not allowed:** everything else
+- **Branch and base:** `codex/cx-194-list-of-solve-calls` from `4bc584b40634bf455374c1c64585e117851365a9`
+- **Depends on:** nothing
+- **Tests and mutants:** this file, listtests.sh once on the top of the stack
+- **Reviewers outside Codex:** GK A2, second pass (changed lines)
+
+### CX-195-r1: A copied text stays one cell when it is pasted into a spreadsheet
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** this offer only; it stays in the private channel
+- **Accepted when:**
+- **Allowed files:** `pypsa-gui/frontend/src/utils/clipboardTsv.test.ts`, `pypsa-gui/frontend/src/utils/clipboardTsv.ts`
+- **Not allowed:** everything else
+- **Branch and base:** `codex/cx-195-copied-text-one-cell` from `e09511f58484c1ab521938e575b4664cf1648e01`
+- **Depends on:** nothing
+- **Tests and mutants:** each case above with one deliberate fault; copy and paste inside the app gives the same values back; the full npx vitest run
+- **Reviewers outside Codex:** Security, GK app, second pass

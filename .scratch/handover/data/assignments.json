@@ -716,8 +716,8 @@
    "status": "RESERVED_CODEX",
    "platform": "codex",
    "codex": "RESERVED",
-   "why": "CX-178-r1 (The comparison of many scenarios as a sheet in the workbook) reserved for CODEX-C",
-   "last_update": "2027-01-01T13:24Z",
+   "why": "CX-195-r1 (A copied text stays one cell when it is pasted into a spreadsheet) reserved for CODEX-C",
+   "last_update": "2027-01-01T14:04Z",
    "remaining": "the rest stays with Claude and waits for what the issue names",
    "if_handed_on": "-"
   },
@@ -7908,6 +7908,57 @@
    "validation": "the new file with one deliberate fault for each kind; test_harness_prompts.py; the tests that pin the prompt by hash; listtests.sh once",
    "reviewers": "GK app with UX, second pass",
    "offer": "posted"
+  },
+  {
+   "id": "CX-194-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 26,
+   "part": "repair of #3601",
+   "title": "The list of all solve calls follows #3601",
+   "branch": "codex/cx-194-list-of-solve-calls",
+   "files": [
+    "pypsa-gui/backend/tests/test_energization_extendable.py"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T14:04Z",
+   "start": "queue",
+   "next": "CODEX-D: check, then ACK or BLOCKED",
+   "team": "CODEX-D",
+   "session": "gridspine-codex-d",
+   "base": "4bc584b40634bf455374c1c64585e117851365a9",
+   "specification": "this offer",
+   "acceptance": [],
+   "not_allowed": "everything else",
+   "validation": "this file, listtests.sh once on the top of the stack",
+   "reviewers": "GK A2, second pass (changed lines)"
+  },
+  {
+   "id": "CX-195-r1",
+   "platform": "codex",
+   "pr": null,
+   "depends": [],
+   "task": 58,
+   "part": "follow-up of CX-116",
+   "title": "A copied text stays one cell when it is pasted into a spreadsheet",
+   "branch": "codex/cx-195-copied-text-one-cell",
+   "files": [
+    "pypsa-gui/frontend/src/utils/clipboardTsv.test.ts",
+    "pypsa-gui/frontend/src/utils/clipboardTsv.ts"
+   ],
+   "state": "RESERVED_CODEX",
+   "last_update": "2027-01-01T14:04Z",
+   "start": "queue",
+   "next": "CODEX-C: check, then ACK or BLOCKED",
+   "team": "CODEX-C",
+   "session": "gridspine-codex-c",
+   "base": "e09511f58484c1ab521938e575b4664cf1648e01",
+   "specification": "this offer only; it stays in the private channel",
+   "acceptance": [],
+   "not_allowed": "everything else",
+   "validation": "each case above with one deliberate fault; copy and paste inside the app gives the same values back; the full npx vitest run",
+   "reviewers": "Security, GK app, second pass"
   }
  ]
 }
