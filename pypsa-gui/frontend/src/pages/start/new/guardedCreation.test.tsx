@@ -44,7 +44,7 @@ const result = { imported: name, summary: { buses: 1 } } as Awaited<ReturnType<t
 
 beforeEach(() => {
   vi.resetAllMocks()
-  useUIStore.setState({ currentProject: null, lastProjectId: null, unsavedNetwork: null, openTabs: [], readOnly: false })
+  useUIStore.setState({ currentProject: null, lastProjectId: null, unsavedNetwork: null, projectMismatch: null, saveHeldForResults: false, openTabs: [], readOnly: false })
   vi.mocked(networkApi.undoInfo).mockResolvedValue({ depth: 0, unsaved: false } as Awaited<ReturnType<typeof networkApi.undoInfo>>)
 })
 
@@ -137,7 +137,11 @@ async function startBlank() {
 }
 
 function markDirty() {
-  vi.mocked(networkApi.undoInfo).mockResolvedValue({ depth: 0, unsaved: true } as Awaited<ReturnType<typeof networkApi.undoInfo>>)
+  vi.mocked(networkApi.undoInfo).mockResolvedValue({ depth: 0, unsaved: true })
+}
+
+function backendOn(loaded_project: string) {
+  vi.mocked(networkApi.getMeta).mockResolvedValue({ loaded_project } as Awaited<ReturnType<typeof networkApi.getMeta>>)
 }
 
 it('waits for an explicit choice after a view-only save refusal and shows its reason', async () => {
@@ -203,20 +207,25 @@ it('offers a protected explicit open after the workspace changes during creation
   const { user, onOpened } = await startBlank()
   await waitFor(() => expect(projectsApi.createFromTemplate).toHaveBeenCalledTimes(1))
   useUIStore.setState({ currentProject: 'Replaced workspace', lastProjectId: 'replaced-id' })
+  backendOn('Replaced workspace')
   await act(async () => finish(result))
   expect(onOpened).not.toHaveBeenCalled()
+  expect(useUIStore.getState().projectMismatch).toEqual({ tab: 'Replaced workspace', backend: name })
   expect(await screen.findByText(`“${name}” was created. Another project is open now.`)).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy()
   markDirty()
   await user.click(screen.getByRole('button', { name: `Open ${name}` }))
   expect(projectsApi.activate).not.toHaveBeenCalled()
-  await user.click(await screen.findByRole('button', { name: 'Cancel' }))
+  const cancel = await screen.findByRole('button', { name: 'Cancel' })
+  expect(useUIStore.getState().projectMismatch).toBeNull()
+  await user.click(cancel)
   await user.click(screen.getByRole('button', { name: `Open ${name}` }))
   vi.mocked(projectsApi.save).mockResolvedValueOnce(savedProject)
   await user.click(await screen.findByRole('button', { name: 'Save and continue' }))
   await waitFor(() => expect(onOpened).toHaveBeenCalledExactlyOnceWith('blank-id'))
   expect(projectsApi.createFromTemplate).toHaveBeenCalledTimes(1)
   expect(projectsApi.activate).toHaveBeenCalledExactlyOnceWith('blank-id')
+  expect(useUIStore.getState().projectMismatch).toBeNull()
 })
 
 it('uses distinct create and opening failure titles', async () => {
@@ -254,6 +263,7 @@ it.each(['Cancel', 'Continue without saving'])(
 
 it('keeps Back available and never activates duplicate matches after creation', async () => {
   vi.mocked(projectsApi.createFromTemplate).mockResolvedValueOnce(result)
+  backendOn(name)
   const duplicates = [createdRow, { ...createdRow, id: 'same-name-other-id' }]
   vi.mocked(projectsApi.list).mockResolvedValueOnce(duplicates).mockResolvedValueOnce(duplicates)
   const { user, onOpened } = await startBlank()
@@ -264,4 +274,104 @@ it('keeps Back available and never activates duplicate matches after creation', 
   expect(onOpened).not.toHaveBeenCalled()
   await user.click(screen.getByRole('button', { name: 'Back' }))
   expect(screen.getByRole('heading', { name: 'What do you want to plan?' })).toBeTruthy()
+})
+
+
+it.each([null, 'Existing'])('accepts an ID supplied for the same previously unresolved project (%s)', async id => {
+  useUIStore.setState({ currentProject: 'Existing', lastProjectId: id })
+  let finish!: (value: typeof result) => void
+  vi.mocked(projectsApi.createFromTemplate).mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  vi.mocked(projectsApi.list).mockResolvedValueOnce([createdRow])
+  const { onOpened } = await startBlank()
+  await waitFor(() => expect(projectsApi.createFromTemplate).toHaveBeenCalledTimes(1))
+  useUIStore.getState().setLastProjectId('existing-id')
+  await act(async () => finish(result))
+  await waitFor(() => expect(onOpened).toHaveBeenCalledExactlyOnceWith('blank-id'))
+  expect(useUIStore.getState().projectMismatch).toBeNull()
+})
+
+it('latches mismatch before the first lookup and never saves the displayed workspace against the created backend', async () => {
+  useUIStore.setState({ currentProject: 'Existing', lastProjectId: 'existing-id' })
+  vi.mocked(projectsApi.createFromTemplate).mockResolvedValueOnce(result)
+  vi.mocked(projectsApi.list).mockImplementationOnce(async () => {
+    expect(useUIStore.getState().projectMismatch).toEqual({ tab: 'Existing', backend: name })
+    throw new Error('Example list failed')
+  }).mockResolvedValueOnce([createdRow])
+  vi.mocked(projectsApi.activate).mockResolvedValueOnce({ activated: name })
+  backendOn(name)
+  const { user, onOpened } = await startBlank()
+  expect(await screen.findByText('Example list failed')).toBeTruthy()
+  expect(useUIStore.getState().projectMismatch).toEqual({ tab: 'Existing', backend: name })
+  const adapter = vi.fn()
+  await expect(client.post('/network/undo', null, { adapter })).rejects.toMatchObject({
+    response: { status: 409, data: { detail: { error_kind: 'project_mismatch' } } },
+  })
+  expect(adapter).not.toHaveBeenCalled()
+  markDirty()
+  await user.click(screen.getByRole('button', { name: `Open ${name}` }))
+  await waitFor(() => expect(onOpened).toHaveBeenCalledExactlyOnceWith('blank-id'))
+  expect(networkApi.undoInfo).toHaveBeenCalledTimes(1)
+  expect(projectsApi.save).not.toHaveBeenCalled()
+  expect(projectsApi.activate).toHaveBeenCalledExactlyOnceWith('blank-id')
+  expect(useUIStore.getState().projectMismatch).toBeNull()
+})
+
+it('does not write to a third backend workspace when opening after a mismatch', async () => {
+  useUIStore.setState({ currentProject: 'Existing', lastProjectId: 'existing-id' })
+  vi.mocked(projectsApi.createFromTemplate).mockResolvedValueOnce(result)
+  vi.mocked(projectsApi.list).mockRejectedValueOnce(new Error('Example list failed'))
+  backendOn('Third workspace')
+  const { user, onOpened } = await startBlank()
+  await user.click(await screen.findByRole('button', { name: `Open ${name}` }))
+  expect(await screen.findByText(/this tab shows Existing, but the app is now on Third workspace/i)).toBeTruthy()
+  expect(useUIStore.getState().projectMismatch).toEqual({ tab: 'Existing', backend: 'Third workspace' })
+  expect(projectsApi.save).not.toHaveBeenCalled()
+  expect(projectsApi.activate).not.toHaveBeenCalled()
+  expect(onOpened).not.toHaveBeenCalled()
+  expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy()
+})
+
+it('does not ask about unsaved work when the undo response says it is in the file', async () => {
+  useUIStore.setState({ currentProject: 'Existing', lastProjectId: 'existing-id' })
+  vi.mocked(networkApi.undoInfo).mockResolvedValue({ depth: 2, unsaved: true, in_file: true })
+  vi.mocked(projectsApi.createFromTemplate).mockResolvedValueOnce(result)
+  vi.mocked(projectsApi.list).mockResolvedValueOnce([createdRow])
+  const { onOpened } = await startBlank()
+  await waitFor(() => expect(onOpened).toHaveBeenCalledExactlyOnceWith('blank-id'))
+  expect(projectsApi.save).not.toHaveBeenCalled()
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+
+it('refuses automatic opening after the displayed name has changed to another known ID', async () => {
+  useUIStore.setState({ currentProject: 'Existing', lastProjectId: 'existing-id' })
+  let finish!: (value: typeof result) => void
+  vi.mocked(projectsApi.createFromTemplate).mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  const { onOpened } = await startBlank()
+  await waitFor(() => expect(projectsApi.createFromTemplate).toHaveBeenCalledTimes(1))
+  useUIStore.getState().setLastProjectId('different-existing-id')
+  await act(async () => finish(result))
+  expect(await screen.findByText(`“${name}” was created. Another project is open now.`)).toBeTruthy()
+  expect(useUIStore.getState().lastProjectId).toBe('different-existing-id')
+  expect(projectsApi.list).not.toHaveBeenCalled()
+  expect(onOpened).not.toHaveBeenCalled()
+})
+
+
+it('preserves a newer backend mismatch that arrives during explicit recovery lookup', async () => {
+  useUIStore.setState({ currentProject: 'Existing', lastProjectId: 'existing-id' })
+  let finish!: (rows: typeof createdRow[]) => void
+  vi.mocked(projectsApi.createFromTemplate).mockResolvedValueOnce(result)
+  vi.mocked(projectsApi.list).mockRejectedValueOnce(new Error('Example list failed'))
+    .mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  backendOn(name)
+  const { user, onOpened } = await startBlank()
+  await user.click(await screen.findByRole('button', { name: `Open ${name}` }))
+  await waitFor(() => expect(projectsApi.list).toHaveBeenCalledTimes(2))
+  useUIStore.getState().setProjectMismatch({ tab: 'Existing', backend: 'Third workspace' })
+  await act(async () => finish([createdRow]))
+  expect(projectsApi.activate).not.toHaveBeenCalled()
+  expect(projectsApi.save).not.toHaveBeenCalled()
+  expect(onOpened).not.toHaveBeenCalled()
+  expect(useUIStore.getState().projectMismatch).toEqual({ tab: 'Existing', backend: 'Third workspace' })
 })

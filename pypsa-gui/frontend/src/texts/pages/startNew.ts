@@ -19,6 +19,7 @@ export const startNewText = {
   continueWithoutSaving: 'Continue without saving',
   activeChanged: 'The open project changed. Check it before starting again.',
   openFailed: 'The project was created. Its project ID is not available yet.',
+  recoveryBindingUnknown: 'The open project on the server could not be confirmed. Go back and reopen your project.',
   dirtyTitle: 'Save the open project?',
   dirtyReason: (name: string) => `“${name}” has unsaved work. Save it before starting a new project.`,
   saveContinue: 'Save and continue',
