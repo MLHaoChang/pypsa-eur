@@ -17,14 +17,14 @@ planner. Closing the browser is fine; today a design job does not survive an
 application restart (`integrated_design/job.py:execute`), so restart means
 reconcile a receipt and start again, never pretend it finished.
 
-Questions and consequences:
+Owner-approved choices:
 
-1. **Use the shipped microgrid for the first full test (recommended).**
+1. **Use the shipped microgrid for the first full test.**
    The same entry works for other templates as they meet both conditions above.
-2. **Adopt into the open project through “Use this design” (recommended),**
+2. **Adopt into the open project through “Use this design”,**
    with its existing list, fresh check and undo; a separate copy adds another
    destination and rights path.
-3. **Set the chain deadline to 12 hours (recommended):** integrated search is
+3. **Set the chain deadline to 12 hours:** integrated search is
    capped at 8 hours (`integrated_design.engine.BUDGET_S`), the profile allows
    a 10-hour design run, and the owner allows 24 hours for the chain. Three
    hours remains a user example/goal limit, not an engine deadline.
@@ -70,16 +70,32 @@ allowlisted tools; the model cannot add a stage, tool, lever or limit.
 
 Only the owner’s click on the existing envelope card grants unattended work;
 no tool call grants it. The grant is bound to the displayed spec digest and
-one project/task. Every effect checks the allowlist, owner edit right, current
-project lock and spec/fingerprint under the same write lock; lost rights stop
-before the effect and again before storing its result. Delete, other projects,
+one project/task. Package 1 shows an empty project-edit list on that card and
+admits no explore-stage writes, including battery size-limit changes by the
+current microgrid run or its repeat rounds. A test compares the open network
+and settings before and after the run. Every effect checks the allowlist,
+owner edit right, and current project lock and spec/fingerprint under the
+same write lock. Lost rights stop the effect or prevent storing its result. Delete, other projects,
 external tools and adoption are outside this grant. A higher limit or wider
 lever list needs a new card; stop revokes the grant immediately. Reuse
 `run_envelope.reserve_engine`/`settle_engine_solves`, its `CAPS` (20 solves, 20 rounds and 72 h wall), and existing server budgets.
-The proposed design chain uses a tighter 12-hour ceiling.
+The chain has a 12-hour ceiling. The current microgrid profile already plans
+19 of the 20 solves allowed by one grant. Count each actual solver dispatch in
+the search, including candidate and repeat solves, and every solver dispatch
+for the independent check and grid validation. Reserve their worst admitted
+counts before approval, alongside the baseline. The total must fit 20; the
+current 19-solve plan therefore cannot simply add a search and a recheck.
+Package 1 must show a feasible bounded plan before offering approval. Refuse a
+plan that cannot fit and stop when the reservation runs out. The reliability
+sampling draws and the number of sets inspected are reported separately from
+solver dispatches.
 
-Allow one active run per user and project. Propose €10 of model and research
-spend and 12 engine hours per user per day across all projects, subject to
+Allow one active run per user and project. The approval card explains that
+all users and projects share one design queue and one search can hold it for
+eight hours. A queued user sees that an earlier design is running, their
+current phase and time since progress, with an option to stop waiting.
+Propose €10 of model and research spend and 12 engine hours per user per day
+across all projects, subject to
 owner approval and any lower server or grant limit. Admission requires a
 priced model and a reservation within both limits.
 The existing daily token cap is project-scoped and defaults off
@@ -114,34 +130,57 @@ baseline identity. Solve, grid check and publication match exact candidate and
 artifact; drift blocks publication. A new approved candidate revision gets new
 receipts; same-scenario/different-artifact and stale-grid-receipt pairs reject.
 
-Use the existing `normal_operation` solve path with the selected sizes
-fixed, then the integrated-design `engine.Judge` with new draws. A native
-worker gets the exact artifact and effective settings. Its calculation
-finishes before it reads the first study result. Compare the same
-horizon and cost basis. Propose a 0.05 h/yr difference in estimated lost-load
-hours and max(€1, 0.1%) for investment and yearly cost, subject to engineering
-validation. Both studies must decide that the threshold is met. Otherwise
-return `not_decided`. The result names how many offered sets were inspected
-and the sets over which the cost comparison holds.
+Use the existing `normal_operation` solve path with the selected sizes fixed,
+then independently run the native reliability calculation with new draws.
+The independent worker gets the exact artifact and effective settings. Its
+receipt belongs to this run and candidate; it never replaces the open
+project's stored study. Its calculation finishes before it reads the first
+study result. Compare the same load scope, horizon and cost basis. Compare
+only what both studies simulate, with the integrated design's fixed additions
+listed separately. For independent draws, combine the two 95% sampling
+half-widths in quadrature. Agreement requires a difference no greater than
+that combined error, which may be at most 15% of the goal. Use enough draws
+to reach that precision within the admitted budget. Return `not_decided`
+if precision is insufficient or either comparison exceeds its tolerance.
+At a 3 h/year goal the error ceiling is 0.45 h/year. The feeder-only estimate
+with 64,000 and 320,000 draws is about 0.39 h/year; the standard 500 draws
+are insufficient. Retain max(€1, 0.1%) for investment and yearly cost
+comparison. Both studies must establish the threshold and the exact design
+must pass grid validation before showing reached. The result names how many
+sets were inspected and which sets support the cost comparison.
 
-## Worked honest example
+## Worked examples
 
-On shipped `eh_microgrid` (three diesel units, no gas engines), the app shows a
-3 h/year critical-load goal. The actual integrated engine measured site-as-is
-at 68.6 h/year (60.2–81.2); its grid-without-grid check failed and other checks
-were undecided. The integrated-design measurements (not the Reliability-page
-study) found the fixed switchboard contribution alone reaches 9.2 h/year at
-the upper end as-is and about 5.5 h/year at best in 20 tested diesel/battery
-combinations. This is current integrated-design evidence, not a definitive
-reliability verdict: the page says “Not decided: the checked evidence is
-incomplete; no design was proved” and names missing evidence. It never reports
-a pass.
+The shipped `eh_microgrid` (three diesel units, no gas engines) is the first
+full test at 3 h/year. It demonstrates an honest “not reached”. The hospital
+depends on one feeder. Its assumed failure data alone give about 1.9–5.8 h/year
+of lost supply, regardless of which diesel sets or batteries the search adds.
+Better measured failure data could change that estimate. A second feeder
+could change the exposure, but the current search does not offer one. Before
+this site can show reached, address the feeder and switchboard contributions
+and count diesel failed starts and joint failures in the integrated design.
+Name measured inputs and assumptions separately.
 
-Measured on four cores with other work running: site-as-is about 1 minute, one
-design look about 70 seconds, one grid check about 8 minutes; a search is one
-engine run, not one attempt, and may inspect 38 of 80 sets under its 8-hour
-cap. Full-year repetition may take longer. These are measurements, not
-production ceilings.
+The A2 all-load comparison with fixed sizes measured 65.3 vs 59.2 h/year for
+the site as-is, and 5.7 vs 5.8 h/year with two more diesel sets and seven more
+batteries, integrated design first. The integrated design also reports fixed
+additions of 9.2 and 6.5 h/year respectively at the upper end. The figures
+describe those runs and their different draw counts, not proof of precision
+or of reaching the goal.
+
+Package 1 also tests reaching the goal on a separate two-feeder site made
+from the microgrid, with entered failure data and an independent cable route
+and switchboard section for the hospital's second feeder. Record those
+inputs and their provenance. Show reached only if the actual checks support
+it; otherwise the fixture has exposed a gap in the proposed positive test.
+
+On four cores with other work running, a measured search inspected 79 of
+80 sets in 64 minutes. It reported no further phase for 46 minutes and the
+reader stopped it at 110 minutes without a result. Allow more than 110
+minutes for that example; the stopped run gives no completed duration.
+Report progress after the first look too, including looking again at the
+best sets and checking the chosen design. Show elapsed time since the last
+reported step and the current phase while work continues.
 
 ## User journey and packages
 
@@ -154,8 +193,11 @@ Before offering a grant, require an existing profile with a native reliability
 gate and an integrated-design-supported template and electrical-hours goal.
 The first verified case is single-period LOLE in h/yr for an interruption of
 any length. `engine.refuse/not_judged` reject staged and unsupported requests
-before dispatch. Apply both checks before showing a design as reached. Test rights,
-caps, close/reopen, deadline incumbent and exact page text. Readers: GK app,
+before dispatch. Apply both checks before showing a design as reached.
+Test both the shipped site's not-reached path and the two-feeder positive
+case, unchanged open project inputs and stored study, solve-cap refusal, shared
+queue visibility, later-phase progress, rights, close/reopen, deadline
+incumbent and exact page text. Readers: GK app,
 GK A2 and Security.
 
 Package 2 (roughly 200–350 lines): qualify additional template fixtures and
