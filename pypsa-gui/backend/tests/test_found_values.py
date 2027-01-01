@@ -68,7 +68,9 @@ def test_json_roundtrip_strict_and_chosen_refuses_unknown_duplicate_and_conflict
 
 
 def test_grid_code_quote_and_unconfirmed_limit_are_reviewable():
-    draft = {"profile": {"document": {"filename": "code.pdf", "sha256": "d" * 64},
+    draft = {"id": "synthetic_code", "yaml": "synthetic", "unconfirmed": ["voltage_bands[0]"],
+             "document": {"filename": "code.pdf", "sha256": "d" * 64},
+             "profile": {"document": {"sha256": "d" * 64},
                          "voltage_bands": [{"kv_min": 1, "kv_max": 10, "v_min": 0.9, "v_max": 1.1,
                                             "clause": "4.2", "page": 12, "quote": "Voltage range", "source": "extracted"}],
                          "q_range_demand": {"value": 0.4, "clause": "5", "page": 8, "quote": "Q/P"}},
@@ -79,6 +81,8 @@ def test_grid_code_quote_and_unconfirmed_limit_are_reviewable():
     band = rows.values[0]
     assert band.target == "voltage_bands[0]" and band.state == "not_confirmed"
     assert band.value["kv_min"] == 1 and band.place["kind"] == "clause"
+    assert band.place["text"] == "Page 12, clause 4.2, quote found on page 12"
+    assert rows.values[1].place["text"] == "Page 8, clause 5, quote found on page 9"
     assert rows.values[1].state == "quote_not_found"
 
 
@@ -215,20 +219,30 @@ def test_grid_code_enumerates_compound_limits_and_leaves_nonfinite_out():
 
 
 def test_timeseries_id_binds_current_samples_even_when_summary_matches():
-    def networks(current_values):
+    def networks(current_values, current_snapshots=range(2)):
         imported, current = pypsa.Network(), pypsa.Network()
+        snapshots = range(len(current_values))
+        imported.set_snapshots(snapshots)
+        current.set_snapshots(current_snapshots if len(current_snapshots) == len(current_values) else range(len(current_values)))
         for n in (imported, current):
-            n.set_snapshots(range(2))
             n.add("Bus", "b", v_nom=110)
             n.add("Load", "demand", bus="b", p_set=1)
-        imported.loads_t.p_set = __import__("pandas").DataFrame({"demand": [2.0, 4.0]}, index=imported.snapshots)
+        imported_values = [2.0, 4.0] if len(imported.snapshots) == 2 else [2.0, 4.0, 6.0]
+        imported.loads_t.p_set = __import__("pandas").DataFrame({"demand": imported_values}, index=imported.snapshots)
         current.loads_t.p_set = __import__("pandas").DataFrame({"demand": current_values}, index=current.snapshots)
         return F.from_networks(imported, current, {"filename": "series.nc", "sha256": "4" * 64})
     first = networks([1.0, 3.0])
     second = networks([3.0, 1.0])
+    shifted_index = networks([1.0, 3.0], current_snapshots=[10, 11])
+    current_missing = networks([1.0, float("nan"), 3.0])
+    current_complete = networks([1.0, 2.0, 3.0])
     first_id = next(row.id for row in first.values if row.target["field"] == "p_set")
     second_id = next(row.id for row in second.values if row.target["field"] == "p_set")
-    assert first_id != second_id
+    shifted_id = next(row.id for row in shifted_index.values if row.target["field"] == "p_set")
+    missing_id = next(row.id for row in current_missing.values if row.target["field"] == "p_set")
+    complete_id = next(row.id for row in current_complete.values if row.target["field"] == "p_set")
+    assert first_id != second_id and first_id != shifted_id
+    assert missing_id != complete_id  # same summary, distinct missing sample identity
 
 
 def test_actual_document_values_plan_keeps_page_quote_and_unmapped_entry():
@@ -248,3 +262,56 @@ def test_actual_document_values_plan_keeps_page_quote_and_unmapped_entry():
     assert len(rows.values) == len(plan["cells"]) == 1
     assert len(rows.left_out) == len(plan["unmapped"]) == 1
     assert rows.values[0].place["kind"] == "page" and rows.values[0].quote == "Nominal output is 8 MW."
+
+
+def test_prepared_network_import_preserves_report_gaps_and_new_static_columns():
+    from gridspine.ingest.import_result import ImportReport, Unmapped
+    from services.excel_workbook import Prepared
+
+    imported, current = pypsa.Network(), pypsa.Network()
+    for n in (imported, current):
+        n.add("Bus", "b", v_nom=110)
+        n.add("Line", "l", bus0="b", bus1="b", x=0.1, r=0.01, s_nom=100)
+    current.components["lines"].static.drop(columns=["x"], inplace=True)
+    report = ImportReport("excel", ["synthetic.xlsx"], unmapped=[Unmapped("sheet row 4", "unknown field")])
+    prepared = Prepared(imported, {}, report, [], "a" * 64, True, "synthetic.xlsx")
+
+    rows = F.from_networks(prepared, current, None)
+    assert any(r.target["field"] == "x" and r.state == "new" for r in rows.values)
+    report_gaps = [row for row in rows.left_out if row["reason"] == "unmapped"]
+    assert len(report_gaps) == 1
+    assert report_gaps[0]["item"] == {"source_item": "sheet row 4", "reason": "unknown field"}
+    json.dumps(rows.to_dict(), allow_nan=False)
+
+
+def test_network_import_requires_digest_and_timeseries_preserves_missing_and_equal_summary_difference():
+    imported, current = pypsa.Network(), pypsa.Network()
+    for n in (imported, current):
+        n.set_snapshots(range(3))
+        n.add("Bus", "b", v_nom=110)
+        n.add("Load", "demand", bus="b", p_set=1)
+    imported.loads_t.p_set = __import__("pandas").DataFrame({"demand": [2.0, 4.0, 6.0]}, index=imported.snapshots)
+    current.loads_t.p_set = __import__("pandas").DataFrame({"demand": [6.0, 2.0, 4.0]}, index=current.snapshots)
+    with pytest.raises(ValueError, match="sha256"):
+        F.from_networks(imported, current, "filename-only.xlsx")
+    rows = F.from_networks(imported, current, {"filename": "series.xlsx", "sha256": "a" * 64})
+    series = next(row for row in rows.values if row.target["field"] == "p_set")
+    assert series.state.startswith("replaces")
+    assert series.value == {"lowest": 2.0, "average": 4.0, "highest": 6.0}
+
+    imported.loads_t.p_set = __import__("pandas").DataFrame({"demand": [1.0, float("nan"), 2.0]}, index=imported.snapshots)
+    missing = F.from_networks(imported, current, {"filename": "series.xlsx", "sha256": "a" * 64})
+    assert any(row["reason"] == "missing_time_series_values" for row in missing.left_out)
+    assert not any(row.target["field"] == "p_set" for row in missing.values)
+
+
+def test_relative_tolerance_has_no_absolute_zero_fallback_and_duplicate_join_ids_are_ambiguous():
+    assert not F._same(0.0, 1e-13, "MW")
+    plan = {"component_class": "Bus", "source": {"filename": "b.csv", "sha256": "2" * 64},
+            "cells": [{"name": "B", "field": "v_nom", "label": "Voltage", "value": 110, "unit": "kV",
+                       "source": {"filename": "b.csv", "sha256": "2" * 64, "cell": "B2"}}], "unmapped": []}
+    one = F.from_plan(plan)
+    joined = F.join(one, one)
+    assert len(joined.values) == 2
+    with pytest.raises(ValueError, match="ambiguous confirmation id"):
+        F.chosen(joined, [one.values[0].id])
