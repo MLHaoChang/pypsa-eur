@@ -7062,9 +7062,9 @@
     "pypsa-gui/backend/tests/outside_comparison/test_two_plants_by_hand.py",
     "pypsa-gui/backend/tests/outside_comparison/published/two_plants.json"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T13:20Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T13:21:28Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -7077,7 +7077,8 @@
    ],
    "not_allowed": "everything else",
    "validation": "both cases; the shuffled year; the paper figures recomputed in the test from the input (so a typing error in the file is found). For each rule above, break it once on purpose in your copy and see its test fail. List the breaks and the unusual inputs you tried in the HANDOFF.",
-   "reviewers": "GK A2, one reading"
+   "reviewers": "GK A2, one reading",
+   "offer": "posted"
   },
   {
    "id": "CX-172-r1",
@@ -7093,9 +7094,9 @@
     "pypsa-gui/backend/tests/outside_comparison/published/two_bus_flow.json",
     "tests/gridspine/test_two_bus_flow_by_hand.py"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T13:20Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T13:21:33Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -7108,7 +7109,8 @@
    ],
    "not_allowed": "everything else",
    "validation": "the four points in each engine; the sum of sending and receiving power equals the losses; the formula checked by putting V2 back into the power equation. For each rule above, break it once on purpose in your copy and see its test fail. List the breaks and the unusual inputs you tried in the HANDOFF.",
-   "reviewers": "GK A2, one reading"
+   "reviewers": "GK A2, one reading",
+   "offer": "posted"
   },
   {
    "id": "CX-173-r1",
@@ -7123,9 +7125,9 @@
     "pypsa-gui/backend/tests/test_library_values_have_their_facts.py",
     "pypsa-gui/backend/tests/fixtures/library_values_without_facts.json"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T13:20Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T13:21:38Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -7138,7 +7140,8 @@
    ],
    "not_allowed": "everything else",
    "validation": "the whole shipped library; each regional pack; for every rule one made-up entry that breaks it and one that just passes (value equal to low; zero as a value; text as a value); a stale exception. For each rule above, break it once on purpose in your copy and see its test fail. List the breaks and the unusual inputs you tried in the HANDOFF. gridspine must be importable for the equipment types (repository root on the path). If something here is unclear, take the smaller way that invents no figure, and say so in the HANDOFF; don't wait for us.",
-   "reviewers": "GK A2, one reading"
+   "reviewers": "GK A2, one reading",
+   "offer": "posted"
   }
  ]
 }

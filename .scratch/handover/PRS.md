@@ -1,6 +1,6 @@
 # Open pull requests
 
-Written by `tools/register.py` on 01 January 2027, 13:20 UTC; don't edit by hand. 114 open, 17 old drafts. PR_SUBMITTED 84, IN_REVIEW 11, CHANGES_REQUESTED 11, AWAITING_CI 5, APPROVED 3.
+Written by `tools/register.py` on 01 January 2027, 13:21 UTC; don't edit by hand. 115 open, 17 old drafts. PR_SUBMITTED 85, IN_REVIEW 11, CHANGES_REQUESTED 11, AWAITING_CI 5, APPROVED 3.
 
 In the order they are planned to land. **Reviews**: ok = approved on this version; old ok = approved on an earlier one, look again; - = not read. **Missing** is what the merge check asks for. "own tests skipped" means that the batch's full test counts. **Waits for** = must land first. **Who** = builder now (end of the session's id, note in `work/`). Hand-kept: `data/assignments.json`.
 
@@ -120,6 +120,7 @@ In the order they are planned to land. **Reviews**: ok = approved on this versio
 | [#3808](https://github.com/MLHaoChang/pypsa-eur/pull/3808) | Merge batch 101: project list, new battery defaults, report versions, copied cells stay text | `claude/batch-1228-197` @eab550d4c1 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3809](https://github.com/MLHaoChang/pypsa-eur/pull/3809) | Measure one common design across several futures (draft) | `codex/cx-154-one-model-futures` @dcaa936b36 | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 | [#3810](https://github.com/MLHaoChang/pypsa-eur/pull/3810) | Exercise the assistant in Chromium with an offline model (draft) | `codex/cx-161-assistant-in-browser` @715f474eed | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
+| [#3811](https://github.com/MLHaoChang/pypsa-eur/pull/3811) | Show the assistant’s design workflow in a clickable mock-up (draft) | `codex/cx-169-agent-mockup` @6aa9f63ccb | - | - | PR_SUBMITTED | - | reviews of this version not read yet | - | see what is missing | - |
 
 ## Old drafts: check, then close
 

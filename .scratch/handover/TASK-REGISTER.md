@@ -1,8 +1,8 @@
 # Task register
 
-Written by `tools/register.py` on 01 January 2027, 13:20 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `2d2dd9cac88a`.
+Written by `tools/register.py` on 01 January 2027, 13:21 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `2d2dd9cac88a`.
 
-**112 tasks**, and 105 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
+**112 tasks**, and 106 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
 **Ready does not mean free.** Only UNASSIGNED_READY is free. "Who" is the end of the session's id; its note is `work/<id>.md`. No reservation ends by itself: silence frees nothing.
 
@@ -167,9 +167,9 @@ Written by `tools/register.py` on 01 January 2027, 13:20 UTC; don't edit by hand
 | CX-167-r1 | 0 assistant with real models | `codex/cx-167-grid-readiness-short-table` | `pypsa-gui/backend/services/chat_dispatchers/campus_electrical.py`, `pypsa-gui/backend/tests/test_grid_readiness_answer.py`, `doc/release-notes.d/codex-cx-167-grid-readiness-short-table.md` | OFFERED |
 | CX-169-r1 | 114 design agent | `codex/cx-169-agent-mockup` | `.scratch/design-agent/mockup/index.html`, `.scratch/design-agent/mockup/notes.md`, `.scratch/design-agent/mockup/shots/**` | OFFERED |
 | CX-170-r1 | 0 small fix | `codex/cx-170-series-with-and-without-years` | `pypsa-gui/backend/routers/network_time_axis.py`, `pypsa-gui/backend/tests/test_timeseries_mixed_years.py` | OFFERED |
-| CX-171-r1 | 75 one case by hand | `codex/cx-171-two-plants-by-hand` | `pypsa-gui/backend/tests/outside_comparison/test_two_plants_by_hand.py`, `pypsa-gui/backend/tests/outside_comparison/published/two_plants.json` | RESERVED_CODEX |
-| CX-172-r1 | 75 one case by hand | `codex/cx-172-two-bus-flow` | `pypsa-gui/backend/tests/outside_comparison/test_two_bus_flow.py`, `pypsa-gui/backend/tests/outside_comparison/published/two_bus_flow.json`, `tests/gridspine/test_two_bus_flow_by_hand.py` | RESERVED_CODEX |
-| CX-173-r1 | 77 guard for library values | `codex/cx-173-library-facts` | `pypsa-gui/backend/tests/test_library_values_have_their_facts.py`, `pypsa-gui/backend/tests/fixtures/library_values_without_facts.json` | RESERVED_CODEX |
+| CX-171-r1 | 75 one case by hand | `codex/cx-171-two-plants-by-hand` | `pypsa-gui/backend/tests/outside_comparison/test_two_plants_by_hand.py`, `pypsa-gui/backend/tests/outside_comparison/published/two_plants.json` | OFFERED |
+| CX-172-r1 | 75 one case by hand | `codex/cx-172-two-bus-flow` | `pypsa-gui/backend/tests/outside_comparison/test_two_bus_flow.py`, `pypsa-gui/backend/tests/outside_comparison/published/two_bus_flow.json`, `tests/gridspine/test_two_bus_flow_by_hand.py` | OFFERED |
+| CX-173-r1 | 77 guard for library values | `codex/cx-173-library-facts` | `pypsa-gui/backend/tests/test_library_values_have_their_facts.py`, `pypsa-gui/backend/tests/fixtures/library_values_without_facts.json` | OFFERED |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 

@@ -153,9 +153,9 @@ In work: 0. Waiting in the queue: 30.
 | CX-165-r1 | A tie between two electricity nodes can't give out more than it takes in | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-166-r1 | Questions about the total cost get parts that add up | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-167-r1 | The grid readiness answer fits into one short table | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
-| CX-171-r1 | The least-cost plant mix against a case solved by hand | 75 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
-| CX-172-r1 | The load flow of one cable against the closed formula, in both engines | 75 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
-| CX-173-r1 | Every value in the library keeps its unit, its source and its money year | 77 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-171-r1 | The least-cost plant mix against a case solved by hand | 75 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-172-r1 | The load flow of one cable against the closed formula, in both engines | 75 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-173-r1 | Every value in the library keeps its unit, its source and its money year | 77 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 
 ## CODEX-D: Codex (`gridspine-codex-d`)
 
