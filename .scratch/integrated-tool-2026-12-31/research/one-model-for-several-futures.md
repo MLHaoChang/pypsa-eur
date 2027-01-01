@@ -9,6 +9,8 @@ fuel price and renewable availability. All models use one solver thread.
 
 Separate times sum the individual solves. Memory is process peak RSS after
 the separate solves and again after the common solve in the same process.
+The first build includes cold initialization. Treat build times as observed
+elapsed times for these commands.
 
 | Template | Hours | Futures | Build seconds separate / common | Solve seconds separate / common | Peak MiB separate / common |
 |---|---:|---:|---:|---:|---:|
@@ -27,8 +29,10 @@ It has a 6 GiB address-space cap and a 60-minute timeout.
 
 ## Cost compared with separate futures
 
-The 168-hour objectives include annualized priced capacity and 168 hours of
-operating cost. They are sample comparisons, not annual operating estimates.
+The representative-week cases keep the template's 8,760/168 objective and
+generator weights. Their operating cost and shed energy are annualized from a
+week, with unit storage weights. The 8,760-hour case uses unit hourly weights.
+The two bases can produce different objectives at the same installed sizes.
 The shipped templates balance fixed loads without modeled shedding. This
 does not establish reliability under unmodeled outages.
 
@@ -63,7 +67,8 @@ The minimal compatibility probes used PyPSA 1.1.2:
 - One committable generator. KeyError / "not all values found in index 'scenario'".
 
 The app rejects scenario-indexed networks in services/commercial/lp_bindings.py.
-Reserve, island and annual-limit integration are unverified. Keep this as a
+Reserve, island, annual-limit and N-1 integration are unverified. The
+measurements use expected cost only. Keep this as a
 prototype until those rules have explicit shared-design semantics. A later
 screen could show one design with each future's operating cost, missed load
 and premium over its separate optimum, alongside the weights.
