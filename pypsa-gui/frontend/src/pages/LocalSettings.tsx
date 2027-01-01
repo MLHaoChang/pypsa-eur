@@ -135,7 +135,7 @@ function LocalSettingsBody({
   return (
     <>
       <section className="space-y-2">
-        <BlockTitle>Anthropic API key</BlockTitle>
+        <BlockTitle><span id="local-settings-anthropic-api-key-label">Anthropic API key</span></BlockTitle>
         <p className="text-xs text-muted">
           Needed for the built-in Claude Sonnet / Claude Opus profiles. Stored
           on this machine only, in your application data folder — never in a
@@ -143,7 +143,7 @@ function LocalSettingsBody({
         </p>
         <div className="flex gap-2">
           <input
-            type="password"
+            type="password" aria-labelledby="local-settings-anthropic-api-key-label"
             className="flex-1 rounded border border-border bg-bg px-2 py-1 text-sm text-text focus:outline-none focus:border-accent"
             placeholder={keyFieldPlaceholder(state)}
             value={draft}

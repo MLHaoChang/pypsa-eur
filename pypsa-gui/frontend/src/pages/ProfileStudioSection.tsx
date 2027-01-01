@@ -8,7 +8,7 @@
 // `profile_gen` job in the ordinary solve queue — one FIFO, so a generation
 // queues behind a running solve; pending artifacts are kept last-10 per
 // project by the backend.
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Download, Play, Wand2 } from 'lucide-react'
 import { useUIStore } from '../store/uiStore'
@@ -58,7 +58,7 @@ function SparkPreview({ series }: { series: Record<string, number[]> }) {
   )
 }
 
-function PendingCard({ name, record }: { name: string; record: PendingProfile }) {
+function PendingCard({ name, record, position }: { name: string; record: PendingProfile; position: number }) {
   const qc = useQueryClient()
   const [component, setComponent] = useState(record.points[0] ?? '')
   const [message, setMessage] = useState<string | null>(null)
@@ -96,6 +96,7 @@ function PendingCard({ name, record }: { name: string; record: PendingProfile })
       </div>
       <div className="flex items-center gap-2">
         <input
+          aria-label={`Generator for ${record.technology} profile ${position}`}
           className={`${INPUT} flex-1`}
           value={component}
           onChange={e => setComponent(e.target.value)}
@@ -127,6 +128,7 @@ export function ProfileStudioView({ name }: { name: string }) {
   const [year, setYear] = useState<number>(new Date().getUTCFullYear() - 1)
   const [pointsText, setPointsText] = useState('')
   const [expert, setExpert] = useState(false)
+  const overridesLabel = useId()
   const [overrides, setOverrides] = useState('{}')
   const [notice, setNotice] = useState<string | null>(null)
   const [refusal, setRefusal] = useState<string | null>(null)
@@ -227,6 +229,7 @@ export function ProfileStudioView({ name }: { name: string }) {
             ]}
           />
           <select
+            aria-label="Preset"
             className={INPUT}
             value={preset}
             onChange={e => setPreset(e.target.value)}
@@ -236,6 +239,7 @@ export function ProfileStudioView({ name }: { name: string }) {
             {!presetNames.includes(preset) && <option value={preset}>{preset}</option>}
           </select>
           <input
+            aria-label="Weather year"
             className={`${INPUT} w-24`}
             type="number"
             value={year}
@@ -249,6 +253,7 @@ export function ProfileStudioView({ name }: { name: string }) {
         </div>
 
         <textarea
+          aria-label="Sites, one per line with name, longitude and latitude"
           className={`${INPUT} w-full font-mono`}
           rows={3}
           value={pointsText}
@@ -266,10 +271,11 @@ export function ProfileStudioView({ name }: { name: string }) {
           onClick={() => setExpert(e => !e)}
           data-testid="expert-toggle"
         >
-          {expert ? '▾' : '▸'} Expert mode — parameter overrides
+          {expert ? '▾' : '▸'} Expert mode — <span id={overridesLabel}>parameter overrides</span>
         </button>
         {expert && (
           <textarea
+            aria-labelledby={overridesLabel}
             className={`${INPUT} w-full font-mono`}
             rows={3}
             value={overrides}
@@ -311,8 +317,8 @@ export function ProfileStudioView({ name }: { name: string }) {
         {(pending.data?.pending ?? []).length === 0 && !pending.data?.jobs?.length && (
           <p className="text-[12px] text-muted">Nothing pending — generate a profile above.</p>
         )}
-        {(pending.data?.pending ?? []).map(r => (
-          <PendingCard key={r.job_id} name={name} record={r} />
+        {(pending.data?.pending ?? []).map((r, i) => (
+          <PendingCard key={r.job_id} name={name} record={r} position={i + 1} />
         ))}
       </PageSection>
     </div>
