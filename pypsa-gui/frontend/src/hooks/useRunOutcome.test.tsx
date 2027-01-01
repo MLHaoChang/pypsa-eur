@@ -91,7 +91,7 @@ describe('run outcomes', () => {
     expect(result.current.outcome).toMatchObject({ end: 'completed', key: 'two', seconds: 20 })
   })
 
-  it('clears the line on a project change and does not carry a seen run into the next project', () => {
+  it('clears the outcome on a project change and keeps it cleared when switching back', () => {
     queue(job('old', 'running'))
     const { result, rerender } = renderHook(useRunOutcome)
     queue(job('old', 'aborted'))
