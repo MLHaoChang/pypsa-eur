@@ -1,6 +1,6 @@
 # WndJ6jns: second pass (18), engine and grid
 
-Session `session_01G7qCuo2Nt1LAKgWndJ6jns`. State: 1 January 2027, 02:45Z. It closes after #3416's joined head, or when the coordinator says so. Then Security (15) gives the second pass. Verdicts are PR comments and end with `Reviewer: WndJ6jns`. No code of mine is unpublished.
+Session `session_01G7qCuo2Nt1LAKgWndJ6jns`. State: 1 January 2027, 04:00Z. All assigned verdicts are given and it can close. Security (15) gives the second pass from now on. Verdicts are PR comments and end with `Reviewer: WndJ6jns`. No code of mine is unpublished.
 
 ## What I try that others mostly don't
 
@@ -15,9 +15,8 @@ Session `session_01G7qCuo2Nt1LAKgWndJ6jns`. State: 1 January 2027, 02:45Z. It cl
 ## Open points per PR
 
 - **#3385** OK @fbf41969. Limit known: a generator that is called rarely and whose repair takes more than a year gets too few hours (`without_stores`, `_measure`). Measuring 400 units can take hours without a word.
-- **#3694** NOT OK @47e7f309: after the results are left out, the comparison still shows the project as solved, with zeros.
 - **#3404** lands after #3385 and corrects its cut-off sections; **#3170** too: both read whole again on their final heads (builder session_01G7qCuivkC63sLKhvoffYqe).
-- **#3416** OK @d6bbdcc4. It conflicts with master in `eh_study.py` (keep both notes), `baseline.py` (return `before` and set `uc_check`) and `template-journeys.mjs` (gate file). Read the join. Test owed: owner and years passed into `finance_case`.
+- **#3416** OK @0f0ad461, **#3694** OK @c9cab296: nothing open.
 - **Waiting for a new head:** #3728 @7e8211bb, #3560 @84f10adf (reserve rule missing in the key of a stored aged solve), #3430 @6cfbb3c5, #3709 @2cd47c8e (small read), #3737 (coordinator names it).
 - **Joins to read:** #3448, #3455, #3439, #3243 with #3276; #3273 after #3269; #3296 with #3680 (`EVENT_RULE` takes the next number).
 - **Tests owed, OK stands:** #3680 (two unlike gensets; `every_trip` with the tie open), #3392 (workbook note on an assumed value), #3724 (two parts in one PR; master as a searched tree), #3541, #3374, #3351, #3383.
