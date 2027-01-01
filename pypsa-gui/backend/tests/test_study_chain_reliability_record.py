@@ -418,13 +418,16 @@ def _retire_assets_before_final_stage(case):
 @pytest.mark.parametrize("site", ["eh_microgrid_staged"], indirect=True)
 def test_an_island_refusal_names_the_stage_and_unreachable_critical_load(case):
     last = _retire_assets_before_final_stage(case)
-    r = case.client.put("/api/simulation/solver_config", json={"island_constraints": True})
+    r = case.client.put(
+        "/api/simulation/solver_config", json={"island_constraints": True}
+    )
     assert r.status_code == 200, r.text
     case.start("direct")
     state = _wait(
         lambda: (
             case.ctx().solver_state
-            if case.ctx().solver_state.get("status") in ("completed", "failed", "aborted")
+            if case.ctx().solver_state.get("status")
+            in ("completed", "failed", "aborted")
             else None
         ),
         "staged island refusal",
@@ -439,7 +442,9 @@ def test_an_island_refusal_names_the_stage_and_unreachable_critical_load(case):
 def test_one_stage_without_a_floor_leaves_the_whole_step_open(case, study):
     last = _retire_assets_before_final_stage(case)
     # The missing diagram is the subject here, so allow the ordinary dispatch.
-    r = case.client.put("/api/simulation/solver_config", json={"island_constraints": False})
+    r = case.client.put(
+        "/api/simulation/solver_config", json={"island_constraints": False}
+    )
     assert r.status_code == 200, r.text
     _solve_again(case)
     study()

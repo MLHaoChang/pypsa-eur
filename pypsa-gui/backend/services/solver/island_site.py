@@ -297,12 +297,14 @@ def cannot_serve(told: str) -> bool:
     return told.startswith(SITE_REFUSAL)
 
 
-def _refuse(text: str, short: float):
+def _refuse(text: str, short: float, *, stage=None):
     """The sizes of this solve cannot serve a critical load, and it cannot change them: ``CannotHold``, so a run
     with held reserves solves once more without them and says why."""
     from services.solver.island import CannotHold
 
     assert cannot_serve(text)
+    if stage is not None:
+        text = f"{SITE_REFUSAL}in {stage} {text.removeprefix(SITE_REFUSAL)}"
     exc = CannotHold(text)
     exc.row, exc.short = text, short  # a plan that fails, not a setting to correct
     exc.says_all = True
@@ -591,13 +593,20 @@ def add_rows(
             if peak[x] > 0 and str(n.loads.at[x, "bus"]) not in there
         ]
 
+    stage = period if len(n.investment_periods) > 1 else None
     if names := unserved(starts):
         one = len(names) == 1
+        lifetime_hint = (
+            " Or check the build year and lifetime of its connections."
+            if stage is not None
+            else ""
+        )
         raise _refuse(
             f"in the island, no generator and no ride-through storage can reach the critical load{'' if one else 's'} "
             f"{quoted(names)}. Connect {'it' if one else 'each'} to a bus with a generator or a battery, or add one "
-            "there.",
+            f"there.{lifetime_hint}",
             float(load[names].sum(axis=1).max()),
+            stage=stage,
         )
     _name_a_narrow_bus(ways, load, at_load, fixed, chosen, power)
 
@@ -635,6 +644,7 @@ def add_rows(
                     f"{'one unit' if k == 1 else f'{k} units'} can't run. Add a generator or a battery on another "
                     "bus, or one more unit there.",
                     float(load[names].sum(axis=1).max()),
+                    stage=stage,
                 )
             lost.append(case)
 
