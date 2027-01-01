@@ -480,8 +480,8 @@ def import_capacity(n, body: dict) -> ImportCapacity:
     not above 0, a Link whose grid bus does not count in MW (#1347), an
     extendable Link (its ``p_nom`` is only a starting size, so the network
     fixes no limit), or a Line or Transformer at the grid connection beside
-    the Links. Several Links are summed; the weak-grid pack then splits the
-    sum evenly over them (`archetypes.apply_archetype_pack_detailed`)."""
+    the Links. Several Links are summed; the weak-grid pack then shares the
+    sum between them by size (`archetypes.apply_archetype_pack_detailed`)."""
     from services.adequacy import archetypes as arch
     from services.memory_parameters import _bus_unit_reason
 

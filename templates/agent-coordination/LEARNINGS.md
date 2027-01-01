@@ -573,3 +573,9 @@ Eight sessions reached 300k context in 75–120 minutes. The causes were full-si
 - **A new session of the other tool found the rules only when the owner pasted a prompt**, and builders showed their proof in different ways.
   - Fix: a start section for it in the agent instructions, one page for evidence and working rules for every builder, a tool that rebuilds each assignment's state from GitHub, and the rule that the first ACK holds a package.
   - Lives in: `docs/agents/evidence.md`; in the live repository also `AGENTS.md`, "Codex sessions: start here" (left out of the template: only a repository whose owner has decided to use a second tool needs it); the handover folder, `CODEX-TEAM.md`.
+
+## 31 Dec 2026: one reader for parts nothing uses yet (ONE-READER-1)
+
+- **New parts that nothing called yet waited for two readers**, though neither could see the part at work.
+  - Fix: the first reader alone, the second when another change connects the part. "Nothing uses it" is read from the merged tree of the change or of its batch; where it can't be told, both readers stay.
+  - Lives in: `gate_files.py` (`unread_parts`), `premerge.sh`, `batch_check.py`; the coordinator skill, "Merging". The folders in `UNREAD_FOLDERS` and the words in `OPENS` are this repository's: name your own.

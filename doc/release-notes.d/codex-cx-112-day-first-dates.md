@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): Read dotted upload dates day first and ask for ISO dates when a numeric date order is ambiguous. Previously uploaded loads keep the timestamps they were read with. Upload those loads again to correct the dates.

@@ -25,6 +25,7 @@ from db.models import Organization, OrgMembership, User
 from services import email_service
 from services.auth_service import hash_password
 from settings import get_settings
+from tests.own_database import db_engine  # noqa: F401
 
 pytestmark = pytest.mark.auth_smoke
 
