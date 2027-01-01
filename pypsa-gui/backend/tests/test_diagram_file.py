@@ -16,19 +16,14 @@ def _page(cells: str) -> str:
     return f'<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>{cells}</root></mxGraphModel>'
 
 
-def _vertex(ident, label, x, y, w, h, style=""):
-    return f'<mxCell id="{ident}" value="{label}" style="{style}" vertex="1" parent="1"><mxGeometry x="{x}" y="{y}" width="{w}" height="{h}" as="geometry"/></mxCell>'
+def _vertex(ident, label, x=0, y=0, w=20, h=20, style="", *, parent="1"):
+    return f'<mxCell id="{ident}" value="{label}" style="{style}" vertex="1" parent="{parent}"><mxGeometry x="{x}" y="{y}" width="{w}" height="{h}" as="geometry"/></mxCell>'
 
 
-def _edge(ident, source, target, *, label="", sx=None, sy=None, tx=None, ty=None):
+def _edge(ident, source, target, *, point=""):
     src = f' source="{source}"' if source else ""
     dst = f' target="{target}"' if target else ""
-    points = "".join(
-        f'<mxPoint x="{x}" y="{y}" as="{name}"/>'
-        for name, x, y in (("sourcePoint", sx, sy), ("targetPoint", tx, ty))
-        if x is not None and y is not None
-    )
-    return f'<mxCell id="{ident}" value="{label}" edge="1" parent="1"{src}{dst}><mxGeometry relative="1" as="geometry">{points}</mxGeometry></mxCell>'
+    return f'<mxCell id="{ident}" edge="1" parent="1"{src}{dst}><mxGeometry relative="1" as="geometry">{point}</mxGeometry></mxCell>'
 
 
 CELLS = "".join(
@@ -54,74 +49,49 @@ def _plain(cells: str = CELLS) -> bytes:
 
 
 def _packed(cells: str = CELLS) -> bytes:
-    page = _page(cells).encode()
-    compressed = zlib.compressobj(wbits=-15)
-    data = (
-        compressed.compress(urllib.parse.quote_from_bytes(page).encode())
-        + compressed.flush()
-    )
+    quoted = urllib.parse.quote_from_bytes(_page(cells).encode())
+    data = zlib.compress(quoted.encode(), wbits=-15)
     encoded = base64.b64encode(data).decode()
-    return (
-        f'<mxfile><diagram id="p1" name="Page 1">{encoded}</diagram></mxfile>'.encode()
-    )
+    return f"<mxfile><diagram name='Page 1'>{encoded}</diagram></mxfile>".encode()
 
 
 def _propose(cells):
-    return df.propose(df.read_drawing(_plain(cells), "x.drawio"))
+    return df.propose(df.read_drawing(_plain(cells)))
 
 
 def test_six_unit_five_link_diagram_and_plain_packed_equivalence():
-    plain = df.read_drawing(_plain(), "grid.drawio")
-    packed = df.read_drawing(_packed(), "grid.drawio")
-    assert plain == packed
-    result = df.propose(plain)
+    drawing = df.read_drawing(_plain())
+    assert drawing == df.read_drawing(_packed())
+    result = df.propose(drawing)
     assert {u["id"] for u in result["units"]} == {"g", "t", "b", "l", "bat", "sol"}
     assert len(result["connections"]) == 5
     assert not result["open"]
-    assert {u["kind"] for u in result["units"]} == {
-        "grid",
-        "transformer",
-        "busbar",
-        "load",
-        "battery",
-        "solar",
-    }
+    kinds = "grid transformer busbar load battery solar".split()
+    assert {u["kind"] for u in result["units"]} == set(kinds)
 
 
 def test_loose_end_and_missing_endpoint_are_open_not_guessed():
     cells = _vertex("box", "Load", 0, 0, 30, 30) + _edge("loose", "box", None)
-    result = df.propose(df.read_drawing(_plain(cells), "x.drawio"))
+    result = _propose(cells)
     assert not result["connections"]
     assert any(item.get("id") == "loose" for item in result["open"])
     loop = _propose(_vertex("a", "Grid", 0, 0, 20, 20) + _edge("loop", "a", "a"))
-    assert not loop["connections"] and any(
-        item.get("id") == "loop" for item in loop["open"]
-    )
+    assert not loop["connections"]
+    assert [row["id"] for row in loop["open"]] == ["loop"]
 
 
 def test_ambiguous_kind_is_unknown_with_candidates():
-    drawing = df.read_drawing(
-        _plain(_vertex("x", "Solar battery", 0, 0, 20, 20)), "x.drawio"
-    )
-    unit = df.propose(drawing)["units"][0]
+    unit = _propose(_vertex("x", "Solar battery"))["units"][0]
     assert unit["kind"] == "unknown"
     assert set(unit["candidates"]) == {"solar", "battery"}
-    fallback = _propose(_vertex("n", "Station X", 0, 0, 20, 20, "shape=transformer"))[
-        "units"
-    ][0]
+    units = _propose(_vertex("n", "Station X", style="shape=transformer"))["units"]
+    fallback = units[0]
     assert fallback["kind"] == "transformer" and fallback["why"] == "shape name"
 
 
 def test_values_preserve_original_unit_and_count_contract():
-    drawing = df.read_drawing(
-        _plain(
-            _vertex(
-                "x", "Storage 3 x 2.5 MW, 4 h; 110/20 kV, 5 mWh, 2 MVA", 0, 0, 20, 20
-            )
-        ),
-        "x.drawio",
-    )
-    values = df.propose(drawing)["values"]
+    label = "Storage 3 x 2.5 MW, 4 h; 110/20 kV, 5 mWh, 2 MVA"
+    values = _propose(_vertex("x", label))["values"]
     assert {v["unit_text"] for v in values} == {"MW", "h", "kV", "mWh", "MVA"}
     assert next(v for v in values if v["unit_text"] == "MW")["value"] == "3 x 2.5"
     assert "7.5" not in json.dumps(values)
@@ -134,15 +104,18 @@ def test_values_preserve_original_unit_and_count_contract():
         (b"", "x.drawio"),
         (b"<mxfile>", "x.drawio"),
         (b"random", "x.drawio"),
+        (bytearray(), "x.drawio"),
+        (_plain(), None),
+        (_plain().replace(b"mxfile", b"unrelated"), "x.drawio"),
+        (_plain().replace(b"mxGraphModel", b"unrelated"), "x.drawio"),
         (b"<mxfile><diagram/></mxfile>", "x.txt"),
-        (b"<!DOCTYPE mxfile><mxfile/>", "x.drawio"),
+        (b"<!DOCTYPE mxfile>" + _plain(), "x.drawio"),
     ],
 )
 def test_bad_or_wrong_xml_has_one_fixed_refusal(blob, name):
     with pytest.raises(df.DiagramFileError) as err:
         df.read_drawing(blob, name)
     assert str(err.value) == df.REFUSAL
-    assert "ParseError" not in str(err.value) and "path" not in str(err.value)
 
 
 @pytest.mark.parametrize("file_cap,blob", [(True, _plain()), (False, _packed())])
@@ -157,16 +130,12 @@ def test_file_and_unpack_limits_are_enforced(monkeypatch, file_cap, blob):
 
 
 def test_empty_page_and_page_without_lines_are_valid():
-    blob = b'<mxfile><diagram name="Empty"><mxGraphModel><root/></mxGraphModel></diagram></mxfile>'
-    drawing = df.read_drawing(blob, "x.drawio")
-    result = df.propose(drawing)
-    assert result["units"] == result["connections"] == result["values"] == []
-    assert result["open"] == []
+    assert _propose("") == dict(units=[], connections=[], values=[], open=[])
 
 
 def test_nonfinite_and_negative_geometry_is_open():
     cell = '<mxCell id="x" value="Load" vertex="1" parent="1"><mxGeometry x="1e308" y="0" width="-2" height="4" as="geometry"/></mxCell>'
-    result = df.propose(df.read_drawing(_plain(cell), "x.drawio"))
+    result = _propose(cell)
     assert not result["units"]
     assert result["open"]
     nan = '<mxCell id="n" value="Load" vertex="1" parent="1"><mxGeometry x="NaN" y="0" width="4" height="4" as="geometry"/></mxCell>'
@@ -179,7 +148,7 @@ def test_busbar_box_with_six_explicit_line_ends_keeps_all_connections():
         _vertex(f"u{i}", f"Load {i}", 350, 70 + i * 30, 50, 20) for i in range(6)
     )
     cells += "".join(_edge(f"e{i}", "bar", f"u{i}") for i in range(6))
-    result = df.propose(df.read_drawing(_plain(cells), "bus.drawio"))
+    result = _propose(cells)
     assert len(result["connections"]) == 6
     assert not result["open"]
 
@@ -191,7 +160,7 @@ def test_line_ending_on_another_line_with_two_anchors_is_a_junction():
         + _edge("e1", "a", "e2")
         + _edge("e2", "b", "a")
     )
-    result = df.propose(df.read_drawing(_plain(cells), "joint.drawio"))
+    result = _propose(cells)
     assert {(c["from"], c["to"]) for c in result["connections"]} == {("a", "b")}
 
 
@@ -203,16 +172,14 @@ def test_junction_with_three_anchors_is_left_open():
         + _edge("e1", "a", "e2")
         + _edge("e2", "b", "c")
     )
-    result = df.propose(df.read_drawing(_plain(cells), "joint.drawio"))
+    result = _propose(cells)
     assert not result["connections"]
     assert {item["id"] for item in result["open"]} == {"e1", "e2"}
 
 
 def test_duplicate_labels_remain_distinct_authoritative_ids():
-    cells = _vertex("b1", "Busbar", 0, 0, 20, 20) + _vertex(
-        "b2", "Busbar", 50, 0, 20, 20
-    )
-    result = df.propose(df.read_drawing(_plain(cells), "x.drawio"))
+    cells = _vertex("b1", "Busbar") + _vertex("b2", "Busbar", x=50)
+    result = _propose(cells)
     assert [item["id"] for item in result["units"]] == ["b1", "b2"]
 
 
@@ -223,17 +190,12 @@ def test_page_and_aggregate_part_limits(monkeypatch):
         df.read_drawing(two_pages, "x.drawio")
     monkeypatch.setattr(df, "MAX_PAGES", 20)
     monkeypatch.setattr(df, "MAX_PARTS", 5)
-    packed = _packed(_vertex("a", "Load A", 0, 0, 10, 10))
-    payload = packed[
-        packed.index(b">", packed.index(b"<diagram")) + 1 : packed.index(b"</diagram>")
-    ]
-    two = (
-        b'<mxfile><diagram name="one">'
-        + payload
-        + b'</diagram><diagram name="two">'
-        + payload
-        + b"</diagram></mxfile>"
+    page = (
+        _packed(_vertex("a", "Load A"))
+        .removeprefix(b"<mxfile>")
+        .removesuffix(b"</mxfile>")
     )
+    two = b"<mxfile>" + page * 2 + b"</mxfile>"
     with pytest.raises(df.DiagramFileError, match="^" + df.REFUSAL):
         df.read_drawing(two, "x.drawio")
 
@@ -246,19 +208,16 @@ def test_xml_depth_limit_stops_a_small_nested_input(monkeypatch):
 
 
 def test_coordinate_only_free_endpoint_inside_box_stays_open():
-    cells = _vertex("box", "Load", 0, 0, 40, 40) + _vertex(
-        "other", "Grid", 100, 0, 40, 40
-    )
-    cells += _edge("free", None, "other", sx=20, sy=20)
-    result = df.propose(df.read_drawing(_plain(cells), "x.drawio"))
+    cells = _vertex("box", "Load", w=40, h=40) + _vertex("other", "Grid", x=100)
+    point = '<mxPoint x="20" y="20" as="sourcePoint"/>'
+    cells += _edge("free", None, "other", point=point)
+    result = _propose(cells)
     assert not result["connections"]
     assert any(item.get("id") == "free" for item in result["open"])
 
 
 def test_child_before_parent_gets_same_offset_and_immediate_container():
-    child = _vertex("child", "Battery", 10, 20, 40, 30).replace(
-        'parent="1"', 'parent="grp"'
-    )
+    child = _vertex("child", "Battery", 10, 20, 40, 30, parent="grp")
     parent = _vertex("grp", "Container", 100, 200, 300, 300, "group")
     drawing = df.read_drawing(_plain(child + parent), "g.drawio")
     shape = next(s for s in drawing.pages[0].shapes if s.id == "child")
@@ -267,12 +226,51 @@ def test_child_before_parent_gets_same_offset_and_immediate_container():
 
 
 def test_parent_cycle_is_open():
-    first = _vertex("a", "Battery A", 10, 10, 20, 20).replace(
-        'parent="1"', 'parent="b"'
-    )
-    second = _vertex("b", "Battery B", 20, 20, 20, 20).replace(
-        'parent="1"', 'parent="a"'
-    )
+    first = _vertex("a", "Battery A", parent="b")
+    second = _vertex("b", "Battery B", parent="a")
     result = df.propose(df.read_drawing(_plain(first + second), "x.drawio"))
     assert not result["units"]
     assert {item["id"] for item in result["open"]} == {"a", "b"}
+
+
+def test_text_heavy_valid_page_returns_an_omission_count(monkeypatch):
+    cells = "".join(
+        _vertex(f"b{i}", "Battery " + "é" * 192, i, 0, 1, 1) for i in range(10)
+    )
+    drawing = df.read_drawing(_plain(cells))
+    monkeypatch.setattr(df, "MAX_OUTPUT_BYTES", 4096)
+    result = df.propose(drawing)
+    assert 0 < len(result["units"]) < 10
+    omitted = 10 - len(result["units"])
+    assert any(f"{omitted} units" in row["reason"] for row in result["open"])
+    assert len(json.dumps(result).encode()) < 4096
+
+
+def test_parent_chain_over_limit_stays_open(monkeypatch):
+    monkeypatch.setattr(df, "MAX_DEPTH", 2)
+    cells = _vertex("a", "A") + _vertex("b", "B", parent="a")
+    result = _propose(cells + _vertex("c", "C", parent="b"))
+    assert [row["id"] for row in result["open"]] == ["c"]
+
+
+def test_count_limit_keeps_omission_record_inside_open_cap(monkeypatch):
+    monkeypatch.setattr(df, "MAX_LIST", 2)
+    cells = "".join(_edge(f"e{i}", "", "") for i in range(3))
+    result = _propose(cells)
+    assert len(result["open"]) == 2
+    assert "2 open" in result["open"][-1]["reason"]
+
+
+def test_wrapped_cell_and_custom_layer_keep_explicit_link():
+    wrapped = '<object id="b" label="Load"><mxCell vertex="1" parent="layer"/></object>'
+    layer = '<mxCell id="layer" parent="0"/>'
+    result = _propose(layer + _vertex("a", "Grid") + wrapped + _edge("ab", "a", "b"))
+    assert [row["kind"] for row in result["units"]] == ["grid", "load"]
+    assert {(row["from"], row["to"]) for row in result["connections"]} == {("a", "b")}
+
+
+def test_numbers_and_shape_evidence_are_not_partial_matches():
+    label = "Outline 1e3 MW, 1..2 MW, 3×2.5 MW, 5 MW/h, 4 MW / h"
+    result = _propose(_vertex("x", label, style="shape=load;tooltip=solar"))
+    assert result["units"][0]["kind"] == "load"
+    assert [row["value"] for row in result["values"]] == ["1e3", "3 x 2.5"]
