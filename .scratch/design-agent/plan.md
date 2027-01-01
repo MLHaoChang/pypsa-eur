@@ -19,8 +19,10 @@ reconcile a receipt and start again, never pretend it finished.
 
 Owner-approved choices:
 
-1. **Use the shipped microgrid for the first full test.**
-   The same entry works for other templates as they meet both conditions above.
+1. **Use the shipped microgrid for the first full test.** The honest answer
+   for this site today is “not reached”. The hospital depends on one feeder.
+   A second test site with two feeders shows whether the goal can be reached.
+   Other templates use the same entry when they meet both conditions above.
 2. **Adopt into the open project through “Use this design”,**
    with its existing list, fresh check and undo; a separate copy adds another
    destination and rights path.
@@ -75,20 +77,25 @@ admits no explore-stage writes, including battery size-limit changes by the
 current microgrid run or its repeat rounds. A test compares the open network
 and settings before and after the run. Every effect checks the allowlist,
 owner edit right, and current project lock and spec/fingerprint under the
-same write lock. Lost rights stop the effect or prevent storing its result. Delete, other projects,
-external tools and adoption are outside this grant. A higher limit or wider
-lever list needs a new card; stop revokes the grant immediately. Reuse
-`run_envelope.reserve_engine`/`settle_engine_solves`, its `CAPS` (20 solves, 20 rounds and 72 h wall), and existing server budgets.
-The chain has a 12-hour ceiling. The current microgrid profile already plans
-19 of the 20 solves allowed by one grant. Count each actual solver dispatch in
-the search, including candidate and repeat solves, and every solver dispatch
-for the independent check and grid validation. Reserve their worst admitted
-counts before approval, alongside the baseline. The total must fit 20; the
-current 19-solve plan therefore cannot simply add a search and a recheck.
-Package 1 must show a feasible bounded plan before offering approval. Refuse a
-plan that cannot fit and stop when the reservation runs out. The reliability
-sampling draws and the number of sets inspected are reported separately from
-solver dispatches.
+same write lock. Lost rights stop the effect or prevent storing its result.
+Delete, other projects, external tools and adoption are outside this grant.
+A higher limit or wider lever list needs a new card; stop revokes the grant
+immediately.
+
+The approval card shows two limits. The existing profile reserves full
+optimisations separately through `run_envelope.reserve_engine` and
+`settle_engine_solves`, with its existing limit of 20. Package 1 omits the
+profile's change-and-repeat rounds because it leaves project inputs unchanged.
+
+A new entry in `run_envelope` grants one design run. Its own card line names
+the set limit (up to 80 on the microgrid), an eight-hour search limit and
+the remaining time for the independent reliability and grid checks. The
+whole chain has a 12-hour ceiling. The search can dispatch each offered
+set more than once. Count its actual dispatches and those of the independent
+and grid checks on the design receipt, alongside the set and sampling counts.
+Those dispatches use the design run's own limits. Full profile optimisations
+still use the 20 on the card. Reserve both entries before approval, stop each
+when its limit is reached, and test that one cannot extend the other.
 
 Allow one active run per user and project. The approval card explains that
 all users and projects share one design queue and one search can hold it for
@@ -195,8 +202,9 @@ The first verified case is single-period LOLE in h/yr for an interruption of
 any length. `engine.refuse/not_judged` reject staged and unsupported requests
 before dispatch. Apply both checks before showing a design as reached.
 Test both the shipped site's not-reached path and the two-feeder positive
-case, unchanged open project inputs and stored study, solve-cap refusal, shared
-queue visibility, later-phase progress, rights, close/reopen, deadline
+case, unchanged open project inputs and stored study, separate design-run and
+full-optimisation limits, shared queue visibility, later-phase progress,
+rights, close/reopen, deadline
 incumbent and exact page text. Readers: GK app,
 GK A2 and Security.
 
