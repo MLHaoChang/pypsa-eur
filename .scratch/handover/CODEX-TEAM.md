@@ -189,7 +189,7 @@ A result belongs to a **tree** (`git rev-parse HEAD^{tree}`). Same tree, same re
 The PR text has the heading `## Quality proof` with the parts "Odd inputs", "Rules taken out", "Real data" and, after a "not OK", "Asks". The coordinator's reader of the channel looks for it at each HANDOFF.
 
 1. **Odd inputs tried:** a short table in the PR text: input or state, what the code did. Every row of points 1 and 2 above that can reach the change; "can't occur" with the reason counts.
-2. **Each new rule has a test that fails without it.** Take each new guard, condition and formula out once (or flip it) and run its test. List what survived and why that is right. By hand until the script of CX-120 is live, then with the script.
+2. **Each new rule has a test that fails without it.** Take each new guard, condition and formula out once (or flip it) and run its test. List what survived and why that is right. Python: `scripts/coord/mutants.py` does it today. TypeScript: by hand until CX-120 is live.
 3. **Real data:** whatever shows or reads library values, results or files is tested with a real answer of the server, a shipped library entry or a shipped template, never only with made-up rows. The offer names what each figure has to carry.
 4. **Numbers typed or read from files** go through the shared reader of CX-121 once it is live. Until then, test "1,200", "1.250" and "0,28".
 5. **After a "not OK":** one row per ask from every verdict: ask, fix, test. Then points 1 and 2 once more for the NEW code. Four of the five repeat rounds came from incomplete or faulty corrections.
