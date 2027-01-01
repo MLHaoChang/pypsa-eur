@@ -290,7 +290,10 @@ def test_multiline_labels_preserve_kind_value_and_quote(diagram):
     )
     result = df.propose(df.read_drawing(diagram(cells)))
     assert {u["id"]: u["kind"] for u in result["units"]} == {
-        "t": "transformer", "l": "load", "b": "busbar", "s": "solar",
+        "t": "transformer",
+        "l": "load",
+        "b": "busbar",
+        "s": "solar",
     }
     assert {
         row["unit"]: (row["value"], row["unit_text"], row["quote"].splitlines()[-1])
@@ -303,15 +306,20 @@ def test_multiline_labels_preserve_kind_value_and_quote(diagram):
     }
 
 
-@pytest.mark.parametrize("label", ["Load 12 000 kW", "Load 1'500 kW",
-                                   "Load 10–20 MW", "T-40 MVA"])
+@pytest.mark.parametrize(
+    "label", ["Load 12 000 kW", "Load 1'500 kW", "Load 10–20 MW", "T-40 MVA"]
+)
 def test_ambiguous_number_is_visible_without_a_partial_value(label):
     result = _propose(_vertex("x", html.escape(label)))
     assert result["values"] == []
-    assert result["open"] == [{
-        "id": "x", "place": result["units"][0]["place"],
-        "reason": "number not clear", "text": label,
-    }]
+    assert result["open"] == [
+        {
+            "id": "x",
+            "place": result["units"][0]["place"],
+            "reason": "number not clear",
+            "text": label,
+        }
+    ]
 
 
 def test_numeric_asset_suffix_and_inline_formatting_do_not_lose_a_value():

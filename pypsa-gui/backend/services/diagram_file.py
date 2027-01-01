@@ -208,8 +208,10 @@ def _page(
             stack.append(elem)
             depth = len(stack)
             elements += 1
-            if depth > MAX_XML_DEPTH or elements > MAX_XML_ELEMENTS or (
-                depth <= 2 and tag != ("mxGraphModel", "root")[depth - 1]
+            if (
+                depth > MAX_XML_DEPTH
+                or elements > MAX_XML_ELEMENTS
+                or (depth <= 2 and tag != ("mxGraphModel", "root")[depth - 1])
             ):
                 raise DiagramFileError(REFUSAL)
             continue
@@ -226,7 +228,10 @@ def _page(
         if parts > MAX_PARTS:
             raise DiagramFileError(REFUSAL)
         attrs = elem.attrib
-        if parent_elem is not None and _local(parent_elem.tag).lower() in {"object", "userobject"}:
+        if parent_elem is not None and _local(parent_elem.tag).lower() in {
+            "object",
+            "userobject",
+        }:
             if parent_elem in used_wrappers:
                 raise DiagramFileError(REFUSAL)
             used_wrappers.add(parent_elem)
@@ -419,12 +424,14 @@ def _values(
                 index += 1
             compound = True
             slash = _space_end(text, index)
-        if not compound and (unit.lower() not in _UNITS or text[slash : slash + 1] == "/"):
+        if not compound and (
+            unit.lower() not in _UNITS or text[slash : slash + 1] == "/"
+        ):
             continue
-        signed_label = (
-            start > 0 and digits > start and text[start - 1].isalpha()
+        signed_label = start > 0 and digits > start and text[start - 1].isalpha()
+        ambiguous = (
+            compound or signed_label or bool(_NUMERIC_PREFIX.search(text[:start]))
         )
-        ambiguous = compound or signed_label or bool(_NUMERIC_PREFIX.search(text[:start]))
         try:
             for part in value.replace(" x ", "/").split("/"):
                 Decimal(part.replace(",", ".").replace("−", "-"))
@@ -433,7 +440,12 @@ def _values(
         if ambiguous:
             if not unclear:
                 unclear.append(
-                    {"id": ident, "place": place, "reason": "number not clear", "text": text}
+                    {
+                        "id": ident,
+                        "place": place,
+                        "reason": "number not clear",
+                        "text": text,
+                    }
                 )
             continue
         quote = text[max(0, start - 24) : index + 24].strip()
