@@ -9,6 +9,7 @@ the apply. State is injected so this module never imports ``routers.*``.
 from __future__ import annotations
 
 import contextvars as _contextvars
+import json
 import logging
 import math
 import threading as _threading
@@ -21,6 +22,7 @@ from pydantic import ConfigDict, StrictInt
 
 from models.schemas import Finite as _Finite
 from services.adequacy import study_rules
+from services.period_utils import stage_count
 from services.pypsa_service import PyPSAService
 
 logger = logging.getLogger("pypsa_gui.results")
@@ -90,23 +92,27 @@ def sidecars_changed(project_dir, basis) -> bool | None:
 
 # The EH study's freshness basis (template-e2e 59, GK A A1): the solve
 # sidecars' digests, except the campus file, which a solve reads only for its
-# `campus.f_hz` (`solver.island.campus_f_hz`); its entry is that effective
-# value, so a campus redraft that keeps the frequency leaves the study current.
+# `campus.f_hz` and the steady limits it holds differently from the settings
+# (`solver.island.with_campus`); its entry is those effective
+# values, so a campus redraft that keeps the frequency leaves the study current.
 STUDY_BASIS_UNREADABLE = "unreadable"
 
 
 def study_basis(project_dir) -> dict[str, str]:
     """The inputs an EH study read from ``project_dir``: the sidecars' sha256,
-    with the campus file's entry replaced by ``f_hz=<campus_f_hz>``, or
+    with the campus file's entry replaced by ``f_hz=<campus_f_hz>`` and the
+    steady limits it holds differently from the settings, if any, or
     ``STUDY_BASIS_UNREADABLE`` when that cannot be read. No campus file and a
     file stating 50 Hz are the same input."""
     from services.campus_electrical_service import CAMPUS_FILE, SUBDIR
-    from services.solver.island import campus_f_hz
+    from services.solver.island import campus_f_hz, two_values_in
 
     basis = dict(_digests(project_dir))
     campus = f"{SUBDIR}/{CAMPUS_FILE}"
     try:
         basis[campus] = f"f_hz={float(campus_f_hz(project_dir))}"
+        if two := two_values_in(project_dir):
+            basis[campus] += f" two_values={json.dumps(two, sort_keys=True)}"
     except Exception:  # noqa: BLE001 — any refusal: the input is not known
         basis[campus] = STUDY_BASIS_UNREADABLE
     return basis
@@ -301,7 +307,6 @@ def _apply_rows(
 ) -> dict:
     """``{component_class: [{"name", "updates"}]}`` for the point, or the
     refusal, before any write (no partial apply)."""
-    import pandas as pd
 
     from services import dirty_state
     from services.adequacy.sweep import _CAPACITY_ATTRS
@@ -347,7 +352,7 @@ def _apply_rows(
     caps = p["point"].get("capacities") or {}
 
     n = PyPSAService.get_network()
-    if isinstance(n.snapshots, pd.MultiIndex):
+    if stage_count(n):
         raise HTTPException(
             422,
             "a front point holds one size per asset; applying it to a "

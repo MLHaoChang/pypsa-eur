@@ -51,12 +51,12 @@ export const PALETTE_TRIGGER = 'header button[title^="Command palette"]'
 
 /**
  * Where focus goes when the opener is gone (the palette's search field, a chat
- * message re-rendered away) or hidden: the palette launcher in the header. With
- * neither, focus stays where the browser leaves it (the page body).
+ * message re-rendered away) or hidden: the palette launcher in the header, else
+ * the page (the new page frame has no launcher).
  */
 export function focusTargetAfterClose(opener: HTMLElement | null): HTMLElement | null {
   if (opener?.isConnected && !opener.closest('[hidden]')) return opener
-  return document.querySelector<HTMLElement>(PALETTE_TRIGGER)
+  return document.querySelector<HTMLElement>(PALETTE_TRIGGER) ?? document.getElementById('main-content')
 }
 
 function restoreFocus(opener: HTMLElement | null): void {

@@ -38,6 +38,9 @@ from functools import lru_cache
 
 import numpy as np
 
+from services.adequacy.assumed_ranges import machines_in
+from services.adequacy.run_up import kept
+
 #: The chance that ``unfavourable_end`` is too low, over all periods and all
 #: moments a run may stop at.
 ERROR = 0.025
@@ -48,6 +51,10 @@ MAX_LEVELS = 20_000
 #: Combinations x hours, with the sums of unit sizes worked out for them: a few
 #: seconds of work.
 MAX_CELLS = 2e7
+#: Levels kept of a park of many machines (``_park_states``): up to the number of
+#: machines out that is exceeded with each of these chances, and all of them.
+PARK_TAILS = (0.5, 0.2, 0.05, 1e-2, 1e-3, 1e-5, 1e-8)
+PARK_LEVELS = len(PARK_TAILS) + 1
 #: One of the sums a ``_Levels`` goes through, in cells.
 SUM_CELLS = 1 / 8
 #: What ``figures`` names where nothing could be followed.
@@ -92,7 +99,9 @@ def unfavourable_end(count: int, years: int, worst: float, error: float) -> floa
 class _Chain:
     """One thing that is up or out: ``mw`` ``(H,)`` while it is up, and the units
     it takes along (a shared event). ``plant``: of a plant of several units
-    (E4-56), its units' shares and its laws, one per length of a step."""
+    (E4-56), its units' shares and its laws, one per length of a step.
+    ``machines``: of a park, how many equal machines it has, each of which fails
+    on its own with ``q``."""
 
     q: float
     left: float  # the share of what is known of its state that a step leaves
@@ -100,6 +109,7 @@ class _Chain:
     members: frozenset = frozenset()
     name: str = ""
     plant: tuple | None = None
+    machines: int = 1
 
     def states(self, lag: int | None) -> tuple:
         """``((part that is up, chance), ...)``, all up first; at the worst
@@ -107,6 +117,8 @@ class _Chain:
         if self.plant is not None:
             return _plant_states(*self.plant, lag)
         out = self.out(lag)
+        if self.machines > 1:
+            return _park_states(self.machines, out)
         return (1.0, 1.0 - out), (0.0, out)
 
     def out(self, lag: int | None) -> float:
@@ -118,6 +130,26 @@ class _Chain:
         # state around (``left`` below 0): then it is up, after an odd ``lag``.
         known = self.left**lag
         return self.q + (1.0 - self.q if known >= 0.0 else -self.q) * known
+
+
+@lru_cache(maxsize=4096)
+def _park_states(machines: int, out: float) -> tuple:
+    """``_Chain.states`` of a park of ``machines``, each out with the chance
+    ``out``. A larger park has too many levels to go through: ``PARK_LEVELS`` of
+    them stay, and what lies between two counts as the one with more out."""
+    from scipy.stats import binom
+
+    down = np.arange(machines + 1)
+    p = binom.pmf(down, machines, out)
+    if machines >= PARK_LEVELS:
+        over = binom.sf(down, machines, out)  # the chance of more than so many
+        at = [int(np.argmax(over <= x)) for x in PARK_TAILS]
+        kept = sorted({*at, machines})
+        p = np.add.reduceat(p, [0, *(k + 1 for k in kept[:-1])])
+        down = np.array(kept)
+    return tuple(
+        (1.0 - float(d) / machines, float(x)) for d, x in zip(down, p) if x > 0.0
+    )
 
 
 @lru_cache(maxsize=4096)
@@ -166,17 +198,21 @@ def _plant(u, span, step_h) -> tuple | None:
     return tuple(x / whole for x in shares), laws
 
 
-def _chain(x, step_h, mw=None, members=(), plant=None) -> _Chain:
+def _chain(x, step_h, mw=None, members=(), plant=None, machines=1) -> _Chain:
     from services.adequacy.mc import transition_probs
 
     shortest = {} if step_h is None else {"step_h": float(np.min(step_h))}
     t = transition_probs(float(x.q), x.mttr_hours, name=x.name, **shortest)
     left = 1.0 - t.p_fail - t.p_repair
-    return _Chain(float(x.q), left, mw, frozenset(members), x.name, plant)
+    return _Chain(float(x.q), left, mw, frozenset(members), x.name, plant, machines)
 
 
 class _TooMuch(Exception):
     """More work than ``MAX_CELLS``, or a stop: the figure counts at its worst."""
+
+
+class _Stopped(_TooMuch):
+    """A stop, whose figure is not kept."""
 
 
 class _Levels:
@@ -257,8 +293,16 @@ def _side(units, mine, hours, span, step_h, planned, room: float, hit=()) -> _Si
         chain = (
             _Chain(0.0, 0.0, mw, name=u.name)
             if never
-            else _chain(u, step_h, mw, plant=_plant(u, span, step_h))
+            else _chain(
+                u,
+                step_h,
+                mw,
+                plant=_plant(u, span, step_h),
+                machines=machines_in(u, span.start, span.stop),
+            )
         )
+        if chain.machines >= PARK_LEVELS:
+            side.roughly.append(chain.name)
         if np.ptp(mw) <= 1e-9:
             side.fixed[i] = chain
         else:
@@ -440,7 +484,7 @@ class _Period:
 
         for chance, on in _combinations(self.chains, lag):
             if self.stop_event is not None and self.stop_event.is_set():
-                raise _TooMuch
+                raise _Stopped
             up = {id(c): x for c, x in zip(self.chains, on)}
             down = self.gone.union(*(e.members for e in self.events if not up[id(e)]))
             needs = [(1.0, self.need - there(self.hub, up, down))]
@@ -514,6 +558,38 @@ def _worst(period, w) -> np.ndarray:
     return best.max(axis=1)
 
 
+def _whole(inputs, k: int) -> tuple[np.ndarray, np.ndarray]:
+    """The weights and the load of period ``k``."""
+    _label, start, end = inputs.periods[k]
+    load = np.asarray(inputs.residual, dtype=float)[start:end]
+    return np.asarray(inputs.weights, dtype=float)[start:end], np.clip(load, 0.0, None)
+
+
+def _of_period(inputs, areas, k: int, starts: bool, stop_event=None) -> tuple:
+    """Period ``k`` whatever was drawn: ``(hours and MWh without storage, those from the worst start on, what counts
+    roughly)``; without ``starts`` the second is every hour."""
+    states = inputs.planned_states or ((1.0, inputs.planned_out),)
+    span = slice(*inputs.periods[k][1:])
+    w, load = _whole(inputs, k)
+    whole = np.array([w.sum(), (w * load).sum()])
+    exact, worst, roughly = np.zeros(2), whole, frozenset()
+    for share, planned in states:
+        try:
+            period = _Period(inputs, areas, span, planned, stop_event)
+            cells = period.cells()
+            if cells > MAX_CELLS:
+                raise _TooMuch
+            exact = exact + share * (period.short() * w).sum(axis=1)
+            roughly |= period.roughly
+            if starts and len(states) == 1 and cells * len(_lags(period.n)) <= MAX_CELLS:  # fmt: skip
+                worst = _worst(period, w)
+        except _Stopped:
+            raise
+        except _TooMuch:
+            return whole, whole, roughly | {EVERYTHING}
+    return np.minimum(exact, whole), np.minimum(worst, whole), roughly
+
+
 def figures(
     inputs,
     areas=(),
@@ -530,40 +606,28 @@ def figures(
     of at most ``error``. ``roughly``: a set that takes the names
     of what counts on the unfavourable side; ``EVERYTHING`` where it is all, as in
     what is left once ``stop_event`` is set."""
-    states = inputs.planned_states or ((1.0, inputs.planned_out),)
-    weights = np.asarray(inputs.weights, dtype=float)
-    load = np.clip(np.asarray(inputs.residual, dtype=float), 0.0, None)
+    starts, limits = counts is not None, (MAX_CHAINS, MAX_LEVELS, MAX_CELLS, SUM_CELLS)
     out = []
-    for k, (_label, start, end) in enumerate(inputs.periods):
-        span, w = slice(start, end), weights[start:end]
-        whole = np.array([w.sum(), (w * load[span]).sum()])
-        exact, worst = np.zeros(2), np.zeros(2)
-        for share, planned in states:
-            try:
-                period = _Period(inputs, areas, span, planned, stop_event)
-                cells = period.cells()
-                if cells > MAX_CELLS:
-                    raise _TooMuch
-                exact = exact + share * (period.short() * w).sum(axis=1)
-                if roughly is not None:
-                    roughly |= period.roughly
-                work = cells * len(_lags(period.n))
-                if counts is None or len(states) > 1 or work > MAX_CELLS:
-                    worst = whole
-                else:
-                    worst = _worst(period, w)
-            except _TooMuch:
-                exact, worst = whole, whole
-                if roughly is not None:
-                    roughly.add(EVERYTHING)
-                break
-        end = np.minimum(exact, whole)
-        if counts is not None:
+    for k in range(len(inputs.periods)):
+        # Each look and each stage of a study asks again. ``areas`` goes along so that no other gets its id.
+        try:
+            (end, worst, names), _areas = kept(
+                inputs,
+                ("joint outages", k, starts, *limits, *map(id, areas)),
+                lambda k=k: (_of_period(inputs, areas, k, starts, stop_event), areas),
+            )
+        except _Stopped:
+            w, load = _whole(inputs, k)
+            end = worst = np.array([w.sum(), (w * load).sum()])
+            names = {EVERYTHING}
+        if roughly is not None:
+            roughly |= names
+        if starts:
             allowed = [
                 unfavourable_end(
                     counts[k], years, float(x), error / len(inputs.periods)
                 )
-                for x in np.minimum(worst, whole)
+                for x in worst
             ]
             end = np.minimum(end, allowed)
         out.append(end)

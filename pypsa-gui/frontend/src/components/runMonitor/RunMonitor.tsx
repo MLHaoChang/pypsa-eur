@@ -46,7 +46,7 @@ function errorKind(err: unknown): string | null {
 const REASON_IN_WORDS = new Set(['process.motor_start'])
 const LOOP_FACT = 'adequacy.loop.converged'
 /** The same for the loop's rule, by the reason's name (`run_gates._loop_converged`). */
-const LOOP_REASONS = new Set(['feeder_hours_unknown', 'search_stopped', 'search_failed'])
+const LOOP_REASONS = new Set(['goal_undecided', 'feeder_hours_unknown', 'search_stopped', 'search_failed'])
 
 /** Why a rule doesn't pass, where the server wrote it for the reader: a missed reliability goal names the way on (E4-13). */
 function reasonWords(r: GateRule): string | undefined {

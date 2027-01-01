@@ -14,6 +14,7 @@
 // - `ui/`, `frame/` and `texts/` never import from `pages/` or `layout/`.
 // - A missing value is `null` and is shown as "not calculated", never as 0.
 import type { ReactNode } from 'react'
+import type { FlowSectionId } from '../api/flow'
 import type { ReadOnlyReason } from '../utils/lockState'
 
 // ── Shared words ────────────────────────────────────────────────────────────
@@ -47,6 +48,8 @@ export interface Option<Id extends string = string> {
   label: string
   /** Second, smaller text: "78 MW" under a year or beside a tab. */
   detail?: string
+  /** What it does, in one sentence: shown on hover and read out, not in view. */
+  about?: string
   disabled?: DisabledReason
 }
 
@@ -97,6 +100,8 @@ export interface SwitchProps<Id extends string = string> {
   options: readonly Option<Id>[]
   value: Id
   onChange: (id: Id) => void
+  /** The one in use was picked again. */
+  onAgain?: () => void
   disabled?: DisabledReason
 }
 
@@ -322,6 +327,8 @@ export interface DialogProps {
   children: ReactNode
   main?: Action
   actions?: readonly Action[]
+  /** A click beside it closes it too: only where nothing that was typed can be lost. */
+  closeBeside?: boolean
 }
 
 /** A row that leads somewhere: project, unit, series. */
@@ -678,6 +685,8 @@ export interface Step {
   modes: readonly Mode[]
   /** The panel of today it leads to, until its page is rebuilt. */
   oldPanel?: string
+  /** The sections of today it shows, the one it opens first. */
+  oldSections?: readonly FlowSectionId[]
 }
 
 /** What the server says about a step. */
@@ -690,7 +699,8 @@ export interface StepState {
 // ── frame/*.tsx ─────────────────────────────────────────────────────────────
 
 export interface OpenProject {
-  id: string
+  /** Null: a network that was never saved under a name. */
+  id: string | null
   name: string
   /** The scenario in view; null on a project without one. */
   scenario: { id: string; name: string } | null
@@ -699,10 +709,8 @@ export interface OpenProject {
 /** Sets the size attribute, the skip link and the one main landmark. The page brings its h1. */
 export interface FrameProps {
   mode: Mode
-  /** Null on the start page and the project list: the header then shows the logo only. */
-  project: OpenProject | null
   header: ReactNode
-  /** A `StepList`; absent = no list and no gap. */
+  /** A `StepList`; absent = no list and no gap. A folded one stands in the page, above its title. */
   steps?: ReactNode
   /** `Band`s under the header. */
   bands?: ReactNode
@@ -712,9 +720,12 @@ export interface FrameProps {
   statusBar?: ReactNode
   /** An `AssistantPlace`. */
   assistant?: ReactNode
+  /** The page fills the window and scrolls inside itself, as today's pages do. */
+  fill?: boolean
   children: ReactNode
 }
 
+/** The one thing a part counts itself: the rows it was given, for the line on a closed group. */
 export interface StepListProps {
   steps: readonly Step[]
   /** By step id. A step without an entry shows no state; it is not "looked at". */
@@ -728,30 +739,41 @@ export interface StepListProps {
 }
 
 export interface HeaderProps {
+  /** Null on the start page and the project list: the header then shows the logo only. */
   project: OpenProject | null
+  /** The logo: the project list. */
+  onHome: () => void
+  /** The name of the project with its scenario: one button. */
   onOpenProject: () => void
-  onOpenScenarios: () => void
   /** A `SavedState`. */
   saved: ReactNode
+  onSearch: () => void
   onLibrary: () => void
-  onSettings: () => void
+  /** Absent when this person has no settings to open. */
+  onSettings?: () => void
   /** Null while the assistant is open: its button is then absent. */
   assistant: Action | null
   mode: Mode
   onMode: (mode: Mode) => void
+  /** The mode in use was clicked: it is now the person's own choice. */
+  onModeAgain?: () => void
 }
 
 export type SaveState =
-  | { state: 'saved'; at?: string }
+  | { state: 'saved' }
   | { state: 'unsaved' }
   | { state: 'saving' }
   /** `sentence` is the server's own. The work is still unsaved. */
   | { state: 'refused'; sentence: string }
-  | { state: 'interrupted' }
+  /** No answer came. `again`: the autosave will try again. */
+  | { state: 'interrupted'; again: boolean }
+  /** The server does not say whether there is unsaved work. `otherProject`: because it has another one open, which has its own line. */
+  | { state: 'unknown'; otherProject: boolean }
   | { state: 'viewOnly' }
 
 export interface SavedStateProps {
-  save: SaveState
+  /** Null = nothing to say yet. The part stays, so that a fault that comes later is read out. */
+  save: SaveState | null
   /** Opens the versions. */
   onOpenVersions: () => void
   /** Present while there is something to save. */
@@ -760,10 +782,21 @@ export interface SavedStateProps {
 
 /** What `useSave` gives the header. */
 export interface UseSave {
-  save: SaveState
-  saveNow: () => Promise<void>
+  /** Null = nothing to say: no answer yet, or a network without a name and without edits. */
+  save: SaveState | null
+  /** Saves, or says why not. An unnamed network is asked for its name. */
+  saveNow: () => void
+  /** The Save of the header is under way; `save` also tells of the autosave. */
+  saving: boolean
+  /** True for a moment after a save. */
+  justSaved: boolean
   /** Set when saving would remove stored results: nothing is saved before an answer. */
-  removesResults: { onSaveAnyway: () => void; onSaveAs: () => void; onCancel: () => void } | null
+  removesResults: {
+    question: { name: string; message: string; results: string[] }
+    onSaveAnyway: () => void
+    onSaveAs: (name: string) => void
+    onCancel: () => void
+  } | null
 }
 
 /** From the stored undo of task 09. */
@@ -792,6 +825,8 @@ export interface EditLockProps {
   /** From `utils/lockState.ts`; 'writable' shows nothing. */
   reason: ReadOnlyReason
   holder: string | null
+  /** Who can give a viewer the right to edit. */
+  owner: string | null
   onAskPermission?: () => void
 }
 
@@ -801,13 +836,24 @@ export interface OtherProjectProps {
   server: string
   onReload: () => void
   onSwitch: () => void
+  /** One of the two is under way: neither can be used. */
+  busy: boolean
+  /** Why the last try failed. */
+  reloadFault?: string | null
+  switchFault?: string | null
+  /** Stops the study that holds up the switch, then switches. */
+  abortAndSwitch?: Action
 }
 
 export interface SearchHit {
   id: string
-  kind: 'command' | 'project' | 'value' | 'step' | 'result'
+  kind: 'command' | 'step' | 'project' | 'value' | 'unit' | 'version' | 'result'
   label: string
   detail?: string
+  /** On the right: the value, the key, how long ago. */
+  note?: string
+  /** Shift and Enter open its explanation. */
+  guide?: boolean
   disabled?: DisabledReason
 }
 
@@ -817,7 +863,12 @@ export interface SearchProps {
   text: string
   onText: (text: string) => void
   hits: readonly SearchHit[]
+  /** There are more hits than these: only the best are handed over. */
+  more?: boolean
   onPick: (hit: SearchHit) => void
+  onGuide?: (hit: SearchHit) => void
+  /** The short way to another project: no other hits, and its own title. */
+  only?: 'project'
 }
 
 export interface Shortcut {
@@ -836,6 +887,7 @@ export interface ShortcutsProps {
 /** A column of its own that never covers a value. */
 export interface AssistantPlaceProps {
   open: boolean
+  /** Put the focus on the button that opens it again; the place itself is gone from view. */
   onClose: () => void
   /** Why it cannot answer; the place says so and the rest of the app works. */
   unavailable?: string

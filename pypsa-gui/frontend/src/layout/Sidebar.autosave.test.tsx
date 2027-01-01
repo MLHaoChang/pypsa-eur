@@ -22,6 +22,7 @@ import { projectsApi } from '../api/projects'
 import { networkApi } from '../api/network'
 import { simulationApi } from '../api/simulation'
 import { downloadProjectBundle } from '../utils/projectActions'
+import { useSaveActivity } from '../utils/saveProject'
 
 vi.mock('../hooks/useSolveQueue', () => ({
   useSolveQueue: () => ({ data: { jobs: [], running: [], paused: false } }),
@@ -190,4 +191,14 @@ describe('a save the server refuses because it cannot look up the project', () =
     await waitFor(() => expect(projectsApi.save).toHaveBeenCalledTimes(2))
     await waitFor(() => expect(lastSaved()).not.toBe(OLD))
   })
+})
+
+it('tells whether the clock of the autosave runs, for "Trying again" in the header', () => {
+  const { unmount } = renderSidebar()
+  expect(useSaveActivity.getState().autosaves).toBe(true)
+  act(() => useUIStore.setState({ autosaveEnabled: false }))
+  expect(useSaveActivity.getState().autosaves).toBe(false)
+  act(() => useUIStore.setState({ autosaveEnabled: true }))
+  unmount()
+  expect(useSaveActivity.getState().autosaves).toBe(false)
 })
