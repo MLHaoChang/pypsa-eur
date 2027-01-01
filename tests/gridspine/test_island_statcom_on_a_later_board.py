@@ -9,6 +9,7 @@ from pandas.testing import assert_frame_equal
 
 from gridspine.ingest.campus import build_campus
 from gridspine.static import frequency as F
+from gridspine.static import island_flow as IF
 from gridspine.static import island_hours as IH
 from tests.gridspine.test_campus import t
 from tests.gridspine.test_campus_branch_years import (
@@ -186,3 +187,26 @@ def test_a_capacitor_bank_does_not_make_an_unsupplied_board_need_voltage():
     assert got.flow.groupby("period").viable.all().to_dict() == {2030: True, 2040: True}
     assert "MV3" not in set(period_rows(got.flow_bus)["bus"])
     assert "MV3" in set(period_rows(got.flow_bus, 2040)["bus"])
+
+
+def test_a_result_without_compensation_context_keeps_the_previous_judgement(
+    monkeypatch,
+):
+    finish = IF._result
+
+    def without_context(*args, **kwargs):
+        kwargs.pop("statcom_names", None)
+        return finish(*args, **kwargs)
+
+    monkeypatch.setattr(IF, "_result", without_context)
+    spec = add_compensation(later_feeder(), "MV3")
+    got = IH.island_static_study(build_campus(spec), both_periods(), HOURS)
+
+    assert got.flow.groupby("period").viable.all().to_dict() == {
+        2030: False,
+        2040: True,
+    }
+    assert (
+        period_rows(got.flow)["reason"].str.contains("voltage out of band at MV3").all()
+    )
+    assert "MV3" in set(period_rows(got.flow_bus)["bus"])
