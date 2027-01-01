@@ -458,6 +458,9 @@ def test_optional_excel_check_refuses_without_gridspine_before_native_read(
         lambda: assistant_tools.inspect_import("example"),
         lambda: data_request.read_answers(data, []),
         lambda: assurance_artifacts.parse_table("xlsx", data),
+        lambda: assurance_artifacts._verify_table(
+            {"render_spec": {"format": "xlsx"}}, data
+        ),
         lambda: chat_tools.read_excel_sheet("example"),
         lambda: chat_tools.demand_series(ctx, demand),
     ):

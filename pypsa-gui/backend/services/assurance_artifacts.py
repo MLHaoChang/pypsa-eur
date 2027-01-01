@@ -437,8 +437,12 @@ def _verify_table(manifest, data):
     """R6: runs after the seal and byte checks. A re-parse that disagrees with
     bytes whose hash still matches is parser drift, not tampering: refused and
     logged, never quarantined."""
+    from services.excel_workbook import ExcelImportUnavailable
+
     try:
         same = canonical_sha256(parse_table(manifest["render_spec"]["format"], data)) == manifest["dataset_sha256"]
+    except ExcelImportUnavailable:
+        raise
     except Exception as error:  # noqa: BLE001 -- any parse failure refuses
         logger.warning("table re-parse failed (%s)", type(error).__name__)
         raise ValueError("table re-parse failed") from None
