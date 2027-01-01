@@ -21,6 +21,8 @@ _PATTERN = re.compile(r'8760|freq="h"|Timedelta\(hours=1\)')
 
 # file (relative to services/) -> (count, reason)
 ALLOWED: dict[str, tuple[int, str]] = {
+    "library/document_facts.py": (1, "declared annual-hour row counts are a coarse recognition clue, "
+                                       "not snapshot duration or evidence of uniform coverage"),
     "snapshot_index.py": (4, "`pd.Timedelta(hours=…)` turns step lengths into hours and back, and `end` names "
                              "the window's last hour: no step is assumed to be one hour long"),
     "adequacy/copt.py": (1, "8760 h/yr in the occurrence-rate formula — a unit, not a step"),
@@ -242,6 +244,6 @@ def test_the_inventory_is_pinned():
     # Integrated design slice 1: adequacy/eh_study.py +1, a repair longer than a full year (repair_note).
     # solver/minimum_times.py (1), the upper bound of a minimum up or down time.
     # snapshot_index.py (4) turns calendar step lengths into hours and back.
-    assert sum(c for c, _ in ALLOWED.values()) == 132
-    assert len(ALLOWED) == 69
+    assert sum(c for c, _ in ALLOWED.values()) == 133
+    assert len(ALLOWED) == 70
     assert all(reason for _, reason in ALLOWED.values())

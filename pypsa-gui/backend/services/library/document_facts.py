@@ -83,6 +83,13 @@ _RELEASE = re.compile(
 _PRICE_CONTEXT = re.compile(
     r"\b(?:prices?|costs?|capex|opex|tariffs?|charges?)\b", re.I
 )
+_METADATA_CONTEXT = re.compile(
+    r"\b(?:published|publication|released|edition|identifier|reference|archive)\b", re.I
+)
+_SELF_CLASSIFICATION_WITH_CLAUSE = re.compile(
+    r"^(?:this(?: document| file)?|it|the (?:document|file))\s+is\b[^.;]*[,;]\s*\S",
+    re.I,
+)
 _CURRENCY_WORDS = {
     "EUR": r"\beuros?\b",
     "CAD": r"\bCanadian dollars?\b",
@@ -175,27 +182,31 @@ def facts(pages=None, table=None, filename="") -> DocumentFacts:
                 if (
                     pattern.search(line)
                     and not evidence[kind]
-                    and not re.search(r"\bconfirm all\b", line, re.I)
+                    and not _SELF_CLASSIFICATION_WITH_CLAUSE.search(line)
                 ):
                     evidence[kind].append(Candidate(kind, page, line))
             for match in _RELEASE.finditer(line):
                 add("release_year", int(match[1]), page, line)
             for sentence in re.split(r"(?<=[.!?])\s+", line):
-                if _PRICE_CONTEXT.search(sentence):
-                    for match in _MONEY.finditer(sentence):
-                        # Publication dates do not establish a price basis even
-                        # when the publication happens to be a price report.
-                        if re.search(
-                            r"\b(?:published|released)\s*$",
-                            sentence[: match.start()],
-                            re.I,
-                        ):
-                            continue
+                # Metadata and reference clauses cannot establish price bases.
+                # Separate a genuine basis clause after an edition/publication
+                # clause, while leaving ordinary monetary lists together.
+                clauses = (
+                    re.split(r"[,;]\s+(?=[A-Za-z])", sentence)
+                    if _METADATA_CONTEXT.search(sentence)
+                    else [sentence]
+                )
+                for clause in clauses:
+                    if not _PRICE_CONTEXT.search(clause) or _METADATA_CONTEXT.search(
+                        clause
+                    ):
+                        continue
+                    for match in _MONEY.finditer(clause):
                         add(
                             "money_year",
                             int(next(v for v in match.groups() if v)),
                             page,
-                            sentence,
+                            clause,
                         )
             for code, pattern in _CURRENCY_WORDS.items():
                 if re.search(pattern, line, re.I):
