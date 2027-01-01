@@ -1,0 +1,178 @@
+"""Regression tests for the opt-in rule mutation runner."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+
+REPO = Path(__file__).resolve().parents[3]
+RUNNER = REPO / "pypsa-gui/backend/tools/rule_check.py"
+SPEC = importlib.util.spec_from_file_location("rule_check", RUNNER)
+rule_check = importlib.util.module_from_spec(SPEC)
+assert SPEC.loader
+sys.modules[SPEC.name] = rule_check
+SPEC.loader.exec_module(rule_check)
+
+
+def test_python_mutants_and_formula_swaps_are_reported_in_fair_order():
+    src = """def compute(x, y):
+    if x > 2:
+        return x + y * 2
+    return x
+"""
+    changes = list(rule_check.python_changes(src, {2, 3}))
+    assert changes
+    assert any("if False" in c.after for c in changes)
+    assert changes[0].kind == "guard"
+    assert len({c.line for c in changes[:3]}) > 1
+    assert any("x - y" in c.after or "x + y / 2" in c.after for c in changes)
+    assert all(src != c.source for c in changes)
+
+
+def test_utf16_site_offsets_are_applied_without_corrupting_non_ascii():
+    src = "const label = '🌍';\nif (ready) return;\n"
+    rec = {"line": 2, "kind": "guard", "start": 20, "end": 30,
+           "text": "if (false)"}
+    assert rule_check.apply_site(src, rec, "if (false)") == src.replace(
+        "if (ready)", "if (false)", 1
+    )
+
+
+def test_lock_recovery_restores_exact_bytes_after_dead_process(tmp_path):
+    repo = _repo(tmp_path)
+    source = repo / "src.py"
+    original = b"value = 'caf\xc3\xa9'\r\n"
+    source.write_bytes(original)
+    _git(repo, "add", "src.py")
+    _git(repo, "commit", "-m", "base")
+    state = repo / ".git/rule-check"
+    state.mkdir(parents=True)
+    backup = state / "source.original"
+    backup.write_bytes(original)
+    (state / "state.json").write_text(json.dumps({
+        "pid": 99999999, "source": "src.py", "backup": "source.original"
+    }))
+    source.write_bytes(b"value = 'mutated'\r\n")
+    assert rule_check.recover_stale(repo) is True
+    assert source.read_bytes() == original
+    assert not state.exists()
+
+
+def test_dirty_tree_is_refused_and_does_not_mutate(tmp_path):
+    repo = _repo(tmp_path)
+    source = repo / "src.py"
+    source.write_text("x = 1\n")
+    _git(repo, "add", "src.py")
+    _git(repo, "commit", "-m", "base")
+    source.write_text("x = 2\n")
+    result = subprocess.run([sys.executable, str(RUNNER), "--base", "HEAD", "src.py"],
+                            cwd=repo, capture_output=True, text=True)
+    assert result.returncode == 2
+    assert source.read_text() == "x = 2\n"
+
+
+def test_cli_reports_survivor_and_unmapped_in_tmp_repository(tmp_path):
+    repo = _repo(tmp_path)
+    (repo / "pypsa-gui/backend/tests").mkdir(parents=True)
+    source = repo / "pypsa-gui/backend/services"
+    source.mkdir(parents=True)
+    code = source / "sample.py"
+    code.write_text("def allowed(x):\n    if x > 0:\n        return True\n    return False\n")
+    test = repo / "pypsa-gui/backend/tests/test_sample.py"
+    test.write_text("from services.sample import allowed\ndef test_rule(): assert allowed(1)\n")
+    untested = source / "unmapped.py"
+    untested.write_text("def f(x):\n    if x > 0:\n        return True\n    return False\n")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "base")
+    code.write_text("def allowed(x):\n    if x >= 0:\n        return True\n    return False\n")
+    untested.write_text("def f(x):\n    if x >= 0:\n        return True\n    return False\n")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "change")
+    result = subprocess.run([sys.executable, str(RUNNER), "--base", "HEAD~1", "--max", "20",
+                             "pypsa-gui/backend/services/sample.py",
+                             "pypsa-gui/backend/services/unmapped.py"],
+                            cwd=repo, capture_output=True, text=True)
+    assert result.returncode == 1
+    assert "SURVIVED" in result.stdout
+    assert "without mapped tests" in result.stdout
+    assert code.read_bytes().endswith(b"return False\n")
+    assert not list((repo / ".git").glob("rule-check*"))
+
+
+def test_capped_changes_are_reported_as_left_out(tmp_path):
+    repo = _repo(tmp_path)
+    tests = repo / "pypsa-gui/backend/tests"
+    tests.mkdir(parents=True)
+    (tests / "test_x.py").write_text("def test_x(): pass\n")
+    source = repo / "pypsa-gui/backend/services/x.py"
+    source.parent.mkdir(parents=True)
+    source.write_text("def f(x):\n    if x > 0 and x < 4:\n        return x * 2\n    return 0\n")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "base")
+    source.write_text(source.read_text().replace("x > 0", "x >= 0"))
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "change")
+    result = subprocess.run([sys.executable, str(RUNNER), "--base", "HEAD~1", "--max", "1",
+                             "pypsa-gui/backend/services/x.py"], cwd=repo,
+                            capture_output=True, text=True)
+    assert result.returncode == 1
+    assert "left out by cap" in result.stdout
+
+
+def test_signal_during_test_restores_source_and_kills_process_group(tmp_path):
+    repo = _repo(tmp_path)
+    tests = repo / "pypsa-gui/backend/tests"
+    tests.mkdir(parents=True)
+    marker = repo / "child.pid"
+    (tests / "test_x.py").write_text(
+        "import os, subprocess, sys, time\n"
+        f"p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+        f"open({str(marker)!r}, 'w').write(str(p.pid))\n"
+        "time.sleep(60)\n"
+    )
+    source = repo / "pypsa-gui/backend/services/x.py"
+    source.parent.mkdir(parents=True)
+    original = b"def f(x):\r\n    return x > 0\r\n"
+    source.write_bytes(original)
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "base")
+    source.write_bytes(b"def f(x):\r\n    return x >= 0\r\n")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "change")
+    proc = subprocess.Popen([sys.executable, str(RUNNER), "--base", "HEAD~1", "--minutes", "1",
+                             "pypsa-gui/backend/services/x.py"], cwd=repo,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    deadline = time.time() + 15
+    while not marker.exists() and proc.poll() is None and time.time() < deadline:
+        time.sleep(.05)
+    assert marker.exists()
+    child_pid = int(marker.read_text())
+    proc.send_signal(signal.SIGTERM)
+    stdout, stderr = proc.communicate(timeout=10)
+    assert proc.returncode == 1, (stdout, stderr)
+    assert source.read_bytes() == original
+    with pytest.raises(ProcessLookupError):
+        os.kill(child_pid, 0)
+
+
+def _repo(path):
+    repo = Path(path)
+    _git(repo, "init", "-q")
+    _git(repo, "config", "user.email", "test@example.com")
+    _git(repo, "config", "user.name", "Test")
+    (repo / "pypsa-gui/backend/tools").mkdir(parents=True)
+    # The real runner is invoked by absolute path but needs to use this repo as cwd.
+    return repo
+
+
+def _git(repo, *args):
+    return subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
