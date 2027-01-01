@@ -1420,10 +1420,11 @@ MG_FUEL_BASIS = ("The gensets' fuel lasts the island's fuel autonomy (h). Where 
                  "fuel, or it comes by pipeline, it is not evaluated and never counts toward a pass.")
 
 
-def _eh_microgrid(staged: bool) -> dict:
+def _eh_microgrid(staged: bool, *, margin_fallback: bool = False) -> dict:
     template = "eh_microgrid_staged" if staged else "eh_microgrid"
     lole = copy.deepcopy(next(r for r in EH_RESULT_RULES if r.get("engine")))
-    lole["engine"] = {"tool": "run_coupling_loop", "max_solves": MG_LOOP_SOLVES, "restore": "base"}
+    lole["engine"] = {"tool": ("run_margin_loop" if margin_fallback else "run_coupling_loop"),
+                       "max_solves": MG_LOOP_SOLVES, "restore": "base"}
     edits = _mg_levers(template)
     tunable = [(e["target"]["component"], e["target"]["attr"]) for e in edits]
     eh_study = copy.deepcopy(EH_SITE["eh_study"])
@@ -1490,11 +1491,14 @@ def _eh_microgrid(staged: bool) -> dict:
         "kpis": copy.deepcopy(EH_SITE["kpis"]),
         "chapters": ["sizing", "mc", "investment_case"],
         "missing_tools": [],
+        **({"guided_margin_fallback": True} if margin_fallback else {}),
     }
 
 
 EH_MICROGRID = _eh_microgrid(staged=False)
 EH_MICROGRID_STAGED = _eh_microgrid(staged=True)
+EH_MICROGRID_MARGIN = _eh_microgrid(staged=False, margin_fallback=True)
+EH_MICROGRID_STAGED_MARGIN = _eh_microgrid(staged=True, margin_fallback=True)
 
 
 # Study harness 15 (design §9.3 "Grid-only"; owner decision SH-PILOT-1; GK A,
@@ -1580,6 +1584,8 @@ PROFILES: dict[str, dict] = {"eh_site@1": EH_SITE, "eh_site@2": EH_SITE_V2, "eh_
                               "eh_ipp_hybrid@1": EH_IPP_HYBRID, "eh_ipp_hybrid@2": EH_IPP_HYBRID_V2,
                               "eh_ipp_hybrid@3": EH_IPP_HYBRID_V3,
                               "eh_microgrid@1": EH_MICROGRID, "eh_microgrid_staged@1": EH_MICROGRID_STAGED,
+                              "eh_microgrid_margin@1": EH_MICROGRID_MARGIN,
+                              "eh_microgrid_staged_margin@1": EH_MICROGRID_STAGED_MARGIN,
                               "grid_only@1": GRID_ONLY}
 
 

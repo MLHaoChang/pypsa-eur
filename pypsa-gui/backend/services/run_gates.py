@@ -342,6 +342,24 @@ def _not_confident_words(loop):
             + (f"; {_assumption_words(loop)}" if _assumption_words(loop) else ""))
 
 
+def _guided_margin_words(loop):
+    """Plain result-gate copy for the one Guided reserve-margin hand-off."""
+    target = loop.get("target_lole_h")
+    rng = loop.get("range_h")
+    if isinstance(rng, (list, tuple)) and len(rng) == 2:
+        judged = f"{rng[0]}–{rng[1]} h"
+    else:
+        judged = "an undecided range"
+    added = loop.get("lever_star")
+    cost = loop.get("cost_eur")
+    detail = "The reserve-margin search added firm capacity"
+    if added is not None:
+        detail += f" at a planning reserve margin of {float(added):.1%}"
+    if cost is not None:
+        detail += f"; its plan cost €{float(cost):,.0f}"
+    return f"{detail}. The goal is {target} h and the judged range is {judged}; it was not reached."
+
+
 def converged(record) -> bool:
     """A loop record meets its target only when it says `met`; every other
     status, a known terminal one or not, does not (GK A (11)(a))."""
@@ -412,7 +430,10 @@ def _loop_converged(env, rule):
         return NoEvidence(LOOP_NOT_CONFIDENT, _not_confident_words(loop))
     if loop.get("status") in LOOP_UNFINISHED:
         return NoEvidence(*LOOP_UNFINISHED[loop["status"]])
-    return Looped(converged(loop), {k: loop[k] for k in LOOP_FIELDS if k in loop})
+    record = {k: loop[k] for k in LOOP_FIELDS if k in loop}
+    if step.get("guided_margin") and not converged(loop):
+        record["feeders_share"] = _guided_margin_words(loop)
+    return Looped(converged(loop), record)
 
 
 _UNREADABLE = object()
