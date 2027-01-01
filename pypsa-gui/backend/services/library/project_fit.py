@@ -28,7 +28,10 @@ def _voltage(value: object) -> float | None:
 
 def _same_level(left: float, right: float) -> bool:
     """Match the existing tolerance, with the named 380/400 kV grid pair."""
-    return max(left, right) / min(left, right) <= 1.05 or {left, right} == {380.0, 400.0}
+    return max(left, right) / min(left, right) <= 1.05 or {left, right} == {
+        380.0,
+        400.0,
+    }
 
 
 @dataclass(frozen=True, slots=True)

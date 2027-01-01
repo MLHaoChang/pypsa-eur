@@ -75,9 +75,9 @@ def test_two_voltage_entry_still_requires_each_level():
 def test_380_and_400_match_even_with_an_unrated_project_bus():
     entry = SimpleNamespace(voltages_kv=(400,), country=None, unreadable=False)
     assert (
-        project_fit.fit(
-            entry, voltages_kv=(380,), country=None, has_unrated_bus=True
-        )[0]
+        project_fit.fit(entry, voltages_kv=(380,), country=None, has_unrated_bus=True)[
+            0
+        ]
         == "yes"
     )
 
