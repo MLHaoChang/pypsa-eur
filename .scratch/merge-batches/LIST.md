@@ -86,8 +86,9 @@ Each batch contains the ones above it. Builders merge a batch only when the merg
 | 93 | #3732 | d0be640c | #3729 #3301 #3695 #3635 #3659 #3672 #3673 #3683 #3652 #3701 #3655 #3315 #3327 #3634 #3648 #3643 | **closed**: #3634 leaves a generated file stale |
 | 93 | #3739 | a4e844e7 | #3729 #3301 #3695 #3635 #3659 #3672 #3673 #3683 #3652 #3701 #3655 #3315 #3327 #3648 #3643 | **live** 31 December 23:58Z, c8aecf96 |
 | 94 | #3743 | 8280055e | #3740 #3654 #3658 #3702 #3703 #3717 #3669 #3674 #3678 #3682 #3691 #3693 #3700 #3696 | **live** 1 January 00:05Z, 951c152f |
-| 95 | #3746 | 3261c676 | #3745 #3224 #3186 #3666 #3653 #3694 #3649 #3723 | testing, on batch 94 |
-| 96 | #3749 | 0c2138c7 | #3747 #3710 #3715 #3608 #3613 #3714 #3707 #3719 #3699 #3708 | testing, on batch 95 |
+| 95 | #3746 | 3261c676 | #3745 #3224 #3186 #3666 #3653 #3694 #3649 #3723 | **closed, never land**: #3186 met an old test value (repaired by #3751), #3694 refused text in saved results |
+| 95 | #3752 | f48a3433 | #3751 #3724 #3745 #3224 #3186 #3666 #3653 #3649 #3723 | testing, on master 951c152f |
+| 96 | #3749 | 0c2138c7 | #3747 #3710 #3715 #3608 #3613 #3714 #3707 #3719 #3699 #3708 | **never land**: holds #3746; a test name of #3719 changed between workers. Opens again on #3752 |
 | 66 | #3531 | e39461ca | #3351 | **live** 22:48Z, master 73d9cac8 |
 | 65 | #3530 | aef68b05 | #3504 #3431 #3418 #3291 | **live** 22:41Z, master 43e327ff; one Gridspine job repeated (slow machine, 40-minute limit) |
 | 64 | #3529 | fd31db6f | #3291 #3290 #3418 | **closed, never land**: stood on batch 63 |
