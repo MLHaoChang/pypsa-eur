@@ -1,0 +1,471 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
+<!-- SPDX-License-Identifier: MIT -->
+<html lang="en" data-theme="light" data-mode="guided">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="data:,">
+<title>GridSpine · What-if scenarios</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg:#fff; --quiet:#f7f7f7; --selected:#f0f0f0; --line:#e0e0e0; --edge:#818181;
+  --ink:#222; --muted:#4d4d4d; --blue:#27466b; --bar:#456483; --base:#b9c8d8;
+  --red:#d0021b; --on-red:#fff; --good:#166534; --warn:#845009; --bad:#8c2f12;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg:#151112; --quiet:#1b1617; --selected:#272123; --line:#463c40; --edge:#88777b;
+  --ink:#f4eaea; --muted:#c7b6ba; --blue:#adc9e8; --bar:#91b5db; --base:#53708e;
+  --red:#ff5252; --on-red:#19090b; --good:#68dda0; --warn:#f0bd72; --bad:#ff9d85;
+}
+* { box-sizing:border-box }
+body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 Inter,system-ui,sans-serif }
+h1,h2,h3,p,figure,dl,dd { margin:0 }
+h1 { font-size:36px; line-height:1.13; letter-spacing:-.65px; font-weight:650 }
+h2 { font-size:22px; line-height:1.25; font-weight:620 }
+h3 { font-size:17px; line-height:1.35; font-weight:600 }
+small,.small { font-size:13px }
+button,input,textarea,select { font:inherit; color:inherit }
+button { cursor:pointer }
+button:disabled { cursor:not-allowed; opacity:.55 }
+:focus-visible { outline:2px solid var(--blue); outline-offset:3px }
+[hidden] { display:none !important }
+.skip { position:absolute; z-index:2; clip-path:inset(50%); padding:12px; background:var(--bg); color:var(--ink) }
+.skip:focus { clip-path:none }
+.visually-hidden { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap }
+header { display:flex; align-items:center; gap:20px; padding:12px 25px; min-height:70px; border-bottom:1px solid var(--line); flex-wrap:wrap }
+.brand { display:flex; align-items:center; gap:9px; font-weight:650 }
+.brand-mark { display:grid; place-items:center; width:30px; height:30px; border-radius:7px; background:var(--red); color:var(--on-red) }
+.project { padding-left:20px; border-left:1px solid var(--line); line-height:1.35 }
+.project small { display:block; color:var(--muted) }
+.header-actions { margin-left:auto }
+.row { display:flex; flex-wrap:wrap; align-items:center; gap:10px }
+.segment { display:inline-flex; gap:3px; padding:3px; border-radius:8px; background:var(--quiet) }
+.segment button { min-height:36px; padding:4px 12px; border:1px solid transparent; border-radius:6px; background:transparent }
+.segment button[aria-pressed="true"] { background:var(--selected); border-color:var(--edge); font-weight:650 }
+.layout { display:grid; grid-template-columns:210px minmax(0,1fr); min-height:calc(100vh - 71px) }
+.layout:has(aside:not([hidden])) { grid-template-columns:190px minmax(0,1fr) 306px }
+nav { padding:29px 16px; border-right:1px solid var(--line) }
+nav > p { margin:0 9px 10px; color:var(--muted); font-size:13px; font-weight:650 }
+nav button { display:block; width:100%; min-height:44px; text-align:left; padding:6px 10px; border:0; border-radius:7px; background:transparent }
+nav button[aria-current="page"] { background:var(--selected); font-weight:650 }
+nav button:hover:enabled { background:var(--quiet) }
+nav .nav-text { display:block; padding:10px; color:var(--muted) }
+main { padding:36px clamp(22px,4.3vw,70px) 54px; min-width:0 }
+.content { width:100%; max-width:1000px; margin-inline:auto; display:grid; gap:22px }
+.hero { display:grid; gap:9px }
+.eyebrow { color:var(--muted); font-size:13px; font-weight:650 }
+.muted { color:var(--muted) }
+.stack { display:grid; gap:12px; min-width:0 }
+.rule { border-top:1px solid var(--line); padding-top:17px }
+.button { display:inline-flex; justify-content:center; align-items:center; gap:8px; min-height:44px; padding:8px 13px; border:1px solid var(--edge); border-radius:8px; background:var(--bg) }
+.button:hover:enabled { background:var(--quiet) }
+.button.primary { min-height:52px; border-color:var(--red); background:var(--red); color:var(--on-red); font-weight:650; padding-inline:18px }
+.button.primary:hover:enabled { filter:brightness(.92); background:var(--red) }
+.button.quiet { border-color:transparent; color:var(--blue) }
+:root[data-mode="expert"] .button:not(.primary) { min-height:30px; padding-block:4px; border-radius:4px }
+.value-list { border-top:1px solid var(--line) }
+.value { display:grid; grid-template-columns:minmax(0,1fr) 112px auto; align-items:center; gap:14px; padding:16px 0; border-bottom:1px solid var(--line) }
+.value strong,.value small { display:block }
+.value-number { font-size:17px; white-space:nowrap; font-variant-numeric:tabular-nums }
+.editor { border:1px solid var(--line); border-radius:12px; padding:17px; background:var(--quiet) }
+.field { display:grid; gap:5px; align-content:start }
+.field > span { font-weight:600 }
+input:not([type="radio"]), textarea, select { width:100%; padding:8px 10px; background:var(--bg); border:1px solid var(--edge); border-radius:8px; min-height:44px }
+textarea { resize:vertical }
+[aria-invalid="true"] { outline:1px solid var(--bad) }
+.error,.status.failed { color:var(--bad) }
+.status.complete { color:var(--good) }
+.status.outdated,.status.undecided,.status.stopped { color:var(--warn) }
+.status.running { color:var(--blue) }
+.form-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px }
+fieldset { margin:0; padding:8px 12px; border:1px solid var(--line); border-radius:8px }
+legend { font-weight:600 }
+.radio { display:inline-flex; align-items:center; gap:7px; min-height:44px; padding-right:12px }
+.radio input { accent-color:var(--blue) }
+.button-group { display:flex; align-items:center; flex-wrap:wrap; gap:8px }
+.table-wrap { overflow:auto }
+table { width:100%; border-collapse:collapse; font-size:14px }
+caption { text-align:left; font-weight:600; padding-bottom:8px }
+th,td { text-align:left; padding:9px 8px; border-bottom:1px solid var(--line); vertical-align:middle }
+thead th { color:var(--muted); font-size:13px; font-weight:600 }
+tbody th { font-weight:600 }
+.base-row { background:var(--quiet) }
+.amount { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap }
+.order { min-width:44px; padding-inline:7px }
+.handle { color:var(--muted); cursor:grab; padding-inline:5px }
+tr[draggable] { cursor:grab }
+tr.drop-target { box-shadow:inset 0 2px var(--blue) }
+tr.dragging { opacity:.5 }
+.status { font-weight:600 }
+.status-note { display:block; max-width:36ch; margin-top:2px; color:var(--muted) }
+progress { width:100%; height:10px; display:block; accent-color:var(--blue) }
+.chart { display:grid; gap:9px; padding:13px 0; border-block:1px solid var(--line) }
+.bar-row { display:grid; grid-template-columns:minmax(134px,1fr) minmax(95px,2fr) minmax(68px,auto); align-items:center; gap:12px; font-size:13px }
+.bar { height:13px; background:var(--bar); border-radius:2px; width:var(--width) }
+.bar.base { background:var(--base); outline:1px solid var(--edge); outline-offset:-1px }
+.bar-number { text-align:right; font-variant-numeric:tabular-nums }
+summary { cursor:pointer; font-weight:600; min-height:44px; padding:9px 0 }
+details > div { padding-bottom:13px }
+aside { border-left:1px solid var(--line); min-width:0 }
+.assistant-head { display:flex; align-items:center; gap:11px; min-height:62px; padding:15px; border-bottom:1px solid var(--line) }
+.assistant-head strong { font-size:17px }
+.mark { display:inline-block; width:25px; height:25px; flex:none; border:1px solid var(--blue); border-radius:50%; background:radial-gradient(circle,var(--blue) 1px,transparent 1.5px) 0 0/5px 5px }
+#assistant-content { padding:17px 15px }
+#assistant-content .primary { width:100% }
+.assistant-list { margin:0; padding-left:22px }
+.assistant-list li { padding-block:4px }
+@media(max-width:980px) {
+  .layout,.layout:has(aside:not([hidden])) { grid-template-columns:145px minmax(0,1fr) }
+  aside { grid-column:2; border-left:0; border-top:1px solid var(--line) }
+}
+@media(max-width:620px) {
+  main { padding:22px 15px }
+  .layout,.layout:has(aside:not([hidden])) { display:block }
+  nav { border-right:0; border-bottom:1px solid var(--line); padding:8px }
+  nav button,.nav-text { display:inline-block; width:auto }
+  .value { grid-template-columns:minmax(0,1fr) auto }
+  .value .button { grid-column:1/-1; justify-self:start }
+  h1 { font-size:29px }
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to main</a>
+<header>
+  <div class="brand"><span class="brand-mark" aria-hidden="true">G</span>GridSpine</div>
+  <div class="project"><strong>Harbour fuel</strong><small>Base case · 4 h battery · Example</small></div>
+  <div class="row header-actions">
+    <button class="button" type="button" data-action="assistant" aria-controls="assistant" aria-expanded="false">Assistant</button>
+    <div class="segment" role="group" aria-label="Mode">
+      <button type="button" data-mode="guided" aria-pressed="true">Guided</button>
+      <button type="button" data-mode="expert" aria-pressed="false">Expert</button>
+    </div>
+    <button class="button" type="button" data-action="theme" aria-pressed="false">Dark theme</button>
+  </div>
+</header>
+<div class="layout">
+  <nav aria-label="Project steps" id="steps"></nav>
+  <main id="main" tabindex="-1"><div class="content" id="content"></div></main>
+  <aside id="assistant" aria-label="Assistant panel" hidden>
+    <div class="assistant-head"><span class="mark" aria-hidden="true"></span><strong>Assistant</strong></div>
+    <div id="assistant-content"></div>
+  </aside>
+</div>
+<div id="announce" class="visually-hidden" role="status" aria-atomic="true"></div>
+<script>
+'use strict';
+
+const parameters = Object.freeze({
+  battery: {label:'Battery duration', unit:'h', base:4, min:0.25, max:24, examples:[2,6,8], group:'Battery', plural:'battery durations'},
+  gas: {label:'Gas price', unit:'€/MWh', base:50, min:0, max:300, examples:[35,65,90], group:'Fuel', plural:'gas prices'}
+});
+const keys = Object.keys(parameters);
+const limits = {cases:24, slots:2};
+const metrics = {
+  cost:{label:'Annual cost', unit:'k€/year', base:480, effect:[22,1.8]},
+  size:{label:'Battery size', unit:'MWh', base:8, effect:[2,0]},
+  hours:{label:'Hours without supply', unit:'h/year', base:12, effect:[-1.15,-0.035]},
+  carbon:{label:'CO₂ emissions', unit:'t/year', base:420, effect:[-24,-1.35]}
+};
+const statuses = {waiting:'Waiting',running:'Running',complete:'Complete',failed:'Failed',
+  stopped:'Stopped',outdated:'Out of date',undecided:'Undecided'};
+const state = {page:'inputs',mode:'guided',theme:'light',draft:[],schedule:'ordered',
+  editor:null,error:'',message:'', run:null,last:null,metric:'hours', assistant:false, prompt:'',proposal:null,assistantError:''};
+const content = document.querySelector('#content');
+const panel = document.querySelector('#assistant');
+const assistantContent = document.querySelector('#assistant-content');
+const number = new Intl.NumberFormat('en', {maximumFractionDigits:2});
+const amount = (value,unit) => number.format(value)+' '+unit;
+const safe = text => String(text).replace(/[&<>"']/g, character => ({
+  '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+})[character]);
+const button = (label,action,style = '',attrs = '') =>
+  `<button type="button" class="button ${style}" data-action="${action}" ${attrs}>${label}</button>`;
+const primary = (label,action) => button(label,action,'primary');
+const scenarioName = changes => keys.filter(key => Object.hasOwn(changes,key))
+  .map(key => `${parameters[key].label} · ${amount(changes[key],parameters[key].unit)}`).join(' + ');
+const caseID = changes => JSON.stringify(keys.map(key => changes[key] ?? null));
+const exampleRows = changes => ({id:caseID(changes),name:scenarioName(changes),changes});
+const base = {id:'base',name:'Base case',changes:Object.freeze({})};
+const baseText = keys.map(key => amount(parameters[key].base,parameters[key].unit)).join(' · ');
+const estimates = row => row.changes.battery != null && row.changes.gas != null ? 8 : row.changes.battery > 4 ? 6 : 4;
+const whatIfLabel = () => state.mode === 'expert' ? 'Scenarios' : 'What if?';
+
+function hero(title,detail) {
+  return `<div class="hero"><p class="eyebrow">Example · ${state.mode === 'expert' ? 'Expert' : 'Guided'}</p>
+    <h1 tabindex="-1">${title}</h1><p class="muted">${detail}</p></div>`;
+}
+function announce(message) {
+  document.querySelector('#announce').textContent = message;
+}
+function go(page) {
+  state.page = page;
+  render();
+  content.querySelector('h1').focus();
+}
+function renderSteps() {
+  const steps = [['inputs','Values'],['review',whatIfLabel()],['run','Calculate'],['result','Results']];
+  document.querySelector('#steps').innerHTML = `<p>${state.mode === 'expert' ? 'Project' : 'Study steps'}</p>`+
+    steps.map(([page,label]) => `<button type="button" data-action="go" data-page="${page}"
+      ${state.page === page ? 'aria-current="page"' : ''} ${(page === 'run' || page === 'result') && !state.run ? 'disabled' : ''}>${label}</button>`).join('');
+}
+function inputPage() {
+  return hero('What do you want to vary?', 'Try other values for the study. The base case stays at '+baseText+'.')+
+    `<div class="value-list" aria-label="Base values">${keys.map(key => {
+      const field = parameters[key];
+      const label = state.mode === 'guided' ? 'Also try '+field.label : field.label+' options';
+      return `<div class="value">
+        <div><strong>${field.label}</strong><small class="muted">${field.group} · Example base value</small></div>
+        <span class="value-number">${amount(field.base,field.unit)}</span>
+        ${button(state.mode === 'guided' ? 'Also try…' : 'Value menu ▾','edit','',`data-key="${key}" aria-label="${label}" aria-expanded="${state.editor === key}"`)}
+      </div>`;
+    }).join('')}</div>`+
+    (state.editor ? editor() : `<div class="row">${primary('Review what-if scenarios','review')}
+      ${button('Skip and calculate base case','skip','quiet',busy() ? 'disabled' : '')}</div>`)+
+    (state.message && !state.editor ? `<p class="muted" role="status">${state.message}</p>` : '');
+}
+function valueField(key,id = 'values') {
+  const field = parameters[key];
+  return `<label class="field" for="${id}"><span>Other ${field.plural} (${field.unit})</span>
+    <input id="${id}" name="${id}" inputmode="decimal" placeholder="${field.examples.join(', ')}" aria-describedby="${id}-hint">
+    <small id="${id}-hint" class="muted">Separate values with commas. Allowed ${amount(field.min,field.unit)} to ${amount(field.max,field.unit)}.</small></label>`;
+}
+function editor() {
+  const key = state.editor;
+  return `<form id="edit-values" class="editor stack" data-key="${key}" novalidate>
+    <h2>Also try ${parameters[key].label.toLowerCase()}</h2>${valueField(key)}
+    <p class="error" id="edit-error" role="alert" hidden></p>
+    <div class="row"><button type="submit" class="button primary">Add scenarios</button>${button('Cancel','cancel-edit','quiet')}</div>
+  </form>`;
+}
+function readValues(text,key) {
+  const field = parameters[key];
+  if (!text.trim()) throw Error('Enter at least one value.');
+  const values = text.split(',').map(piece => {
+    const value = Number(piece.trim());
+    if (!/^[-+]?(?:\d+(?:\.\d{1,2})?|\.\d{1,2})$/.test(piece.trim())) {
+      throw Error('Enter numbers with up to two decimal places, separated by commas.');
+    }
+    if (value < field.min || value > field.max) {
+      throw Error(`${amount(value,field.unit)} is outside the allowed range (${number.format(field.min)} to ${amount(field.max,field.unit)}).`);
+    }
+    if (value === field.base) throw Error(amount(value,field.unit)+' is already the base value.');
+    return value;
+  });
+  if (new Set(values).size !== values.length) throw Error('Enter each value once.');
+  return values;
+}
+function addScenarios(changes) {
+  const additions = changes.map(exampleRows);
+  const already = new Set(state.draft.map(row => row.id));
+  const fresh = additions.filter(row => !already.has(row.id));
+  if (state.draft.length+fresh.length > limits.cases) throw Error('This example allows up to '+limits.cases+' scenarios.');
+  if (!fresh.length) throw Error('These scenarios are already in the list.');
+  state.draft.push(...fresh);
+  state.message = fresh.length+' '+(fresh.length === 1 ? 'scenario' : 'scenarios')+' added.';
+  state.editor = null;
+  go('inputs');
+}
+function orderButtons(row,index,last,context) {
+  return `<div class="button-group">
+    ${button('↑','move','order',`data-context="${context}" data-index="${index}" data-direction="-1" aria-label="Move ${row.name} earlier" ${index <= 0 ? 'disabled' : ''}`)}
+    ${button('↓','move','order',`data-context="${context}" data-index="${index}" data-direction="1" aria-label="Move ${row.name} later" ${index >= last ? 'disabled' : ''}`)}
+  </div>`;
+}
+function reviewPage() {
+  return hero('What if?', 'Set the priority and how to calculate. The first row is the fixed base case.')+
+    `<div class="table-wrap"><table id="scenarios"><caption>Example cases and estimated times</caption><thead><tr>
+    <th scope="col">Case</th><th scope="col">Time</th><th scope="col">Priority</th></tr></thead>
+    <tbody><tr class="base-row"><th scope="row">Base case</th><td>About 4 min</td><td>Fixed · ${baseText}</td></tr>
+    ${state.draft.map((row,index) => `<tr draggable="true" data-index="${index}" data-context="draft">
+      <th scope="row"><span class="handle" aria-hidden="true">⠿</span>${row.name}</th><td>About ${estimates(row)} min</td>
+      <td>${orderButtons(row,index,state.draft.length-1,'draft')}</td></tr>`).join('')}</tbody></table></div>`+
+    `<fieldset><legend>How to calculate</legend>
+      <label class="radio"><input type="radio" name="schedule" value="ordered" ${state.schedule === 'ordered' ? 'checked' : ''}> One after another</label>
+      <label class="radio"><input type="radio" name="schedule" value="parallel" ${state.schedule === 'parallel' ? 'checked' : ''}> Side by side</label>
+      <p class="small muted">This example machine can hold 2 cases at once. Waiting cases start in priority order.</p>
+    </fieldset>
+    <div class="row">${state.draft.length ? button('Calculate all','start','primary',busy() ? 'disabled' : '') : button('Calculate base case','skip','primary',busy() ? 'disabled' : '')}
+      ${button('Back to values','values','quiet')}${state.draft.length ? button('Skip and calculate base case','skip','quiet',busy() ? 'disabled' : '') : ''}</div>`+
+    (busy() ? '<p class="muted">Finish or stop the current calculation before starting another.</p>' : '');
+}
+let timer;
+const interval = 6500;
+const done = run => run.rows.every(row => row.status !== 'waiting' && row.status !== 'running');
+const busy = () => state.run && !done(state.run);
+
+function start(rows,schedule) {
+  if (busy()) return;
+  state.run = {schedule,rows:[base,...rows].map(row => ({...row,changes:{...row.changes},status:'waiting'}))};
+  fillSlots();
+  go('run');
+}
+function fillSlots() {
+  clearTimeout(timer);
+  const {rows,schedule} = state.run;
+  const capacity = schedule === 'parallel' ? limits.slots : 1;
+  const active = rows.filter(row => row.status === 'running').length;
+  rows.filter(row => row.status === 'waiting').slice(0,capacity-active).forEach(row => {
+    row.status = 'running';
+    row.deadline = Date.now()+interval;
+  });
+  if (done(state.run)) {
+    state.last = state.run;
+    announce('The example calculation has finished.');
+    return;
+  }
+  const next = Math.min(...rows.filter(row => row.status === 'running').map(row => row.deadline));
+  timer = setTimeout(() => {
+    finishRows(rows.filter(row => row.status === 'running' && row.deadline <= Date.now()));
+  },Math.max(0,next-Date.now()));
+}
+function finishRows(rows) {
+  rows.forEach(row => { row.status = 'complete'; });
+  fillSlots();
+  updateRun();
+}
+function updateRun() {
+  const focus = document.activeElement;
+  const action = focus?.dataset.action;
+  const id = focus?.dataset.id;
+  if (!['run','result'].includes(state.page)) return;
+  render();
+  if (action) {
+    const replacement = Array.from(content.querySelectorAll('[data-action]')).find(control =>
+      control.dataset.action === action && control.dataset.id === id && !control.disabled);
+    (replacement || content.querySelector('h1')).focus();
+  }
+}
+function runPage() {
+  const {rows,schedule} = state.run;
+  const finished = rows.filter(row => !['waiting','running'].includes(row.status)).length;
+  const active = rows.filter(row => row.status === 'running').length;
+  return hero(done(state.run) ? 'The example calculation has finished' : 'The cases are being calculated',
+    `${finished} of ${rows.length} finished · ${active} active · ${schedule === 'parallel' ? 'Side by side' : 'One after another'}`)+
+    `<progress max="${rows.length}" value="${finished}" aria-label="Cases finished"></progress>
+    <div class="table-wrap"><table><caption>Example calculation queue</caption><thead><tr>
+    <th scope="col">Case</th><th scope="col">Estimated time</th><th scope="col">State</th></tr></thead><tbody>${rows.map(row =>
+    `<tr class="${row.id === 'base' ? 'base-row' : ''}"><th scope="row">${row.name}</th><td>About ${estimates(row)} min</td>
+    <td><span class="status ${row.status}">${statuses[row.status]}</span></td></tr>`).join('')}</tbody></table></div>
+    <div class="row">${primary('View comparison','compare')}</div>`;
+}
+function metricValue(row,metric) {
+  const item = metrics[metric];
+  return Math.max(0,item.base+keys.reduce((total,key,index) =>
+    total+((row.changes[key] ?? parameters[key].base)-parameters[key].base)*item.effect[index],0));
+}
+function bars(items,unit) {
+  const maximum = Math.max(1,...items.map(item => item.value));
+  return items.map(item => `<div class="bar-row"><span>${item.label}</span>
+    <div class="bar ${item.base ? 'base' : ''}" aria-hidden="true" style="--width:${item.value/maximum*100}%"></div>
+    <span class="bar-number">${amount(item.value,unit)}</span></div>`).join('');
+}
+function resultPage() {
+  const {rows} = state.run;
+  const metric = metrics[state.metric];
+  const valid = rows.filter(row => row.status === 'complete');
+  return hero('Compare with the base case','The base case stays at '+baseText+'. All figures are examples.')+
+    `<figure class="chart" aria-label="${metric.label} comparison">
+      <figcaption><strong>${metric.label} by case</strong> · Example figures</figcaption>
+      ${bars(valid.map(row => ({label:row.name,base:row.id === 'base',value:metricValue(row,state.metric)})),metric.unit) || '<p class="muted">No completed cases yet.</p>'}
+    </figure>
+    <div class="table-wrap"><table id="comparison"><caption>Example comparison</caption><thead><tr><th scope="col">Case</th>
+      <th scope="col">State</th>${Object.values(metrics).map(item => `<th scope="col" class="amount">${item.label}<br>${item.unit}</th>`).join('')}</tr></thead>
+    <tbody>${rows.map(row => `<tr class="${row.id === 'base' ? 'base-row' : ''}"><th scope="row">${row.name}</th>
+      <td class="status ${row.status}">${statuses[row.status]}</td>${Object.keys(metrics).map(key =>
+      `<td class="amount">${row.status === 'complete' ? number.format(metricValue(row,key)) : '—'}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+    <div class="row">${primary('Back to values','values')}${button('See calculation','queue','quiet')}</div>`;
+}
+function render() {
+  document.documentElement.dataset.theme = state.theme;
+  document.documentElement.dataset.mode = state.mode;
+  document.querySelector('[data-action="theme"]').setAttribute('aria-pressed',state.theme === 'dark');
+  for (const mode of ['guided','expert']) {
+    document.querySelector(`[data-mode="${mode}"]`).setAttribute('aria-pressed',state.mode === mode);
+  }
+  renderSteps();
+  content.innerHTML = ({inputs:inputPage,review:reviewPage,run:runPage,result:resultPage})[state.page]();
+}
+function move(context,from,to,direction) {
+  if (from === to || to < 0 || to >= state.draft.length) return;
+  const [row] = state.draft.splice(from,1);
+  state.draft.splice(to,0,row);
+  render();
+  const moved = Array.from(content.querySelectorAll(`[data-action="move"][data-index="${to}"]:enabled`));
+  (moved.find(control => Number(control.dataset.direction) === direction) || moved[0])?.focus();
+  announce(row.name+' moved to priority '+(to+1)+'.');
+}
+document.addEventListener('click', event => {
+  const control = event.target.closest('button');
+  if (!control || control.disabled) return;
+  if (control.dataset.mode) {
+    state.mode = control.dataset.mode;
+    return render();
+  }
+  const {action,key,page,index,direction,context} = control.dataset;
+  const actions = {
+    theme:()=>{state.theme = state.theme === 'light' ? 'dark' : 'light'; render();},
+    go:()=>go(page), values:()=>go('inputs'), review:()=>go('review'), queue:()=>go('run'),
+    edit:()=>{state.editor = key; render(); content.querySelector('#values').focus();},
+    'cancel-edit':()=>{const field = state.editor; state.editor = null; render(); content.querySelector(`[data-key="${field}"]`).focus();},
+    move:()=>move(context,Number(index),Number(index)+Number(direction),Number(direction)),
+    start:()=>start(state.draft,state.schedule), skip:()=>start([],'ordered'), compare:()=>go('result')
+  };
+  actions[action]?.();
+});
+document.addEventListener('change', event => {
+  if (event.target.name === 'schedule') state.schedule = event.target.value;
+});
+document.addEventListener('submit', event => {
+  if (event.target.id !== 'edit-values') return;
+  event.preventDefault();
+  const form = event.target;
+  const {key} = form.dataset;
+  const field = form.elements.values;
+  try {
+    addScenarios(readValues(field.value,key).map(value => ({[key]:value})));
+  } catch (error) {
+    const message = form.querySelector('#edit-error');
+    message.hidden = false;
+    message.textContent = error.message;
+    field.setAttribute('aria-invalid','true');
+    field.setAttribute('aria-describedby','values-hint edit-error');
+    field.focus();
+  }
+});
+let dragged;
+document.addEventListener('dragstart', event => {
+  const row = event.target.closest('tr[data-index]');
+  if (!row) return;
+  dragged = row;
+  event.dataTransfer.effectAllowed = 'move';
+  event.dataTransfer.setData('text/plain',row.dataset.index);
+  row.classList.add('dragging');
+});
+document.addEventListener('dragover', event => {
+  const row = event.target.closest('tr[data-index]');
+  if (!dragged || !row || row === dragged || row.dataset.context !== dragged.dataset.context) return;
+  event.preventDefault();
+  document.querySelector('.drop-target')?.classList.remove('drop-target');
+  row.classList.add('drop-target');
+});
+document.addEventListener('drop', event => {
+  const row = event.target.closest('.drop-target');
+  if (!dragged || !row) return;
+  event.preventDefault();
+  move(row.dataset.context,Number(dragged.dataset.index),Number(row.dataset.index));
+  dragged = null;
+});
+document.addEventListener('dragend', () => {
+  dragged?.classList.remove('dragging');
+  document.querySelector('.drop-target')?.classList.remove('drop-target');
+  dragged = null;
+});
+render();
+</script>
+</body>
+</html>
