@@ -99,7 +99,10 @@ def _rows(data: bytes, filename: str, cap: int) -> list[list[str]]:
             from gridspine.ingest import xlsx_safe
             from openpyxl import load_workbook
 
-            xlsx_safe.check_xlsx(data)
+            try:
+                xlsx_safe.check_xlsx(data)
+            except xlsx_safe.NotXlsxArchiveError as exc:
+                raise exc.__cause__ from None
 
             wb = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
             for r in wb.worksheets[0].iter_rows(values_only=True):

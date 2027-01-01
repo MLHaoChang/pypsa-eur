@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Every XLSX upload reader applies the same bound before a native open."""
 
+from functools import partial
 from io import BytesIO
 
 import openpyxl
@@ -51,3 +52,45 @@ def test_reader_refuses_ordinary_workbook_above_a_small_shared_row_limit(
             user_timeseries._parse_upload(data, "Example.xlsx")
     if isinstance(caught.value, HTTPException):
         assert caught.value.status_code == (422 if reader == "equipment" else 400)
+
+
+@pytest.mark.parametrize(
+    ("read", "error", "message"),
+    [
+        (
+            series_io.parse_upload,
+            series_io.SeriesInputError,
+            "unreadable xlsx: BadZipFile",
+        ),
+        (
+            partial(load_upload.read_load_upload, unit="MW"),
+            load_upload.UploadFormatError,
+            "could not read 'Example.xlsx': Excel file format cannot be determined, "
+            "you must specify an engine manually.",
+        ),
+        (
+            user_timeseries._parse_upload,
+            HTTPException,
+            "Could not parse file: Excel file format cannot be determined, "
+            "you must specify an engine manually.",
+        ),
+    ],
+    ids=["library", "measured", "user"],
+)
+@pytest.mark.parametrize(
+    "header", [b"timestamp", b"PK meter reading"], ids=["plain", "pk-text"]
+)
+def test_non_zip_file_keeps_the_existing_reader_diagnostic(
+    monkeypatch, read, error, message, header
+):
+    def native_open(*args, **kwargs):
+        pytest.fail("A non-workbook reached the native Excel opener")
+
+    monkeypatch.setattr(openpyxl, "load_workbook", native_open)
+    with pytest.raises(error) as caught:
+        read(header + b",value\n2025-01-01,11\n", "Example.xlsx")
+    if isinstance(caught.value, HTTPException):
+        assert caught.value.status_code == 400
+        assert caught.value.detail == message
+    else:
+        assert str(caught.value) == message
