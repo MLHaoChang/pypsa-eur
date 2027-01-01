@@ -1,74 +1,71 @@
 # One model for several futures
 
-Prototype measurements for issue 112, using the shipped template builder seam
-(`project_templates.eh_templates.BUILDERS`) and the pinned environment:
-PyPSA 1.1.2, linopy 0.8.0 and HiGHS 1.16.1. The smoke tool is
-`pypsa-gui/backend/smoke/one_model_futures.py`; it is not application code.
+This prototype uses the shipped EH network builders with PyPSA 1.1.2,
+linopy 0.8.0 and HiGHS 1.16.1. The common solve has one capacity vector and
+separate dispatch in each equally weighted future. Each future scales load,
+fuel price and renewable availability. All models use one solver thread.
 
-## What was verified
+## Size and time
 
-PyPSA 1.1.2's `Network.set_scenarios` duplicates static and time-dependent
-component data under a scenario index and stores normalized scenario weights.
-The one-future `--check` run compares the native common model with a separately
-built and solved model (objective and extendable capacities). It passed for
-`eh_microgrid`, 168 hours. A deliberate first run exposed a bad boolean
-MultiIndex selection in the prototype and failed before correction; the
-corrected run passed.
+Separate times sum the individual solves. Memory is process peak RSS after
+the separate solves and again after the common solve in the same process.
 
-The tool scales load, gas/diesel marginal cost, and solar/wind availability in
-deterministic futures. It solves each future separately, then one weighted
-common model. Every solve uses one Highs thread and runs serially. JSON output
-is kept outside the checkout under a caller-selected scratch directory.
+| Template | Hours | Futures | Build seconds separate / common | Solve seconds separate / common | Peak MiB separate / common |
+|---|---:|---:|---:|---:|---:|
+| eh_microgrid | 168 | 1 | 5.00 / 0.30 | 1.69 / 2.21 | 342 / 353 |
+| eh_microgrid | 168 | 2 | 4.57 / 0.31 | 3.62 / 2.40 | 352 / 366 |
+| eh_microgrid | 168 | 3 | 4.85 / 0.54 | 5.31 / 2.36 | 361 / 386 |
+| eh_microgrid | 168 | 5 | 5.62 / 0.41 | 8.14 / 2.96 | 366 / 413 |
+| eh_datacenter | 168 | 1 | 4.90 / 0.41 | 1.71 / 2.40 | 349 / 361 |
+| eh_datacenter | 168 | 2 | 5.30 / 0.78 | 3.26 / 2.73 | 360 / 377 |
+| eh_datacenter | 168 | 3 | 6.01 / 0.45 | 5.21 / 2.47 | 364 / 399 |
+| eh_datacenter | 168 | 5 | 6.42 / 0.47 | 8.11 / 3.20 | 388 / 447 |
+| eh_microgrid | 8,760 | 2 | 5.36 / 0.50 | 21.21 / 22.46 | 994 / 1,805 |
 
-## Measurements
+The long case repeats shorter template inputs to 8,760 hours where needed.
+It has a 6 GiB address-space cap and a 60-minute timeout.
 
-The representative-week runs are in `/workspace/scratch/154-microgrid-{2,3,5}.json`
-and `/workspace/scratch/154-datacenter-3.json`; the one-future parity result is
-`154-check2.json`. Each records per-unit capacities, objective, reconstructed
-investment, weighted operating cost, missed load, build/solve seconds and peak
-RSS. The full-year two-future run on the smaller `eh_microgrid` template is
-`154-microgrid-2-year.json`; it completed below the 6 GiB / 60 minute guard.
+## Cost compared with separate futures
 
-The common design uses one capacity vector for all futures. The objective
-oracle independently reconstructs installed-capacity cost and every PyPSA
-1.1.2 linear/quadratic operating term exposed by solved component tables. On
-the microgrid one-future boundary, the hand-counted objective exceeded that
-reconstruction by 4,452.8213 money units; on `eh_datacenter` the residual was
-27,422,095.856 money units. JSON records this as
-`unsupported_objective_terms` with status `deferred`; it is never spread over
-future rows. Per-future operating costs are provisional whenever this residual
-is nonzero. Repeated one-future runs on both templates reproduced the objective
-bit-for-bit under the pinned stack.
+The 168-hour objectives include annualized priced capacity and 168 hours of
+operating cost. They are sample comparisons, not annual operating estimates.
+The shipped templates balance fixed loads without modeled shedding. This
+does not establish reliability under unmodeled outages.
 
-Missed load is actual dispatch from a generator whose carrier/name contains
-`shed`, `unserved`, or `ens`; shipped templates have no such component and
-report zero with basis `no load-shedding generator in template`. A two-snapshot
-test-only PyPSA network with a `load_shedding` generator measured 11 MWh and
-11,000 money units; scaling load by 0.5 and 1.5 gave 5.5/5,500 and 16.5/16,500.
+| Template | Future | Separate cost | Common cost | Premium | Modeled missed MWh |
+|---|---|---:|---:|---:|---:|
+| eh_microgrid | f1 | 3,349,132.08 | 3,357,382.01 | 8,249.92 | 0.000 |
+| eh_microgrid | f2 | 3,363,290.95 | 3,383,461.62 | 20,170.67 | 0.000 |
+| eh_microgrid | f3 | 3,294,969.62 | 3,306,712.23 | 11,742.61 | 0.000 |
+| eh_datacenter | f1 | 30,902,675.12 | 30,902,675.12 | 0.00 | 0.000 |
+| eh_datacenter | f2 | 36,554,439.30 | 36,554,439.30 | -0.00 | 0.000 |
+| eh_datacenter | f3 | 40,375,050.30 | 40,375,050.30 | 0.00 | 0.000 |
 
-## Limits found and user view
+Every shared eh_microgrid capacity is within its separate range to 1e-6.
 
-The minimal PyPSA 1.1.2 setup probes accepted `set_scenarios` together with two
-investment periods and accepted the `committable` field; this prototype does
-not claim those combinations are engine failures. They remain unsupported
-here because their objective and unit-commitment semantics were not measured.
-The app's current commercial bindings explicitly reject one-model
-scenario networks at `services/commercial/lp_bindings.py:1910` and `:2111`;
-the relevant site facts and built-rings paths read the scenario flag but do not
-construct such a network. These are app rules on this checkout, not a claim
-that every PyPSA model rejects them. PyPSA 1.1.2's `set_scenarios` itself
-raises `NotImplementedError` when scenarios are changed a second time.
+Every shared eh_datacenter capacity is within its separate range to 1e-6.
 
-A user-facing version would show one common design, its investment and
-operating cost, and a row for each future with cost premium versus that
-future's own best design and missed load. It should state that this is a
-common first investment under weighted futures, not “calculate all projects
-at once”.
+## Verification and recommendation
 
-## Proposal
+The cost reconstruction uses solved sizes, annualized rates, dispatched
+quantities, effective time-varying prices and snapshot hours. It refuses an
+unexplained difference from the solver objective. Existing fixed capacity
+is outside the objective. Missed energy is shedding dispatch times hours.
+Both templates passed one-future equality with the separate solve and
+reproduced the same objective, capacities, and future values on a repeat.
+The independent hand check and compatibility probes remain pending.
 
-Do not expose this in the app yet. Keep the prototype as an engineering
-measurement until the multi-period, commitment and commercial rules have
-explicit semantics and the objective residual has a product-level cost
-breakdown. If offered later, limit it to single-period continuous LP templates,
-one solver thread, explicit scenario weights, and the per-future cost table.
+The app rejects scenario-indexed networks in services/commercial/lp_bindings.py.
+Reserve, island and annual-limit integration are unverified. Keep this as a
+prototype until those rules have explicit shared-design semantics. A later
+screen could show one design with each future's operating cost, missed load
+and premium over its separate optimum, alongside the weights.
+
+## Reproduction
+
+From the pinned backend environment, run for both templates with 1, 2, 3 and
+5 futures. Add --check for one future. The JSON includes every sized unit.
+
+    PYTHONPATH=. python smoke/one_model_futures.py --template eh_microgrid --futures 1 --hours 168 --check --out /tmp/futures-one.json
+    PYTHONPATH=. python smoke/one_model_futures.py --template eh_datacenter --futures 3 --hours 168 --out /tmp/futures-three.json
+    PYTHONPATH=. python smoke/one_model_futures.py --template eh_microgrid --futures 2 --hours 8760 --out /tmp/futures-year.json
