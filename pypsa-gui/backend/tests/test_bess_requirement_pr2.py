@@ -1704,6 +1704,7 @@ MASTER_CHOSEN = {
                 "value": None,
             },
         ],
+        "cost_basis": "annual",
         "cost_eur": 1000000.0,
         "failing": [],
         "intent": "A",
