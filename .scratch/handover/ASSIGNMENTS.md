@@ -99,7 +99,7 @@ In work: 0. Waiting in the queue: 29.
 
 ## CODEX-C: Codex (`gridspine-codex-c`)
 
-In work: 0. Waiting in the queue: 39.
+In work: 0. Waiting in the queue: 40.
 
 | Assignment | Package | Task | State | Next step |
 |---|---|---|---|---|
@@ -168,6 +168,7 @@ In work: 0. Waiting in the queue: 39.
 | CX-189-r1 | Prices and technical values from a report or a table, beside the library's value | 115 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-190-r1 | Rules from a grid code with clause and edition, beside the edition the library has | 115 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-192-r1 | What is this file: a price report, a data sheet, a grid code, or a scan nobody can read | 115 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-191-r1 | Confirm values from a file one by one into your own library, with history and undo | 115 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
 
 ## CODEX-D: Codex (`gridspine-codex-d`)
 
@@ -2932,3 +2933,20 @@ In work: 0. Waiting in the queue: 25.
 - **Depends on:** nothing
 - **Tests and mutants:** short made-up texts of each kind in the test (none copied from a real report); one that is half data sheet, half price list; an empty file; only pictures; a table of 8,760 rows with a time column. "Edition 2026, prices of 2024": release 2026, money 2024. "Published 2026" alone: money year empty. German number writing; years in page footers; a contents page; a publisher named on every page; control signs and markup in the title; a file named "gridcode.pdf" with prices in it. plant: "release year used as money year", "file name decides", "one of two currencies chosen".
 - **Reviewers outside Codex:** GK app, one reading
+
+### CX-191-r1: Confirm values from a file one by one into your own library, with history and undo
+
+- **Team:** CODEX-C, session `gridspine-codex-c`
+- **Specification:** this offer; the whole way: `.scratch/integrated-tool-2026-12-31/issues/115-library-from-files.md` on `claude/merge-batches-list`
+- **Accepted when:**
+  - Values come from the server's own list. A value, unit or source in the request is refused as an unknown key. `entry` only settles "choose" and must be one of the offered ones.
+  - `version` isn't the latest: 409, nothing written, the newest list returned. Two clicks at the same time: one wins. A list and its values are saved in one transaction: both or neither.
+  - Two rows for one target can't both be confirmed. A row without unit, source or page can't be confirmed; money needs currency and money year.
+  - No project changes, no result becomes out of date, and the answer says so.
+  - Another organisation: 404 for a list, a value and a project alike. Project access is checked before the file is opened.
+- **Allowed files:** `pypsa-gui/backend/services/library/file_findings.py`, `pypsa-gui/backend/services/library/own_figures.py`, `pypsa-gui/backend/routers/library_findings.py`, `pypsa-gui/backend/tests/test_library_file_findings.py`, `pypsa-gui/backend/tests/test_library_own_figures.py`, `pypsa-gui/backend/tests/test_library_findings_routes.py`, `doc/release-notes.d/cx-191-library-findings-confirmed.md`
+- **Not allowed:** everything else
+- **Branch and base:** `codex/cx-191-library-findings-confirmed` from `2d2dd9cac88aa1beffb95b0a6ff9c63688037d8f`
+- **Depends on:** nothing
+- **Tests and mutants:** the whole way with a made-up reader: 5 rows, confirm 2, reject 1; read again; second list replaces one; history shows both; undo; undo of the undo. both faults in the middle (file written, database refuses; the reverse); a damaged stored file; a removed upload (the values stay, "file no longer there"). other organisation, project the user can't open, unknown row, a row decided twice, 501 rows, names with `../` and markup. plant: "value taken from the request", "old version accepted", "undo deletes".
+- **Reviewers outside Codex:** Security (text first, then the exact head), GK app, second pass
