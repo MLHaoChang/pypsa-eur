@@ -7184,9 +7184,9 @@
     "pypsa-gui/backend/tests/test_integrated_design_ways.py",
     "doc/release-notes.d/cx-174-ways-to-the-goal.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T13:22Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T13:23:10Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -7202,7 +7202,8 @@
    ],
    "not_allowed": "everything else",
    "validation": "build results with `result`, `rows`, `upgrade` of `tests/test_integrated_design_contracts.py` (130-190), and the worked examples used in `tests/test_integrated_design_curve.py`; every shipped example gives an answer or None without an error. by hand: three sets at 10, 12 and 15 million, goal at most 3 h, figures 4, 3 and 1 h: the chosen one is 12; the other way costs 3 million more; nearly: 10 million, 1 h too much. 3 h against \"at most 3\" reaches it. a missing price, an overlapping range, two periods of which one misses, a share in percent, a name with markup in it. For each rule above, break it once on purpose in your copy and see its test fail. List the breaks and the unusual inputs you tried in the HANDOFF.",
-   "reviewers": "GK A2, one reading"
+   "reviewers": "GK A2, one reading",
+   "offer": "posted"
   },
   {
    "id": "CX-176-r1",
@@ -7218,9 +7219,9 @@
     "pypsa-gui/backend/tests/test_integrated_design_second_look.py",
     "doc/release-notes.d/cx-176-second-look.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T13:22Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T13:23:14Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -7235,7 +7236,8 @@
    ],
    "not_allowed": "everything else",
    "validation": "results built with the helpers of `tests/test_integrated_design_contracts.py` (130-190) and the examples of `tests/test_integrated_design_curve.py`. each kind once present and once just absent: limit 3 h, figure 2.86 h (4.7 % to spare: near) and 2.84 h (5.3 %: not near); second design at 5.0 % more: named, at 5.1 %: not. a result without goal, one with the goal not reached, one with everything missing; every shipped example runs; a name with markup in it stays text. For each rule above, break it once on purpose in your copy and see its test fail. List the breaks and the unusual inputs you tried in the HANDOFF. The 5 % is our proposal and stands in one place. Connecting it to the page is task 68. If something here is unclear, take the smaller way that invents no figure, and say so in the HANDOFF; don't wait for us.",
-   "reviewers": "GK A2, one reading"
+   "reviewers": "GK A2, one reading",
+   "offer": "posted"
   },
   {
    "id": "CX-177-r1",
@@ -7251,9 +7253,9 @@
     "pypsa-gui/backend/tests/test_scenario_ask.py",
     "doc/release-notes.d/cx-177-scenario-ask.md"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T13:22Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T13:23:19Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -7268,7 +7270,8 @@
    ],
    "not_allowed": "everything else",
    "validation": "the request in the title, all combinations, base options included: fuel -20, base, +20 and battery with, without: 3 x 2 = 6, less the base = 5 scenarios, with these five names. One by one: 3. `Table.resolve` (from the module) on a small base gives 80 and 120 for a fuel price of 100. a taken name; a row that is there; a class change beside a unit change of the same attribute (the unit wins: say it in a note); the limit at 24 and 25; a table read back from its stored form. For each rule above, break it once on purpose in your copy and see its test fail. List the breaks and the unusual inputs you tried in the HANDOFF. How a battery is switched off is the caller's choice of attribute and value; look how `network_inputs` in the module names inputs and use such a one in the test. Connecting it to the assistant is task 111. If something here is unclear, take the smaller way that invents no figure, and say so in the HANDOFF; don't wait for us.",
-   "reviewers": "GK A2, one reading"
+   "reviewers": "GK A2, one reading",
+   "offer": "posted"
   }
  ]
 }

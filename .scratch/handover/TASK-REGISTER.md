@@ -1,6 +1,6 @@
 # Task register
 
-Written by `tools/register.py` on 01 January 2027, 13:22 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `2d2dd9cac88a`.
+Written by `tools/register.py` on 01 January 2027, 13:23 UTC; don't edit by hand. Everything here, with tests and findings, is in `TASK-REGISTER.json`; the files of each pull request are in `data/pr-files.tsv`. master is `2d2dd9cac88a`.
 
 **112 tasks**, and 106 open pull requests that belong to no task, 12 branches without a pull request, 17 old drafts.
 
@@ -170,9 +170,9 @@ Written by `tools/register.py` on 01 January 2027, 13:22 UTC; don't edit by hand
 | CX-171-r1 | 75 one case by hand | `codex/cx-171-two-plants-by-hand` | `pypsa-gui/backend/tests/outside_comparison/test_two_plants_by_hand.py`, `pypsa-gui/backend/tests/outside_comparison/published/two_plants.json` | OFFERED |
 | CX-172-r1 | 75 one case by hand | `codex/cx-172-two-bus-flow` | `pypsa-gui/backend/tests/outside_comparison/test_two_bus_flow.py`, `pypsa-gui/backend/tests/outside_comparison/published/two_bus_flow.json`, `tests/gridspine/test_two_bus_flow_by_hand.py` | OFFERED |
 | CX-173-r1 | 77 guard for library values | `codex/cx-173-library-facts` | `pypsa-gui/backend/tests/test_library_values_have_their_facts.py`, `pypsa-gui/backend/tests/fixtures/library_values_without_facts.json` | OFFERED |
-| CX-174-r1 | 66 ways to reach the goal | `codex/cx-174-ways-to-the-goal` | `pypsa-gui/backend/services/integrated_design/ways.py`, `pypsa-gui/backend/tests/test_integrated_design_ways.py`, `doc/release-notes.d/cx-174-ways-to-the-goal.md` | RESERVED_CODEX |
-| CX-176-r1 | 68 doubts in a finished design | `codex/cx-176-second-look` | `pypsa-gui/backend/services/integrated_design/second_look.py`, `pypsa-gui/backend/tests/test_integrated_design_second_look.py`, `doc/release-notes.d/cx-176-second-look.md` | RESERVED_CODEX |
-| CX-177-r1 | 111 scenarios from a request | `codex/cx-177-scenario-ask` | `pypsa-gui/backend/services/scenario_ask.py`, `pypsa-gui/backend/tests/test_scenario_ask.py`, `doc/release-notes.d/cx-177-scenario-ask.md` | RESERVED_CODEX |
+| CX-174-r1 | 66 ways to reach the goal | `codex/cx-174-ways-to-the-goal` | `pypsa-gui/backend/services/integrated_design/ways.py`, `pypsa-gui/backend/tests/test_integrated_design_ways.py`, `doc/release-notes.d/cx-174-ways-to-the-goal.md` | OFFERED |
+| CX-176-r1 | 68 doubts in a finished design | `codex/cx-176-second-look` | `pypsa-gui/backend/services/integrated_design/second_look.py`, `pypsa-gui/backend/tests/test_integrated_design_second_look.py`, `doc/release-notes.d/cx-176-second-look.md` | OFFERED |
+| CX-177-r1 | 111 scenarios from a request | `codex/cx-177-scenario-ask` | `pypsa-gui/backend/services/scenario_ask.py`, `pypsa-gui/backend/tests/test_scenario_ask.py`, `doc/release-notes.d/cx-177-scenario-ask.md` | OFFERED |
 
 **Why earlier counts differed** (96 entries on the public board, 112 tasks in the private list, 12 differences):
 

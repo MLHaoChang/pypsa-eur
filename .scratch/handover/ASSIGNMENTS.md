@@ -156,9 +156,9 @@ In work: 0. Waiting in the queue: 33.
 | CX-171-r1 | The least-cost plant mix against a case solved by hand | 75 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-172-r1 | The load flow of one cable against the closed formula, in both engines | 75 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-173-r1 | Every value in the library keeps its unit, its source and its money year | 77 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
-| CX-174-r1 | Which calculated designs reach the goal, and what each adds | 66 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
-| CX-176-r1 | A second look at a finished design: what could overturn the answer | 68 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
-| CX-177-r1 | From "fuel minus and plus 20 %, with and without the second battery" to scenarios | 111 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-174-r1 | Which calculated designs reach the goal, and what each adds | 66 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-176-r1 | A second look at a finished design: what could overturn the answer | 68 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
+| CX-177-r1 | From "fuel minus and plus 20 %, with and without the second battery" to scenarios | 111 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 
 ## CODEX-D: Codex (`gridspine-codex-d`)
 
