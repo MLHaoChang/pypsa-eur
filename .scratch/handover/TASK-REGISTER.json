@@ -5381,9 +5381,9 @@
     ".scratch/design-agent/plan.md",
     ".scratch/design-agent/issues/**"
    ],
-   "state": "RESERVED_CODEX",
-   "last_update": "2027-01-01T10:52Z",
-   "start": "queue",
+   "state": "OFFERED",
+   "last_update": "2027-01-01T10:53:47Z",
+   "start": "page package, before the older queue: start it as soon as a builder is free and what it waits for (named below) is there",
    "next": "CODEX-C: check, then ACK or BLOCKED",
    "team": "CODEX-C",
    "session": "gridspine-codex-c",
@@ -5397,7 +5397,8 @@
    ],
    "not_allowed": "everything else",
    "validation": "none, a document",
-   "reviewers": "GK app, Security (limits and rights), GK A2 (the chain and the check); then the owner"
+   "reviewers": "GK app, Security (limits and rights), GK A2 (the chain and the check); then the owner",
+   "offer": "posted"
   }
  ],
  "task_counts": {

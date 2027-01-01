@@ -146,7 +146,7 @@ In work: 0. Waiting in the queue: 24.
 | CX-155-r1 | One way to write a date and time, in the reader's own time zone, used in eight places | 13 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-156-r1 | Guided adds equipment by itself when tightening alone does not reach the goal | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 | CX-159-r1 | The assistant test for any provider, and the Guided conversations on OpenAI | - | OFFERED | CODEX-C: check, then ACK or BLOCKED |
-| CX-163-r1 | The plan for a first design agent: a goal goes in, one checked design comes out | 114 | RESERVED_CODEX | CODEX-C: check, then ACK or BLOCKED |
+| CX-163-r1 | The plan for a first design agent: a goal goes in, one checked design comes out | 114 | OFFERED | CODEX-C: check, then ACK or BLOCKED |
 
 ## CODEX-D: Codex (`gridspine-codex-d`)
 
