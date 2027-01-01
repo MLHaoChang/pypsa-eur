@@ -312,3 +312,64 @@ def test_probe_client_uses_factory_probe_key_and_disables_retries(monkeypatch):
     assert run_assistant_live._probe_anthropic_client(profile, "probe-key")
     assert seen == {"key": "probe-key", "options": {"max_retries": 0}}
     assert os.environ["ANTHROPIC_API_KEY"] == "ambient-key"
+
+
+def test_report_factory_context_routes_the_pinned_profile_to_the_metered_provider():
+    from routers import report_jobs
+    from tools import run_assistant_live
+
+    profile = run_assistant_live._live_profile("anthropic", None)
+    metered = object()
+    with run_assistant_live._report_provider_context(profile, metered):
+        assert report_jobs._provider_or_400(profile) is metered
+        assert report_jobs._provider_or_400(profile) is metered
+
+
+def test_report_factory_context_refuses_unexpected_profile_and_restores_factory():
+    from services import chat_service
+    from routers import report_jobs
+    from tools import run_assistant_live
+
+    profile = run_assistant_live._live_profile("anthropic", None)
+    unexpected = run_assistant_live._live_profile("anthropic", "claude-haiku-5-5")
+    original = chat_service._provider_for_profile
+    with run_assistant_live._report_provider_context(profile, object()):
+        with pytest.raises(ValueError, match="pinned report profile"):
+            report_jobs._provider_or_400(unexpected)
+    assert chat_service._provider_for_profile is original
+
+
+def test_offline_report_start_receives_the_same_metered_provider(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    from routers import report_jobs
+    from tools import run_assistant_live
+
+    profile = run_assistant_live._live_profile("anthropic", None)
+    metered = object()
+    seen = {}
+
+    monkeypatch.setattr(
+        report_jobs,
+        "start_report_job",
+        lambda **kwargs: seen.update(kwargs) or "offline-report",
+    )
+    monkeypatch.setattr(report_jobs, "_state", lambda: {})
+    monkeypatch.setattr(report_jobs.PyPSAService, "get_solver_state_lock", lambda: object())
+    project = SimpleNamespace(
+        name="offline-project", directory=tmp_path, uuid="offline-project-id"
+    )
+    with run_assistant_live._report_provider_context(profile, metered):
+        provider = report_jobs._provider_or_400(profile)
+        report_id = report_jobs._start(
+            project,
+            user_id="offline-user",
+            evidence=object(),
+            figure_pngs={},
+            profile=profile,
+            provider=provider,
+        )
+
+    assert report_id == "offline-report"
+    assert seen["provider"] is metered
+    assert seen["profile"] is profile

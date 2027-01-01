@@ -146,6 +146,32 @@ def _live_provider(profile: llm_config.LLMProfile, client):
     return provider
 
 
+@contextmanager
+def _report_provider_context(profile: llm_config.LLMProfile, provider):
+    """Route the report route's runtime factory to one offline QA provider.
+
+    Report generation resolves ``services.chat_service._provider_for_profile``
+    when the route runs, rather than accepting a provider from the runner.  A
+    live QA run may therefore bind that exact seam for its pinned profile, but
+    must refuse a profile drift or any alternate factory arguments.  The
+    original module attribute is restored even when report setup fails.
+    """
+    from services import chat_service
+
+    original = chat_service._provider_for_profile
+
+    def pinned(candidate, *args, **kwargs):
+        if candidate is not profile or args or kwargs:
+            raise ValueError("unexpected fallback for pinned report profile")
+        return provider, None
+
+    chat_service._provider_for_profile = pinned
+    try:
+        yield provider
+    finally:
+        chat_service._provider_for_profile = original
+
+
 def _probe_anthropic_client(profile: llm_config.LLMProfile, key: str):
     """Build the probe client through the app's credential/factory seam.
 
