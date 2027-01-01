@@ -1120,6 +1120,12 @@ def fuel_if_assumed(facts) -> str | None:
             + ". Enter your tank's size to check it." + also + more)
 
 
+def assumed_tank_holds(facts) -> bool:
+    """The study's answer on the fuel is "reached, if the assumed tank is that large" (`fuel_if_assumed`)."""
+    tank = ((facts or {}).get("fuel") or {}).get("tank")
+    return bool(tank and tank.get("holds"))
+
+
 def fuel_level_words(facts) -> str | None:
     """Where a plan has no solution and no row names the cause: the fuel its tanks must hold in every hour."""
     fuel = (facts or {}).get("fuel") or {}

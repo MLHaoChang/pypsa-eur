@@ -56,6 +56,9 @@ def _block(tid, body):
     return T.dc_load_meta(tid, T.dc_load_spec(tid, body))
 
 
+#: The template's default layout, with the critical share it had when ``STAGED`` was taken.
+STAGED_BODY = {"layout": {}, "critical_share": 0.75}
+
 STAGED = {
     "du_count": 5,
     "du_count_source": "compute group",
@@ -131,7 +134,17 @@ STAGED = {
 
 
 def test_the_staged_default_layout_report_whole_dict():
-    assert L.report(_block("eh_datacenter_staged", {"layout": {}})) == STAGED
+    assert L.report(_block("eh_datacenter_staged", STAGED_BODY)) == STAGED
+
+
+def test_the_share_that_follows_the_it_load_moves_the_peaks_not_the_counts():
+    """E6-04: the compute carries the IT load with its losses, the mechanical class the rest."""
+    now = L.report(_block("eh_datacenter_staged", {"layout": {}}))
+    assert [(r["unit"], r["class"], r["count"], r["mva"]) for r in now["rows"]] == [
+        (r["unit"], r["class"], r["count"], r["mva"]) for r in STAGED["rows"]
+    ]
+    assert now["du_count"] == STAGED["du_count"]
+    assert now["rows"] != STAGED["rows"]
 
 
 def test_loading_is_peak_over_the_sizing_pf_rating():
@@ -166,7 +179,7 @@ def test_no_layout_gives_no_key(body):
 
 def test_a_layout_marker_gives_the_key():
     inp = types.SimpleNamespace(
-        meta={"dc_load": _block("eh_datacenter_staged", {"layout": {}})}
+        meta={"dc_load": _block("eh_datacenter_staged", STAGED_BODY)}
     )
     assert G._layout_key(inp) == {"dc_layout": STAGED}
 
@@ -242,6 +255,38 @@ def test_a_no_layout_report_keeps_its_evidence_hash():
     assert C.CAMPUS_LAYOUT not in ev.tables
 
 
+def _without_the_bay_rule(out):
+    """The schedule as it was before E6-10, each difference checked on the way."""
+    count = next(
+        a for a in out["assumptions"] if str(a["value"]).startswith("one per conn")
+    )
+    assert count["value"] == (
+        "one per connection, more where its current is above the bay's rated current"
+    )
+    count["value"] = "one per connection at the bus"
+    new = ("bay_rated_current", "bay_rated_current", "capacitor_overcurrent")
+    assert tuple(a["name"] for a in out["assumptions"] if a["name"] in new) == new
+    out["assumptions"] = [a for a in out["assumptions"] if a["name"] not in new]
+
+    bus = {
+        r["location"].split()[0]: r for r in out["rows"] if r["kind"] == "switchgear"
+    }
+    assert {b: r["quantity"] for b, r in bus.items()} == {
+        "PCC": 3,  # two transformers and the grid connection
+        "MV1": 5,  # two transformers, the cable, the battery, the compensation
+        "MV2": 4,  # the cable, the genset, two for the load
+    }
+    assert bus["PCC"]["capex_eur"] == 1_030_800.0
+    bus["PCC"] |= {"quantity": 2, "capex_eur": 687_200.0}
+    for b, said in {
+        "MV1": " 1 of the bays is for the compensation in this schedule.",
+        "MV2": " “DC_LOAD” has 2 bays: 1,800 A with the 20 % margin, above the 1,250 A of one bay. Bays side by side "
+        "share the current only when each has its own cable.",
+    }.items():
+        assert bus[b]["governing"].endswith(said)
+        bus[b]["governing"] = bus[b]["governing"].removesuffix(said)
+
+
 def test_a_no_layout_schedule_keeps_its_json_and_workbook(tmp_path):
     out = es.build(_run(tmp_path))
     # DC review 08: a run with no filter design says so (es.FILTER_NOT_RUN); the only change from the
@@ -257,6 +302,10 @@ def test_a_no_layout_schedule_keeps_its_json_and_workbook(tmp_path):
         if a["name"] in then:
             a["label"], a["value"] = then[a["name"]]
             a["unit"] = ""
+    # E6-10: the bays follow one rule (`gridspine.static.campus_bays`): the grid connection has a bay, the runs of a
+    # cable share one, a load above a bay's rated current gets a second. The three assumptions behind it are shown,
+    # and the reasons; nothing else changed.
+    _without_the_bay_rule(out)
     # E9-01: the cables are judged at every hour, so the sentence on their design cases changed; nothing else did.
     now, then = "Every hour of the study, intact", "The study's selected hours, intact"
     text = json.dumps(out, sort_keys=True)
@@ -339,7 +388,7 @@ def test_the_layout_reaches_the_docx_through_the_scorecard(tmp_path):
 
     from services.reports import assemble, docx_writer
 
-    card = _card(tmp_path, {"layout": {}})
+    card = _card(tmp_path, STAGED_BODY)
     assert card["dc_layout"] == STAGED
     assert card["envelope"] is True  # the key beside it is as before
     ev = _collect(grid_readiness=card)
