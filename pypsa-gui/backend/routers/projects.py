@@ -2511,20 +2511,8 @@ def _create_blank_project(
             "message": "Enter a name for the blank project.",
         })
 
-    exists = {
-        "error_kind": "project_exists",
-        "message": "A project with this name already exists.",
-    }
-    # Reject both taken names and IDs that would shadow the new name.
-    if project_registry.find_project(db, user, requested) is not None:
-        raise HTTPException(409, exists)
     ctx = PyPSAService.build_context()
-    try:
-        project = project_registry.create_root(db, user, requested)
-    except HTTPException as exc:
-        if exc.status_code == 409:
-            raise HTTPException(409, exists) from exc
-        raise
+    project = _enter_project_name(db, user, requested)
 
     owned_dir_stat = None
     try:
@@ -2562,21 +2550,7 @@ def _create_blank_project(
         if session is not None:
             active_project.set_active_project(db, session, project)
     except Exception:
-        # Keep the reservation until cleanup and never remove a directory
-        # that existed before or replaced the one this request created.
-        if owned_dir_stat is not None:
-            try:
-                if os.path.samestat(owned_dir_stat, dest.lstat()):
-                    shutil.rmtree(dest)
-            except FileNotFoundError:
-                pass
-            except OSError:
-                logger.exception("Could not remove the failed blank project's directory")
-        try:
-            db.rollback()
-            project_registry.delete_project_row(db, project)
-        except Exception:
-            logger.exception("Could not release the failed blank project reservation")
+        _release_project_name(db, project, dest if owned_dir_stat else None, owned_dir_stat)
         raise
 
     # Register while the old request context is still active so that
@@ -2587,6 +2561,46 @@ def _create_blank_project(
         "import", "Project", network.name, f"Created blank project '{network.name}'"
     )
     return {"imported": network.name, "summary": summary, "solver_config_issues": []}
+
+
+def _enter_project_name(db, user, name: str, *, scenario_description: str | None = None):
+    """Atomically reserve a project name and normalize concurrent conflicts."""
+    from services import project_registry
+
+    detail = {
+        "error_kind": "project_exists",
+        "message": "A project with this name already exists.",
+    }
+    if project_registry.find_project(db, user, name) is not None:
+        raise HTTPException(409, detail)
+    try:
+        return project_registry.create_root(
+            db, user, name, scenario_description=scenario_description
+        )
+    except HTTPException as exc:
+        if exc.status_code == 409:
+            raise HTTPException(409, detail) from exc
+        raise
+
+
+def _release_project_name(db, project, folder: pathlib.Path | None = None,
+                          owned_stat=None) -> None:
+    """Release a failed reservation after removing only the directory we made."""
+    from services import project_registry
+
+    if folder is not None and owned_stat is not None:
+        try:
+            if os.path.samestat(owned_stat, folder.lstat()):
+                shutil.rmtree(folder)
+        except FileNotFoundError:
+            pass
+        except OSError:
+            logger.exception("Could not remove the failed project directory")
+    try:
+        db.rollback()
+        project_registry.delete_project_row(db, project)
+    except Exception:
+        logger.exception("Could not release the failed project reservation")
 
 
 class _Materialised(NamedTuple):
@@ -3029,6 +3043,7 @@ def save_project(
     rebind: bool = False,
     replace_results: bool = False,
     *,
+    create_only: bool = False,
     parent_project_override: str | None = None,
     scenario_description_override: str | None = None,
     apply_overrides: bool = False,
@@ -3066,6 +3081,11 @@ def save_project(
     # (study harness 07e). `_save_context` takes the locks again, and holds
     # them, around its writes.
     project = project_registry.find_project(db, user, name)
+    if create_only and project is not None:
+        raise HTTPException(409, {
+            "error_kind": "project_exists",
+            "message": "A project with this name already exists.",
+        })
     # By the project's own name, as `_save_context` compares it: `name` may
     # be the bound project's id.
     _refuse_copy_of_busy_reports(
@@ -3083,6 +3103,86 @@ def save_project(
             "message": f"The project {name} no longer exists: it was renamed or deleted. "
                        "Reopen it from the Projects page.",
         })
+    if create_only:
+        if force or rebind or replace_results:
+            raise HTTPException(422, {
+                "error_kind": "create_only_options_invalid",
+                "message": "Create-only saves do not accept force, rebind, or replace_results.",
+            })
+        from routers.simulation import _solver_in_flight_ctx
+
+        # Guard mutable state before reserving the name. The network lock is
+        # held only around the checks and the actual save, not around DB work.
+        ctx = PyPSAService.get_active_context()
+        with ctx.mutation_lock:
+            if _solver_in_flight_ctx(ctx):
+                raise HTTPException(409, {
+                    "error_kind": "solver_in_flight",
+                    "message": "Wait for the solver to finish before saving, then retry.",
+                })
+            loaded = ctx.loaded_project
+            if expect is not None and loaded is not None and expect != loaded:
+                raise HTTPException(409,
+                    f"The backend has project '{loaded}' open. Reopen '{expect}' and retry.")
+        project = _enter_project_name(
+            db, user, name, scenario_description=scenario_description_override
+        )
+        created_id = str(project.id)
+        owned_stat = None
+        storage_dir = None
+        try:
+            with ctx.mutation_lock:
+                was_unbound = ctx.loaded_project is None
+                storage_dir = project_registry.project_dir(project)
+                storage_dir.mkdir(parents=True)
+                owned_stat = storage_dir.lstat()
+                _enforce_project_lock(db, project, user)
+                result = _save_context(
+                    ctx,
+                    project.name,
+                    project_row=project,
+                    objective=objective,
+                    force=False,
+                    expect=expect,
+                    rebind=False,
+                    replace_results=False,
+                    save_wait=5,
+                    parent_project_override=parent_project_override,
+                    scenario_description_override=scenario_description_override,
+                    apply_overrides=apply_overrides,
+                    storage_dir=storage_dir,
+                    db=db,
+                    user=user,
+                )
+            if session is not None and (rebind or was_unbound):
+                active_project.set_active_project(db, session, project)
+        except Exception as exc:
+            if ctx.project_uuid == created_id:
+                if session is not None:
+                    try:
+                        db.rollback()
+                        active_project.set_active_project(db, session, project)
+                    except Exception:
+                        logger.exception("Could not reopen the newly created project")
+                created = {"created": True, "project_id": created_id}
+                if isinstance(exc, HTTPException):
+                    detail = exc.detail if isinstance(exc.detail, dict) else {"message": exc.detail}
+                    raise HTTPException(exc.status_code, {**detail, **created},
+                                        headers=exc.headers) from exc
+                logger.exception("A newly created project could not finish saving")
+                raise HTTPException(500, {
+                    "error_kind": "project_save_incomplete",
+                    "message": "The project was created, but saving did not finish. Retry with a regular save.",
+                    **created,
+                }) from exc
+            _release_project_name(db, project, storage_dir, owned_stat)
+            raise
+
+        if clear_undo:
+            from services import dirty_state, undo_service
+            undo_service.clear()
+            dirty_state.clear()
+        return result
     if project is None:
         # First save of a new project — register a root row in the DB.
         project = project_registry.create_root(
@@ -5164,6 +5264,23 @@ def _copy_scenario_db(db, user, base: str, req: CreateScenarioRequest) -> Projec
 
     desc = _reject_legacy_tag((req.description or "").strip() or None)
     scen_type = _validated_scenario_type(req.scenario_type)
+    base_name = base_project.name
+    source_changed = HTTPException(
+        409, "The base project's files changed during the copy. No scenario was created."
+    )
+    try:
+        source_directory = base_dir.stat()
+    except (FileNotFoundError, NotADirectoryError) as exc:
+        raise source_changed from exc
+    if not stat.S_ISDIR(source_directory.st_mode):
+        raise source_changed
+
+    def base_directory_changed() -> bool:
+        try:
+            return not os.path.samestat(source_directory, base_dir.stat())
+        except (FileNotFoundError, NotADirectoryError):
+            return True
+
     child = project_registry.create_scenario(
         db, user, base_project, req.name,
         scenario_description=desc, scenario_type=scen_type,
@@ -5215,13 +5332,16 @@ def _copy_scenario_db(db, user, base: str, req: CreateScenarioRequest) -> Projec
         with project_meta.locked(child_dir):
             meta = _read_meta(child_dir)
             now = datetime.now(tz=timezone.utc).isoformat()
-            meta["parent_project"] = base_project.name
+            meta["parent_project"] = base_name
             meta["scenario_description"] = desc
             meta["scenario_type"] = scen_type
             meta.setdefault("created_at", now)
             meta["last_saved"] = now
             _write_meta(child_dir, meta)
-    except Exception:
+        result = _project_info_db(db, child)
+        if base_directory_changed():
+            raise source_changed
+    except Exception as exc:
         try:
             project_registry.delete_project_row(db, child)
         except Exception:
@@ -5230,14 +5350,16 @@ def _copy_scenario_db(db, user, base: str, req: CreateScenarioRequest) -> Projec
             _force_rmtree(child_dir)
         except OSError:
             pass
+        if exc is not source_changed and base_directory_changed():
+            raise source_changed from exc
         raise
 
     change_log_service.log(
         "scenario_create", "Project", req.name,
-        f"Created scenario '{req.name}' from base '{base_project.name}'"
+        f"Created scenario '{req.name}' from base '{base_name}'"
         + (f": {desc[:80]}" if desc else ""),
     )
-    return _project_info_db(db, child)
+    return result
 
 
 @router.post("/{base}/scenarios", status_code=201)
@@ -5448,7 +5570,47 @@ def update_project_settings(
     return _project_info_db(db, project)
 
 
-def _delete_project_db(db, user, name: str, cascade: bool) -> dict:
+def _parse_shown_scenario_ids(shown: str | None) -> set[uuid.UUID] | None:
+    if shown is None:
+        return None
+    if shown == "":
+        return set()
+    tokens = [token.strip() for token in shown.split(",")]
+    if any(not token for token in tokens):
+        raise HTTPException(422, {
+            "error_kind": "shown_scenarios_invalid",
+            "message": "The shown value must be a comma-separated list of scenario IDs.",
+        })
+    if len(tokens) > 1000:
+        raise HTTPException(422, {
+            "error_kind": "shown_scenarios_invalid",
+            "message": "At most 1,000 scenario IDs may be supplied.",
+        })
+    try:
+        return {uuid.UUID(token) for token in tokens}
+    except (ValueError, AttributeError) as exc:
+        raise HTTPException(422, {
+            "error_kind": "shown_scenarios_invalid",
+            "message": "The shown value must be a comma-separated list of scenario IDs.",
+        }) from exc
+
+
+def _refuse_unshown_descendants(db, project, shown_ids: set[uuid.UUID]) -> list:
+    from services import project_registry
+
+    unshown = [child for child in project_registry.descendants(db, project)
+               if child.id not in shown_ids]
+    if unshown:
+        names = [child.name for child in unshown]
+        raise HTTPException(409, detail={
+            "error_kind": "scenarios_changed",
+            "message": "Scenarios changed since the delete confirmation was shown. Review the updated list and try again.",
+            "descendants": names,
+        })
+    return unshown
+
+
+def _delete_project_db(db, user, name: str, cascade: bool, shown: str | None = None) -> dict:
     """
     Auth-mode delete. Access is gated by ``can_delete_project`` (org admin,
     tree-root creator, or the scenario's own creator); descendants come from
@@ -5457,12 +5619,20 @@ def _delete_project_db(db, user, name: str, cascade: bool) -> dict:
     from services import project_acl, project_registry
 
     project_registry.require_user(user)
+    shown_ids = _parse_shown_scenario_ids(shown)
+    if shown_ids is not None and not cascade:
+        raise HTTPException(422, {
+            "error_kind": "shown_requires_cascade",
+            "message": "The shown scenario list can only be used with cascade=true.",
+        })
     project = project_registry.resolve_project(db, user, name)
     if not project_acl.can_delete_project(db, user, project):
         raise HTTPException(403, f"You do not have permission to delete '{project.name}'")
     _enforce_project_lock(db, project, user)
 
     child_projects = project_registry.descendants(db, project)
+    if shown_ids is not None:
+        _refuse_unshown_descendants(db, project, shown_ids)
     if child_projects and not cascade:
         names = [c.name for c in child_projects]
         preview = ", ".join(names[:5])
@@ -5551,6 +5721,11 @@ def _delete_project_db(db, user, name: str, cascade: bool) -> dict:
             for target_dir in target_dirs.values():
                 closed.enter_context(project_registry.reports_closed_or_409(target_dir, "deleted"))
             project_registry.refuse_running_report(target_dirs, "delete it")
+            # Re-read the graph immediately before the first removal. A row
+            # added after this check keeps its parent via SET NULL when the
+            # root is deleted, and its directory is never part of `targets`.
+            if shown_ids is not None:
+                _refuse_unshown_descendants(db, project, shown_ids)
             for target in targets:
                 target_dir = target_dirs[target.name]
                 try:
@@ -5599,6 +5774,7 @@ def delete_project(
     cascade: bool = False,
     db: DBSession = Depends(get_db),
     user: User | None = Depends(optional_user),
+    shown: str | None = None,
 ) -> dict:
     """
     Delete a project. By default, refuses if the project has children
@@ -5615,7 +5791,7 @@ def delete_project(
     deleted set, otherwise the autosave loop would resurrect the deleted
     project directory on its next tick.
     """
-    return _delete_project_db(db, user, name, cascade)
+    return _delete_project_db(db, user, name, cascade, shown)
 
 
 def _rename_project_db(db, user, name: str, req: RenameProjectRequest) -> ProjectInfo:
