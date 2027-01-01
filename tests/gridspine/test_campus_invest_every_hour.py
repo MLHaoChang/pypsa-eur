@@ -686,7 +686,8 @@ def test_a_transformer_that_is_not_judged_stays_so_in_the_joint_choice(
     assert left["need"] == "transformer TR1+TR2"
     assert left["reason"].startswith(cs.UNJUDGED_NOTE)
     row = out["investment"].set_index("need").loc["transformer TR1+TR2"]
-    assert (row["status"], row["capex_eur"]) == ("unresolved", 0.0)
+    # E6-09: its cost is not known, so the field is empty; 0 would read as "costs nothing"
+    assert row["status"] == "unresolved" and pd.isna(row["capex_eur"])
     assert _bought(out) == {"CAP_20_5M": 1}
     # the cost is then not confirmed, though the search ended by itself
     assert out["summary"]["finished"] is False

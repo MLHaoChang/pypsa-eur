@@ -98,7 +98,8 @@ prepared and ranked run, with the same profile and power factor as
 ``campus_investment.csv``
     One row per need and purchase: library id, kind, units, length, the
     period it is invested in, capex, opex and annualised cost, existing,
-    status (``chosen``, ``kept``, ``not_needed``, ``unresolved``), the reason
+    status (``chosen``, ``kept``, ``not_needed``, ``unresolved``,
+    ``not_costed``; empty costs are not known, never 0), the reason
     and the ``action`` (``buy``, ``add``, ``keep``, ``replace``; plan C13;
     ``renew``, plan C14). Units added next to an existing transformer group
     give two rows: the kept units (``keep``) and the new ones (``add``),
@@ -233,7 +234,7 @@ from gridspine.static.campus_flow import (
     solve_cases,
     trafo_groups,
 )
-from gridspine.static.campus_bays import FEEDER_COLUMNS, NOT_CHECKED, BayRule, never_standing, worst_currents
+from gridspine.static.campus_bays import NOT_CHECKED, BayRule, currents_table, never_standing, read_currents, worst_currents
 from gridspine.static.campus_reactive import (ibr_q_capability, ibr_q_curve, reactive_need, requirement_from,
                                               size_compensation, supplier_rating)
 from gridspine.static.campus_compliance import OPEN_TIE_CLAUSE, Supply, campus_compliance, require_solved, supply_of
@@ -1641,8 +1642,8 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
     for part in parts.values():
         for k, i_ka in part["feeders"].items():
             worst[k] = max(worst.get(k, 0.0), i_ka)
-    _write_text_atomic(run_dir / FEEDER_CSV, pd.DataFrame([(*k, i_ka) for k, i_ka in sorted(worst.items())],
-                                                          columns=FEEDER_COLUMNS).to_csv(index=False))
+    in_order = dict(sorted(worst.items(), key=lambda kv: (kv[0][0], str(kv[0][1]))))
+    _write_text_atomic(run_dir / FEEDER_CSV, currents_table(in_order).to_csv(index=False))
     if campus.series_capacitors.empty:  # GC-01f: no file for a campus without one, and none left from before
         (run_dir / LF_SERIES_CAP_CSV).unlink(missing_ok=True)
     else:
@@ -1707,8 +1708,7 @@ def _with_bays(run_dir: Path, sg: pd.DataFrame, lib: dict, margin: float, profil
         absent = never_standing(branch_years, sorted(set(hourly["period"])))
     else:
         built, absent = frozenset(map(str, c.get("units") or {})), frozenset()
-    rows = pd.read_csv(run_dir / FEEDER_CSV, dtype={"bus": str, "feeder": str}) if (run_dir / FEEDER_CSV).is_file() else None
-    currents = {} if rows is None else {(r.bus, r.feeder): r.i_ka for r in rows.itertuples(index=False)}
+    currents = read_currents(run_dir / FEEDER_CSV) if (run_dir / FEEDER_CSV).is_file() else {}
     unsolved = 0
     if (run_dir / LF_PCC_CSV).is_file():
         unsolved = int((pd.read_csv(run_dir / LF_PCC_CSV)["converged"].astype(str) != "True").sum())

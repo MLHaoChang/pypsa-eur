@@ -948,6 +948,10 @@ export interface CampusEquipment {
   money: string | null
   /** The needs the campus study could not meet, one line per need and reason. */
   unresolved: Array<{ need: string; reason: string }>
+  /** How many items the campus study left out of its costs; null when the report does not say. */
+  notCosted: number | null
+  /** The study run whose table lists those items. */
+  studyRun: string
   /** What the replacement schedule says about the campus assets' later lives
    *  (campus-IC 04), one sentence per flag. */
   lifeNotes: string[]
@@ -1461,7 +1465,8 @@ export function campusEquipment(report: InvestmentCaseReportPayload | null | und
   const unresolved = (Array.isArray(study.unresolved) ? study.unresolved : [])
     .filter((u): u is Obj => isObj(u) && typeof u.need === 'string' && typeof u.reason === 'string')
     .map(u => ({ need: u.need as string, reason: u.reason as string }))
-  if (!extras.length && !unresolved.length) return null
+  const notCosted = typeof study.not_costed === 'number' ? study.not_costed : null
+  if (!extras.length && !unresolved.length && !notCosted) return null
   const rows = extras.map(e => ({
     id: String(e.name ?? NOT_ESTABLISHED),
     name: assetLabel(String(e.name ?? NOT_ESTABLISHED), e.display_name), kind: String(e.kind ?? NOT_ESTABLISHED).replace(/_/g, ' '),
@@ -1472,7 +1477,8 @@ export function campusEquipment(report: InvestmentCaseReportPayload | null | und
   }))
   const money = extras.map(e => e.money_year).find((m): m is string => typeof m === 'string') ?? null
   return {
-    rows, money, unresolved, lifeNotes: campusLifeNotes(reportFlags(report as InvestmentCaseReportPayload, 'project')),
+    rows, money, unresolved, notCosted, studyRun: study.study_method === 'milp' ? 'joint optimisation' : 'grid study',
+    lifeNotes: campusLifeNotes(reportFlags(report as InvestmentCaseReportPayload, 'project')),
     preliminary: rows.length > 0 && study.preliminary !== false,
     method: typeof study.study_method === 'string' ? CAMPUS_METHODS[study.study_method] ?? null : null,
     illustrative: rows.filter(r => r.illustrative === true).length,

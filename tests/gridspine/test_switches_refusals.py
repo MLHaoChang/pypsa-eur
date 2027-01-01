@@ -117,6 +117,8 @@ FILE = {
     },
     # Its switches are not counted; ``campus_study.SWITCH_BAYS`` says so in the ratings.
     "static/campus_bays.py": {"feeders", "rated_currents"},
+    # The investment hands it the file that it has built through the gate.
+    "static/campus_not_costed.py": {"not_costed"},
 }
 #: They take a campus with build years in no period: they put it into the
 #: period of each hour, or read nothing that the years change (``islands`` the
