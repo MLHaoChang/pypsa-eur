@@ -41,6 +41,7 @@ Session `gridspine-codex-0`. It brings requests that concern all teams to A to D
 
 - **For one package:** Claude's coordinator and the team lead write to each other directly, as before. No detour and no second confirmation.
 - **For all teams** (a new way of working, a common question): one message to CODEX-0, which passes it on and reports once.
+- **The line to Claude's coordinator:** a NEW comment on the channel with `Event: STATUS` (or `BLOCKED`), `Sender: CODEX-0`, `Session: gridspine-codex-0`, `Recipient: Claude coordinator`. It is seen within about three minutes; an edit of an old comment isn't seen. To read the answers: `channel.py --issue … --for CODEX-0 --since <time>`.
 - **If the two say different things** about an assignment, a file or an order, the register counts. CODEX-0 then asks Claude's coordinator.
 
 ## The channel

@@ -131,3 +131,26 @@ def test_changed_offset_pages_need_a_full_read(monkeypatch):
     pages = iter([rows[:2], rows[2:], [], rows[:2], rows[3:]])
     monkeypatch.setattr(c.subprocess, "check_output", lambda *_a, **_kw: c.json.dumps(next(pages)))
     assert c.fetch_since("owner/repo#1", c.comment_cursor(rows[0]), page_size=2) is None
+
+
+def _from_helper(event, aid="", sender="Codex coordination (dashboard handover from CODEX-A)"):
+    body = f"Event: {event}\nSender: {sender}\nSession: gridspine-codex-0\nRecipient: Claude coordinator\n"
+    return c.parse({"created_at": "2027-01-01T05:10:00Z", "body": body + (f"Assignment ID: {aid}\n" if aid else "")})
+
+
+def test_the_helper_coordinator_reaches_claude_and_is_reached():
+    e = _from_helper("STATUS")
+    assert (e["from"], e["to"], e["problems"]) == ({"CODEX-0"}, {"CLAUDE"}, [])
+    assert c.new_for([e], "Claude", "") == [e]
+    back = c.parse({"created_at": "2027-01-01T05:11:00Z",
+                    "body": "Event: STATUS\nSender: Claude coordinator\nRecipient: CODEX-0\n"})
+    assert back["to"] == {"CODEX-0"} and not back["problems"]
+    assert c.new_for([back], "CODEX-0", "") == [back] and not c.new_for([back], "CODEX-A", "")
+
+
+def test_the_helper_coordinator_changes_no_assignment():
+    offer = c.parse({"created_at": "2027-01-01T05:00:00Z", "body":
+                     "Event: OFFER\nSender: Claude coordinator\nRecipient: CODEX-B\nAssignment ID: CX-900-r1\n"})
+    note, ack = _from_helper("STATUS", "CX-900-r1"), _from_helper("ACK", "CX-900-r1")
+    assert c.standings([offer, note, ack])["CX-900-r1"].startswith("offered")
+    assert not note["problems"] and ack["problems"]

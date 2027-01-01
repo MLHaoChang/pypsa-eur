@@ -1,6 +1,6 @@
 """Read the private coordination issue: what is new for one side, and where each assignment stands. Only reads.
 
-channel.py --issue OWNER/REPO#N [--for Claude|TEAM|Codex] [--since ISO-TIME] [--watch SECONDS]
+channel.py --issue OWNER/REPO#N [--for Claude|TEAM|Codex|CODEX-0] [--from TEAM|CODEX-0] [--since ISO-TIME] [--watch SECONDS]
 channel.py --file comments.json ...        (the same from a saved answer, without a network)
 
 "Codex" means all Codex teams. A comment's sender line says who wrote it; the account is the same for both sides, so it proves nothing.
@@ -26,6 +26,8 @@ NEXT = {"OFFER": "offered, not acknowledged", "ACK": "acknowledged, in work", "B
 # The one list of teams: who fills each place and which session leads it and sends its ACKs (HYBRID-TEAM-4, TEAM-SWAP-1)
 TEAM_LIST = json.loads((Path(__file__).resolve().parents[1] / "data/teams.json").read_text())
 TEAMS = {team: row["lead"] for team, row in TEAM_LIST.items()}
+# Coordinates on the teams' side: writes and receives messages, never holds or changes an assignment
+HELPERS = {"CODEX-0": "gridspine-codex-0"}
 BROADCAST = re.compile(r"^all(?:\s+(?:codex(?:\s+teams?)?|teams?))?(?:$|[,;])", re.I)
 NAMED_FROM = "2026-12-31T09:15:00Z"  # before this there was one team, and nobody named it
 
@@ -37,6 +39,9 @@ def teams_in(text):
         aliases = (row["lead"], *row["earlier_leads"])
         if any(re.search(rf"(?<![\w-]){re.escape(alias)}(?![\w-])", text, re.I) for alias in aliases):
             found.add(team)
+    for helper, session in HELPERS.items():
+        if re.search(rf"(?<![\w-]){re.escape(session)}(?![\w-])", text, re.I):
+            found.add(helper)
     return found
 
 
@@ -57,6 +62,9 @@ def add_teams(out):
             problems.append("an OFFER goes to one team")
     else:
         out["from"] = teams_in(" ".join(out.get(k, "") for k in ("sender", "team", "session")))
+        for helper, session in HELPERS.items():
+            if out.get("session", "").strip("` ").casefold() == session:
+                out["from"] = {helper}  # its Sender line may name the team it speaks about
         if not out["from"] and old:
             out["from"] = {"CODEX-A"}
         if len(out["from"]) != 1:
@@ -69,7 +77,7 @@ def add_teams(out):
         if (cutover := row.get("lead_since")) and out["at"] >= cutover:
             if out.get("session", "").casefold() != row["lead"].casefold():
                 problems.append("assignment event requires the current lead session after cutover")
-    if unknown := (out["from"] | out["to"]) - set(TEAMS) - {"CLAUDE"}:
+    if unknown := (out["from"] | out["to"]) - set(TEAMS) - set(HELPERS) - {"CLAUDE"}:
         problems.append("unknown team " + ", ".join(sorted(unknown)))
     return problems
 
@@ -123,6 +131,8 @@ def standings(events, holders=None, teams=None):
             e["problems"].append("names an assignment that was never offered")
         elif state[aid].startswith(("void", "ended")):
             e["problems"].append("names an assignment that is " + state[aid])
+        elif e["from"] <= set(HELPERS) and kind == "STATUS":
+            continue  # may speak about any assignment, changes none
         elif e["from"] != {"CLAUDE"} and e["from"] != {teams[aid]}:
             e["problems"].append(f"it belongs to {teams[aid]}, not to {', '.join(sorted(e['from']))}")
         elif kind == "ACK" and holders.setdefault(aid, e.get("session", "")) != e.get("session", ""):
@@ -202,10 +212,11 @@ def main():
     p.add_argument("--file")
     p.add_argument("--for", dest="side", default="Claude")
     p.add_argument("--since", default="")
+    p.add_argument("--from", dest="sender", default="", help="only messages of this team or helper")
     p.add_argument("--watch", type=int, default=0)
     a = p.parse_args()
-    if a.side.upper() not in {"CLAUDE", "CODEX", *TEAMS}:
-        sys.exit(f"--for takes Claude, Codex or one of {', '.join(TEAMS)}")
+    if a.side.upper() not in {"CLAUDE", "CODEX", *TEAMS, *HELPERS}:
+        sys.exit(f"--for takes Claude, Codex or one of {', '.join([*TEAMS, *HELPERS])}")
     end = time.time() + 110 * 60
     while True:
         try:
@@ -217,6 +228,7 @@ def main():
             continue
         teams = {}
         state, new = standings(events, teams=teams), new_for(events, a.side, a.since)
+        new = [e for e in new if not a.sender or a.sender.upper() in e["from"]]
         if new or not a.watch or time.time() > end:
             break
         time.sleep(a.watch)
