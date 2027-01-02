@@ -73,7 +73,16 @@ class Curve:
             raise ElectrolyserCurveError(
                 "at least two points are required, ending at rated load (share 1)"
             )
-        inputs = tuple(share * rated for share, _ in points)
+        if any(share >= 1 for share, _ in points[:-1]):
+            raise ElectrolyserCurveError(
+                "load shares must give strictly increasing positive input power"
+            )
+        # Scale the decimal nameplate inputs before rounding to a float so the
+        # exact minimum setpoint is accepted without admitting undersupply.
+        decimal_rating = Fraction(str(rated))
+        inputs = tuple(
+            float(Fraction(str(share)) * decimal_rating) for share, _ in points
+        )
         if inputs[0] <= 0 or any(
             right <= left for left, right in zip(inputs, inputs[1:])
         ):

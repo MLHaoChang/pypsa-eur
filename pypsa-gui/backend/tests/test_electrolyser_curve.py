@@ -40,6 +40,18 @@ def test_interpolates_hydrogen_output(curve):
     )
 
 
+@pytest.mark.parametrize(("share", "minimum_mw"), [(0.14, 14.0), (0.29, 29.0)])
+def test_minimum_load_rounds_decimal_nameplate_once(share, minimum_mw):
+    curve = Curve(100, [(share, 0.65), (1, 0.6)], "LHV", "stack")
+    below = math.nextafter(minimum_mw, -math.inf)
+    run = follow(curve, [below, minimum_mw], standby_mw=1, start_hours=0, hours=2)
+    assert tuple(step.mode for step in run.steps) == ("invalid", "running")
+    assert run.invalid_hours == (0,)
+    assert curve.minimum_mw == minimum_mw
+    assert hydrogen_mw(curve, below) == 0
+    assert hydrogen_mw(curve, minimum_mw) == pytest.approx(minimum_mw * 0.65)
+
+
 def test_lower_envelope_at_1000_inputs(curve):
     bounds = segments(curve)
     for segment, expected in zip(
