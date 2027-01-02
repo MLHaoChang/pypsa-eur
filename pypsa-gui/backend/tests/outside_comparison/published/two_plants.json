@@ -1,0 +1,39 @@
+{
+  "source": "worked by hand",
+  "inputs": {
+    "hours_per_year": 8760,
+    "load_blocks": [
+      {"load_mw": 100, "hours": 2000},
+      {"load_mw": 70, "hours": 3000},
+      {"load_mw": 40, "hours": 3760}
+    ],
+    "discount_rate": 0,
+    "lifetime_years": 20,
+    "fixed_cost_usd_per_mw_year": 0,
+    "base_capex_usd_per_mw": 5000000,
+    "marginal_cost_usd_per_mwh": {"base": 50, "peak": 100}
+  },
+  "allowed": {"relative": 0.0001},
+  "cases": {
+    "original_peak_cost": {
+      "peak_capex_usd_per_mw": 1000000,
+      "paper": {
+        "annual_cost_usd_per_mw": {"base": 250000, "peak": 50000},
+        "break_even_hours": 4000,
+        "sizes_mw": {"base": 70, "peak": 30},
+        "energy_mwh": {"base": 500400, "peak": 60000},
+        "yearly_cost_usd": 50020000
+      }
+    },
+    "higher_peak_cost": {
+      "peak_capex_usd_per_mw": 2000000,
+      "paper": {
+        "annual_cost_usd_per_mw": {"base": 250000, "peak": 100000},
+        "break_even_hours": 3000,
+        "sizes_mw": {"base": 70, "peak": 30},
+        "energy_mwh": {"base": 500400, "peak": 60000},
+        "yearly_cost_usd": 51520000
+      }
+    }
+  }
+}
