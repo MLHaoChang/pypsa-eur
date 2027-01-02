@@ -192,6 +192,45 @@ def test_unsafe_unit_stays_in_literal_unit_mapping():
     assert sheet["E9"].number_format == "#,##0.00########"
 
 
+def test_empty_text_and_excel_error_words_remain_literal():
+    literal = Figure("#N/A", "", "Checks", "#N/A", kind="other")
+    empty = Figure("", "", "Checks", "Empty", kind="other")
+    base = scenario("base", {"literal": literal, "empty": empty}, name="#N/A")
+    peer = scenario("peer", {"literal": literal})
+    sheet = reload_sheet(table([base, peer], base_id="base"))
+
+    for address in ("B2", "C3", "A9", "C9", "E9"):
+        assert (sheet[address].value, sheet[address].data_type) == ("#N/A", "s")
+    assert (sheet["C10"].value, sheet["C10"].data_type) == ("", "s")
+    assert sheet["E10"].value == NOT_ESTABLISHED
+    assert sheet["H10"].value not in (None, "—")
+
+
+@pytest.mark.parametrize("wide_units", [False, True])
+def test_large_mixed_unit_mapping_keeps_every_value_identified(wide_units):
+    units = [f'"u{i}"' + ("u" * 700 + "\x01" if wide_units else "") for i in range(50)]
+    columns = [
+        scenario(
+            str(i),
+            {"size": Figure(i + 0.125, unit, "Sizes", "Size", kind="other")},
+            name=f"S{i:03}" + "n" * 700,
+        )
+        for i, unit in enumerate(units)
+    ]
+    sheet = reload_sheet(table(columns, base_id="0"))
+
+    last = sheet.cell(9, 197)
+    assert (last.value, last.data_type) == (49.125, "n")
+    if wide_units:
+        assert sheet["B9"].value == "See notes on the value cells for units."
+        assert sheet["C9"].comment is not None
+        assert last.comment is not None
+        assert sheet["C9"].comment.text == units[0].replace("\x01", "�")
+        assert last.comment.text == units[-1].replace("\x01", "�")
+    else:
+        assert f"{last.column_letter}: {units[-1]}" in sheet["B9"].value
+
+
 def test_export_uses_finished_values_without_recalculating():
     figure = Figure(30, "MW", "Sizes", "Size", kind="other")
     base = scenario("base", {"size": figure}, state="out_of_date")
