@@ -120,9 +120,16 @@ _VAPOR_COEFFICIENTS = (
 
 # Table 34: saturation line coefficient order n1 through n10, Eqs. (29)–(31).
 _SATURATION_COEFFICIENTS = (
-    1167.0521452767, -724213.16703206, -17.073846940092,
-    12020.82470247, -3232555.0322333, 14.91510861353,
-    -4823.2657361591, 405113.40542057, -0.23855557567849, 650.17534844798,
+    1167.0521452767,
+    -724213.16703206,
+    -17.073846940092,
+    12020.82470247,
+    -3232555.0322333,
+    14.91510861353,
+    -4823.2657361591,
+    405113.40542057,
+    -0.23855557567849,
+    650.17534844798,
 )
 
 
@@ -137,7 +144,7 @@ def _saturation_pressure(kelvin: float) -> float:
     a = theta**2 + n1 * theta + n2
     b = n3 * theta**2 + n4 * theta + n5
     c = n6 * theta**2 + n7 * theta + n8
-    return (2 * c / (-b + sqrt(b**2 - 4 * a * c)))**4
+    return (2 * c / (-b + sqrt(b**2 - 4 * a * c))) ** 4
 
 
 def _saturation_temperature(mpa: float) -> float:
@@ -147,7 +154,7 @@ def _saturation_temperature(mpa: float) -> float:
     f = n1 * beta**2 + n4 * beta + n7
     g = n2 * beta**2 + n5 * beta + n8
     d = 2 * g / (-f - sqrt(f**2 - 4 * e * g))
-    return (n10 + d - sqrt((n10 + d)**2 - 4 * (n9 + n10 * d))) / 2
+    return (n10 + d - sqrt((n10 + d) ** 2 - 4 * (n9 + n10 * d))) / 2
 
 
 _MIN_SATURATION_MPA = _saturation_pressure(_KELVIN_OFFSET)
@@ -159,23 +166,36 @@ def _polynomial(terms, x: float, y: float) -> tuple[float, ...]:
     """Return Gibbs polynomial and its x, y, xx, xy, yy partial derivatives."""
     return (
         fsum(n * x**i * y**j for i, j, n in terms),
-        fsum(n * i * x**(i - 1) * y**j for i, j, n in terms if i),
-        fsum(n * j * x**i * y**(j - 1) for i, j, n in terms if j),
-        fsum(n * i * (i - 1) * x**(i - 2) * y**j for i, j, n in terms if i >= 2),
-        fsum(n * i * j * x**(i - 1) * y**(j - 1) for i, j, n in terms if i and j),
-        fsum(n * j * (j - 1) * x**i * y**(j - 2) for i, j, n in terms if j not in (0, 1)),
+        fsum(n * i * x ** (i - 1) * y**j for i, j, n in terms if i),
+        fsum(n * j * x**i * y ** (j - 1) for i, j, n in terms if j),
+        fsum(n * i * (i - 1) * x ** (i - 2) * y**j for i, j, n in terms if i >= 2),
+        fsum(n * i * j * x ** (i - 1) * y ** (j - 1) for i, j, n in terms if i and j),
+        fsum(
+            n * j * (j - 1) * x**i * y ** (j - 2)
+            for i, j, n in terms
+            if j not in (0, 1)
+        ),
     )
 
 
 def _properties(
-    kelvin: float, mpa: float, tau: float, gamma: float, gamma_t: float, gamma_tt: float,
-    p_gamma_p: float, p2_gamma_pp: float, p_gamma_pt: float,
+    kelvin: float,
+    mpa: float,
+    tau: float,
+    gamma: float,
+    gamma_t: float,
+    gamma_tt: float,
+    p_gamma_p: float,
+    p2_gamma_pp: float,
+    p_gamma_pt: float,
 ) -> tuple[float, ...]:
     """Tables 3 and 12 in terms of the full Gibbs function and scaled derivatives."""
     rt = _R * kelvin
     enthalpy = rt * tau * gamma_t
     heat_capacity = -_R * tau**2 * gamma_tt
-    sound_denominator = (p_gamma_p - tau * p_gamma_pt)**2 / (tau**2 * gamma_tt) - p2_gamma_pp
+    sound_denominator = (p_gamma_p - tau * p_gamma_pt) ** 2 / (
+        tau**2 * gamma_tt
+    ) - p2_gamma_pp
     return (
         rt * p_gamma_p / (1000 * mpa),
         enthalpy,
@@ -188,21 +208,34 @@ def _properties(
 
 def _liquid(kelvin: float, mpa: float) -> tuple[float, ...]:
     pi, tau = mpa / 16.53, 1386 / kelvin
-    gamma, gx, gt, gxx, gxt, gtt = _polynomial(_LIQUID_COEFFICIENTS, 7.1 - pi, tau - 1.222)
-    return _properties(kelvin, mpa, tau, gamma, gt, gtt, -pi * gx, pi**2 * gxx, -pi * gxt)
+    gamma, gx, gt, gxx, gxt, gtt = _polynomial(
+        _LIQUID_COEFFICIENTS, 7.1 - pi, tau - 1.222
+    )
+    return _properties(
+        kelvin, mpa, tau, gamma, gt, gtt, -pi * gx, pi**2 * gxx, -pi * gxt
+    )
 
 
 def _vapor(kelvin: float, mpa: float) -> tuple[float, ...]:
     pi, tau = mpa, 540 / kelvin
     gr, gp, gt, gpp, gpt, gtt = _polynomial(_VAPOR_COEFFICIENTS, pi, tau - 0.5)
     ideal = log(pi) + fsum(n * tau**j for j, n in _VAPOR_IDEAL_COEFFICIENTS)
-    ideal_t = fsum(n * j * tau**(j - 1) for j, n in _VAPOR_IDEAL_COEFFICIENTS if j)
+    ideal_t = fsum(n * j * tau ** (j - 1) for j, n in _VAPOR_IDEAL_COEFFICIENTS if j)
     ideal_tt = fsum(
-        n * j * (j - 1) * tau**(j - 2) for j, n in _VAPOR_IDEAL_COEFFICIENTS if j not in (0, 1)
+        n * j * (j - 1) * tau ** (j - 2)
+        for j, n in _VAPOR_IDEAL_COEFFICIENTS
+        if j not in (0, 1)
     )
     return _properties(
-        kelvin, mpa, tau, ideal + gr, ideal_t + gt, ideal_tt + gtt,
-        1 + pi * gp, -1 + pi**2 * gpp, pi * gpt,
+        kelvin,
+        mpa,
+        tau,
+        ideal + gr,
+        ideal_t + gt,
+        ideal_tt + gtt,
+        1 + pi * gp,
+        -1 + pi**2 * gpp,
+        pi * gpt,
     )
 
 
@@ -241,11 +274,15 @@ def _single_phase(kelvin: float, mpa: float) -> int:
     if kelvin > _MAX_REGION_2_K:
         if mpa <= 50:
             raise SteamLevelError("IAPWS-IF97 region 5 is not supported.")
-        raise SteamLevelError("pressure and temperature are outside the IAPWS-IF97 range.")
+        raise SteamLevelError(
+            "pressure and temperature are outside the IAPWS-IF97 range."
+        )
     if kelvin <= _MAX_LIQUID_SATURATION_K:
         saturation_mpa = _saturation_pressure(kelvin)
         if isclose(mpa, saturation_mpa, rel_tol=1e-10, abs_tol=0):
-            raise SteamLevelError("Specify a saturated phase or dryness at the saturation temperature.")
+            raise SteamLevelError(
+                "Specify a saturated phase or dryness at the saturation temperature."
+            )
         return 1 if mpa > saturation_mpa else 2
     if kelvin < 863.15 and mpa > _boundary_pressure(kelvin):
         raise SteamLevelError("IAPWS-IF97 region 3 is not supported.")
@@ -279,7 +316,9 @@ class State:
         absolute = _absolute_pressure(pressure, pressure_kind, atmospheric_bar)
         mpa = absolute / 10
         if sum(value is not None for value in (temperature_c, phase, dryness)) != 1:
-            raise SteamLevelError("Specify exactly one of temperature, saturated phase or dryness.")
+            raise SteamLevelError(
+                "Specify exactly one of temperature, saturated phase or dryness."
+            )
         if temperature_c is not None:
             kelvin = _finite(temperature_c, "temperature") + _KELVIN_OFFSET
             region = _single_phase(kelvin, mpa)
@@ -287,15 +326,21 @@ class State:
         else:
             if phase is not None:
                 if phase not in ("saturated_water", "saturated_steam"):
-                    raise SteamLevelError("phase must be saturated_water or saturated_steam.")
+                    raise SteamLevelError(
+                        "phase must be saturated_water or saturated_steam."
+                    )
                 dryness = float(phase == "saturated_steam")
             dryness = _finite(dryness, "dryness")
             if not 0 <= dryness <= 1:
                 raise SteamLevelError("dryness must be between 0 and 1.")
             if not _MIN_SATURATION_MPA <= mpa <= _MAX_SATURATION_MPA:
-                raise SteamLevelError("pressure is outside the IAPWS-IF97 saturation range.")
+                raise SteamLevelError(
+                    "pressure is outside the IAPWS-IF97 saturation range."
+                )
             if mpa > _MAX_LIQUID_SATURATION_MPA:
-                raise SteamLevelError("saturated enthalpy in IAPWS-IF97 region 3 is not supported.")
+                raise SteamLevelError(
+                    "saturated enthalpy in IAPWS-IF97 region 3 is not supported."
+                )
             kelvin = _saturation_temperature(mpa)
             water_h = _liquid(kelvin, mpa)[1]
             steam_h = _vapor(kelvin, mpa)[1]
@@ -322,20 +367,28 @@ def _steam_heat(steam: State, water: State) -> float:
         raise SteamLevelError("The steam state must contain vapor.")
     difference = steam.enthalpy_kj_per_kg - water.enthalpy_kj_per_kg
     if difference <= 0:
-        raise SteamLevelError("Steam must have higher enthalpy than the reference water.")
+        raise SteamLevelError(
+            "Steam must have higher enthalpy than the reference water."
+        )
     return difference
 
 
 def steam_mw(tonnes_per_h: float, steam: State, water_back: State) -> float:
     """Heat in MW above the enthalpy of the specified liquid return or feed."""
     flow = _nonnegative(tonnes_per_h, "mass flow")
-    return _finite((flow / _KJ_PER_KG_T_PER_H_PER_MW) * _steam_heat(steam, water_back), "steam power")
+    return _finite(
+        (flow / _KJ_PER_KG_T_PER_H_PER_MW) * _steam_heat(steam, water_back),
+        "steam power",
+    )
 
 
 def steam_t_per_h(mw: float, steam: State, water_back: State) -> float:
     """Metric tonnes/hour needed to deliver heat above the liquid water reference."""
     power = _nonnegative(mw, "steam power")
-    return _finite(power * (_KJ_PER_KG_T_PER_H_PER_MW / _steam_heat(steam, water_back)), "mass flow")
+    return _finite(
+        power * (_KJ_PER_KG_T_PER_H_PER_MW / _steam_heat(steam, water_back)),
+        "mass flow",
+    )
 
 
 @dataclass(frozen=True)
@@ -362,13 +415,17 @@ def let_down(
     if low.pressure_bar_abs >= high.pressure_bar_abs:
         raise SteamLevelError("The outlet needs a lower pressure than the inlet.")
     if low.region != 2 and low.dryness != 1:
-        raise SteamLevelError("The outlet must be saturated steam or superheated steam.")
+        raise SteamLevelError(
+            "The outlet must be saturated steam or superheated steam."
+        )
     if (out_t_per_h is None) == (in_t_per_h is None):
         raise SteamLevelError("Specify exactly one of outlet or inlet mass flow.")
     high_heat = _steam_heat(high, spray_water)
     low_heat = _steam_heat(low, spray_water)
     if high_heat < low_heat:
-        raise SteamLevelError("The outlet needs hotter steam than the inlet can supply without spray.")
+        raise SteamLevelError(
+            "The outlet needs hotter steam than the inlet can supply without spray."
+        )
     if out_t_per_h is not None:
         outlet = _nonnegative(out_t_per_h, "outlet mass flow")
         spray = outlet * ((high_heat - low_heat) / high_heat)
