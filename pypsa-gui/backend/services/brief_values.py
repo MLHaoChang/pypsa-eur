@@ -102,8 +102,7 @@ class _Quantity:
     unit_end: int
 
 
-# Keep digit and separator runs disjoint. The shared reader interprets
-# decimal marks and grouping only after these lexical bounds are screened.
+# Screen disjoint digit and separator runs before interpreting the number.
 _CANDIDATE = re.compile(r"\d+(?:[.,．，]\d+|[^\S\r\n]+\d+)*")
 _NUMBER_PART = re.compile(r"\S+")
 _SENTENCE_END = re.compile(r"[.!?。！？．]+")
@@ -132,7 +131,6 @@ _ABOUT = re.compile(
 _NO = re.compile(r"\b(?:no|without)\s+$", re.I)
 _LONG_SPACE = re.compile(r"\s{4}")
 
-# Recognize commonly confused written units even if no field accepts them.
 _UNIT_SCALES = {field: dict(field.units) for field in FIELDS}
 _UNIT_KEYS = frozenset(unit.lower() for field in FIELDS for unit, _ in field.units)
 _RECOGNIZED_UNITS = _UNIT_KEYS | set("wth kwth mwth kwp mwp kvac kvdc a ka ma".split())
@@ -289,8 +287,7 @@ def _key(unit):
 
 def _choose(nearby: list[tuple[Field, ...]], unit: str | None):
     if len(nearby) == 1 and len(nearby[0]) > 1 and unit is not None:
-        # These fields deliberately share one phrase ("battery", "connection
-        # capacity"). Only its dimension can distinguish the two meanings.
+        # Shared phrases need a quantity dimension to disambiguate them.
         matching = tuple(field for field in nearby[0] if unit in _UNIT_SCALES[field])
         if matching:
             return matching

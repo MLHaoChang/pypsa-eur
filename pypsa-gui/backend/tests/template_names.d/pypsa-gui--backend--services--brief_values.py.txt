@@ -1,0 +1,3 @@
+load | Load | MW | peak load, load, demand, data centre, data center
+data_centre = previous and previous[2] in ("data centre", "data center")
+if data_centre and nearest == [previous] and last_load_end is not None:
