@@ -217,6 +217,35 @@ def test_fractional_block_rounded_down_does_not_take_the_next_block():
     assert result.cut_but_not_missing[1] == pytest.approx(0.3)
 
 
+def test_rolling_fractional_block_boundary_does_not_take_the_next_block():
+    group = Group("Block", [1.6], "may_be_off", None, 1, (0.1, 0.2, 0.3, 1.0))
+    result = share([group], [(0.1 + 0.2) + 0.3], [0])
+    assert_array_equal(result.groups["Block"].cut_mw, [0.6])
+    assert_array_equal(result.cut_but_not_missing, [0])
+
+
+def test_rolling_fractional_total_does_not_exceed_load():
+    groups = [
+        Group("A", [0.1], "may_be_off", None, 1),
+        Group("B", [0.2], "may_be_off", None, 2),
+        Group("C", [0.3], "may_be_off", None, 3),
+    ]
+    result = share(groups, [(0.1 + 0.2) + 0.3], [0])
+    assert_array_equal([group.cut_mw[0] for group in result.groups.values()], [0.1, 0.2, 0.3])
+    assert_array_equal(result.cut_but_not_missing, [0])
+
+
+def test_rolling_alias_does_not_hide_real_shortfall_after_large_fractional_prefix():
+    groups = [
+        Group("Large", [1e16], "may_be_off", None, 1),
+        Group("A", [1.1], "may_be_off", None, 2),
+        Group("B", [1.1], "may_be_off", None, 3),
+        Group("Critical", [3], "no_break", None, 4),
+    ]
+    result = share(groups, [(1e16 + 1.1) + 1.1], [0])
+    assert_array_equal(result.groups["Critical"].cut_mw, [1.8])
+
+
 def test_large_prefix_does_not_erase_small_groups_or_overcut_continuous_load():
     large = 1e16
     loads = [large, 1, 1, 1, 1, 10]
