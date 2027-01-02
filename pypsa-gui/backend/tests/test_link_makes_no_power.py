@@ -321,3 +321,34 @@ def test_reconnect_compares_numeric_looking_bus_names_exactly(install_network, p
             })
     assert refused.value.detail["error_kind"] == "link_efficiency_invalid"
     pd.testing.assert_frame_equal(n.links, before)
+
+
+@pytest.mark.parametrize("port", ["bus0", "bus1"])
+@pytest.mark.parametrize("carrier", ["AC", "heat"])
+def test_link_validation_uses_exact_bus_identifiers(port, carrier):
+    n = _network()
+    n.add("Bus", "end", carrier="heat" if carrier == "AC" else "AC")
+    n.add("Bus", " end", carrier=carrier)
+    n.links.at["tie", port] = " end"
+
+    assert bool(_same_carrier(n)) == (carrier == "AC")
+
+
+def test_native_reconnect_refuses_exact_whitespace_prefixed_ac_bus(install_network):
+    from fastapi import HTTPException
+
+    from services.network_crud import _update_component
+
+    n = _network()
+    n.buses.at["out", "carrier"] = "heat"
+    n.add("Bus", "end", carrier="heat")
+    n.add("Bus", " end", carrier="AC")
+    install_network(n)
+    before = n.links.copy()
+
+    with pytest.raises(HTTPException) as refused:
+        _update_component("Link", "links", "tie", {"bus1": " end"})
+
+    assert refused.value.detail["error_kind"] == "link_efficiency_invalid"
+    assert "1.4" in refused.value.detail["message"]
+    pd.testing.assert_frame_equal(n.links, before)
