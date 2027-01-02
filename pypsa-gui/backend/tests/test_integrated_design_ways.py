@@ -133,6 +133,21 @@ def test_no_price_or_overlapping_lifetime_ranges_gives_no_exact_difference():
     assert report["reached"][1]["cost"] == "€ 40, range € 31 to € 42"
 
 
+@pytest.mark.parametrize(
+    ("chosen", "other", "difference"),
+    [
+        ((30, 28, 32), (40, 32, 42), "not clear which is cheaper"),
+        ((30, 30, 30), (40, 30, 42), "not clear which is cheaper"),
+        ((30, 30, 30), (30, 30, 30), "same cost"),
+    ],
+)
+def test_lifetime_comparison_at_shared_endpoints(chosen, other, difference):
+    costs = (*M.APART[:2], chosen, other, *M.APART[4:])
+    rows = M.living(costs, (M.MISS, M.MISS, *[M.HIT] * 4), C.OUTAGES_LEFT_OUT)
+    report = read(M.lifetime(rows, C.PROVEN, 2))
+    assert report["reached"][1]["difference"]["money"] == difference
+
+
 def test_unreachable_ranks_close_rows_across_costs_and_limits_the_list():
     ranges = (
         (6.0, 5.9, 6.1),

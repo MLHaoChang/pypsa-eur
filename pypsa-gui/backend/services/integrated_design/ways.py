@@ -137,7 +137,9 @@ def _cost_order(t: W._Told, row: C.Evaluated, chosen: C.Evaluated) -> int | None
         a_high = a if row.lifetime_cost_high is None else row.lifetime_cost_high
         b_low = b if chosen.lifetime_cost_low is None else chosen.lifetime_cost_low
         b_high = b if chosen.lifetime_cost_high is None else chosen.lifetime_cost_high
-        if a_low < b_high and b_low < a_high:
+        if a_low == a_high == b_low == b_high:
+            return 0
+        if a_low <= b_high and b_low <= a_high:
             return None
     return (a > b) - (a < b)
 
