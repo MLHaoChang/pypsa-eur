@@ -69,6 +69,7 @@ PURPOSES = {
     "thevenin_stages.csv": "Lists the grid equivalents by stage.",
     "to_be_supplied.csv": "Lists the inputs still needed for the EMT case.",
     "windows.csv": "Lists the EMT playback windows and the source of each trace.",
+    "emt/playback/window-": "Tabulates the time-series samples for one EMT playback window.",
     ".py": "Provides Python source code.",
     ".raw": "Defines the steady-state network and dispatch in PSS/E RAW format.",
     ".dyr": "Defines the PSS/E dynamic model records.",
@@ -401,6 +402,8 @@ def _entries(folder, files, expected, known, references):
             digest, budget = _digest(folder, path, budget)
             matches = "yes" if digest == check else "no"
         base = path.rsplit("/", 1)[-1]
+        if re.fullmatch(r"emt/playback/window-[0-9]+\.csv", path):
+            base = "emt/playback/window-"
         purpose = next(
             (text for key, text in PURPOSES.items() if base == key or key.startswith(".") and base.endswith(key)),
             "not described",
@@ -443,7 +446,7 @@ def contents(folder) -> Contents:
         known[pack] = local_files is not None or refusal is not None
         manifests.append((source, data))
         if pack == "psse_v35":
-            manifests.append((MANIFEST, {key: section[key] for key in section.keys() - data.keys()}))
+            manifests.append((MANIFEST, {key: value for key, value in section.items() if key not in data or data[key] != value}))
     if len(files.keys() | expected.keys()) > MAX_FILES:
         raise _error(MANIFEST, "file limit exceeded")
 
@@ -466,7 +469,7 @@ def contents(folder) -> Contents:
     check_scope = (
         "Available file hashes were compared." if checked else "File contents were not checked."
     ) + " The data values were not validated."
-    contradictions = tuple(claims) if len({claim.case for claim in claims}) > 1 else ()
+    contradictions = tuple(dict.fromkeys(claims)) if len({claim.case for claim in claims}) > 1 else ()
     return Contents(
         claims[0].case if claims else UNKNOWN, hours[0] if hours else UNKNOWN,
         frequencies[0] if frequencies else UNKNOWN, entries, missing, extra,

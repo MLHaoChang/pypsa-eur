@@ -13,6 +13,7 @@ from unittest.mock import Mock
 import pytest
 
 from gridspine.handoff.campus_bundle import export_campus_bundle
+from gridspine.handoff.emt_playback import Playback, PlaybackWindow
 from gridspine.ingest.campus import build_campus
 from gridspine.readback import case_contents as reader
 from gridspine.schema.contracts import ContractError
@@ -22,7 +23,8 @@ from tests.gridspine.test_island_flow import rows, spec
 @pytest.fixture(scope="module")
 def exported(tmp_path_factory):
     folder = tmp_path_factory.mktemp("export")
-    export_campus_bundle(folder, build_campus(spec()), rows(), "h18")
+    window = PlaybackWindow(0, "h18", "load step", 1, (0, 1), ("0", "1"), source_reason="not smoothed")
+    export_campus_bundle(folder, build_campus(spec()), rows(), "h18", playback=Playback((window,), "0" * 64))
     return folder / "TEST_HUB_h18"
 
 
@@ -48,26 +50,27 @@ def test_written_inventory(exported):
     assert not (result.missing or result.extra or result.not_written or result.contradictions)
     assert (result.case, result.hour, result.f_hz, result.complete) == ("TEST_HUB_h18", "h18", 50.0, True)
     assert "values" in result.check_scope and "not" in result.check_scope
-    assert files["README.md"].listed is True
-    assert files["README.md"].matches == "no check value"
+    assert (files["README.md"].listed, files["README.md"].matches) == (True, "no check value")
     buses = files["emt/network/buses.csv"]
     assert (buses.pack, buses.matches) == ("emt", "yes")
     assert files["psse_v35/TEST_HUB_h18.raw"].matches == "yes"
-    assert files["emt/manifest.json"].listed is True
-    assert files["psse_v35/manifest.json"].listed is False
+    assert (files["emt/manifest.json"].listed, files["psse_v35/manifest.json"].listed) == (True, False)
     assert json.loads(json.dumps(result.to_dict()))["files"][0]["path"] == result.files[0].path
     with pytest.raises(dataclasses.FrozenInstanceError):
         result.files[0].size = 0
 
 
-def test_open_items_are_the_writers_words(exported):
-    result = reader.contents(exported)
+def test_open_items_are_the_writers_words(bundle):
+    outer = _data(bundle)
+    outer["psse_pack"]["pending_verification"] = ["Verify the outer PSS/E record."]
+    _manifest(bundle, outer)
+    result = reader.contents(bundle)
     items = {(item.kind, item.path, item.text) for item in result.still_open}
-    assert ("omitted", "manifest.json", "PV1") in items
-    pending = _data(exported)["pending_verification"]
-    assert ("pending_verification", "manifest.json", pending) in items
-    note = _data(exported, "psse_v35/manifest.json")["not_for_submission"]
-    assert ("not_for_submission", "psse_v35/manifest.json", note) in items
+    psse = _data(bundle, "psse_v35/manifest.json")
+    assert {("omitted", "manifest.json", "PV1"), ("pending_verification", "manifest.json", outer["pending_verification"]),
+            ("pending_verification", "manifest.json", "Verify the outer PSS/E record."),
+            ("pending_verification", "psse_v35/manifest.json", psse["pending_verification"][0]),
+            ("not_for_submission", "psse_v35/manifest.json", psse["not_for_submission"])} <= items
     assert (
         "to_be_supplied",
         "emt/to_be_supplied.csv",
@@ -79,8 +82,7 @@ def test_open_items_are_the_writers_words(exported):
 def test_deleted_file_is_missing(bundle):
     (bundle / "psse_v35/TEST_HUB_h18.raw").unlink()
     result = reader.contents(bundle)
-    assert result.missing == ("psse_v35/TEST_HUB_h18.raw",)
-    assert result.complete is False
+    assert (result.missing, result.complete) == (("psse_v35/TEST_HUB_h18.raw",), False)
 
 
 def test_changed_byte_disagrees_even_at_same_size(bundle):
@@ -89,16 +91,14 @@ def test_changed_byte_disagrees_even_at_same_size(bundle):
     original = path.read_bytes()
     path.write_bytes(bytes([original[0] ^ 1]) + original[1:])
     result = reader.contents(bundle)
-    assert result.missing == ()
+    assert (result.missing, result.complete) == ((), False)
     assert next(f.matches for f in result.files if f.path == name) == "no"
-    assert result.complete is False
 
 
 def test_unlisted_file_is_extra_even_when_its_type_is_unknown(bundle):
     (bundle / "emt/note.private").write_text("a note", encoding="utf-8")
     result = reader.contents(bundle)
-    assert result.extra == ("emt/note.private",)
-    assert result.complete is True
+    assert (result.extra, result.complete) == (("emt/note.private",), True)
     entry = next(f for f in result.files if f.path == "emt/note.private")
     assert (entry.listed, entry.purpose, entry.matches) == (False, "not described", "no check value")
 
@@ -111,8 +111,7 @@ def test_removed_pack_was_expected(bundle, pack):
     shutil.rmtree(bundle / pack)
     result = reader.contents(bundle)
     assert set(result.missing) == expected
-    assert result.not_written == ()
-    assert result.complete is False
+    assert (result.not_written, result.complete) == ((), False)
 
 
 def test_explicitly_unwritten_pack_keeps_reason(bundle):
@@ -130,12 +129,13 @@ def test_bad_manifest_is_refused_by_local_name(bundle, manifest):
     (bundle / manifest).write_bytes(b'{"case":')
     with pytest.raises(ContractError) as error:
         reader.contents(bundle)
-    assert manifest in str(error.value)
-    assert str(bundle) not in str(error.value)
+    assert manifest in str(error.value) and str(bundle) not in str(error.value)
     assert error.value.__suppress_context__
 
 
 def test_case_disagreement_names_each_claim(bundle):
+    outer = _data(bundle)
+    _manifest(bundle, outer | {"psse_pack": outer["psse_pack"] | {"case": "outer-psse-case"}})
     for name, claim in (("emt/manifest.json", "emt-case"), ("psse_v35/manifest.json", "psse-case")):
         data = _data(bundle, name)
         data["case"] = claim
@@ -144,6 +144,7 @@ def test_case_disagreement_names_each_claim(bundle):
     assert result.case == "TEST_HUB_h18"
     assert {(c.path, c.case) for c in result.contradictions} == {
         ("manifest.json", "TEST_HUB_h18"),
+        ("manifest.json", "outer-psse-case"),
         ("emt/manifest.json", "emt-case"),
         ("psse_v35/manifest.json", "psse-case"),
     }
@@ -242,17 +243,13 @@ def test_empty_and_older_folders_remain_unknown(tmp_path):
     legacy = reader.contents(tmp_path)
     assert (legacy.case, legacy.hour, legacy.f_hz, legacy.complete) == ("legacy", "unknown", "unknown", "unknown")
     entry = next(f for f in legacy.files if f.path == "old.raw")
-    assert entry.listed == "unknown"
-    assert legacy.extra == ()
+    assert (entry.listed, legacy.extra) == ("unknown", ())
 
 
 def test_missing_outer_manifest_preserves_other_pack_inventory(bundle):
     (bundle / "manifest.json").unlink()
     result = reader.contents(bundle)
-    assert result.case == "TEST_HUB_h18"
-    assert result.hour == "unknown"
-    assert result.f_hz == 50.0
-    assert result.complete == "unknown"
+    assert (result.case, result.hour, result.f_hz, result.complete) == ("TEST_HUB_h18", "unknown", 50.0, "unknown")
     assert next(f.matches for f in result.files if f.path == "psse_v35/TEST_HUB_h18.raw") == "yes"
 
 
