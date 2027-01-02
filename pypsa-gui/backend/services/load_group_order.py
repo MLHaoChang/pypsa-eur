@@ -15,6 +15,7 @@ HOURLY_SECONDS_NOTE = (
     "Any hour of missing load counts as a break for a group with a seconds limit."
 )
 _as_decimal = np.frompyfunc(Decimal, 1, 1)
+_as_binary_decimal = np.frompyfunc(Decimal.from_float, 1, 1)
 
 
 class LoadGroupError(ValueError):
@@ -193,24 +194,32 @@ def _measure(cut, axis, connected, rule, limit):
     return GroupShare(cut, cut.sum(axis=-1), interrupted.sum(axis=-1), longest, violations)
 
 
-def _block_cut(missing, load, steps, binary_before, decimal_before, needs_cut):
+def _binary_alias(missing, nominal, binary):
+    """Match a differently rounded encoding of the same cumulative load."""
+    nominal_mw = nominal.astype(float)
+    binary_mw = binary.astype(float)
+    return (nominal_mw != binary_mw) & (missing == binary_mw)
+
+
+def _block_cut(missing, need, load, steps, before, pending):
     cut = np.zeros_like(missing)
     excess = np.zeros_like(missing)
-    pending = needs_cut
-    decimal_load = _as_decimal(load.astype(str))
-    binary_steps = np.cumsum(steps)
-    decimal_steps = np.cumsum(_as_decimal(steps.astype(str)))
+    nominal_load, binary_load = load
+    nominal_before, binary_before = before
+    nominal_steps = np.cumsum(_as_decimal(steps.astype(str)))
+    binary_steps = np.cumsum(_as_binary_decimal(steps))
     # Include the remainder of the hourly load as the final step.
-    for binary_step, decimal_step in zip(
-        (*binary_steps, np.inf), (*decimal_steps, Decimal("Infinity")), strict=True
+    full = Decimal("Infinity")
+    for nominal_step, binary_step in zip(
+        (*nominal_steps, full), (*binary_steps, full), strict=True
     ):
-        capacity = np.minimum(decimal_step, decimal_load)
-        binary_end = binary_before + np.minimum(binary_step, load)
-        decimal_end = (decimal_before + capacity).astype(float)
+        capacity = np.minimum(nominal_step, nominal_load)
+        binary_end = binary_before + np.minimum(binary_step, binary_load)
+        alias = _binary_alias(missing, nominal_before + capacity, binary_end)
         np.copyto(cut, capacity.astype(float), where=pending)
-        np.copyto(excess, np.maximum(np.minimum(binary_end, decimal_end) - missing, 0),
-                  where=pending)
-        pending = pending & (missing > np.maximum(binary_end, decimal_end))
+        over = np.where(alias, 0, np.maximum(capacity - need, 0)).astype(float)
+        np.copyto(excess, over, where=pending)
+        pending = pending & (need > capacity) & ~alias
     return cut, excess
 
 
@@ -231,34 +240,38 @@ def share(groups: Iterable[Group], missing_mw: ArrayLike, hours: ArrayLike) -> S
         raise LoadGroupError("Shortage MW and hours must have matching length.")
     ordered = tuple(_ordered_groups(groups, len(axis)))
 
-    # Compute both ordinary binary sums and sums of the input decimals before
-    # rounding to a float. Their boundary interval recognizes totals supplied
-    # in either representation (e.g. 0.1 + 0.7 or 0.8). No epsilon is applied
-    # outside that interval, so very small positive shortfalls still count.
+    # Keep the original MW's decimal values through allocation and block
+    # accounting so a large prefix cannot erase smaller loads. Also recognize
+    # the binary encoding of a prefix (e.g. 0.1 + 0.2) when rounding the exact
+    # binary inputs yields a different float from rounding their nominal sum.
+    # A rounded value common to both sums grants no additional tolerance.
     loads = np.vstack([np.zeros(len(axis)), *(load for _, load, _, _ in ordered)])
     results = {}
     excess = np.zeros_like(missing)
     with localcontext(Context(prec=40)), np.errstate(over="ignore"):
-        binary = loads.cumsum(axis=0)
-        decimal = _as_decimal(loads.astype(str)).cumsum(axis=0)
-        rounded = decimal.astype(float)
-        upper = np.maximum(binary, rounded)
-        lower = np.minimum(binary, rounded)
-        if not np.isfinite(upper[-1]).all():
+        nominal_loads = _as_decimal(loads.astype(str))
+        binary_loads = _as_binary_decimal(loads)
+        nominal = nominal_loads.cumsum(axis=0)
+        binary = binary_loads.cumsum(axis=0)
+        requested = _as_decimal(missing.astype(str))
+        if not np.isfinite(nominal[-1].astype(float)).all():
             raise LoadGroupError("Total load MW must be finite.")
-        if np.any(missing > upper[-1]):
+        if np.any((requested > nominal[-1]) & ~_binary_alias(missing, nominal[-1], binary[-1])):
             raise LoadGroupError("Shortage MW exceeds the total load.")
 
         for i, (group, load, limit, steps) in enumerate(ordered):
-            needs_cut = missing > upper[i]
+            need = np.maximum(requested - nominal[i], 0)
+            needs_cut = (need > 0) & ~_binary_alias(missing, nominal[i], binary[i])
             if steps.size:
                 cut, block_excess = _block_cut(
-                    missing, load, steps, binary[i], decimal[i], needs_cut
+                    missing, need, (nominal_loads[i + 1], binary_loads[i + 1]),
+                    steps, (nominal[i], binary[i]), needs_cut
                 )
                 excess += block_excess
             else:
-                cut = np.clip(missing - upper[i], 0, load)
-                np.copyto(cut, load, where=needs_cut & (missing >= lower[i + 1]))
+                cut = np.where(needs_cut, np.minimum(need, nominal_loads[i + 1]), 0).astype(float)
+                finish = _binary_alias(missing, nominal[i + 1], binary[i + 1])
+                np.copyto(cut, load, where=needs_cut & finish)
             results[group.name] = _measure(cut, axis, connected, group.rule, limit)
     notes = (HOURLY_SECONDS_NOTE,) if any(g.rule == "seconds" for g, *_ in ordered) else ()
     return Share(results, excess, notes)

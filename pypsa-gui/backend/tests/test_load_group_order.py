@@ -1,5 +1,7 @@
 """Pure hourly load shedding, continuity limits, and UPS sizing."""
 
+import math
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -213,6 +215,50 @@ def test_fractional_block_rounded_down_does_not_take_the_next_block():
     assert_array_equal(result.groups["Pump"].cut_mw, [0.7, 1.0])
     assert result.cut_but_not_missing[0] == 0
     assert result.cut_but_not_missing[1] == pytest.approx(0.3)
+
+
+def test_large_prefix_does_not_erase_small_groups_or_overcut_continuous_load():
+    large = 1e16
+    loads = [large, 1, 1, 1, 1, 10]
+    groups = [
+        Group(f"G{i}", [load], "may_be_off", None, i + 1)
+        for i, load in enumerate(loads)
+    ]
+    result = share(groups, [large + 10], [0])
+    cuts = [group.cut_mw[0] for group in result.groups.values()]
+    assert_array_equal(cuts, [large, 1, 1, 1, 1, 6])
+    assert math.fsum(cuts) == large + 10
+    assert_array_equal(result.cut_but_not_missing, [0])
+
+
+def test_large_prefix_does_not_erase_indivisible_cut_excess():
+    large = 1e16
+    loads = [large, 1, 1, 1, 1]
+    groups = [
+        Group(f"G{i}", [load], "may_be_off", None, i + 1)
+        for i, load in enumerate(loads)
+    ]
+    groups.append(Group("Block", [10], "may_be_off", None, 6, (8, 2)))
+    result = share(groups, [large + 10], [0])
+    cuts = [group.cut_mw[0] for group in result.groups.values()]
+    assert_array_equal(cuts, [large, 1, 1, 1, 1, 8])
+    assert_array_equal(result.cut_but_not_missing, [2])
+    assert math.fsum(cuts) == (large + 10) + result.cut_but_not_missing[0]
+
+
+def test_representable_shortfall_above_an_unrepresentable_prefix():
+    large = 1e16
+    groups = [
+        Group("Large", [large], "may_be_off", None, 1),
+        Group("Small", [3], "may_be_off", None, 2),
+        Group("Critical", [1], "no_break", None, 3),
+    ]
+    result = share(groups, [large + 4], [0])
+    assert_array_equal(result.groups["Small"].cut_mw, [3])
+    assert_array_equal(result.groups["Critical"].cut_mw, [1])
+    assert [(part.start, part.length_hours) for part in result.groups["Critical"].violations] == [
+        (0, 1)
+    ]
 
 
 @pytest.mark.parametrize(
