@@ -39,7 +39,7 @@ PURPOSES = {
     "README.md": "Explains how to use the exported files and documents their assumptions.",
     "RSCAD_NOTES.md": "Explains how to build the EMT case in RSCAD.",
     "gfm_models.csv": "Lists grid-forming converter parameters by name.",
-    "dc_load_models.csv": "Lists the data-center load model parameters by name.",
+    "dc_load_models.csv": "Lists dynamic parameters for the exported load models.",
     "model_assignment.csv": "Records the assigned dynamic models and each assignment's status.",
     "build_network.py": "Provides a PSCAD automation stub for assembling the EMT network.",
     "run_schedule.py": "Provides a PSCAD automation stub for the test schedule.",
