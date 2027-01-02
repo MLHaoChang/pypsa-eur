@@ -64,4 +64,18 @@ describe('idle application measurements', () => {
       '| Start | 0 | 0 | 0 | 0 |',
     ].join('\n'))
   })
+
+  it('distinguishes project names from reserved routes by method and path', () => {
+    expect(normalizeAddress('/api/projects/from_template/layout')).toBe('/api/projects/:id/layout')
+    expect(normalizeAddress('/api/projects/unclaimed/layout')).toBe('/api/projects/:id/layout')
+    expect(normalizeAddress('/api/projects/unclaimed')).toBe('/api/projects/unclaimed')
+    expect(normalizeAddress('/api/projects/from_template/sample-template', 'POST'))
+      .toBe('/api/projects/from_template/:id')
+    expect(summarizeRequests([
+      { method: 'GET', url: '/api/projects/from_template/layout', atMs: 0 },
+      { method: 'GET', url: '/api/projects/another-project/layout', atMs: 1000 },
+    ])).toEqual([
+      { method: 'GET', address: '/api/projects/:id/layout', requests: 2, bytes: 0, unchanged: 0, intervalMs: null },
+    ])
+  })
 })

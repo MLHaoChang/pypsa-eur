@@ -1,12 +1,20 @@
-const PROJECT_ACTIONS = new Set(['from_template', 'import-folder', 'import_bundle', 'unclaimed'])
+const PROJECT_ACTIONS = new Set([
+  'GET /api/projects/unclaimed',
+  'GET /api/projects/from_template/eh_site/form',
+  'POST /api/projects/import-folder',
+  'POST /api/projects/import_bundle',
+])
 const ID_SEGMENT = /^(?:\d+|[\da-f]{16,64}|[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})(?=\.|$)/i
 
-function normalizePath(pathname) {
+function normalizePath(pathname, method) {
   const segments = pathname.split('/')
-  const [, api, namespace, first] = segments
+  const [, api, namespace, first, second, third] = segments
   if (api === 'api' && first) {
-    if (namespace === 'projects' && !PROJECT_ACTIONS.has(first)) segments[3] = ':id'
-    if (namespace === 'projects' && first === 'unclaimed' && segments[4]) segments[4] = ':id'
+    if (namespace === 'projects' && !PROJECT_ACTIONS.has(`${method} ${pathname}`)) {
+      const template = segments.length === 5 && first === 'from_template' && second
+      const legacy = segments.length === 6 && first === 'unclaimed' && second && third === 'import'
+      segments[method === 'POST' && (template || legacy) ? 4 : 3] = ':id'
+    }
     if (namespace === 'gridspine' && first !== 'projects') segments[3] = ':id'
   }
   return segments.map(segment => {
@@ -21,8 +29,8 @@ function normalizePath(pathname) {
   }).join('/')
 }
 
-export function normalizeAddress(url) {
-  return normalizePath(new URL(url, 'http://localhost').pathname)
+export function normalizeAddress(url, method = 'GET') {
+  return normalizePath(new URL(url, 'http://localhost').pathname, method.toUpperCase())
 }
 
 function median(values) {
@@ -39,7 +47,7 @@ export function summarizeRequests(events) {
   for (const event of [...events].sort((a, b) => a.atMs - b.atMs)) {
     const method = event.method.toUpperCase()
     const url = new URL(event.url, 'http://localhost')
-    const address = normalizePath(url.pathname)
+    const address = normalizePath(url.pathname, method)
     const key = method + ' ' + address
     if (!groups.has(key)) {
       groups.set(key, {
