@@ -73,7 +73,14 @@ def _target_doubts(t: W._Told, near: Decimal):
                     or a.machines
                 )
                 said = W._range_causes(t, a)
-                text = said[0]["text"].split(". ", 1)[0]
+                # Use the formatter's sentence ending, since a name can contain periods.
+                ending = {
+                    None: " only a good case was counted.",
+                    C.NO_BAD_CASE: " only a good case was counted.",
+                    C.NOT_ALL_TRIED: f" whether {W.MEET}.",
+                }.get(a.cause, " are assumed.")
+                first, boundary, rest = said[0]["text"].rpartition(ending)
+                text = first + boundary if boundary else rest
                 out["assumed_decides"].append(
                     _doubt(
                         "assumed_decides",

@@ -131,6 +131,17 @@ def test_assumptions_name_the_relevant_machines(cause, good_only, expected):
         assert any(found[0]["text"] in line for line in X.texts(X.answer(r)["why"]))
 
 
+@pytest.mark.parametrize("name", ["Gen. West", "<b>Gen. West</b>"])
+@pytest.mark.parametrize("cause", [C.ONE_ALONE, C.NO_BAD_CASE])
+def test_assumption_sentence_keeps_punctuation_and_markup_in_names(name, cause):
+    machine = C.Machine(name, "Generator")
+    assumed = M.ranged((machine, M.OIL), cause, ((machine,),))
+    r = one(M.index(*M.HIT, assumed_range=assumed))
+    (doubt,) = rows(read(r), "assumed_decides")
+    assert name in doubt["text"] and name in doubt["to_settle"]
+    assert any(doubt["text"] in text for text in X.texts(X.answer(r)["why"]))
+
+
 def test_grid_nearest_limit_and_open_wording():
     found = read(P._grid_checks())
     grid = [x for x in rows(found, "near_limit") if "check" in x["where"]]
