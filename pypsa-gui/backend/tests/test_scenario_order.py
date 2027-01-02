@@ -199,6 +199,23 @@ def test_refuses_invalid_estimate_by_id(estimate_s):
         schedule((Run("outlier", "Outlier", None, estimate_s),))
 
 
+@pytest.mark.parametrize(
+    "other_estimate",
+    [
+        pytest.param(10**309 + 2, id="integer-median"),
+        pytest.param(1.0, id="mixed-median"),
+    ],
+)
+def test_refuses_integer_estimate_outside_finite_float_range(other_estimate):
+    runs = (
+        Run("oversized", "Oversized", None, 10**309),
+        Run("other", "Other", None, other_estimate),
+        Run("missing", "Missing", None, None),
+    )
+    with pytest.raises(ScenarioOrderError, match="oversized"):
+        schedule(runs)
+
+
 def test_move_uses_final_index_without_mutating_sequence():
     sequence = list("ABCD")
     assert move(sequence, "B", 3) == ("A", "C", "D", "B")

@@ -9,6 +9,7 @@ from graphlib import CycleError, TopologicalSorter
 from heapq import heapify, heappop, heappush, heapreplace
 from math import inf
 from statistics import median
+from sys import float_info
 
 Seconds = int | float
 Slot = tuple[int, Seconds, Seconds] | tuple[None, None, None]
@@ -20,6 +21,8 @@ class ScenarioOrderError(ValueError):
 
 @dataclass(frozen=True)
 class Run:
+    """A pending run with optional seconds in the finite binary64 range."""
+
     id: str
     name: str
     parent_id: str | None
@@ -51,7 +54,7 @@ def schedule(
         if run.id in by_id:
             raise ScenarioOrderError(f"Duplicate run id: {run.id}")
         if run.estimate_s is not None:
-            if not 0 <= run.estimate_s < inf:
+            if not 0 <= run.estimate_s <= float_info.max:
                 raise ScenarioOrderError(f"Invalid estimate for run {run.id}")
             estimates.append(run.estimate_s)
         by_id[run.id] = run
