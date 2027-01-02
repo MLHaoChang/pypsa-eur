@@ -632,8 +632,8 @@ def _check_link_same_carrier_efficiency(n) -> list[Issue]:
                 "link_efficiency_invalid",
                 "Link",
                 str(name),
-                f"Link {name!r} delivers {measured:g} times its input on the same carrier "
-                f"({carrier!r}) in {direction} flow at snapshot {snapshot!s}; "
+                f"Link {name} delivers {measured:g} times its input on the same carrier "
+                f"({carrier}) in {direction} flow at snapshot {snapshot!s}; "
                 "same-carrier outputs must total at most their inputs.",
             )
         )
