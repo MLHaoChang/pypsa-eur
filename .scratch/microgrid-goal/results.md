@@ -47,13 +47,13 @@ The archived site has no entered failure data for the mainland supply, PV or win
 | Add 1 MW battery power | 3.195199, ≥3.020062, miss (256,000) | 5.440712, ≥3.288520, miss (4,000) | €213,927.90 overnight, €28,294.90/yr | €3,670,583.99 |
 | Add one 3 MW diesel set | 2.178639 [2.105879, 2.929917], pass (256,000) | 2.745363 [2.563958, 2.953727], pass (128,000) | €1,374,541.50 overnight, €130,425.95/yr | €3,772,715.04 |
 | Add one 3 MW diesel set, good library outages | 2.186988 [2.089522, 2.982596], pass (128,000) | 2.647617 [2.423967, 2.921861], pass (64,000) | €1,374,541.50 overnight, €130,425.95/yr | €3,772,715.04 |
-| Add one 3 MW diesel set, adverse library outages | 2.180879 [2.082272, 2.977731], pass (128,000) | 2.921306 [2.773394, 3.075081], undecided (256,000) | €1,374,541.50 overnight, €130,425.95/yr | €3,772,715.04 |
+| Add one 3 MW diesel set, adverse library outages | 2.180879 [2.082272, 2.977731], pass (128,000) | 2.885516 [2.812049, 2.963340], pass (1,024,000) | €1,374,541.50 overnight, €130,425.95/yr | €3,772,715.04 |
 
 One-year sensitivity rates come from the native assumed-ranges library: good PV 0.33 failures/yr and 9 h repair, adverse PV 0.61 and 776 h; good wind 1.9 and 14 h, adverse wind 1.5 and 158 h. The battery energy-only row is priced from `battery.energy.overnight` and `battery.energy.lifetime` of defaults pack 2026-12-25 with the existing battery output unchanged. An adverse miss rules it out as a joint-endpoint pass even while the ordinary endpoint remains undecided.
 
-The one-set test adds an independent generator row with the baseline engine's outage and repair data and retains the app's diesel common-cause groups. The `diesel-genset.investment` row in defaults pack 2026-12-25 prices the set. A second execution at seed 0 under the starting outage assumptions reproduced the point estimates, goal ranges, verdicts and draw counts exactly. At the adverse library endpoint the range includes the 3-hour target at 1.88%, and the app's draw estimate is 977,522. A larger seeded evaluation with a 1,024,000-draw limit is pending.
+The one-set test adds an independent generator row with the baseline engine's outage and repair data and retains the app's diesel common-cause groups. The `diesel-genset.investment` row in defaults pack 2026-12-25 prices the set. A second execution at seed 0 under the starting outage assumptions reproduced the point estimates, goal ranges, verdicts and draw counts exactly. At the adverse library endpoint, 256,000 draws were undecided at 1.88% (2.921306 [2.773394, 3.075081] h/yr). The app estimated 977,522 draws to settle. The seeded 1,024,000-draw run cleared the 3-hour limit with an upper bound of 2.963340 h/yr.
 
-Carry a single 3 MW diesel set forward as the one-year screening recommendation under the starting outage assumptions. It clears both start chances at the lowest annual fixed cost on the measured discrete grid, with the adverse renewable availability result still undecided.
+Carry a single 3 MW diesel set forward for the one-year template. It has the lowest annual fixed cost among passing options on the measured grid under the starting outage assumptions and also clears both start chances at the good and adverse renewable outage endpoints.
 
 Repeat commands (using the same environment as the baseline and a free solve lock):
 
