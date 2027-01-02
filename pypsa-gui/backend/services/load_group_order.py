@@ -199,13 +199,12 @@ def _binary_alias(missing, nominal, binary, rolling):
     nominal_mw = nominal.astype(float)
     binary_mw = binary.astype(float)
     rounded = (nominal_mw != binary_mw) & (missing == binary_mw)
-    # Recognize a sequential sum one float above nominal only when its
-    # exact binary inputs also sum above nominal. Integer loads with a
-    # large prefix get no extra allowance from addition rounding.
+    # The actual sequential sum can accumulate several roundings. Only
+    # recognize an upward value supported by the exact binary inputs,
+    # and only below the decimal precision of the supplied capacities.
     sequential = (
         (missing == rolling)
         & (rolling > nominal_mw)
-        & (rolling == np.nextafter(nominal_mw, np.inf))
         & np.isfinite(rolling)
         & (binary > nominal)
     )

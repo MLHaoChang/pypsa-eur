@@ -217,10 +217,15 @@ def test_fractional_block_rounded_down_does_not_take_the_next_block():
     assert result.cut_but_not_missing[1] == pytest.approx(0.3)
 
 
-def test_rolling_fractional_block_boundary_does_not_take_the_next_block():
-    group = Group("Block", [1.6], "may_be_off", None, 1, (0.1, 0.2, 0.3, 1.0))
-    result = share([group], [(0.1 + 0.2) + 0.3], [0])
-    assert_array_equal(result.groups["Block"].cut_mw, [0.6])
+@pytest.mark.parametrize(
+    "steps,load,expected",
+    [((0.1, 0.2, 0.3), 1.6, 0.6), ((0.1, 0.2, 0.9, 0.1, 0.6), 3.0, 1.9)],
+)
+def test_rolling_fractional_block_boundary_does_not_take_the_next_block(steps, load, expected):
+    group = Group("Block", [load], "may_be_off", None, 1, (*steps, 1.0))
+    rolling_total = np.cumsum(steps)[-1]
+    result = share([group], [rolling_total], [0])
+    assert_array_equal(result.groups["Block"].cut_mw, [expected])
     assert_array_equal(result.cut_but_not_missing, [0])
 
 
