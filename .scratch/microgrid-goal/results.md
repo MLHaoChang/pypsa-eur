@@ -4,15 +4,7 @@
 
 The starting portfolios are the solved CX-143 Guided Island Microgrid fixtures from `7de2ec37364f0cf30adff3fcf1a56944d51d29fb` (tree `1bba2d63f20f209dd75c513eb479c243b6ffa2b3`). Those fixtures use the original typed machine outage rates and the published good-case hospital feeder and transformer rates. The one-year and staged app targets are 3 hours per year and 36 hours over 18 years, respectively. The 0.94% and 1.88% start cases use ordinary and adverse common-cause shares, respectively. Each table range comes from the app's goal assessment. A lower bound alone is sufficient for a miss when it exceeds the target.
 
-| One-year portfolio | 0.94% shortfall, h/yr | 1.88% shortfall, h/yr | Added cost | App system cost |
-| --- | --- | --- | ---: | ---: |
-| Starting portfolio | 3.195199, ≥3.020062, miss (256,000 draws) | 5.440712, ≥3.288520, miss (4,000 draws) | €0 | €3,642,289.09 |
-
-| Staged portfolio | 0.94% shortfall, h/18 yr | 1.88% shortfall, h/18 yr | Added cost | App system cost, NPV |
-| --- | --- | --- | ---: | ---: |
-| Starting portfolio | 37.574588, ≥36.392860, miss (16,000 draws) | 40.549329, ≥37.169194, miss (4,000 draws) | €0 | €38,462,235.94 |
-
-The CX-157 full native baseline replay reproduced the four CX-143 results above, including their draw counts and goal ranges. Prior evidence is in each CX-143 archive's `bracket-usual.jsonl` and `bracket.jsonl` receipts. Baseline costs are from the first optimal solve in each archive's `loop.json`. The CX-157 one-year 500-draw smoke replay imported the archived network and produced 2.052180 [1.947917, 113.142072] and 2.886280 [1.947917, 278.607400] h/yr, both undecided.
+The CX-157 full native baseline replay reproduced the four CX-143 starting results in the tables, including their draw counts and goal ranges. Prior evidence is in each CX-143 archive's `bracket-usual.jsonl` and `bracket.jsonl` receipts. Baseline costs are from the first optimal solve in each archive's `loop.json`. The CX-157 one-year 500-draw smoke replay imported the archived network and produced 2.052180 [1.947917, 113.142072] and 2.886280 [1.947917, 278.607400] h/yr, both undecided.
 
 ### Replay
 
@@ -35,6 +27,7 @@ The staged test adds a 1 km 11 kV cable on an independent route between the isla
 
 | Staged portfolio | 0.94%, h/18 yr | 1.88%, h/18 yr | Added overnight | Added fixed cost, discounted | Baseline plus fixed cost, discounted |
 | --- | --- | --- | ---: | ---: | ---: |
+| Starting portfolio | 37.574588, ≥36.392860, miss (16,000) | 40.549329, ≥37.169194, miss (4,000) | €0 | €0 | €38,462,235.94 |
 | Add second hospital feeder | 2.245053 [1.466095, 19.215043], pass (32,000) | 7.933512 [6.409757, 35.333190], pass (32,000) | €129,000.00 | €125,558.10 | €38,587,794.04 |
 
 Defaults pack 2026-12-25 prices the cable at €48,400 per km and two 11 kV bays at €40,300 each, with 40-year lives and fixed O&M of 0.51% and 1.5% per year, respectively. The fixed cost uses annuities at the fixture's real rate of 4.90196% and the app's discounted 2027, 2030 and 2035 objective weights. Its total holds the baseline dispatch cost fixed. The remaining reliability loss is fleet-related plus the small joint feeder term, and the adverse goal bound has 0.66681 hours of headroom. On a grid of one 3 MW set, 1 MW power steps and 1 MWh energy steps, the feeder costs less than any other nonempty addition on both cost bases. A second execution at seed 0 reproduced both goal ranges and draw counts exactly.
@@ -45,19 +38,22 @@ Install a second independently routed feeder as the staged screening recommendat
 
 The archived site has no entered failure data for the mainland supply, PV or wind. The mainland tie is normally open, so assigning the library mainland service-index proxy changes neither supplied power nor the native site's sampler. PV and wind use the native solar-park inverter and wind-farm turbine data at their good and adverse ends. The reported deltas compare independent goal evaluations at the same seed, with app stopping rules and different realized draw counts.
 
-| One-year fixed portfolio | 0.94% shortfall, h/yr | 1.88% shortfall, h/yr | Added cost | App system cost |
+| One-year fixed portfolio | 0.94% shortfall, h/yr | 1.88% shortfall, h/yr | Added cost | Baseline plus annual fixed cost |
 | --- | --- | --- | ---: | ---: |
+| Starting portfolio | 3.195199, ≥3.020062, miss (256,000) | 5.440712, ≥3.288520, miss (4,000) | €0 | €3,642,289.09 |
 | Library outage data, good | 3.405964, ≥3.024716, miss (64,000), +0.210765 | 5.896861, ≥3.502630, miss (4,000), +0.456149 | €0 | €3,642,289.09 |
 | Library outage data, adverse | 3.691056, ≥3.115652, miss (32,000), +0.495858 | 7.421700, ≥4.139376, miss (4,000), +1.980988 | €0 | €3,642,289.09 |
 | Add 1 MWh battery energy | 3.148769 [2.977721, 3.319817], undecided (256,000) | 5.336449, ≥3.232362, miss (4,000) | €189,861 overnight, €13,339.04/yr | €3,655,628.13 |
 | Add 1 MW battery power | 3.195199, ≥3.020062, miss (256,000) | 5.440712, ≥3.288520, miss (4,000) | €213,927.90 overnight, €28,294.90/yr | €3,670,583.99 |
 | Add one 3 MW diesel set | 2.178639 [2.105879, 2.929917], pass (256,000) | 2.745363 [2.563958, 2.953727], pass (128,000) | €1,374,541.50 overnight, €130,425.95/yr | €3,772,715.04 |
+| Add one 3 MW diesel set, good library outages | 2.186988 [2.089522, 2.982596], pass (128,000) | 2.647617 [2.423967, 2.921861], pass (64,000) | €1,374,541.50 overnight, €130,425.95/yr | €3,772,715.04 |
+| Add one 3 MW diesel set, adverse library outages | 2.180879 [2.082272, 2.977731], pass (128,000) | 2.921306 [2.773394, 3.075081], undecided (256,000) | €1,374,541.50 overnight, €130,425.95/yr | €3,772,715.04 |
 
 One-year sensitivity rates come from the native assumed-ranges library: good PV 0.33 failures/yr and 9 h repair, adverse PV 0.61 and 776 h; good wind 1.9 and 14 h, adverse wind 1.5 and 158 h. The battery energy-only row is priced from `battery.energy.overnight` and `battery.energy.lifetime` of defaults pack 2026-12-25 with the existing battery output unchanged. An adverse miss rules it out as a joint-endpoint pass even while the ordinary endpoint remains undecided.
 
-The one-set test adds an independent generator row with the baseline engine's outage and repair data and retains the app's diesel common-cause groups. The library vintage and fixed-cost rules are as above, with the diesel-genset investment rows pricing the set. The one-set candidate is the lowest priced pass measured so far under the starting outage assumptions. Cheaper battery combinations and the one-set adverse library sensitivity still need resolution. The good library endpoints also pass with one additional set: 2.186988 [2.089522, 2.982596] h/yr at 0.94% and 2.647617 [2.423967, 2.921861] h/yr at 1.88%, with 128,000 and 64,000 draws respectively.
+The one-set test adds an independent generator row with the baseline engine's outage and repair data and retains the app's diesel common-cause groups. The `diesel-genset.investment` row in defaults pack 2026-12-25 prices the set. A second execution at seed 0 under the starting outage assumptions reproduced the point estimates, goal ranges, verdicts and draw counts exactly. At the adverse library endpoint the range includes the 3-hour target at 1.88%, and the app's draw estimate is 977,522. A larger seeded evaluation with a 1,024,000-draw limit is pending.
 
-Carry a single 3 MW diesel set forward as the current one-year reference candidate. The goal holds at both start chances under the starting outage assumptions and the good library endpoints, with adverse renewable availability and cheaper battery combinations still under evaluation.
+Carry a single 3 MW diesel set forward as the one-year screening recommendation under the starting outage assumptions. It clears both start chances at the lowest annual fixed cost on the measured discrete grid, with the adverse renewable availability result still undecided.
 
 Repeat commands (using the same environment as the baseline and a free solve lock):
 
@@ -73,6 +69,9 @@ run ../.cache/CX143-measure/one --energy 1
 run ../.cache/CX143-measure/one --power 1
 run ../.cache/CX143-measure/one --diesel 1
 run ../.cache/CX143-measure/one --diesel 1 --library-outages good
+run ../.cache/CX143-measure/one --diesel 1 --library-outages bad
+run ../.cache/CX143-measure/one --diesel 1 --library-outages bad \
+  --start-case adverse --limit 1024000
 ```
 
-Battery screening ranks fixed annualized cost from the same library. For each cheaper pair of 1 MW and 1 MWh steps, run the 1.88% endpoint first with `--start-case adverse`. An adverse miss excludes a joint pass. An adverse pass still needs the ordinary endpoint, and an undecided pair needs more draws before it can settle the cost ranking.
+Battery screening used the starting outage assumptions and ranked fixed annualized cost from the same library, €28,294.90 per additional MW and €13,339.04 per additional MWh. The 29 nonempty battery additions below one diesel set consisted of 0 MW with 1–9 MWh, 1 MW with 0–7 MWh, 2 MW with 0–5 MWh, 3 MW with 0–3 MWh and 4 MW with 0–1 MWh. Every pair missed at 1.88%; their point estimates ran from 4.652227 to 5.466778 h/yr and their lower bounds from 3.031964 to 3.594453 h/yr at 4,000 or 8,000 draws. To replay each pair use `run ../.cache/CX143-measure/one --power P --energy E --start-case adverse` with the listed increments. The adverse misses rule out a joint pass, so separate ordinary evaluations of the other 27 battery additions were unnecessary. The cost ranking covers this grid and fixed dispatch. Fractional equipment changes and dispatch repricing would require a separate comparison.
