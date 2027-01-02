@@ -569,8 +569,8 @@ def _check_link_same_carrier_efficiency(n) -> list[Issue]:
         and int(match.group(1)) >= 1
     ]
     for name, row in n.links.iterrows():
-        bus0 = str(row.get("bus0", "")).strip()
-        if bus0 not in n.buses.index:
+        bus0 = row.get("bus0", "")
+        if pd.isna(bus0) or bus0 == "" or bus0 not in n.buses.index:
             continue
         raw_carrier = n.buses.at[bus0, "carrier"]
         if pd.isna(raw_carrier):
@@ -591,8 +591,8 @@ def _check_link_same_carrier_efficiency(n) -> list[Issue]:
             )
             limits[attribute] = pd.to_numeric(raw, errors="coerce")
         for port, bus_col in ports:
-            bus = str(row.get(bus_col, "")).strip()
-            if bus not in n.buses.index:
+            bus = row.get(bus_col, "")
+            if pd.isna(bus) or bus == "" or bus not in n.buses.index:
                 continue
             other_carrier = n.buses.at[bus, "carrier"]
             if pd.isna(other_carrier) or str(other_carrier).strip() != carrier:

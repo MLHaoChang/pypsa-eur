@@ -623,6 +623,54 @@ def _refuse_unknown_connection(n, edit: dict) -> None:
         raise HTTPException(422, str(exc)) from exc
 
 
+def _link_power_inputs(row: dict) -> dict:
+    return {key: value for key, value in row.items()
+            if key in {"bus0", "bus1", "efficiency", "p_min_pu", "p_max_pu"} or _LINK_PORT_RE.fullmatch(key)}
+
+
+def _link_power_inputs_changed(inputs: dict, stored) -> bool:
+    # Compare identifiers exactly and leave the physical tolerance to validation.
+    for key, value in inputs.items():
+        previous = stored.get(key)
+        if not pd.api.types.is_scalar(value):
+            return True
+        if pd.isna(value):
+            if not pd.isna(previous):
+                return True
+        elif pd.isna(previous) or value != previous:
+            return True
+    return False
+
+
+def _refuse_link_power_gain(n, links, links_t) -> None:
+    from types import SimpleNamespace
+
+    from services.validation_service import _check_link_same_carrier_efficiency
+
+    candidate = SimpleNamespace(links=links, links_t=links_t, buses=n.buses, snapshots=n.snapshots)
+    if issues := _check_link_same_carrier_efficiency(candidate):
+        issue = issues[0]
+        raise HTTPException(422, {"error_kind": issue.code, "message": issue.message})
+
+
+def _refuse_readded_link_power_gain(n, name: str, row: dict, saved_series=()) -> None:
+    # Use PyPSA's own defaults and coercion for the remove+add path, including
+    # lazily defined extra ports. Only the Link under edit needs staging.
+    from dataclasses import replace
+
+    import pypsa
+
+    candidate = pypsa.Network()
+    candidate.set_snapshots(n.snapshots)
+    candidate.buses = n.buses
+    links = candidate.components.links
+    # PyPSA registers new ports in the ComponentType shared by all networks.
+    links.ctype = replace(links.ctype, defaults=links.defaults.copy())
+    candidate.add("Link", name, **_link_power_inputs(row))
+    _reattach_component_series(candidate, "links", name, saved_series)
+    _refuse_link_power_gain(n, candidate.links, candidate.links_t)
+
+
 def _create_component(component_class: str, attr: str, name: str, kwargs: dict,
                       cost_basis: str | None = None) -> dict:
     _refuse_edit_during_live_study()
@@ -652,6 +700,8 @@ def _create_component(component_class: str, attr: str, name: str, kwargs: dict,
         df = getattr(n, attr)
         if name in df.index:
             raise HTTPException(409, f"{component_class} '{name}' already exists")
+        if component_class == "Link":
+            _refuse_readded_link_power_gain(n, name, kwargs)
         if component_class != "Carrier":
             ensure_carrier(n, kwargs.get("carrier", ""))
         n.add(component_class, name, **kwargs)
@@ -938,7 +988,7 @@ def _update_component(component_class: str, attr: str, name: str, kwargs: dict,
             # OPEN-ITEMS item 8. Before `ensure_carrier`, which can add a
             # carrier: a refused rename must leave nothing behind.
             require_valid_name(merged["name"], component_class=component_class)
-        if component_class != "Carrier":
+        if component_class not in {"Carrier", "Link"}:
             ensure_carrier(n, merged.get("carrier", ""))
         new_name = merged.pop("name", name)
         if component_class == "Bus" and new_name != name:
@@ -959,6 +1009,11 @@ def _update_component(component_class: str, attr: str, name: str, kwargs: dict,
         # remove and put back straight after the add, under the old name, so
         # the rename below re-keys them with everything else.
         saved_series = _detach_component_series(n, attr, name, keep_results=new_name == name)
+        if component_class == "Link":
+            # Permit an unrelated edit or an unchanged full form on a legacy Link.
+            if _link_power_inputs_changed(_link_power_inputs(kwargs), stored):
+                _refuse_readded_link_power_gain(n, name, merged, saved_series)
+            ensure_carrier(n, merged.get("carrier", ""))
         # An edit keeps the instance: the remove drops its uid (D06), put back after the add.
         held_uid = component_identity.get(n, component_class, name)
         order = _table_order(n, attr)
