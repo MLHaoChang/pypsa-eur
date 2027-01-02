@@ -745,7 +745,12 @@ def _preview_candidate(ctx, parsed):
                 for column in attrs:
                     if column not in df.columns and _parameter_kind(fields.get(column)) == "number":
                         df[column] = float("nan")
-            return [chat_tools.bulk_update_components(klass, names, attrs) for attrs, names in groups.values()]
+            try:
+                return [chat_tools.bulk_update_components(klass, names, attrs) for attrs, names in groups.values()]
+            except HTTPException as exc:
+                if isinstance(exc.detail, dict) and exc.detail.get("error_kind") == "link_efficiency_invalid":
+                    workflow._refuse("change_preflight_failed", exc.detail["message"], 409)
+                raise
         return apply
 
     rows = []

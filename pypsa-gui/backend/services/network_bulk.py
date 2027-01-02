@@ -440,7 +440,7 @@ def apply_bulk_update(body: dict) -> dict:
                 raise HTTPException(422, f"{component_class} {', '.join(map(str, _targets[:3]))}"
                                          f"{'…' if len(_targets) > 3 else ''}: {problem}.")
         for c in sorted(touched_cols):
-            if c in _eh_cols:
+            if component_class != "Link" and c in _eh_cols:
                 ensure_eh_column(n, component_class, c)
         df = getattr(n, attr)
         # TCU 09: a composite class's own part columns may be the FIRST write of their column, as on PUT
@@ -449,7 +449,7 @@ def apply_bulk_update(body: dict) -> dict:
 
         new_part_cols = [c for c in sorted(touched_cols)
                          if c not in df.columns and c in part_columns(component_class)]
-        unknown_cols = [c for c in sorted(touched_cols) if c not in df.columns and c not in new_part_cols]
+        unknown_cols = [c for c in sorted(touched_cols) if c not in df.columns and c not in new_part_cols and c not in _eh_cols]
         if unknown_cols:
             raise HTTPException(400,
                 f"{component_class} has no column(s): {', '.join(unknown_cols)}.")
@@ -670,6 +670,21 @@ def apply_bulk_update(body: dict) -> dict:
             if (component_class != "Carrier" and isinstance(carrier, str) and carrier
                     and carrier not in n.carriers.index):
                 require_valid_name(carrier, component_class="Carrier")
+
+        if component_class == "Link":
+            from services.network_crud import _link_power_inputs, _link_power_inputs_changed, _refuse_link_power_gain
+
+            candidate_rows = {}
+            for targets, coerced in pending:
+                inputs = _link_power_inputs(coerced)
+                for name in targets:
+                    if _link_power_inputs_changed(inputs, df.loc[name]):
+                        candidate_rows[name] = {**df.loc[name].to_dict(), **inputs}
+            if candidate_rows:
+                _refuse_link_power_gain(n, pd.DataFrame.from_dict(candidate_rows, orient="index"), n.links_t)
+            # First-write Hub columns also wait until the Link batch passes.
+            for col in sorted(touched_cols & _eh_cols.keys()):
+                ensure_eh_column(n, component_class, col)
 
         for col in new_part_cols:
             df[col] = float("nan")
