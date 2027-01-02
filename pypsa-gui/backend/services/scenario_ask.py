@@ -74,7 +74,7 @@ def _options(change, result):
     has_explicit_base = any(option.op is None for option in change.options)
     for option in change.options:
         name, op, value = option.name, option.op, option.value
-        description = f"{change.label} option {name!r}"
+        description = f"{change.label} option {name}"
         if name in names:
             result.refusals.append(f"{description} repeats an option name.")
             continue
