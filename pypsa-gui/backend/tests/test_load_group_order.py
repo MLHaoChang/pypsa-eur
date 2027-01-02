@@ -155,6 +155,45 @@ def test_decimal_prefix_does_not_create_a_break_in_the_next_group():
     assert result.groups["C"].violations == ()
 
 
+def test_decimal_prefix_rounded_down_does_not_interrupt_the_next_group():
+    groups = [
+        Group("Office", [0.1], "may_be_off", None, 1),
+        Group("Pump", [0.7], "may_be_off", None, 2),
+        Group("Critical", [1.0], "no_break", None, 3),
+    ]
+    result = share(groups, [0.8], [0])
+    assert_array_equal(result.groups["Pump"].cut_mw, [0.7])
+    assert_array_equal(result.groups["Critical"].cut_mw, [0.0])
+    assert not result.groups["Critical"].violations
+
+
+def test_decimal_shortage_equal_to_the_total_is_accepted():
+    groups = [
+        Group("Office", [0.1], "may_be_off", None, 1),
+        Group("Pump", [0.7], "may_be_off", None, 2),
+    ]
+    result = share(groups, [0.8], [0])
+    assert_array_equal(result.groups["Office"].cut_mw, [0.1])
+    assert_array_equal(result.groups["Pump"].cut_mw, [0.7])
+    assert_array_equal(result.cut_but_not_missing, [0.0])
+
+
+def test_small_shortfalls_at_zero_and_at_unequal_scales_still_interrupt():
+    large = 1e8
+    tiny = 1e-9
+    next_mw = np.nextafter(large, np.inf)
+    groups = [
+        Group("Office", [large, 0, 0.1], "may_be_off", None, 1),
+        Group("Pump", [tiny, 0, 0.7], "may_be_off", None, 2),
+        Group("Critical", [1, 1, 1], "no_break", None, 3),
+    ]
+    result = share(groups, [next_mw, tiny, np.nextafter(0.8, np.inf)], range(3))
+    critical = result.groups["Critical"]
+    assert np.all(critical.cut_mw > 0)
+    assert critical.cut_mw[1] == tiny
+    assert [(b.start, b.length_hours) for b in critical.violations] == [(0, 3)]
+
+
 def test_exact_fractional_block_after_an_earlier_group():
     groups = [
         Group("A", [0.1], "may_be_off", None, 1),
@@ -163,6 +202,17 @@ def test_exact_fractional_block_after_an_earlier_group():
     result = share(groups, [0.1 + 0.2], [0])
     assert_array_equal(result.groups["B"].cut_mw, [0.2])
     assert_array_equal(result.cut_but_not_missing, [0])
+
+
+def test_fractional_block_rounded_down_does_not_take_the_next_block():
+    groups = [
+        Group("Office", [0.1, 0.1], "may_be_off", None, 1),
+        Group("Pump", [1, 1], "may_be_off", None, 2, (0.7, 0.3)),
+    ]
+    result = share(groups, [0.8, np.nextafter(0.8, np.inf)], [0, 1])
+    assert_array_equal(result.groups["Pump"].cut_mw, [0.7, 1.0])
+    assert result.cut_but_not_missing[0] == 0
+    assert result.cut_but_not_missing[1] == pytest.approx(0.3)
 
 
 @pytest.mark.parametrize(

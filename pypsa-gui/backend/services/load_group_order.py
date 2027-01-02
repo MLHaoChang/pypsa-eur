@@ -2,6 +2,7 @@
 
 from collections.abc import Iterable
 from dataclasses import dataclass
+from decimal import Context, Decimal, localcontext
 from numbers import Integral
 from typing import Literal
 
@@ -13,6 +14,7 @@ HOURLY_SECONDS_NOTE = (
     "An hourly step cannot resolve interruptions in seconds. "
     "Any hour of missing load counts as a break for a group with a seconds limit."
 )
+_as_decimal = np.frompyfunc(Decimal, 1, 1)
 
 
 class LoadGroupError(ValueError):
@@ -109,10 +111,10 @@ def _ordered_groups(groups: Iterable[Group], length: int | None = None):
         if steps.ndim != 1 or np.any(steps == 0):
             raise LoadGroupError(f"{name} blocks must be a sequence of positive MW steps.")
         with np.errstate(over="ignore"):
-            prefix = np.cumsum(steps)
-        if not np.isfinite(prefix).all():
+            total_steps = steps.sum()
+        if not np.isfinite(total_steps):
             raise LoadGroupError(f"{name} cumulative blocks must be finite.")
-        yield group, load, limit, prefix
+        yield group, load, limit, steps
 
 
 def _timeline(hours):
@@ -191,6 +193,27 @@ def _measure(cut, axis, connected, rule, limit):
     return GroupShare(cut, cut.sum(axis=-1), interrupted.sum(axis=-1), longest, violations)
 
 
+def _block_cut(missing, load, steps, binary_before, decimal_before, needs_cut):
+    cut = np.zeros_like(missing)
+    excess = np.zeros_like(missing)
+    pending = needs_cut
+    decimal_load = _as_decimal(load.astype(str))
+    binary_steps = np.cumsum(steps)
+    decimal_steps = np.cumsum(_as_decimal(steps.astype(str)))
+    # Include the remainder of the hourly load as the final step.
+    for binary_step, decimal_step in zip(
+        (*binary_steps, np.inf), (*decimal_steps, Decimal("Infinity")), strict=True
+    ):
+        capacity = np.minimum(decimal_step, decimal_load)
+        binary_end = binary_before + np.minimum(binary_step, load)
+        decimal_end = (decimal_before + capacity).astype(float)
+        np.copyto(cut, capacity.astype(float), where=pending)
+        np.copyto(excess, np.maximum(np.minimum(binary_end, decimal_end) - missing, 0),
+                  where=pending)
+        pending = pending & (missing > np.maximum(binary_end, decimal_end))
+    return cut, excess
+
+
 def share(groups: Iterable[Group], missing_mw: ArrayLike, hours: ArrayLike) -> Share:
     """Allocate shortages on the last axis. Each preceding axis indexes draws.
 
@@ -207,38 +230,36 @@ def share(groups: Iterable[Group], missing_mw: ArrayLike, hours: ArrayLike) -> S
     if missing.ndim == 0 or missing.shape[-1] != len(axis):
         raise LoadGroupError("Shortage MW and hours must have matching length.")
     ordered = tuple(_ordered_groups(groups, len(axis)))
-    total = np.zeros(len(axis))
-    with np.errstate(over="ignore"):
-        for _, load, _, _ in ordered:
-            total += load
-    if not np.isfinite(total).all():
-        raise LoadGroupError("Total load MW must be finite.")
-    if np.any(missing > total):
-        raise LoadGroupError("Shortage MW exceeds the total load.")
 
+    # Compute both ordinary binary sums and sums of the input decimals before
+    # rounding to a float. Their boundary interval recognizes totals supplied
+    # in either representation (e.g. 0.1 + 0.7 or 0.8). No epsilon is applied
+    # outside that interval, so very small positive shortfalls still count.
+    loads = np.vstack([np.zeros(len(axis)), *(load for _, load, _, _ in ordered)])
     results = {}
     excess = np.zeros_like(missing)
-    earlier = np.zeros_like(total)
-    for group, load, limit, prefix in ordered:
-        # A block can overcut only after its group's ordered share has covered
-        # the shortage. Later groups then have nothing to cut.
-        after = earlier + load
-        needs_cut = missing > earlier
-        if prefix.size:
-            cut = np.zeros_like(missing)
-            pending = needs_cut
-            for step in prefix:
-                # Compare totals to keep exact fractional prefix boundaries.
-                capacity = np.minimum(step, load)
-                np.copyto(cut, capacity, where=pending)
-                pending = pending & (missing > earlier + capacity)
-            np.copyto(cut, load, where=pending)
-            excess += np.where(needs_cut, np.maximum(earlier + cut - missing, 0), 0)
-        else:
-            cut = np.clip(missing - earlier, 0, load)
-            np.copyto(cut, load, where=needs_cut & (missing >= after))
-        results[group.name] = _measure(cut, axis, connected, group.rule, limit)
-        earlier = after
+    with localcontext(Context(prec=40)), np.errstate(over="ignore"):
+        binary = loads.cumsum(axis=0)
+        decimal = _as_decimal(loads.astype(str)).cumsum(axis=0)
+        rounded = decimal.astype(float)
+        upper = np.maximum(binary, rounded)
+        lower = np.minimum(binary, rounded)
+        if not np.isfinite(upper[-1]).all():
+            raise LoadGroupError("Total load MW must be finite.")
+        if np.any(missing > upper[-1]):
+            raise LoadGroupError("Shortage MW exceeds the total load.")
+
+        for i, (group, load, limit, steps) in enumerate(ordered):
+            needs_cut = missing > upper[i]
+            if steps.size:
+                cut, block_excess = _block_cut(
+                    missing, load, steps, binary[i], decimal[i], needs_cut
+                )
+                excess += block_excess
+            else:
+                cut = np.clip(missing - upper[i], 0, load)
+                np.copyto(cut, load, where=needs_cut & (missing >= lower[i + 1]))
+            results[group.name] = _measure(cut, axis, connected, group.rule, limit)
     notes = (HOURLY_SECONDS_NOTE,) if any(g.rule == "seconds" for g, *_ in ordered) else ()
     return Share(results, excess, notes)
 
