@@ -1,0 +1,63 @@
+{
+  "source": "Closed-form balanced three-phase series-cable calculation, evaluated with 60-digit decimal arithmetic.",
+  "convention": "Voltages are RMS line-to-line kV, R and X are per-phase ohms, and P and Q are total three-phase MW and Mvar. Positive P or Q is drawn at the receiving bus.",
+  "network": {
+    "sending_voltage_kv": 20,
+    "r_ohm": 2,
+    "x_ohm": 3,
+    "shunt_capacitance_nf": 0
+  },
+  "formula": {
+    "b_kv2": "V1_kv^2 - 2 * (P_mw * R_ohm + Q_mvar * X_ohm)",
+    "discriminant_kv4": "b_kv2^2 - 4 * (R_ohm^2 + X_ohm^2) * (P_mw^2 + Q_mvar^2)",
+    "receiving_voltage_kv": "sqrt((b_kv2 + sqrt(discriminant_kv4)) / 2) on the high-voltage branch; no real solution for a negative discriminant",
+    "receiving_voltage_pu": "V2_kv / V1_kv",
+    "current_ka": "sqrt(P_mw^2 + Q_mvar^2) / (sqrt(3) * V2_kv)",
+    "loss_mw": "3 * I_ka^2 * R_ohm",
+    "loss_mvar": "3 * I_ka^2 * X_ohm"
+  },
+  "allowed_difference": {
+    "voltage_abs_pu": 1e-6,
+    "loss_and_current_relative_fraction": 1e-5,
+    "zero_active_loss_abs_mw": 1e-9,
+    "zero_reactive_loss_abs_mvar": 1e-9,
+    "zero_current_abs_ka": 1e-9
+  },
+  "points": {
+    "nominal": {
+      "p_mw": 5,
+      "q_mvar": 2,
+      "discriminant_kv4": 133916,
+      "receiving_voltage_kv": 19.156530885201232,
+      "receiving_voltage_pu": 0.9578265442600616,
+      "loss_mw": 0.15804991451250862,
+      "loss_mvar": 0.23707487176876293,
+      "current_ka": 0.16230111650494410
+    },
+    "no_load": {
+      "p_mw": 0,
+      "q_mvar": 0,
+      "discriminant_kv4": 160000,
+      "receiving_voltage_kv": 20,
+      "receiving_voltage_pu": 1,
+      "loss_mw": 0,
+      "loss_mvar": 0,
+      "current_ka": 0
+    },
+    "export": {
+      "p_mw": -5,
+      "q_mvar": 2,
+      "discriminant_kv4": 164956,
+      "receiving_voltage_kv": 20.176071921518840,
+      "receiving_voltage_pu": 1.0088035960759420,
+      "loss_mw": 0.14248027964600989,
+      "loss_mvar": 0.21372041946901483,
+      "current_ka": 0.15409968615910605
+    },
+    "beyond_limit": {
+      "p_mw": 40,
+      "q_mvar": 2,
+      "discriminant_kv4": -31424
+    }
+  }
+}
