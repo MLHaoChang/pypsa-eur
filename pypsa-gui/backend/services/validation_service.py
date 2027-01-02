@@ -555,6 +555,91 @@ def _check_efficiency(
     return out
 
 
+def _check_link_same_carrier_efficiency(n) -> list[Issue]:
+    """Compare same-carrier input and output on each available flow direction."""
+    if n.links.empty or n.buses.empty or "carrier" not in n.buses.columns:
+        return []
+    out: list[Issue] = []
+    snapshots = n.snapshots
+    links_t = getattr(n, "links_t", None)
+    ports = [
+        (int(match.group(1)), column)
+        for column in n.links.columns
+        if (match := re.fullmatch(r"bus(\d+)", str(column)))
+        and int(match.group(1)) >= 1
+    ]
+    for name, row in n.links.iterrows():
+        bus0 = row.get("bus0", "")
+        if pd.isna(bus0) or bus0 == "" or bus0 not in n.buses.index:
+            continue
+        raw_carrier = n.buses.at[bus0, "carrier"]
+        if pd.isna(raw_carrier):
+            continue
+        carrier = str(raw_carrier).strip()
+        if not carrier:
+            continue
+        inputs = pd.Series(1.0, index=snapshots)
+        outputs = pd.Series(0.0, index=snapshots)
+        finite = pd.Series(True, index=snapshots)
+        limits = {}
+        for attribute, default in (("p_min_pu", 0), ("p_max_pu", 1)):
+            series = getattr(links_t, attribute, None)
+            raw = (
+                series[name].reindex(snapshots)
+                if series is not None and name in series.columns
+                else pd.Series(row.get(attribute, default), index=snapshots)
+            )
+            limits[attribute] = pd.to_numeric(raw, errors="coerce")
+        for port, bus_col in ports:
+            bus = row.get(bus_col, "")
+            if pd.isna(bus) or bus == "" or bus not in n.buses.index:
+                continue
+            other_carrier = n.buses.at[bus, "carrier"]
+            if pd.isna(other_carrier) or str(other_carrier).strip() != carrier:
+                continue
+            eff_col = "efficiency" if port == 1 else f"efficiency{port}"
+            series = getattr(links_t, eff_col, None)
+            raw = (
+                series[name].reindex(snapshots)
+                if series is not None and name in series.columns
+                else (pd.Series(row.get(eff_col, 0), index=snapshots))
+            )
+            values = pd.to_numeric(raw, errors="coerce")
+            finite &= np.isfinite(values)
+            inputs -= values.clip(upper=0).fillna(0)
+            outputs += values.clip(lower=0).fillna(0)
+
+        forward = (limits["p_max_pu"] > 0) & (outputs > inputs * (1 + 1e-9))
+        # In reverse, bus0 and negative-efficiency ports deliver power.
+        # A carrier with no incoming port in this direction is a conversion,
+        # so it does not define a same-carrier input/output ratio.
+        reverse = (
+            (limits["p_min_pu"] < 0) & (outputs > 0) & (inputs > outputs * (1 + 1e-9))
+        )
+        invalid = finite & (forward | reverse)
+        if not invalid.any():
+            continue
+        snapshot = invalid[invalid].index[0]
+        backwards = bool(reverse.at[snapshot])
+        measured = (
+            inputs.at[snapshot] / outputs.at[snapshot]
+            if backwards
+            else (outputs.at[snapshot] / inputs.at[snapshot])
+        )
+        direction = "reverse" if backwards else "forward"
+        out.append(
+            _err(
+                "link_efficiency_invalid",
+                "Link",
+                str(name),
+                f"Link {name} delivers {measured:g} times its input on the same carrier "
+                f"({carrier}) in {direction} flow at snapshot {snapshot!s}; "
+                "same-carrier outputs must total at most their inputs.",
+            )
+        )
+    return out
+
+
 def _check_transformer_types(n) -> list[Issue]:
     """
     Transformer.type is a foreign key into n.transformer_types. Any value
@@ -2225,6 +2310,7 @@ def _check_lopf(n, solver_config) -> list[Issue]:
                    if not (i.code == "link_no_capital_cost" and ("Link", i.name) in tied)]
     out += link_issues
     out += _check_efficiency(n.links, "Link", "efficiency", upper=None)
+    out += _check_link_same_carrier_efficiency(n)
     # Multi-link efficiency2 / efficiency3 / efficiency4 are validated only
     # on rows where the target bus_n is populated — PyPSA ignores eff_n
     # otherwise (see _check_buses). For multi-output Links, a NEGATIVE
